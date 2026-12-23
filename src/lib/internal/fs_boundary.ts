@@ -17,13 +17,15 @@ import type { FsOpenedPath, FsPaths, FsPathsOptions, FsRemovablePaths } from '..
 import { create_record } from './records.ts';
 import { posix_basename, posix_dirname, posix_join, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 
-// the most symlinks one resolution follows, Linux's own limit
+/** The most symlinks one resolution follows, Linux's own limit. */
 const MAX_SYMLINKS = 40;
 
 const to_loop_error = (path: string): FsError =>
 	new FsError('io_error', path, { cause: new Error(`${path} reaches a symlink loop (ELOOP)`) });
 
-// missing, or beneath a file, which the op on the resolved path reports
+/**
+ * Whether nothing is at a path, or it's beneath a file, which the op on the resolved path reports.
+ */
 const is_missing_error = (error: unknown): boolean =>
 	is_fs_error(error, 'not_found') || is_fs_error(error, 'not_a_directory');
 
@@ -68,12 +70,9 @@ const to_real_path = async (fs: Fs, path: string, links = { count: 0 }): Promise
 };
 
 /**
- * The directories no removal or emptying may touch, beside `/` and their ancestors:
- * the project, the working directory as given, and `$HOME` as given and as its real path.
- * @param fs - the fs root, which resolves `$HOME`'s real path
+ * The directories no removal or emptying may touch, beside `/` and their ancestors: the project,
+ * the working directory as given, and `$HOME` as given and as its real path (`FsPathsOptions`).
  * @param project_path - the project directory's absolute real path
- * @param options - the working directory, absolute, and `$HOME`, which protects nothing
- * when it's `undefined`, empty, or relative
  * @throws `FsError` - as `fs.real_path` throws for `$HOME`, unless it's missing
  */
 export const to_protected_dirs = async (
@@ -100,7 +99,6 @@ export const to_protected_dirs = async (
 /**
  * Whether the absolute, normalized `real` is `/`, one of `dirs`, or an ancestor of one,
  * the directories no removal or emptying may touch. A trailing `/` on any is ignored.
- * @param real - an absolute real path
  * @param dirs - absolute paths, like `to_protected_dirs`'s: the project, the cwd, and `$HOME`
  */
 export const is_protected_dir = (real: string, dirs: ReadonlyArray<string>): boolean => {
@@ -113,34 +111,32 @@ export const is_protected_dir = (real: string, dirs: ReadonlyArray<string>): boo
 	return false;
 };
 
-/**
- * How a refusal names the protected directories.
- */
+/** How a refusal names the protected directories. */
 export const PROTECTED_DIRS_TEXT =
 	'the project, the working directory, the home directory, or one of their ancestors';
 
-// the resolved target a refusal names, with the path as given when it differs
+/** The resolved target a refusal names, with the path as given when it differs. */
 const to_refusal_subject = (path: string, target: string): string =>
 	path === target ? target : `${target} (from ${path})`;
 
 const strip_trailing_slashes = (path: string): string => path.replace(/(.)\/+$/, '$1');
 
-// whether a path as given names a directory, ending in `/`, `/.`, or `/..`, as an op on a
-// handle reads one, which its resolution drops
+/**
+ * Whether a path as given names a directory, its last segment empty, `.`, or `..`, as an op on a
+ * handle reads one. Its resolution drops that.
+ */
 const names_dir = (path: string): boolean => /(^|\/)\.{0,2}$/.test(path);
 
-// null-prototype, as the fs handles are, so awaiting one adopts no polluted `Object.prototype.then`,
-// which an opened path would hand its handle
+/**
+ * An opened path, null-prototype as the fs handles are, so awaiting one adopts no polluted
+ * `Object.prototype.then`, which would be handed its handle.
+ */
 const to_opened_path = (dir: FsDir, path: string): FsOpenedPath =>
 	create_record<FsOpenedPath>({ dir, path });
 
 /**
- * Builds the boundary's ops over `fs`, each path resolved to absolute by `to_absolute`,
- * lexically, before any symlink is followed. `FsPaths` documents each op.
- * @param fs - the fs root, whose `project` an `open_path` result beneath the project is
- * relative to, whose `open_dir` opens every other directory, and whose `real_path` resolves
- * symlinks
- * @param to_absolute - resolves a path as given to an absolute, normalized one
+ * Builds the boundary's ops over `fs`. `FsPaths` documents each op.
+ * @param to_absolute - resolves a path as given to an absolute, normalized one, by its text
  */
 export const create_fs_boundary = (fs: Fs, to_absolute: (path: string) => string): FsPaths => {
 	const { project } = fs;
@@ -216,10 +212,8 @@ export const create_fs_boundary = (fs: Fs, to_absolute: (path: string) => string
 /**
  * Builds the boundary's ops as `create_fs_boundary` does, with the removals beside them.
  * `FsRemovablePaths` documents each.
- * @param fs - as `create_fs_boundary` takes it
- * @param options - the working directory and `$HOME`, read when this is called,
- * whose protected directories are resolved at the first removal or emptying
- * @param to_absolute - as `create_fs_boundary` takes it
+ * @param options - read when this is called, its protected directories resolved at the first
+ * removal or emptying
  * @throws `TypeError` - when `options.cwd` isn't an absolute path
  */
 export const create_removable_fs_boundary = (

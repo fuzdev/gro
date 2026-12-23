@@ -29,9 +29,10 @@
 //! and an op's refusal is that holder's, its hint read from that holder's
 //! view. An op a handle's scope lacks is `not_granted`. Its directory's
 //! absolute path is its own `path`. So no directory handle owns a
-//! descriptor, none needs closing, and one follows its path as the Node
-//! module's does: a directory moved away isn't followed, and one moved in
-//! is what the handle names.
+//! descriptor, none needs closing, and beneath its root one follows its
+//! path as the Node module's does: a directory moved away isn't followed,
+//! and one moved in is what the handle names. The root itself is held by
+//! its descriptor, so its handles stay with it wherever it's moved.
 //!
 //! An op on a handle opens the handle's directory beneath its root's
 //! descriptor, refusing any symlink on the way, since the path it holds is

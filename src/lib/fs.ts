@@ -1,73 +1,40 @@
 /**
  * The fs host module: filesystem access through directory handles.
  *
- * Code reaches the filesystem only through an `FsDir` (or the read-only `FsReadDir`),
- * a handle on one directory that resolves relative paths beneath it, the shape of
- * cap-std and WASI preopens. The import is the capability, and handing a narrower
- * handle (`dir.dir('sub')`, `dir.readonly()`) down the call graph is how authority narrows.
- * `fs.project` is the project directory, `fs.open_dir` opens any other directory,
- * `fs.real_path` resolves any absolute path's symlinks, and `fs.temp_dir` makes a fresh
- * directory that removes itself on `await using`.
- * Only `fs` and other handles make handles, and handles and their prototypes are frozen,
- * so a handle's `constructor` makes nothing and no holder can patch another's ops.
- * They and `fs` are null-prototype, so awaiting one adopts no polluted `Object.prototype.then`.
- * Each op reads its handle's state from private fields, never `path`, so an op called
- * on any other object throws `TypeError`.
+ * A handle, an `FsDir` or a read-only `FsReadDir`, is on one directory, and its ops take paths
+ * beneath it, the shape of cap-std and WASI preopens. `fs.project` is the project directory,
+ * `fs.open_dir` opens any other, and `fs.temp_dir` makes a fresh one. The import is the capability:
+ * import `fs` where authority enters, and hand narrower handles (`dir.dir('sub')`,
+ * `dir.readonly()`) down the call graph.
  *
- * Paths beneath a handle are relative and `/`-separated, and resolve as `openat2` with
- * `RESOLVE_BENEATH` does. An absolute path, or one whose `..` segments climb above the
- * handle, fails with `outside_root`. So does an absolute symlink, and a relative one
- * whose target climbs above the handle, even when it would land back inside
- * (`../root/real`). The path's own `..` segments resolve lexically, before any symlink,
- * so `link/..` is the handle's own directory whatever `link` points at; the runtime's
- * native op resolves them the same way before calling the kernel. A trailing `/`
- * means a directory, as in the kernel: `stat('a.txt/')` and `read('a.txt/')` fail with
- * `not_a_directory`, an op that makes a file, `write('new.txt/')`, `open_write`'s but with
- * `create: false`, or `copy`'s without `recursive`, fails `is_a_directory` whatever the name
- * holds, once the way to it resolves, a final symlink never followed, a recursive `copy` to
- * `link/` follows the link, its source's kind whatever it is, and `remove` and `rename` refuse a
- * symlink named with a trailing `/` (`not_a_directory`), never acting on its target.
- * `remove` and `rename` refuse the handle's own directory with `io_error`.
- * Through a handle whose directory is gone, an op meets `not_found`, as `stat` returning `null`
- * does; with a file in its place, `not_a_directory`, never acting on the file; and with a symlink
- * in its place, or in the place of a directory on the way to it, `outside_root`, as through a
- * handle whose directory moved.
- * Symlink targets, real paths, and listed names are read as bytes, and one that isn't UTF-8 fails
- * with `io_error`, since no string names what the kernel would reach.
- * A symlink's target is data: `symlink` stores any target verbatim and `read_link` returns it,
- * and following a link is what's confined, by whichever handle reaches it.
+ * The ops of a handle read a path by the same rules:
  *
- * Errors are typed: each op throws an `FsError` (`fs_error.ts`) whose `kind` names the
- * failure, and `is_fs_error` recognizes one from any copy of Gro. Each op's one expected failure
- * returns a value instead of throwing: `stat` returns `null` on `not_found`,
- * `exists` returns `false`, `read_if_exists` and `read_text_if_exists` return `null`,
- * `remove({missing_ok})` and `mkdir({exists_ok})` return normally,
- * and `write({create_new})` and `symlink` return `'exists'`. Every other kind still throws,
- * so a permission or I/O error is never mistaken for a missing file.
+ * - It's relative and `/`-separated. An absolute path, or one whose `..` segments climb above the
+ *   handle, is `outside_root`.
+ * - Its `..` segments resolve by its text, before any symlink, so `link/..` is the handle's own
+ *   directory whatever `link` points at.
+ * - A symlink is followed only beneath the handle. An absolute target, or one that climbs above the
+ *   handle, is `outside_root`, even when it would land back inside.
+ * - A trailing `/` means a directory: `stat('a.txt/')` is `not_a_directory`, and an op that makes a
+ *   file, such as `write('new.txt/')`, is `is_a_directory`.
+ * - A path that isn't a well-formed string, or holds a NUL byte, is a `TypeError`.
  *
- * This is the Node implementation, which runs on the Node gro. Its gaps against
- * the runtime's builtin, which it documents rather than the API weakening to match:
+ * A handle is bound to its directory's path, not to the directory. Once that's moved or removed, an
+ * op finds nothing there (`not_found`), refuses a file (`not_a_directory`) or a symlink
+ * (`outside_root`) in its place, and acts on a new directory at the path. On gro, handles in a root
+ * of the run that is itself moved stay with it.
  *
- * - Confinement is a check, then an open: the path is walked beneath the handle's
- *   directory one component at a time, reading each symlink, then the op runs on the
- *   path the walk found, `read_link`, `set_times`, `set_mode`, and `symlink` included.
- *   A symlink swapped in between escapes, since Node has no `openat2`, and so does one swapped
- *   for an entry of a tree a recursive copy has read the kind of but not yet copied.
- *   The twin's confinement is a guardrail against mistakes, not a boundary.
- * - Intrinsics stay pollutable: code that patches `String.prototype`, `Array.prototype`,
- *   or `Promise` after this module loads runs inside its ops. The walk refuses a segment
- *   holding a `/`, so a forged segment can't climb out, and the Node functions it, its
- *   walk (`internal/fs_confine.ts`), and its recursive copy (`internal/fs_copy.ts`) call are
- *   copied at load, so `syncBuiltinESMExports` can't rebind them.
- * - A handle opened on `/proc` follows its magic links, which the kernel resolves
- *   without a path the walk can check.
- * - `fs.open_dir` and `fs.real_path` take any absolute path, checked against no grant.
- * - Any module can import `node:fs`, so a narrowed handle holds only code that
- *   uses the handles.
- * - `fs.project` is the working directory when this module loads, the same source
- *   as the cwd host module's `cwd`; `getcwd` returns a path with symlinks resolved. Importing
- *   the module throws when the working directory has been removed, or when its path
- *   isn't UTF-8, which Node would report lossily as a different path.
+ * A failed op throws an `FsError` (`fs_error.ts`) whose `kind` says why. A failure an op expects
+ * returns a value instead, as each op says, and any other still throws, so a permission error is
+ * never mistaken for a missing file. The `@throws` lines give the kinds an op has reasons of its
+ * own for. Most ops can also throw `not_found`, `not_a_directory` for a path through a file,
+ * `outside_root`, `permission_denied`, `io_error`, `no_space` when they write, and on gro
+ * `not_granted`.
+ *
+ * This is the Node implementation, and on gro the import is a builtin module with the same members.
+ * Here confinement is a check, then an open, so a symlink swapped in between escapes: it's a
+ * guardrail against mistakes, not a boundary. The rest is in `src/docs/host_modules.md` §fs and
+ * §The Node implementation's gaps.
  *
  * @module
  */
@@ -150,45 +117,34 @@ const { compare: compare_bytes } = node_buffer.Buffer;
 const { isSharedArrayBuffer: is_shared_array_buffer, isUint8Array: is_uint8_array } =
 	node_util.types;
 
-// the most bytes a whole-file read reads, `readFile`'s limit, as on the runtime
+/** The most bytes a whole-file read reads, `readFile`'s limit, as on gro. */
 const MAX_READ_BYTES = 2 ** 31 - 1;
 
 // TODO: `FsFile` and `dir.open(path)`, a file open to read and write, extending `FsReadFile` and
 // `FsWriteFile`, once a caller needs one
 
 /**
- * The kind of a filesystem entry. `stat` with `follow` (the default) never
- * returns `'symlink'`; `stat` without it and `list` do.
+ * The kind of a filesystem entry. A FIFO, a socket, or a device is `'other'`. `stat` with `follow`
+ * (the default) never returns `'symlink'`; `stat` without it and `list` do.
  */
 export type FileKind = 'file' | 'directory' | 'symlink' | 'other';
 
-/**
- * What `stat` reports about an entry.
- */
 export interface FileInfo {
 	kind: FileKind;
-	/**
-	 * Size in bytes.
-	 */
+	/** In bytes. */
 	size: number;
-	/**
-	 * Last modification time in milliseconds since the epoch.
-	 */
+	/** Last modification time in milliseconds since the epoch. */
 	mtime_ms: number;
 	/**
-	 * The permission bits, like `0o644`, without the file type bits.
+	 * The permission bits, like `0o644`, with any setuid, setgid, and sticky bits, and without the
+	 * file type.
 	 */
 	mode: number;
-	/**
-	 * The count of hard links, the names the entry has across the filesystem,
-	 * so a check can refuse a file that another name could change.
-	 */
+	/** The count of hard links, so a check can refuse a file that another name could change. */
 	nlink: number;
 }
 
-/**
- * One entry of a directory listing, its kind read without following a symlink.
- */
+/** One entry of a directory listing, its kind read without following a symlink. */
 export interface DirEntry {
 	name: string;
 	kind: FileKind;
@@ -196,117 +152,112 @@ export interface DirEntry {
 
 export interface FsStatOptions {
 	/**
-	 * Whether a final symlink is followed to its target. Defaults to `true`.
+	 * Whether a final symlink is followed to its target. One named with a trailing `/` is followed
+	 * either way.
+	 * @default true
 	 */
 	follow?: boolean;
 }
 
 /**
- * The times `set_times` gives an entry, in milliseconds since the epoch, as `FileInfo.mtime_ms`.
- * Each is a finite number from `0` to `8.64e15`, the range of a `Date`, else a `TypeError`,
- * and the filesystem may clamp a time beyond its own range.
- * The Node implementation passes seconds as a double that libuv truncates, to a microsecond
- * on libuv 1.51 (Node 24.14) and to a nanosecond on 1.52.1 (Node 26.13): on the microsecond step an integer is
- * stored exactly through 2242, and on the nanosecond step within half the double's spacing
- * (119ns from 2004 to 2038), so `stat` can show an integer one step of its own double off
- * where that spacing is the coarser, as from 2038-01-19 to 2039-09-07.
+ * The times `set_times` gives an entry, in milliseconds since the epoch, each a finite number from
+ * `0` to `8.64e15`, the latest a `Date` holds, else a `TypeError`.
+ *
+ * What `stat` reads back can differ. The filesystem may clamp a time beyond its own range, and on
+ * Node an integer before 2242 can come back up to a microsecond off (`src/docs/host_modules.md`
+ * §The Node implementation's gaps).
  */
 export interface FsTimes {
-	/**
-	 * The last modification time.
-	 */
 	mtime_ms: number;
 	/**
-	 * The last access time. Defaults to `mtime_ms`.
+	 * The last access time.
+	 * @default mtime_ms
 	 */
 	atime_ms?: number;
 }
 
 export interface FsWriteOptions {
 	/**
-	 * Fail with `'exists'` rather than replace an existing entry, any entry, a symlink never
-	 * followed, so one that dangles, loops, or leaves the handle is `'exists'` too.
+	 * Only create the file. An entry already at the path, a dangling symlink included, is left as it
+	 * is, and `write` returns `'exists'`.
 	 */
 	create_new?: boolean;
 	/**
-	 * Replace the file whole or not at all: a fresh file beside it, named `.`, the name, `.`,
-	 * six random letters or digits, and `.tmp`, is written, flushed to storage, and renamed over it,
-	 * then the directory is flushed, so a reader, and the file after a crash, sees the old
-	 * contents or the new, never part of either. Without `mode` the new file keeps the bits of
-	 * the one it replaces. The path's entry is a regular file or nothing: a final symlink is
-	 * refused with `io_error`, never followed nor replaced, a directory is `is_a_directory`, and a
-	 * FIFO, a socket, or a device is `io_error`. A hard link's other names keep the old contents,
-	 * and the new file is the process's, its owner and group, with none of the old one's ACLs
-	 * or extended attributes.
-	 * With `create_new`, a `TypeError`. On gro, in the run's box, a file at the project's top
-	 * level fails `permission_denied`, since the box makes no entry there.
+	 * Replace the file whole or not at all: a fresh file beside it is written, flushed to storage,
+	 * and renamed over it, then the directory is flushed. A reader, and the file after a crash, sees
+	 * the old contents or the new, never part of either.
+	 *
+	 * Without `mode` the new file keeps the permission bits of the one it replaces. It's the
+	 * process's own, with none of the old one's ACLs or extended attributes, and a hard link's other
+	 * names keep the old contents.
+	 *
+	 * A final symlink is refused with `io_error`, neither followed nor replaced, as is a FIFO, a
+	 * socket, or a device. With `create_new`, it's a `TypeError`. On gro, in the run's box, a file at
+	 * the project's top level fails with `permission_denied`, since the box makes no entry there.
 	 */
 	atomic?: boolean;
 	/**
-	 * The permission bits of a newly created file, before the umask, masked to `0o777`,
-	 * so no setuid, setgid, or sticky bit, and with `atomic`, of the file that replaces one.
-	 * An integer from `0` to `0o7777`, else a `TypeError`.
+	 * The permission bits of a file the write creates, less the umask. A file already there keeps its
+	 * own, unless `atomic` replaces it. An integer from `0` to `0o7777`, masked to `0o777`, else a
+	 * `TypeError`.
+	 * @default 0o666
 	 */
 	mode?: number;
 }
 
 export interface FsMkdirOptions {
-	/**
-	 * Create missing parents too; an existing directory is then not an error.
-	 */
+	/** Create missing parents too; an existing directory is then not an error. */
 	recursive?: boolean;
-	/**
-	 * Return normally when the directory exists. An existing non-directory still throws.
-	 */
+	/** Return normally when the directory exists. An existing non-directory still throws. */
 	exists_ok?: boolean;
 	/**
-	 * The permission bits of each directory the call makes, before the umask, masked to `0o777`,
-	 * so the mode asks for no setuid, setgid, or sticky bit (a directory made in a setgid directory
-	 * still takes setgid from it, as Linux gives it); a directory already there keeps its own.
-	 * An integer from `0` to `0o7777`, else a `TypeError`.
+	 * The permission bits of each directory the call makes, less the umask. One already there keeps
+	 * its own. An integer from `0` to `0o7777`, masked to `0o777`, else a `TypeError`.
+	 * @default 0o777
 	 */
 	mode?: number;
 }
 
 export interface FsRemoveOptions {
 	/**
-	 * Remove a directory and everything in it. Without it, only a file,
-	 * a symlink, or an empty directory is removed.
+	 * Remove a directory and everything in it. Without it, a directory that holds entries is
+	 * `not_empty`.
 	 */
 	recursive?: boolean;
-	/**
-	 * Return normally when nothing is at the path.
-	 */
+	/** Return normally when nothing is at the path. */
 	missing_ok?: boolean;
 }
 
 export interface FsCopyOptions {
 	/**
-	 * Copy a directory and everything in it, the missing parents of `to` made first: into `to`,
-	 * made, or merged into a directory there, each entry by its name, never following a symlink,
-	 * a symlink copied as the link, its target as stored, over nothing or a symlink, a file made
-	 * anew over nothing, a file, or a symlink, and an entry over a directory, or a directory over
-	 * anything else, refused. A file at `from` is copied as without `recursive`, and a dangling
-	 * symlink as the link, over a symlink at `to`, never through it. What the copy makes gets its
-	 * source's permission bits less setuid, setgid, and sticky, a directory once its entries are in.
+	 * Copy a directory and everything in it, merging into a directory at `to`. The missing parents of
+	 * `to` are made, with `mkdir`'s default bits. A file at `from` is copied as without `recursive`.
+	 *
+	 * A symlink in the tree is copied as the link, its target as stored, and so is a dangling one at
+	 * `from`. In the tree, a file replaces anything but a directory, a symlink replaces only a
+	 * symlink, and a directory merges only into a directory. Anything else in the way fails the copy
+	 * with `io_error` or `already_exists`. A FIFO, a socket, or a device in the tree fails it with
+	 * `io_error`. A copy that fails partway leaves what it copied.
 	 */
 	recursive?: boolean;
 }
 
 export interface FsOpenReadOptions {
 	/**
-	 * Whether a final symlink is followed to its target, confined as any path is.
-	 * Defaults to `true`; `false` refuses one with `io_error`, so the file opened is the entry
-	 * the path names.
+	 * Whether a final symlink is followed to its target, confined as any path is. `false` refuses one
+	 * with `io_error`, so the file opened is the entry the path names. A path with a trailing `/`
+	 * opens nothing either way, and its error can be another kind.
+	 * @default true
 	 */
 	follow?: boolean;
 }
 
 export interface FsOpenWriteOptions {
 	/**
-	 * Whether the open makes the file: `true` (the default) when nothing is there,
-	 * `false` never, so a missing file is `not_found`, and `'new'` only,
-	 * so any entry there is `already_exists`, a symlink never followed.
+	 * Whether the open makes the file: `true` when nothing is there, `false` never, so a missing file
+	 * is `not_found`, and `'new'` always, so any entry there is `already_exists`, a symlink never
+	 * followed.
+	 * @default true
 	 */
 	create?: boolean | 'new';
 	/**
@@ -315,84 +266,73 @@ export interface FsOpenWriteOptions {
 	 */
 	append?: boolean;
 	/**
-	 * The permission bits of a file the open makes, before the umask, masked to `0o777`,
-	 * `0o666` by default; a file already there keeps its own.
-	 * An integer from `0` to `0o7777`, else a `TypeError`.
+	 * The permission bits of a file the open makes, less the umask. A file already there keeps its
+	 * own. An integer from `0` to `0o7777`, masked to `0o777`, else a `TypeError`.
+	 * @default 0o666
 	 */
 	mode?: number;
 	/**
-	 * Whether a final symlink is followed to its target, confined as any path is.
-	 * Defaults to `true`; `false` refuses one with `io_error`.
+	 * Whether a final symlink is followed to its target, confined as any path is. `false` refuses one
+	 * with `io_error`. A path with a trailing `/` opens nothing either way, and its error can be
+	 * another kind.
+	 * @default true
 	 */
 	follow?: boolean;
 }
 
 export interface FsReadAllOptions {
 	/**
-	 * The most bytes read, an integer from `0` to `2 ** 31 - 1`, which is the default.
-	 * A file holding more past where it is fails with `io_error`, before a byte is read
-	 * when its size says so.
+	 * The most bytes read, an integer from `0` to `2 ** 31 - 1`, else a `TypeError`. A file holding
+	 * more past where it is fails with `io_error`, before a byte is read when its size says so.
+	 * @default 2 ** 31 - 1
 	 */
 	max_bytes?: number;
 }
 
 /**
- * A regular file open to read, from `open_read`.
- * It holds the file opened, wherever its names go, until `close` or `await using` closes it;
- * collecting an open one closes it too, as a backstop, never a way to rely on.
- * Reads are sequential, each from where the last ended.
- * Every method but `close` on a closed file is `io_error`.
+ * A regular file open to read, from `FsReadDir.open_read`. It stays on the file it opened, even
+ * once that's renamed or removed. Close it, with `await using` or `close`.
+ *
+ * Calls run in the order they're made, awaited or not, and each read starts where the last ended.
+ * After `close` is called, every other method is `io_error`.
  */
 export interface FsReadFile {
-	/**
-	 * The absolute path the file was opened by, for display. It carries no authority.
-	 */
+	/** The absolute path the file was opened by, for display. */
 	readonly path: string;
 	/**
-	 * Reads into `buffer` from where the file is, by one read of the kernel's.
+	 * Reads the next bytes into `buffer`, by one read of the kernel's, which can return fewer than
+	 * fit before the file's end.
 	 * @returns how many bytes it read, `0` at the file's end or for an empty buffer
-	 * @throws `TypeError` - for anything but a `Uint8Array`, and a view of a detached,
-	 * shared, or resizable buffer
+	 * @throws `TypeError` - for a view of a detached, shared, or resizable buffer
 	 */
 	read(buffer: Uint8Array): Promise<number>;
-	/**
-	 * Reads the rest of the file, from where it is to its end.
-	 * @returns the bytes, spanning a plain `ArrayBuffer` of their own, as `FsReadDir.read`'s do
-	 * @throws `TypeError` - for a `max_bytes` that isn't an integer from `0` to `2 ** 31 - 1`
-	 * @throws `FsError` - `io_error` for a file holding more than `max_bytes` past where it is
-	 */
+	/** Reads the rest of the file, from where it is to its end. */
 	read_all(options?: FsReadAllOptions): Promise<Uint8Array<ArrayBuffer>>;
-	/**
-	 * @returns what the open file is now, read from the file opened, wherever its names went
-	 */
+	/** The info of the file that's open, whatever its path names now. */
 	stat(): Promise<FileInfo>;
 	/**
-	 * Closes the file. A file closed already is left as it is. A failure the close reports
-	 * rejects with `FsError` on Node and is dropped on the runtime.
+	 * Closes the file, after the calls made before it. Closing again does nothing. A failure the
+	 * close reports rejects with `FsError` on Node and is dropped on gro.
 	 */
 	close(): Promise<void>;
-	/**
-	 * Closes the file, as `close` does.
-	 */
 	[Symbol.asyncDispose](): Promise<void>;
 }
 
 /**
- * A regular file open to write, from `open_write`.
- * It holds the file opened, wherever its names go, until `close` or `await using` closes it;
- * collecting an open one closes it too, as a backstop, never a way to rely on.
- * Writes are sequential, each after the last, or at the file's end when it was opened to append.
- * Every method but `close` on a closed file is `io_error`.
+ * A regular file open to write, from `FsDir.open_write`. It stays on the file it opened, even once
+ * that's renamed or removed. Close it, with `await using` or `close`.
+ *
+ * Calls run in the order they're made, awaited or not, and each write lands after the last, or at
+ * the file's end when it was opened to append. After `close` is called, every other method is
+ * `io_error`.
  */
 export interface FsWriteFile {
-	/**
-	 * The absolute path the file was opened by, for display. It carries no authority.
-	 */
+	/** The absolute path the file was opened by, for display. */
 	readonly path: string;
 	/**
-	 * Writes all of `data`, a string as UTF-8 or a `Uint8Array`'s bytes, copied first.
-	 * A write that fails partway may leave part written.
-	 * @throws `TypeError` - for anything else, and a view of a detached buffer
+	 * Writes all of `data`, a string as UTF-8. Bytes are copied at the call, so the caller can reuse
+	 * them at once. A write that fails partway may leave part written.
+	 * @throws `TypeError` - for a view of a detached buffer
 	 * @throws `FsError` - `no_space` when the filesystem has no room
 	 */
 	write(data: Uint8Array | string): Promise<void>;
@@ -402,25 +342,18 @@ export interface FsWriteFile {
 	 * synced too (`FsDir.sync`).
 	 */
 	sync(): Promise<void>;
-	/**
-	 * @returns what the open file is now, read from the file opened, wherever its names went
-	 */
+	/** The info of the file that's open, whatever its path names now. */
 	stat(): Promise<FileInfo>;
 	/**
-	 * Closes the file. A file closed already is left as it is. A failure the close reports
-	 * rejects with `FsError` on Node and is dropped on the runtime, so what must be durable
-	 * is synced first.
+	 * Closes the file, after the calls made before it. Closing again does nothing. A failure the
+	 * close reports rejects with `FsError` on Node and is dropped on gro, so `sync` first what must
+	 * be durable.
 	 */
 	close(): Promise<void>;
-	/**
-	 * Closes the file, as `close` does.
-	 */
 	[Symbol.asyncDispose](): Promise<void>;
 }
 
-/**
- * A read-only handle on a directory. Every path is relative to it.
- */
+/** A read-only handle on a directory. Every path is relative to it. */
 export interface FsReadDir {
 	/**
 	 * The directory's absolute real path, for display and as a spawned process's cwd.
@@ -428,62 +361,62 @@ export interface FsReadDir {
 	 */
 	readonly path: string;
 	/**
-	 * Narrows to a subdirectory, which must exist.
-	 * @throws `FsError` - `not_found`, `not_a_directory`, `outside_root`
+	 * Narrows to a subdirectory, a symlink to one followed.
+	 * @throws `FsError` - `not_found` when nothing is there, `not_a_directory` for a file
 	 */
 	dir(path: string): FsReadDir;
 	/**
-	 * @returns the entry's info, or `null` when nothing is at `path`
+	 * @returns the entry's info, or `null` when nothing is at `path` or a symlink it follows dangles
 	 * (a path through a file throws `not_a_directory`)
 	 */
 	stat(path: string, options?: FsStatOptions): Promise<FileInfo | null>;
 	/**
-	 * Whether an entry is at `path`, following a final symlink.
+	 * Whether an entry is at `path`, following a final symlink, so `false` for a dangling one. It
+	 * throws where `stat` does.
 	 */
 	exists(path: string): Promise<boolean>;
 	/**
-	 * @returns the file's bytes, spanning a plain `ArrayBuffer` of their own, never a
-	 * `SharedArrayBuffer`, so they pass where a `BufferSource` is taken, like Node's
-	 * `crypto.subtle.digest`, and their `buffer` holds nothing else
+	 * Reads a file whole. A FIFO or a device is `io_error` on gro, and on Node it's read, which can
+	 * wait or go on with no end.
+	 * @returns the file's bytes, in an `ArrayBuffer` that holds nothing else
+	 * @throws `FsError` - `is_a_directory` for a directory, and `io_error` for a file longer than
+	 * `2 ** 31 - 1` bytes, which `open_read` reads in parts
 	 */
 	read(path: string): Promise<Uint8Array<ArrayBuffer>>;
-	/**
-	 * Reads a file as UTF-8.
-	 */
+	/** Reads a file as UTF-8. A malformed sequence decodes to U+FFFD, and a BOM is kept. */
 	read_text(path: string): Promise<string>;
 	/**
-	 * @returns the file's bytes as `read` returns them, or `null` when nothing is at `path`
+	 * @returns the file's bytes as `read` returns them, or `null` when nothing is at `path` or a
+	 * symlink it follows dangles
 	 */
 	read_if_exists(path: string): Promise<Uint8Array<ArrayBuffer> | null>;
 	/**
-	 * @returns the file's UTF-8 text, or `null` when nothing is at `path`
+	 * @returns the file's text as `read_text` returns it, or `null` when nothing is at `path` or a
+	 * symlink it follows dangles
 	 */
 	read_text_if_exists(path: string): Promise<string | null>;
 	/**
-	 * Opens a regular file to read, held open until it's closed,
-	 * for a check on the file opened and a read of it that no name swapped in between can stand in for,
-	 * or reads of a file too large to hold at once.
-	 * Anything else is refused before it's returned: a directory `is_a_directory`,
-	 * and a FIFO, socket, or device `io_error`, never waited on.
-	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory`, `permission_denied`,
-	 * `outside_root`, `io_error` for a final symlink with `follow: false`, `not_granted` on the runtime
+	 * Opens a regular file to read, held open until it's closed. A check and the read after it are
+	 * then of one file, whatever takes its name in between, and one too large to hold at once can be
+	 * read in parts.
+	 * @throws `FsError` - `not_found`, `is_a_directory` for a directory, and `io_error` for a FIFO, a
+	 * socket, or a device, never waited on
 	 */
 	open_read(path: string, options?: FsOpenReadOptions): Promise<FsReadFile>;
 	/**
-	 * Lists a directory's entries sorted by name, comparing the names' UTF-8 bytes,
-	 * which is code point order, never a locale's or UTF-16's,
-	 * so a listing is in one order on every filesystem and runtime.
-	 * The whole directory is read before the first entry is yielded.
-	 * An entry whose name isn't UTF-8 fails the listing with `io_error`, before any entry,
-	 * since no string names it.
-	 * @param path - defaults to the handle's own directory
+	 * Lists a directory's entries sorted by name, in the order of the names' UTF-8 bytes, which is
+	 * code point order, so a listing is in one order on every filesystem.
+	 *
+	 * The first `next()` reads the whole directory, and a failure is thrown there, not by the call.
+	 * An entry whose name isn't UTF-8 fails the listing with `io_error`, before any entry.
+	 * @param path - the directory to list, the handle's own by default
 	 */
 	list(path?: string): AsyncIterable<DirEntry>;
 	/**
-	 * Reads a symlink's target as stored, never following the link,
-	 * so the target may be absolute or lead outside the handle: reading it reaches nothing.
-	 * A target that isn't UTF-8 fails with `io_error`, since no string spells it.
-	 * @throws `FsError` - `not_found`; `io_error` when the entry isn't a symlink
+	 * Reads a symlink's target as stored, never following the link, so the target may be absolute or
+	 * lead outside the handle.
+	 * @throws `FsError` - `not_found`, and `io_error` when the entry isn't a symlink or its target
+	 * isn't UTF-8
 	 */
 	read_link(path: string): Promise<string>;
 	stat_sync(path: string, options?: FsStatOptions): FileInfo | null;
@@ -491,21 +424,22 @@ export interface FsReadDir {
 	read_text_sync(path: string): string;
 }
 
-/**
- * A read-write handle on a directory. Every path is relative to it.
- */
+/** A read-write handle on a directory. Every path is relative to it. */
 export interface FsDir extends FsReadDir {
 	dir(path: string): FsDir;
-	/**
-	 * A handle on the same directory without the write ops, at runtime as well as in types.
-	 */
+	/** A handle on the same directory without the write ops, at runtime as well as in types. */
 	readonly(): FsReadDir;
 	/**
-	 * Writes a file, replacing one that exists, or with `create_new` only creating one,
-	 * or with `atomic` replacing it whole by a rename.
-	 * `data` is a string, written as UTF-8, or a `Uint8Array`, else a `TypeError`,
-	 * as is a view of a detached buffer, refused before the file is opened.
+	 * Writes a file, making it or replacing what it holds, a string as UTF-8. A write that fails can
+	 * leave the file empty or short, but for one with `atomic`.
+	 *
+	 * Without `create_new` or `atomic`, a final symlink is followed, and a dangling one's target
+	 * made. A FIFO or a device is then `io_error` on gro, and on Node it's written to, which for a
+	 * FIFO waits until something reads it.
 	 * @returns with `create_new`, `'created'`, or `'exists'` when an entry was already there
+	 * @throws `TypeError` - for a view of a detached buffer, before the file is opened
+	 * @throws `FsError` - `not_found` when the parent directory is missing, `is_a_directory`,
+	 * `no_space`
 	 */
 	write(
 		path: string,
@@ -523,150 +457,114 @@ export interface FsDir extends FsReadDir {
 		options?: FsWriteOptions
 	): Promise<'created' | 'exists' | void>;
 	/**
-	 * Opens a regular file to write, held open until it's closed, for writes of what can't be
-	 * held at once, a `sync` of the file written, or appends.
-	 * It's made as `create` says, and emptied as it opens unless `append`.
-	 * Anything else is refused before it's returned, a directory `is_a_directory`,
-	 * and a FIFO, socket, or device `io_error`, never waited on.
-	 * @throws `TypeError` - for a `create` that isn't a boolean or `'new'`, and a mode that isn't an
-	 * integer from `0` to `0o7777`
-	 * @throws `FsError` - `not_found` with `create: false`, `already_exists` with `create: 'new'`,
-	 * `not_a_directory`, `is_a_directory`, `permission_denied`, `no_space`, `outside_root`,
-	 * `io_error` for a final symlink with `follow: false`, `not_granted` on the runtime
+	 * Opens a regular file to write, held open until it's closed, for writes of what can't be held at
+	 * once, a `sync` of the file written, or appends. It's made as `create` says, and emptied as it
+	 * opens unless `append`.
+	 * @throws `FsError` - `not_found` when the parent directory is missing, or the file with
+	 * `create: false`; `already_exists` with `create: 'new'`; `is_a_directory` for a directory; and
+	 * `io_error` for a FIFO, a socket, or a device, never waited on
 	 */
 	open_write(path: string, options?: FsOpenWriteOptions): Promise<FsWriteFile>;
+	/**
+	 * Makes a directory.
+	 * @throws `FsError` - `already_exists` for a file there, or a directory without `exists_ok` or
+	 * `recursive`; `not_found` for a missing parent without `recursive`
+	 */
 	mkdir(path: string, options?: FsMkdirOptions): Promise<void>;
 	/**
-	 * Removes an entry. A final symlink is removed, not its target,
-	 * and with a trailing `/` refused as `not_a_directory`.
-	 * The handle's own directory (`''`) is refused with `io_error`.
+	 * Removes an entry. A final symlink is removed, not its target, and with a trailing `/` refused
+	 * as `not_a_directory`.
+	 * @throws `FsError` - `not_found` unless `missing_ok`, `not_empty` without `recursive`, and
+	 * `io_error` for the handle's own directory (`''`), or on gro for a directory that is or holds a
+	 * root of the run
 	 */
 	remove(path: string, options?: FsRemoveOptions): Promise<void>;
 	/**
-	 * Renames an entry, replacing what's at `to` as the OS does. Symlinks are moved, not followed.
-	 * The handle's own directory at either end is refused with `io_error`.
-	 * The ends are taken in the OS's order: the way to `from`, then the way to `to`, then the
-	 * entries, so a source whose directory is missing or isn't one is the failure whatever `to`
-	 * is, and a missing source is found after the way to `to`. A missing entry or a
-	 * non-directory, which could be either end's, names `to` when the source is there, else `from`.
-	 * A source in a directory the run can't search is `permission_denied` naming `from` when
-	 * `to`'s directory is missing, a directory, or a file named with no symlink on the way; a file
-	 * reached through a symlink, or a non-directory before it, is `not_a_directory` naming `from`,
-	 * and any other failure on the way to it, a loop among them, names `to`.
-	 * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
-	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory` for a file renamed over
-	 * a directory, `not_empty` for a directory renamed over one that holds entries (`already_exists`
-	 * where the filesystem says so), `permission_denied`, `no_space`, `outside_root`, `io_error`
-	 * for the handle's own directory and any other failure (a directory into itself, another
-	 * filesystem), `not_granted` on the runtime, which also refuses with `io_error` moving a
-	 * directory that is or holds a root of the run
+	 * Renames an entry, replacing what's at `to` as the OS does. A final symlink is moved or
+	 * replaced, not followed, and with a trailing `/` refused as `not_a_directory`. Which end an
+	 * error names is in `src/docs/host_modules.md` §fs, op by op.
+	 * @throws `FsError` - `not_found`; `is_a_directory` for a file renamed over a directory;
+	 * `not_a_directory` for a directory renamed over anything else; `not_empty`, or on some
+	 * filesystems `already_exists`, for a directory renamed over one that holds entries; and
+	 * `io_error` for the handle's own directory at either end, a directory moved into itself, a move
+	 * to another filesystem, or on gro a directory that is or holds a root of the run
 	 */
 	rename(from: string, to: string): Promise<void>;
 	/**
-	 * Copies a file over what's at `to`, written in place over a file, or a symlink's file, and
-	 * made where a dangling symlink leads, with the source's permission bits less setuid, setgid,
-	 * and sticky; or with `recursive` a directory tree. A FIFO, a socket, or a device at either
-	 * end is refused by its kind before it's opened, so a copy never waits on a FIFO.
-	 * `from` is read before the way to `to` is taken, so a source that's refused, missing or,
-	 * without `recursive`, a directory, is the failure whatever `to` is, and a directory is
-	 * refused before anything at `to` is touched. A missing entry or a non-directory, which could
-	 * be either end's, names `to` when the source is there, a dangling symlink included, else `from`.
-	 * Any other failure on the way to `to`, a loop, a name too long, a directory it can't search,
-	 * or a path leaving the handle, names `to`, the way ending at `to`'s directory without
-	 * `recursive` when a `/` follows `to`, and for a dangling symlink at `from` when none does;
-	 * any other, a refusal at `to` included, `from`.
-	 * @throws `TypeError` - for a path that isn't a well-formed string or holds a NUL byte
-	 * @throws `FsError` - `not_found`, `not_a_directory`, `is_a_directory` for a directory without
-	 * `recursive`, a directory at `to`, and without `recursive` a `to` a `/` follows, whatever it
-	 * names, `already_exists` with `recursive` for a symlink over a file and a directory onto a
-	 * dangling symlink, `permission_denied`, `no_space`, `outside_root`, with `recursive` for a
-	 * `to` a `/` follows through a symlink out, `io_error` for any other failure, a FIFO, a
-	 * socket, or a device at either end, and with `recursive` a tree copied into itself, an entry
-	 * onto itself, or an entry over one it can't replace, `not_granted` on the runtime
+	 * Copies a file, or with `recursive` a directory tree. A final symlink at either end is followed:
+	 * a file at `to` is written in place, and where a dangling symlink leads one is made. The files
+	 * it writes and the directories it copies get their source's permission bits, without setuid,
+	 * setgid, or sticky, but a directory already there keeps its own. Without `recursive`, a file
+	 * copied onto itself is left as it is. Which end an error names is in `src/docs/host_modules.md`
+	 * §fs, op by op.
+	 * @throws `FsError` - `not_found`, for a missing parent of `to` too without `recursive`;
+	 * `is_a_directory` without `recursive` for a directory at either end; and `io_error` for a FIFO,
+	 * a socket, or a device at either end, never waited on, and with `recursive` for a file or a
+	 * directory copied onto or into itself. `FsCopyOptions.recursive` has what fails a tree's copy
 	 */
 	copy(from: string, to: string, options?: FsCopyOptions): Promise<void>;
 	/**
-	 * Sets an entry's modification and access times, `atime_ms` defaulting to `mtime_ms`.
-	 * A final symlink is followed, its target confined as any path is,
-	 * unless `follow` is `false`, which sets the link's own times.
-	 * The runtime's run box, as designed, refuses `follow: false` with `permission_denied`,
-	 * since no form of it can be bounded there.
-	 * The current time is the caller's `Date.now()`.
-	 * @throws `TypeError` - for a time that isn't a finite number from `0` to `8.64e15`
-	 * @throws `FsError` - `not_found`, `not_a_directory`, `permission_denied`, `outside_root`
+	 * Sets an entry's modification and access times, or with `follow: false` a final symlink's own.
+	 * For the current time, pass `Date.now()`.
 	 */
 	set_times(path: string, times: FsTimes, options?: FsStatOptions): Promise<void>;
 	/**
-	 * Sets an entry's permission bits, like `0o755`, following a final symlink,
-	 * whose target is confined as any path is (Linux has no mode of its own for a link).
-	 * The mode is absolute, never symbolic, and holds no setuid, setgid, or sticky bit.
-	 * @throws `TypeError` - for a mode that isn't an integer from `0` to `0o777`
-	 * @throws `FsError` - `not_found`, `not_a_directory`, `permission_denied`, `outside_root`
+	 * Sets an entry's permission bits, like `0o755`, following a final symlink.
+	 * @throws `TypeError` - for a mode that isn't an integer from `0` to `0o777`. One from `stat` can
+	 * hold more bits, so mask it with `0o777` to set it
 	 */
 	set_mode(path: string, mode: number): Promise<void>;
 	/**
-	 * Creates a symlink at `path` pointing at `target`, path first like every handle op.
-	 * The target is data, stored verbatim and never resolved, so it may be relative,
-	 * absolute, or dangling: following a link is what's confined, by every handle that reaches it.
-	 * The final component of `path` is never followed, and its parent is confined.
+	 * Creates a symlink at `path` pointing at `target`, path first like every handle op. The target
+	 * is stored as it is and never resolved, so it may be relative, absolute, or dangling, or lead
+	 * where this handle won't follow it.
 	 * @returns `'created'`, or `'exists'` when any entry was already at `path`, a dangling
 	 * symlink included, which is left untouched
-	 * @throws `TypeError` - for a `path` ending in `/`, `/.`, or `/..`, which names a directory,
-	 * unless it resolves to the handle's own directory (`''`, `'.'`, `'d/..'`), an existing entry
-	 * and so `'exists'` while that directory is there (once it's gone or replaced, `symlink` fails
-	 * as the handle's other ops do); or a `target` that is empty, holds a NUL byte, or isn't well-formed Unicode
-	 * @throws `FsError` - `not_found` for a missing parent, `not_a_directory`, `permission_denied`,
-	 * `outside_root`
+	 * @throws `TypeError` - for a `path` like `'link/'`, whose `/` asks for a directory, or a
+	 * `target` that is empty, holds a NUL byte, or isn't well-formed Unicode
+	 * @throws `FsError` - `not_found` when the parent directory is missing
 	 */
 	symlink(path: string, target: string): Promise<'created' | 'exists'>;
 	/**
-	 * Flushes the handle's own directory to storage (`fsync`), so the entries made, renamed,
-	 * or removed in it outlast a crash, as after a write's temp file is renamed into place.
-	 * It changes no entry, and the kernel syncs a directory only through a read open of it,
-	 * so on the runtime it takes the handle's read: one that doesn't read is refused.
-	 * To sync a directory beneath, sync the handle `dir()` makes on it.
-	 * @throws `FsError` - `not_found` for a handle whose directory is gone, `not_a_directory` when a
-	 * file is in its place, `outside_root` when a symlink is, `permission_denied`, `io_error`,
-	 * `not_granted` on the runtime
+	 * Flushes the handle's own directory to storage (`fsync`), so the entries made, renamed, or
+	 * removed in it outlast a crash. A file's contents take `FsWriteFile.sync`, and a directory
+	 * beneath takes the handle `dir` makes on it. On gro it takes a handle that reads.
 	 */
 	sync(): Promise<void>;
 }
 
-/**
- * The fs host module's `fs`: the project directory and the ways to reach others.
- */
+/** The fs host module's `fs`: the project directory and the ways to reach others. */
 export interface Fs {
 	/**
-	 * The project directory.
+	 * The project directory. On Node it's the working directory when this module loads, and on gro
+	 * the entry's project root.
 	 */
 	readonly project: FsDir;
 	/**
-	 * Opens a directory by absolute path.
-	 * @throws `TypeError` - for a relative path, or one holding a NUL byte or a lone surrogate
-	 * @throws `FsError` - `not_found`, `not_a_directory`; `not_granted` on gro for a path
-	 * outside the run's roots
+	 * Opens a directory by absolute path, its symlinks followed and each `..` resolved after the
+	 * symlink before it, unlike a path beneath a handle.
+	 * @throws `TypeError` - for a relative path
+	 * @throws `FsError` - `not_found`, `not_a_directory`, and on gro `not_granted` for a path outside
+	 * the run's roots, or through a symlink that leaves its root, as an absolute one does unless the
+	 * root is `/`
 	 */
 	open_dir(path: string): Promise<FsDir>;
 	/**
-	 * The real path of an absolute path, every symlink followed, with `open_dir`'s reach:
-	 * on Node any absolute path, checked against no grant; on gro a path inside the run's
-	 * roots, its real path one inside them too. Beneath a handle a real path is the
-	 * handle's `path` and the confined walk, so handles have no such op.
-	 * A real path that isn't UTF-8 fails with `io_error`, since no string spells it.
-	 * @throws `TypeError` - for a relative path, or one holding a NUL byte or a lone surrogate
-	 * @throws `FsError` - `not_found`, also for a dangling symlink; `not_a_directory` for a path
-	 * through a file; `permission_denied`; `not_granted` on gro for a path outside the run's
-	 * roots; `io_error` for a symlink loop or any other failure
+	 * The real path of an absolute path, resolved as `open_dir` resolves it.
+	 * @throws `TypeError` - for a relative path
+	 * @throws `FsError` - `not_found`, for a dangling symlink too; `io_error` for a symlink loop, or
+	 * a real path that isn't UTF-8; and on gro `not_granted` where `open_dir` throws it, and for a
+	 * root the run only writes
 	 */
 	real_path(path: string): Promise<string>;
 	/**
 	 * Creates a fresh directory under the OS temp directory,
 	 * removed with everything in it when disposed (`await using`).
-	 * @param prefix - the start of the directory's name, defaults to `'gro-'`.
-	 * It names no other directory: a non-string, a `/`, or a NUL byte throws `TypeError`,
-	 * and `..` is only the name's start (`..` then six random characters).
-	 * @throws `TypeError` - for a prefix that isn't a string or holds a `/` or a NUL byte
-	 * @throws `FsError` - `not_granted` on gro for a run started without `--allow-temp` or `-A`
+	 * @param prefix - the start of the directory's name, `'gro-'` by default, which six random
+	 * characters follow
+	 * @throws `TypeError` - for a prefix that isn't a well-formed string, or holds a `/` or a NUL
+	 * byte
+	 * @throws `FsError` - on gro, `not_granted` for a run started without `--allow-temp` or `-A`
 	 */
 	temp_dir(prefix?: string): Promise<FsDir & AsyncDisposable>;
 }
@@ -682,17 +580,17 @@ const to_file_info = (s: Stats): FileInfo => ({
 	nlink: s.nlink
 });
 
-// a plain `Uint8Array` of a Node `Buffer`'s bytes, so code can't come to rely on `Buffer` methods:
-// a view of the same memory when the `Buffer` spans its whole `ArrayBuffer`, else a copy, as when
-// Node 24 reads a file reporting size 0 (`/proc/self/status`, a FIFO) into its shared pool, or an
-// empty file or one holding less than its reported size (a sysfs file) into a larger buffer,
-// whose other bytes `.buffer` would expose
+/**
+ * A plain `Uint8Array` of a Node `Buffer`'s bytes, so code can't come to rely on `Buffer` methods.
+ * It's a view of the same memory when the `Buffer` spans its whole `ArrayBuffer`, else a copy,
+ * since `buffer` would expose the other bytes, as of Node's shared pool.
+ */
 const to_bytes = (buffer: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> =>
 	buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
 		? new Uint8Array(buffer.buffer)
 		: new Uint8Array(buffer);
 
-// the latest time a `Date` holds, in milliseconds since the epoch
+/** The latest time a `Date` holds, in milliseconds since the epoch. */
 const MAX_TIME_MS = 8.64e15;
 
 /**
@@ -707,9 +605,9 @@ const to_time_ms = (value: unknown, name: string): number => {
 };
 
 /**
- * Half the step the seconds Node's `utimes` takes are truncated to, in milliseconds.
- * Node's libuv truncates to a microsecond on 1.51 and to a nanosecond on 1.52.1, and any
- * libuv below 1.52 is taken as the microsecond step.
+ * Half the step libuv truncates the seconds Node's `utimes` takes to, in milliseconds: a
+ * microsecond below libuv 1.52, else a nanosecond (`src/docs/host_modules.md` §The Node
+ * implementation's gaps).
  */
 const UTIMES_HALF_STEP_MS = ((): number => {
 	const [major = 0, minor = 0] = (versions.uv ?? '').split('.').map(Number);
@@ -718,9 +616,9 @@ const UTIMES_HALF_STEP_MS = ((): number => {
 
 /**
  * Milliseconds as the seconds Node's `utimes` takes, aimed half a step past the time so the
- * truncation lands on it: `1700000000123 / 1000`, a double 94ns short, would store
- * `…122.999` where libuv truncates to microseconds. The whole seconds are split off first,
- * so the sum rounds once, to the double nearest the aim.
+ * truncation lands on it: `1700000000123 / 1000`, a double 93ns short, would store `…122.999` where
+ * libuv truncates to microseconds. The whole seconds are split off first, so the sum rounds once,
+ * to the double nearest the aim.
  */
 const to_unix_seconds = (ms: number): number => {
 	let seconds = Math.trunc(ms / 1000);
@@ -745,9 +643,9 @@ const to_permission_mode = (mode: unknown): number => {
 };
 
 /**
- * Checks the mode of what `write` or `mkdir` makes, an integer from `0` to `0o7777`,
- * and masks it to `0o777`, as the runtime's builtin does, so neither asks for a setuid,
- * setgid, or sticky bit and no string reaches Node, which would parse it as octal.
+ * Checks the mode of what `write`, `open_write`, or `mkdir` makes, an integer from `0` to `0o7777`,
+ * and masks it to `0o777`, as gro's builtin does. So none asks for a setuid, setgid, or sticky bit,
+ * and no string reaches Node, which would parse it as octal.
  */
 const to_create_mode = (mode: unknown, op: 'write' | 'mkdir' | 'open_write'): number => {
 	if (typeof mode !== 'number' || !Number.isInteger(mode) || mode < 0 || mode > 0o7777) {
@@ -759,11 +657,10 @@ const to_create_mode = (mode: unknown, op: 'write' | 'mkdir' | 'open_write'): nu
 const DETACHED = "fs can't write a view of a detached buffer";
 
 /**
- * `write`'s data, a string or a `Uint8Array`, checked as the runtime's builtin does,
- * by a brand check no prototype can answer, so no other view or object reaches `writeFile`.
- * A view of a detached buffer is refused, since `writeFile` would empty the file with it,
- * and a view is copied now, as the builtin copies it, so a detach or a change while the write
- * runs changes nothing written; one a resize left out of its buffer's bounds is empty.
+ * `write`'s data, a string or a `Uint8Array`, checked as gro's builtin checks it, by a brand no
+ * prototype can answer, so no other view or object reaches `writeFile`. A view of a detached buffer
+ * is refused, since `writeFile` would empty the file with it. A view is copied now, so a change or
+ * a detach while the write runs changes nothing written.
  */
 const to_write_data = (data: unknown): string | Uint8Array => {
 	if (typeof data === 'string') return data;
@@ -847,7 +744,7 @@ const stat_sync_beneath = (root: Root, path: string, options?: FsStatOptions): F
 	throw new FsError(kind, lexical.path);
 };
 
-// the key only this module holds, so a handle's `constructor` can't make another handle
+/** The key only this module holds, so a handle's `constructor` can't make another handle. */
 const HANDLE_KEY = Symbol('fs handle');
 
 const check_handle_key = (key: symbol): void => {
@@ -887,8 +784,9 @@ const to_max_bytes = (max: unknown): number => {
 };
 
 /**
- * The flags `open_write`'s `create` gives, `true` or `undefined` to make the file when missing,
- * `false` never, `'new'` only, else a `TypeError`.
+ * The flags `open_write`'s `create` gives: `true` or `undefined` to make the file when missing,
+ * `false` to open only one already there, and `'new'` to open only one it makes. Anything else is a
+ * `TypeError`.
  */
 const to_create_flags = (create: unknown): number => {
 	if (create === undefined || create === true) return O_CREAT;
@@ -921,14 +819,16 @@ const open_regular = async (
 	}
 };
 
-// how long the part of an atomic write's fresh file's name taken from the name beside it may be,
-// in UTF-8 bytes, so the whole stays under Linux's `NAME_MAX`, as on the runtime
+/**
+ * The most UTF-8 bytes an atomic write's fresh file takes from the name beside it, so its whole
+ * name stays under Linux's `NAME_MAX`, as on gro.
+ */
 const BESIDE_NAME_MAX = 200;
 
-// the letters a fresh file's name ends in six of, as `mkdtemp`'s
+/** The letters an atomic write picks six of to name its fresh file, as `mkdtemp`'s. */
 const BESIDE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
-// how many names an atomic write tries for its fresh file, each taken
+/** How many names an atomic write tries for its fresh file before it fails, each taken. */
 const BESIDE_TRIES = 100;
 
 const ATOMIC_SYMLINK =
@@ -936,9 +836,7 @@ const ATOMIC_SYMLINK =
 const ATOMIC_NOT_REGULAR =
 	"not a regular file (a FIFO, a socket, or a device), which an atomic write doesn't replace";
 
-/**
- * `name` cut to at most `BESIDE_NAME_MAX` UTF-8 bytes at a character's end.
- */
+/** `name` cut to at most `BESIDE_NAME_MAX` UTF-8 bytes at a character's end. */
 const to_beside_stem = (name: string): string => {
 	let bytes = 0;
 	let stem = '';
@@ -952,17 +850,10 @@ const to_beside_stem = (name: string): string => {
 };
 
 /**
- * `write` with `atomic`, as the runtime's builtin does it: the entry at the path, its final
- * symlink kept, is a regular file or nothing, a symlink refused, never followed nor replaced;
- * a fresh file beside it, made exclusively with no symlink followed, under `.`, the name cut
- * by `to_beside_stem`, `.`, six random letters or digits, and `.tmp`, is written, flushed to storage, and
- * renamed over it, then the directory is flushed. The new file has `mode` (less the umask) where
- * it's given, else the bits of the file it replaces, set as they are, else `0o666` less the
- * umask. A step that fails removes the fresh file, best effort, and is the failure. The
- * directory is opened for its flush first, so only the flush's own I/O error can follow the
- * rename. The fresh file is made with the bits it ends with, or narrower by the umask, never
- * wider than those. A name a `/` follows is `is_a_directory` once the handle's directory is
- * found, as the builtin refuses it, before the way to the name is taken.
+ * `write` with `atomic`, whose contract is on `FsWriteOptions.atomic`. The fresh file is named `.`,
+ * the name cut by `to_beside_stem`, `.`, six random letters or digits, and `.tmp`. A step that
+ * fails removes it, best effort, and is the failure. The twin of `write_atomic` in
+ * `crates/gro_runtime/src/host/fs/sys.rs`.
  */
 const write_atomic = async (
 	root: Root,
@@ -1038,8 +929,10 @@ const write_atomic = async (
 	}
 };
 
-// closes a file whose handle was collected open, quietly: the registry holds the Node handle,
-// so Node never closes one itself on collection, which it warns of
+/**
+ * Closes a file whose handle was collected open, quietly. The registry holds the Node handle, so
+ * Node never closes one itself on collection, which it warns of.
+ */
 const open_files = new FinalizationRegistry<FileHandle>((handle) => {
 	handle.close().catch(() => {});
 });
@@ -1051,9 +944,9 @@ const to_closed_error = (path: string): FsError =>
 	new FsError('io_error', path, { cause: new Error(`${path} is closed`) });
 
 /**
- * A queue that runs one op at a time, in the order they're given, for one open file: the runtime's
- * builtin ends each op before its call returns, where Node's overlap, so writes would interleave
- * and reads take the file out of order. An op that fails rejects its own promise, and the next runs.
+ * A queue that runs one op at a time, in the order they're given, for one open file. On gro an op
+ * ends before its call returns, where Node's overlap, so writes would interleave and reads take the
+ * file out of order. An op that fails rejects its own promise, and the next runs.
  */
 const create_op_queue = (): (<T>(op: () => Promise<T>) => Promise<T>) => {
 	let last: Promise<unknown> = Promise.resolve();
@@ -1070,11 +963,13 @@ const create_op_queue = (): (<T>(op: () => Promise<T>) => Promise<T>) => {
 
 class NodeFsReadFile implements FsReadFile {
 	readonly path: string;
-	// `null` from the call of `close`, so an op called after it is refused, while the ones called
-	// before it hold the handle and run first
+	/**
+	 * `null` from the call of `close`, so an op called after it is refused, while the ones called
+	 * before it hold the handle and run first.
+	 */
 	#handle: FileHandle | null;
 	readonly #enqueue = create_op_queue();
-	// the bytes read so far, where the next read starts, which `read_all` checks the size past
+	/** The bytes read so far, where the next read starts, which `read_all` checks the size past. */
 	#position = 0;
 
 	constructor(key: symbol, path: string, handle: FileHandle) {
@@ -1179,7 +1074,7 @@ class NodeFsReadFile implements FsReadFile {
 
 class NodeFsWriteFile implements FsWriteFile {
 	readonly path: string;
-	// as `NodeFsReadFile`'s
+	/** `null` from the call of `close`, as `NodeFsReadFile`'s. */
 	#handle: FileHandle | null;
 	readonly #enqueue = create_op_queue();
 
@@ -1403,7 +1298,7 @@ class NodeFsReadDir implements FsReadDir {
 	}
 }
 
-// opens a subdirectory of `root` synchronously, the narrowing `dir` does
+/** The real path of the subdirectory of `root` at `path`, for `dir`. Throws when that isn't one. */
 const open_subdir = (root: Root, path: string): string => {
 	const lexical = to_lexical_path(root, path);
 	try {
@@ -1419,7 +1314,7 @@ const open_subdir = (root: Root, path: string): string => {
 	}
 };
 
-// the write ops keep their own private root, so they can't be called on a read-only handle
+/** The write ops keep their own private root, so they can't be called on a read-only handle. */
 class NodeFsDir extends NodeFsReadDir implements FsDir {
 	readonly #root: Root;
 
@@ -1712,7 +1607,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 	}
 }
 
-// confines one end of a two-path op, its errors naming that end
+/** Confines one end of a two-path op, its errors naming that end. */
 const confine_end = async (
 	root: Root,
 	requested: string,
@@ -1727,10 +1622,10 @@ const confine_end = async (
 };
 
 /**
- * Whether a two-path op's source is there, read beneath the handle as the runtime's builtin reads
- * it: `source`, its confined path, as it is, but a path a `/` follows confined again with its
- * final symlink followed, since the `/` follows it, so a link out of the handle, or one that
- * loops, is not there, and nothing outside the handle is read to tell.
+ * Whether a two-path op's source is there, read beneath the handle as gro's builtin reads it.
+ * `source` is its confined path. A path with a trailing `/` is confined again with its final
+ * symlink followed, so one that leads out of the handle, or loops, counts as not there, and nothing
+ * outside the handle is read to tell.
  */
 const is_source_there = async (
 	root: Root,
@@ -1773,9 +1668,9 @@ const to_two_path_error = async (
 };
 
 /**
- * Classifies the failure of a two-path op's destination's confinement as `to_two_path_error`
- * classifies the op's: a missing entry or a non-directory names the source when it isn't there,
- * as either end's could be; every other kind, `outside_root` among them, the destination.
+ * Classifies a failure to confine a two-path op's destination, as `to_two_path_error` does the
+ * op's. A missing entry or a non-directory names the source when it isn't there, and any other
+ * kind, `outside_root` among them, names the destination.
  */
 const to_destination_error = async (
 	error: unknown,
@@ -1794,8 +1689,8 @@ const to_destination_error = async (
 };
 
 /**
- * The failure of the directory `source`, a confined path that may be missing, lies in, when
- * it isn't one: what `rename` meets before it looks at the destination.
+ * Checks that the directory `source` lies in is one, as `rename` does before it looks at the
+ * destination. `source` is a confined path, which may be missing.
  * @returns the failure naming the source, or `null` when its directory is there
  */
 const to_parent_error = async (

@@ -19,15 +19,10 @@ export const RawInputPath = s.string;
 export type RawInputPath = Flavored<s.Infer<typeof RawInputPath>, 'RawInputPath'>;
 
 /**
- * Raw input paths are paths that users provide to Gro to reference files for gen.
- *
- * A raw input path can be to a file or directory in the following forms:
- *
- * - an absolute path, preserved
- * - an explicit relative path, e.g. `./src/foo`, resolved to `root_path`
- * - an implicit relative path, e.g. `src/foo`, preserved
- *
- * Thus, input paths are either absolute or implicitly relative.
+ * Resolves a path a user gives Gro to name files for gen. One that starts with `.`, such as
+ * `./src/foo`, is resolved against `root_path`. Any other is returned as it is: an absolute path,
+ * or an implicit relative one such as `src/foo`, which `resolve_input_paths` looks for in each root
+ * directory.
  */
 export const to_input_path = (raw_input_path: RawInputPath, root_path: string): InputPath => {
 	if (raw_input_path[0] === '.') {
@@ -48,11 +43,11 @@ export interface PossiblePath {
 }
 
 /**
- * Gets a list of possible source ids for each input path with `extensions`,
- * duplicating each under `root_dirs`, checking the filesystem only
- * for whether an absolute input path is a directory.
- * Each id appears once, with the first root directory that gives it.
- * @param fs_paths - stats an absolute input path
+ * The ids an input path could name, in the order to try them: the path as it is, then with each of
+ * `extensions`, unless it ends with one or with `/`. A relative path gives them under each of
+ * `root_dirs`. An absolute one is looked up only to tell whether it's a directory, which is then
+ * its own `root_dir`, else its parent is. Each id appears once, with the first root directory that
+ * gives it.
  */
 export const get_possible_paths = async (
 	fs_paths: FsPaths,
@@ -104,10 +99,9 @@ export interface ResolvedInputPaths {
 }
 
 /**
- * Gets the path data for each input path, checking the filesystem for the possibilities
- * and stopping at the first existing file or falling back to the first existing directory.
- * If none is found for an input path, it's added to `unmapped_input_paths`.
- * @param fs_paths - stats the possible paths
+ * Finds what each input path names, trying its possible paths in order (`get_possible_paths`): the
+ * first that isn't a directory, or when none is found, every directory. An input path that names
+ * nothing is added to `unmapped_input_paths`.
  */
 export const resolve_input_paths = async (
 	fs_paths: FsPaths,
@@ -123,7 +117,7 @@ export const resolve_input_paths = async (
 
 		const possible_paths = await get_possible_paths(fs_paths, input_path, root_dirs, extensions);
 
-		// Find the first existing file path or fallback to the first directory path.
+		// Find the first path that isn't a directory, or fall back to every directory.
 		for (const possible_path of possible_paths) {
 			const info = await stat_path(fs_paths, possible_path.id);
 			if (info === null) continue;
@@ -165,18 +159,19 @@ export interface ResolvedInputFiles {
 }
 
 /**
- * Finds all of the matching files for the given input paths.
- * De-dupes source ids.
- * @param search - finds the files under an input directory, like `FsPaths.search_path`
+ * Finds the files the resolved input paths name, a directory's by `search`. Each file appears once,
+ * with the first input path that finds it.
+ * @param search - finds the files under an input directory, like `FsPaths.search_path`, with each
+ * `path` relative to it
  */
 export const resolve_input_files = async (
 	resolved_input_paths: Array<ResolvedInputPath>,
 	search: (dir: string) => Promise<Array<{ path: string }>>
 ): Promise<ResolvedInputFiles> => {
 	const resolved_input_files: Array<ResolvedInputFile> = [];
-	// Add all input paths initially, and remove each when resolved to a file.
 	const existing_path_ids: Set<PathId> = new Set();
 
+	// Add all input paths initially, and remove each when resolved to a file.
 	let remaining = resolved_input_paths.slice();
 	const handle_found = (input_path: InputPath, id: PathId) => {
 		remaining = remaining.filter(
@@ -220,7 +215,7 @@ export const resolve_input_files = async (
 	};
 };
 
-// the info at an absolute or project-relative path, or `null` when nothing is there
+/** The info at an absolute or project-relative path, or `null` when nothing is there. */
 const stat_path = async (fs_paths: FsPaths, path: string): Promise<FileInfo | null> => {
 	const opened = await fs_paths.open_path(path);
 	return opened.dir.stat(opened.path);

@@ -1,10 +1,9 @@
 /**
  * The errors of the fs host module (`fs.ts`), apart from it.
  *
- * Making or matching an error reaches no filesystem, so this module grants nothing:
- * code that only classifies a failure, or builds one, imports it without linking the
- * host module, and a mock of the host module throws the same errors it does.
- * The class and its prototype are frozen.
+ * Making or matching an error reaches no filesystem, so this module grants nothing: code that only
+ * classifies a failure, or builds one, imports it without linking the host module, and a mock of
+ * the host module throws the same errors it does.
  *
  * @module
  */
@@ -12,11 +11,14 @@
 import { is_error_class_named } from './internal/error_class.ts';
 
 /**
- * Why an fs op failed. `outside_root` is a path that would leave its handle;
- * `not_granted` is a reach outside what the run granted, refused whether or not anything
- * is there, which only the runtime's builtin module throws, since the Node module checks
- * no grant; `no_space` is a filesystem with no space left (`ENOSPC`), so a caller can tell
- * a full disk from another failure; `io_error` is every failure without a kind of its own.
+ * Why an fs op failed.
+ *
+ * - `outside_root`: a path that would leave its handle
+ * - `not_granted`: a reach outside what the run granted, refused whether or not anything is there.
+ *   Only gro throws it, since the Node module checks no grant, and it fails the run even when
+ *   caught.
+ * - `no_space`: a filesystem with no space left (`ENOSPC`)
+ * - `io_error`: any failure without a kind of its own
  */
 export type FsErrorKind =
 	| 'not_found'
@@ -30,20 +32,21 @@ export type FsErrorKind =
 	| 'no_space'
 	| 'io_error';
 
-// set in the class's static block, where the private brand is in scope
+/** Set in the static block of `FsError`, where its private brand is in scope. */
 let has_brand: (value: unknown) => value is FsError;
 
 /**
- * The error every fs op throws, typed by `kind`.
- * Its `message` is exactly `kind: path`, and what the OS or the module said of the failure, when there is more to say, is its `cause`.
- * Match it with `is_fs_error`, which also recognizes one from another copy of Gro.
- * The class and its prototype are frozen.
+ * The error a failed fs op throws, typed by `kind`. A bad argument is a `TypeError` instead. Its
+ * `message` is exactly `kind: path`, and what the OS or the module said of the failure, when there
+ * is more to say, is its `cause`. Match it with `is_fs_error`, which also recognizes one from
+ * another copy of Gro. The class and its prototype are frozen.
  */
 export class FsError extends Error {
 	override name = 'FsError';
 	readonly kind: FsErrorKind;
 	/**
-	 * The absolute path the op targeted, or for `outside_root` the path as requested.
+	 * The absolute path the op targeted, or for `outside_root` the path as requested. On gro, a
+	 * `not_granted` from `fs.temp_dir` has the prefix instead.
 	 */
 	readonly path: string;
 	readonly #brand = true;
@@ -63,11 +66,7 @@ export class FsError extends Error {
 Object.freeze(FsError.prototype);
 Object.freeze(FsError);
 
-/**
- * Whether `error` is an `FsError` from any copy of Gro, optionally of one `kind`.
- * @param error - any thrown value
- * @param kind - when given, the kind the error must have
- */
+/** Whether `error` is an `FsError` from any copy of Gro, optionally of one `kind`. */
 export const is_fs_error = (error: unknown, kind?: FsErrorKind): error is FsError =>
 	is_error_class_named(error, 'FsError') &&
 	(kind === undefined || (error as FsError).kind === kind);
@@ -77,7 +76,6 @@ export const is_fs_error = (error: unknown, kind?: FsErrorKind): error is FsErro
  * so classifying an error mid-op runs no caller's code, as `instanceof` would through a
  * `Symbol.hasInstance` or a proxy's `getPrototypeOf`. For the host module's own ops;
  * other code matches errors with `is_fs_error`.
- * @param value - any value
  * @internal
  */
 export const is_own_fs_error = (value: unknown): value is FsError => has_brand(value);

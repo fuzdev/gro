@@ -106,7 +106,8 @@ await out.write('notes.json', JSON.stringify({text}));
   so an op called on any other object (`proto.remove.call({path: '/'}, …)`) throws `TypeError`.
 - `dir.path` is the absolute real path, for display and a spawned process's cwd.
   It carries no authority.
-- A handle is bound to its directory's path, not its inode, on both runtimes.
+- A handle is bound to its directory's path, not its inode, on both runtimes,
+  but on gro a root's handles stay with it when the root, or a directory above it, is moved.
   When the directory is moved or replaced, the handle follows the path,
   refused when the path now resolves elsewhere (`outside_root`) or nowhere (`not_found`):
   a symlink in its place, or in a directory's place on the way to it, is `outside_root` whether it loops, dangles, or leads out,
@@ -129,7 +130,8 @@ await out.write('notes.json', JSON.stringify({text}));
   so code that only makes or matches an error imports no capability.
   It's part of the host-module surface: on gro it's a builtin module that grants nothing,
   so the builtin module and every importer share one `FsError` class.
-  An error's `path` is the absolute path the op was asked for, or for `outside_root` the path as given,
+  An error's `path` is the absolute path the op was asked for, or for `outside_root` the path as given
+  (and for a `not_granted` from `fs.temp_dir` the prefix),
   never a path a symlink led to.
 - Each op's one expected failure returns a value instead of throwing:
   `stat` returns `null`, `exists` returns `false`, `read_if_exists` and `read_text_if_exists`

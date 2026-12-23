@@ -8,9 +8,6 @@
  * The walk is a check, then an open, so a symlink swapped in between escapes: a guardrail
  * against mistakes, not a boundary, as `fs.ts` documents.
  *
- * Copies at load the Node functions it calls, as `fs.ts` does, so `syncBuiltinESMExports`
- * can't rebind them under the walk.
- *
  * @module
  */
 
@@ -30,10 +27,10 @@ const { lstatSync, readlinkSync } = node_fs;
 const realpath_sync_native = node_fs.realpathSync.native;
 const { dirname } = node_path;
 
-// the most symlinks one path resolution follows, Linux's own limit
+/** The most symlinks one path resolution follows, Linux's own limit. */
 const MAX_SYMLINKS = 40;
 
-// the most bytes Linux takes in a path, its NUL included
+/** The most bytes Linux takes in a path, its NUL included. */
 const PATH_MAX = 4096;
 
 export const to_kind = (code: unknown): FsErrorKind => {
@@ -66,11 +63,10 @@ export const is_not_found = (error: unknown): boolean =>
 	code_of(error) === 'ENOENT' || (is_own_fs_error(error) && error.kind === 'not_found');
 
 /**
- * Classifies a Node error by its code, naming `path`, the path the op reports,
- * the Node error its `cause`.
- * An `FsError` passes through when it already names `path` or is `outside_root`,
- * which names the path as requested; one from inside a walk, naming a path the walk
- * resolved, is rewrapped to name `path`, the one naming the resolved path its `cause`.
+ * Classifies a Node error by its code, as an `FsError` naming `path`, the path the op reports, with
+ * the Node error its `cause`. An `FsError` passes through when it already names `path`, or is
+ * `outside_root`, which names the path as requested. One from inside a walk names a path the walk
+ * resolved, so it becomes the `cause` of one naming `path`.
  */
 export const to_fs_error = (error: unknown, path: string): FsError => {
 	if (is_own_fs_error(error)) {
@@ -81,15 +77,13 @@ export const to_fs_error = (error: unknown, path: string): FsError => {
 };
 
 /**
- * A failure an op decides itself, not the OS, as a Node error with the code the OS would give it,
- * so it's classified as the OS's are, or with none for one no OS error names, `io_error`.
+ * A failure an op decides itself, as a Node error with the code the OS would give it, so it's
+ * classified as the OS's are. Without a `code`, for a failure no OS error names, it's `io_error`.
  */
 export const to_refusal = (code: string | undefined, explanation: string): Error =>
 	Object.assign(new Error(explanation), { code });
 
-/**
- * A directory's real path and what a path must start with to be inside it.
- */
+/** A directory's real path and what a path must start with to be inside it. */
 export interface Root {
 	path: string;
 	prefix: string;
@@ -100,21 +94,15 @@ export const to_root = (real_path: string): Root => ({
 	prefix: real_path === '/' ? '/' : real_path + '/'
 });
 
-/**
- * A path requested beneath a handle, resolved lexically.
- */
+/** A path requested beneath a handle, resolved lexically. */
 export interface LexicalPath {
-	/**
-	 * The absolute path, its `.` and `..` segments resolved, with no trailing `/`.
-	 */
+	/** The absolute path, its `.` and `..` segments resolved, with no trailing `/`. */
 	path: string;
-	/**
-	 * The segments beneath the root, none of them `.` or `..`.
-	 */
+	/** The segments beneath the root, none of them `.` or `..`. */
 	segments: Array<string>;
 	/**
-	 * Whether the request ended in `/`, `/.`, or `/..`, so the entry must be a directory,
-	 * as the kernel reads a trailing `/`.
+	 * Whether the entry must be a directory, as the kernel reads a trailing `/`: the request ended in
+	 * `/`, `/.`, or `/..`. Always `false` for a request that resolves to the root.
 	 */
 	dir: boolean;
 }
@@ -182,7 +170,7 @@ export const to_lexical_path = (root: Root, requested: string): LexicalPath => {
 	};
 };
 
-// the path an op runs on, keeping a requested trailing `/` so the kernel requires a directory
+/** The path an op runs on, keeping a requested trailing `/` so the kernel requires a directory. */
 export const to_op_path = (target: string, lexical: LexicalPath): string =>
 	lexical.dir ? target + '/' : target;
 
@@ -223,7 +211,7 @@ Reads use `lstatSync` with `throwIfNoEntry: false`, so a missing entry construct
 
 */
 
-// `outside_root` naming the path as requested, `explanation` its `cause`
+/** `outside_root` naming the path as requested, `explanation` its `cause`. */
 const to_outside_error = (requested: string, explanation: string): FsError =>
 	new FsError('outside_root', requested, { cause: new Error(explanation) });
 
@@ -241,11 +229,11 @@ const to_moved_root_error = (root: Root, requested: string, root_real: string): 
 const to_dir_path = (path: string): string => (path === '/' ? path : path + '/');
 
 /**
- * Why the real path of `root`'s directory failed: a symlink in its place, or in the place of a
- * directory on the way to it, is `outside_root`, as a root that moved is, whether the link loops,
- * dangles, or leaves; else the failure's own kind, `not_found` for a directory that's gone and
- * `not_a_directory` for a file in its place, and a real path that isn't UTF-8 `io_error`, as
- * anywhere. Read only once the real path has failed, so it costs an op on a sound handle nothing.
+ * Classifies why the real path of `root`'s directory failed. A symlink in its place, or in the
+ * place of a directory on the way to it, is `outside_root`, as a root that moved is, whether the
+ * link loops, dangles, or leaves. Any other failure keeps its own kind: `not_found` for a directory
+ * that's gone, `not_a_directory` for a file in its place, and `io_error` for a real path that isn't
+ * UTF-8. Called only once the real path has failed, so it costs an op on a sound handle nothing.
  */
 const to_root_failure = (root: Root, requested: string, error: unknown): FsError => {
 	// a real path that isn't UTF-8, refused as such
@@ -311,9 +299,9 @@ interface Walk {
 	current: string;
 	stack: Array<string>;
 	links: number;
-	// the last symlink whose target the walk entered, for the climb error
+	/** The last symlink whose target the walk entered, for the climb error. */
 	last_link: string | null;
-	// a symlink met as the final component, returned when its target is missing
+	/** A symlink met as the final component, returned when its target is missing. */
 	final_link: string | null;
 }
 
@@ -340,9 +328,7 @@ const step_walk = (root: Root, requested: string, walk: Walk): string | null => 
 	return walk.current === '/' ? '/' + name : walk.current + '/' + name;
 };
 
-/**
- * The path for a component the walk found missing: the rest of the path can't hold a symlink.
- */
+/** The path for a component the walk found missing: the rest of the path can't hold a symlink. */
 const to_missing_path = (walk: Walk, next: string): string => {
 	if (walk.stack.includes('..')) {
 		// a symlink target climbing out of a missing directory, which the kernel can't walk either
@@ -352,8 +338,10 @@ const to_missing_path = (walk: Walk, next: string): string => {
 	return walk.stack.length === 0 ? next : next + '/' + walk.stack.toReversed().join('/');
 };
 
-// fatal, so bytes that aren't UTF-8 throw rather than decode to U+FFFD,
-// and with `ignoreBOM`, so a leading BOM is kept as part of the name
+/**
+ * Decodes UTF-8 strictly: bytes that aren't UTF-8 throw rather than decode to U+FFFD, and a leading
+ * BOM is kept as part of the name.
+ */
 export const utf8_decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /**
@@ -382,7 +370,7 @@ export const realpath_text = async (path: string): Promise<string> =>
 const realpath_text_sync = (path: string): string =>
 	decode_name(realpath_sync_native(path, { encoding: 'buffer' }), path, 'has the real path');
 
-// printable ASCII as itself, every other byte as `\xNN`
+/** Printable ASCII but `\` as itself, every other byte as `\xNN`. */
 const to_escaped_bytes = (bytes: Uint8Array): string => {
 	let text = '';
 	for (const byte of bytes) {

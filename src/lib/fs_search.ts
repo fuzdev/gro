@@ -22,15 +22,15 @@ export interface FsSearchResult extends ResolvedPath {
 
 export interface FsSearchOptions {
 	/**
-	 * The directory to search, relative to the handle. Defaults to the handle's own directory.
+	 * The directory to search, relative to the handle, `''` for the handle's own.
+	 * @default ''
 	 */
 	path?: string;
 	/**
-	 * The absolute directory each id starts with: an entry's id is `id_dir`, a `/`,
-	 * and the entry's path relative to the searched directory.
-	 * Defaults to the searched directory's real path, beneath the handle's.
-	 * A caller that names the directory by another absolute path passes it,
-	 * so the ids and the filters see the path the caller named.
+	 * The absolute directory each id starts with: an entry's id is `id_dir`, a `/`, and the entry's
+	 * path relative to the searched directory. It defaults to the handle's `path` and the searched
+	 * `path` joined as text. A caller that names the directory by another absolute path passes it, so
+	 * the ids and the filters see the path the caller named.
 	 */
 	id_dir?: string;
 	/**
@@ -38,28 +38,24 @@ export interface FsSearchOptions {
 	 * A directory that fails isn't descended into.
 	 */
 	filter?: PathFilter | Array<PathFilter>;
-	/**
-	 * Filters each file must pass, given its absolute id.
-	 */
+	/** Filters each file must pass, given its absolute id. */
 	file_filter?: FileFilter | Array<FileFilter>;
 	/**
-	 * Whether the results are sorted by `path`, segment by segment, each compared by code point,
-	 * the order of its UTF-8 bytes: `list`'s order taken depth-first, so a directory's files come
-	 * where `list` puts the directory (`a/z.ts` before `a-b.ts`), the same on every machine and
-	 * runtime; defaults to `true`. Without sorting the order is volatile.
+	 * Whether the results are sorted by `path`, segment by segment, each compared by code point.
+	 * That's `list`'s order taken depth-first, so a directory's files come where `list` puts the
+	 * directory (`a/z.ts` before `a-b.ts`). Unsorted, the order can differ between runs.
+	 * @default true
 	 */
 	sort?: boolean;
 }
 
 /**
- * Finds the files beneath a directory, recursively.
- *
- * Each result is a file. Its `path` is relative to the searched directory and its `id`
- * is absolute (see `id_dir`). A symlink is never followed, so it's a result like a file
- * whatever it points at, as is any other entry that isn't a directory; `kind` tells them apart.
- *
+ * Finds the files beneath a directory, recursively. A symlink it finds is never followed, so it's a
+ * result like a file whatever it points at, as is any other entry that isn't a directory; `kind`
+ * tells them apart.
  * @param dir - the handle to search beneath
- * @returns the found paths, or an empty array when nothing is at the searched path
+ * @returns the found paths, each `path` relative to the searched directory, or an empty array when
+ * nothing is at the searched path
  * @throws `FsError` - when the searched path isn't a directory, or a listing fails
  */
 export const fs_search = async (

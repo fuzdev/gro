@@ -6,7 +6,8 @@
  * `*(...)`, `?(...)`), brace sequences (`{1..3}`), a brace group inside another (`{a,{b,c}}`),
  * unbalanced braces, `${`, POSIX classes (`[[:alpha:]]`), a class range out of order
  * (`[z-a]`), and a `..` segment are refused, never matched as literal text or read another
- * way, so a pattern never silently matches less.
+ * way, so a pattern never silently matches less. Braces and an extended glob's opening are read
+ * inside a character class too, so `[{]a` and `[!(]a` are refused.
  *
  * @module
  */
@@ -14,12 +15,10 @@
 import { TaskError } from '../task_error.ts';
 import { escape_controls } from '../escape_controls.ts';
 
-/**
- * How a glob compiles.
- */
 export interface GlobOptions {
 	/**
-	 * The pattern as the user wrote it, which a refusal names, defaults to `pattern`.
+	 * The pattern as the user wrote it, which a refusal names.
+	 * @default pattern
 	 */
 	written?: string;
 }
@@ -39,12 +38,12 @@ const BRACE_SEQUENCE_MATCHER = /^(-?\d+\.\.-?\d+(\.\.-?\d+)?|[a-zA-Z]\.\.[a-zA-Z
 const REGEXP_SPECIAL_MATCHER = /[\\^$.*+?()[\]{}|/]/g;
 
 /**
- * Compiles a glob, `matchesGlob`'s reading of it on POSIX: a backslash is a path separator,
- * never an escape; a wildcard never matches a `/` or a segment's leading `.`;
- * and `**` as a whole segment matches any number of segments, none starting with `.`.
- * @throws `TaskError` - for syntax it doesn't support, extended globs, brace sequences,
- * a brace group inside another, unbalanced braces, `${`, POSIX classes, a class range out of
- * order, and a `..` segment, naming the pattern as written
+ * Compiles a glob, `matchesGlob`'s reading of it on POSIX: a backslash is a path separator, never
+ * an escape; a wildcard never matches a `/` or a segment's leading `.`; and `**` as a whole segment
+ * matches any number of segments, none starting with `.`, but at the pattern's end at least one, so
+ * `a/**` doesn't match `a`.
+ * @throws `TaskError` - for syntax the module comment lists as refused, naming the pattern as
+ * written
  */
 export const glob_to_matcher = (pattern: string, options: GlobOptions = {}): GlobMatcher => {
 	const { written = pattern } = options;
@@ -87,8 +86,10 @@ const unsupported = (pattern: string, what: string): TaskError =>
 		`the glob \`${escape_controls(pattern)}\` uses ${what}, which Gro's globs don't support`
 	);
 
-// what a refusal names when the brace or `(` it refuses is a character class's,
-// like `[{]a` or `[!(]a`, which Node's `matchesGlob` matches as a class
+/**
+ * What a refusal names when the brace or `(` it refuses is a character class's, like `[{]a` or
+ * `[!(]a`, which Node's `matchesGlob` matches as a class.
+ */
 const IN_CLASS_FAULT = 'a brace or `(` inside a character class';
 
 /**
@@ -124,11 +125,11 @@ const expand_braces = (pattern: string, written: string): Array<string> => {
 };
 
 /**
- * What's wrong with a pattern's braces for a flat expansion, and the indexes of the braces at
- * fault, the one that broke the pairing and the one that opened or last closed a group before it,
- * so a refusal can tell a class's brace from a group's, or `null` when nothing is:
- * a group inside another, whose expansion `matchesGlob` reads in ways a flat one never does,
- * or braces that don't pair, a `}` before its `{` or a `{` never closed.
+ * What's wrong with a pattern's braces for a flat expansion, or `null` when nothing is. It's a
+ * group inside another, whose expansion `matchesGlob` reads in ways a flat one never does, or
+ * braces that don't pair, a `}` before its `{` or a `{` never closed. `indexes` holds the brace
+ * that broke the pairing and the one before it, if any, that opened or last closed a group, so a
+ * refusal can tell a class's brace from a group's.
  */
 const to_brace_fault = (pattern: string): { what: string; indexes: Array<number> } | null => {
 	let open = -1;
@@ -174,9 +175,7 @@ const to_segments = (pattern: string, written: string): Array<Segment> =>
 		}
 	});
 
-/**
- * The regexp source of one segment, `null` when it holds no glob syntax and matches as text.
- */
+/** The regexp source of one segment, `null` when it holds no glob syntax and matches as text. */
 const to_segment_source = (segment: string, pattern: string): string | null => {
 	let source = '';
 	let magic = false;
@@ -225,7 +224,10 @@ const to_segment_source = (segment: string, pattern: string): string | null => {
 	return leading_dot ? source : '(?!\\.)' + source;
 };
 
-// the index of the `]` closing the class opened at `open`, a `]` first in it being literal
+/**
+ * The index of the `]` closing the class opened at `open`, or `-1`. A `]` first in the class is
+ * literal.
+ */
 const find_class_end = (segment: string, open: number): number => {
 	let i = open + 1;
 	if (segment[i] === '!' || segment[i] === '^') i++;

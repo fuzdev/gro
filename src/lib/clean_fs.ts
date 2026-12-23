@@ -22,45 +22,32 @@ import {
 	gro_dir_mark
 } from './internal/gro_dir.ts';
 
-/**
- * What `clean_fs` reaches: the project's paths, and a log for a linked `.gro/`.
- */
 export interface CleanFsDeps {
-	/**
-	 * Opens and removes each cleaned path, relative to the project.
-	 */
 	fs_paths: FsRemovablePaths;
 	/**
-	 * Warned when a linked `.gro/` is unlinked rather than emptied, saying why.
+	 * Warned when a `.gro/` linked to a directory outside the project is unlinked rather than
+	 * emptied, saying why.
 	 */
 	log?: Logger;
 }
 
 export interface CleanFsOptions {
-	/**
-	 * Delete the `.gro/` directory.
-	 */
+	/** Delete the `.gro/` directory. What happens to a linked one is on `clean_fs`. */
 	gro_dir?: boolean;
-	/**
-	 * Delete the `dist_*` plugin output directories at the project root.
-	 */
+	/** Delete the `dist_*` plugin output directories at the project root. */
 	dist_dirs?: boolean;
-	/**
-	 * Delete the SvelteKit directory, its build and dist outputs, and the Vite cache.
-	 */
+	/** Delete the SvelteKit directory, its build and dist outputs, and the Vite cache. */
 	sveltekit?: boolean;
-	/**
-	 * Delete `node_modules/`.
-	 */
+	/** Delete `node_modules/`. */
 	nodemodules?: boolean;
 }
 
 /**
- * Deletes the selected temporary and build directories, each independently.
- * A symlink at one of their paths is removed itself, never followed,
- * except a `.gro/` linked to a directory outside the project that holds Gro's marker
- * (`internal/gro_dir.ts`) and isn't inside a git work tree, like one on a tmpfs,
- * which keeps its link and has the directory it points at emptied.
+ * Deletes the selected temporary and build directories, each one that exists. A symlink at one of
+ * their paths is removed itself, never followed, with two exceptions for `.gro/`. Linked to a
+ * directory outside the project that holds Gro's marker (`internal/gro_dir.ts`) and isn't inside a
+ * git work tree, like one on a tmpfs, it keeps its link and the directory is emptied but for the
+ * marker. Linked to nothing, it's left as it is.
  */
 export const clean_fs = async (
 	{ fs_paths, log }: CleanFsDeps,
@@ -83,24 +70,19 @@ export const clean_fs = async (
 	]);
 };
 
-// whether the real path `real` is the project directory or beneath it
+/** Whether the real path `real` is the project directory or beneath it. */
 const is_in_project = (fs_paths: FsPaths, real: string): boolean => {
 	const project = fs_paths.project.path;
 	return real === project || real.startsWith(project === '/' ? '/' : project + '/');
 };
 
-// without a trailing `/`, which would refuse a symlink rather than remove it
+/** Removes `path` without a trailing `/`, which would refuse a symlink rather than remove it. */
 const remove_path = (fs_paths: FsRemovablePaths, path: string): Promise<void> =>
 	fs_paths.remove_path(strip_end(path, '/'), { recursive: true, missing_ok: true });
 
 /**
- * Removes `.gro/`, or when it's a symlink to a directory outside the project that holds
- * Gro's marker and isn't inside a git work tree, keeps the link and empties the directory,
- * marker rewritten. A dangling symlink is left alone, with nothing to clean. A symlink to
- * anything else, inside the project, to an unmarked directory like a sibling repo, to one
- * in a git work tree, to a file, or in a loop, is removed itself, as any other cleaned path
- * is, its target untouched, with a warning when the target is a directory outside the
- * project, unmarked or in a git work tree.
+ * Cleans `.gro/` as `clean_fs` says. It warns when it removes a link to a directory outside the
+ * project.
  */
 const clean_gro_dir = async (
 	fs_paths: FsRemovablePaths,
@@ -152,7 +134,8 @@ const clean_gro_dir = async (
 };
 
 /**
- * Discovers the `dist_*` plugin output directories in the project.
+ * The names of the `dist_*` plugin output directories at the project root, a symlink to a directory
+ * among them.
  */
 export const discover_dist_dirs = async (fs_paths: FsPaths): Promise<Array<string>> => {
 	const root = await fs_paths.open_path('.');

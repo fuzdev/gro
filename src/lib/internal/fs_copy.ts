@@ -11,9 +11,6 @@
  * out of the handle, is followed: a guardrail against mistakes, not a boundary, as the module's
  * confinement is (`fs.ts`).
  *
- * Copies at load the Node functions it calls, as `fs.ts` does, so `syncBuiltinESMExports`
- * can't rebind them under a copy.
- *
  * @module
  */
 
@@ -33,31 +30,31 @@ const { COPYFILE_EXCL } = node_fs.constants;
 const { concat: concat_bytes, from: to_buffer } = node_buffer.Buffer;
 const { dirname } = node_path;
 
-// the bits of each directory a copy makes before its entries are copied, less the umask, as the
-// runtime's builtin makes it, then given its source's once they are
+/** The bits a copy asks of `mkdir` for each directory it copies, less the umask, as on gro. */
 const DIR_MODE = 0o777;
 
 const SLASH = to_buffer('/');
 
 /**
- * The permission bits a copy gives what it makes: its source's, less the setuid, setgid, and
- * sticky bits, as no write makes them.
+ * The permission bits a copy gives what it makes: its source's, without setuid, setgid, or sticky.
  */
 const to_copied_mode = (s: Stats): number => s.mode & 0o777;
 
 /**
- * Copies the entry at `source` to `target`, as the runtime's builtin copies with `recursive`:
- * missing parents of `target` made first, as a directory's are made; a dangling symlink, `found`
- * `null`, copied as the link over nothing or a symlink at `target`, never followed; a file as a
- * copy without `recursive` copies one, written in place over a file, or made where a dangling
- * symlink at `target` leads, but over a directory refused; a directory into `target`, made, or
- * merged into the directory there, but over anything else, onto itself, or into itself by the
- * real paths, refused (`copy_entries`); a source of any other kind refused. A refusal has no OS
- * code, `io_error` naming the source.
+ * Copies the entry at `source` to `target` as `FsDir.copy` does with `recursive`: a dangling
+ * symlink as the link, a file by `copy_file`, and a directory by `copy_entries`, the missing
+ * parents of `target` made first.
+ *
+ * It refuses a source of any other kind, a file or a directory copied onto itself, a directory
+ * copied into itself by the real paths, a file over a directory, and a directory over anything
+ * else. These refusals have no OS code, so they're `io_error`, but a directory over a dangling
+ * symlink is left to `mkdir`, which fails with `EEXIST`. The twin of `copy_tree` in
+ * `crates/gro_runtime/src/host/fs/sys.rs`.
  * @param source - the real path of the source, a final symlink followed, or the dangling link
  * @param found - what's at `source`, followed, or `null` for a dangling symlink
- * @param target - where the way to the destination led, a final symlink followed but for a
- * dangling source, the real path of an entry there or its real parent joined with the rest
+ * @param target - where the way to the destination led, a final symlink followed but for a dangling
+ * source: the real path of an entry there, its real parent joined with the rest, or a dangling
+ * symlink's own path
  * @param op_target - `target` with a requested trailing `/` kept, which the ops pass the kernel
  */
 export const copy_tree = async (
@@ -109,13 +106,13 @@ export const copy_tree = async (
 
 /**
  * Copies the regular file at `source`, which is `found`, to `target`, which holds `there`, each a
- * final symlink followed, as the runtime's builtin copies a file: over nothing or a regular file,
- * written in place, the same file opened for writing and left as it is, and anything else at
- * `target`, a FIFO, a socket, or a device, refused before it's opened, so a copy never waits on a
- * FIFO. `copyFile` gives the file the source's whole mode, and the kernel clears setuid and setgid
- * only where it writes bytes and the process lacks `CAP_FSETID`, so a mode with any of those bits,
- * sticky included, is set again without them, from the mode already read. A directory at `target`
- * is the caller's to refuse, by its own kind.
+ * final symlink followed. A file at `target` is written in place, and a FIFO, a socket, or a device
+ * is refused before it's opened, so a copy never waits on a FIFO. A directory there is the caller's
+ * to refuse, by its own kind.
+ *
+ * `copyFile` gives the file the source's whole mode, so when that has a setuid, setgid, or sticky
+ * bit, the mode is set again without them, from `found`. The twin of `copy_file` in
+ * `crates/gro_runtime/src/host/fs/sys.rs`.
  */
 export const copy_file = async (
 	source: string,
@@ -133,9 +130,9 @@ export const copy_file = async (
 };
 
 /**
- * Makes each missing directory on the way to `target`, as `mkdir` with `recursive` does, through
- * a dangling symlink to its target too, as the module's `mkdir` makes one; a parent there that
- * isn't a directory, a final symlink followed, is `ENOTDIR`.
+ * Makes each missing directory on the way to `target`, as the module's `mkdir` with `recursive`
+ * does, through a dangling symlink to its target too. A parent there that isn't a directory, a
+ * final symlink followed, is `ENOTDIR`.
  */
 const make_parents = async (target: string): Promise<void> => {
 	const parent = dirname(target);
@@ -148,8 +145,8 @@ const make_parents = async (target: string): Promise<void> => {
 };
 
 /**
- * Makes a symlink of `link_target`, as stored, at `path`: over nothing, or over a symlink, which
- * is removed first; a directory there is refused, and anything else fails with `EEXIST`.
+ * Makes a symlink of `link_target`, as stored, at `path`. A symlink there is removed first, a
+ * directory is refused, and anything else fails with `EEXIST`.
  */
 const copy_link = async (path: string | Buffer, link_target: Buffer): Promise<void> => {
 	const there = await lstat(path).catch((error: unknown) => {
@@ -165,14 +162,17 @@ const copy_link = async (path: string | Buffer, link_target: Buffer): Promise<vo
 };
 
 /**
- * A directory `copy_entries` is copying: its source's and its destination's paths, as bytes so a
- * name that isn't UTF-8 is copied as it is, the entries it has left, and the permission bits its
- * destination gets once they're copied, when the copy made it.
+ * A directory `copy_entries` is copying, its paths as bytes so a name that isn't UTF-8 is copied as
+ * it is.
  */
 interface Copying {
 	source: Buffer;
 	target: Buffer;
+	/** The entries not copied yet. */
 	left: Array<Dirent<Buffer>>;
+	/**
+	 * The permission bits the destination gets once its entries are copied, when the copy made it.
+	 */
 	mode: number | undefined;
 }
 
@@ -187,9 +187,7 @@ const read_entries = async (path: Buffer): Promise<Array<Dirent<Buffer>>> => {
 
 const join_bytes = (dir: Buffer, name: Buffer): Buffer => concat_bytes([dir, SLASH, name]);
 
-/**
- * The kind of an entry read without following it, from its listing where the filesystem gives one.
- */
+/** The kind of an entry, not followed, from its listing where the filesystem gives one. */
 const to_entry_kind = async (
 	entry: Dirent<Buffer>,
 	path: Buffer
@@ -206,14 +204,14 @@ const to_entry_kind = async (
 };
 
 /**
- * Copies every entry of the directory `source` into `target`, by an explicit stack, never
- * recursion, each in the kernel's listing order, the last first, as the runtime's builtin copies
- * them, so a copy that fails partway leaves what the builtin's leaves: a file over nothing, a
- * file, or a symlink, which is removed first, made anew (never written in place, unlike the top
- * of the copy); a directory made, or merged into one there, given its source's bits once it's
- * copied when made; a symlink copied as the link, over nothing or over a symlink, and `EEXIST`
- * over a file; any entry over a directory, or a directory over anything else, refused, as is an
- * entry of any other kind.
+ * Copies every entry of the directory `source` into `target`, by the rules on
+ * `FsCopyOptions.recursive`. A file is made anew over what's there, never written in place as the
+ * top of the copy is.
+ *
+ * It keeps an explicit stack, and takes each directory's entries in the kernel's listing order, the
+ * last first, as the runtime's builtin does, so a copy that fails partway leaves what the builtin's
+ * leaves. The twin of `copy_entries` in `crates/gro_runtime/src/host/fs/sys.rs`.
+ * @param mode - the bits `target` gets once its entries are copied, or `undefined` to leave them
  */
 const copy_entries = async (
 	source: Buffer,

@@ -12,9 +12,7 @@
  * @module
  */
 
-/**
- * A path resolved beneath a handle by the handle's own rules.
- */
+/** A path resolved beneath a handle by the handle's own rules. */
 export interface FsHandleResolution {
 	/**
 	 * The handle's real path joined with the requested path, its `.` and `..` segments
@@ -22,9 +20,9 @@ export interface FsHandleResolution {
 	 */
 	readonly found_path: string;
 	/**
-	 * The path an op runs on, every symlink the walk met followed and confined,
-	 * or for a missing entry its parent's real path joined with the rest.
-	 * A requested trailing `/` is kept, so the kernel requires a directory.
+	 * The path an op runs on, every symlink the walk met followed and confined, or for a missing
+	 * entry its parent's real path joined with the rest. A dangling final symlink is kept, as the
+	 * link's own path. A requested trailing `/` is kept, so the kernel requires a directory.
 	 */
 	readonly op_path: string;
 }
