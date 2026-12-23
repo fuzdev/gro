@@ -1,5 +1,5 @@
 import { describe, test, assert, vi, afterEach } from 'vitest';
-import { create_deferred, wait } from '@fuzdev/fuz_util/async.ts';
+import { wait } from '@fuzdev/fuz_util/async.ts';
 
 import type { SpawnResult } from '#lib/spawn.ts';
 import { is_task_error } from '#lib/task_error.ts';
@@ -36,7 +36,7 @@ const OK: SpawnResult = { kind: 'exited', code: 0 };
 const start = async () => {
 	vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 	vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-	const closed = create_deferred<SpawnResult>();
+	const closed = Promise.withResolvers<SpawnResult>();
 	const stdout = create_mock_stream();
 	const stderr = create_mock_stream();
 	const mock = await get_mock_spawn();

@@ -1,5 +1,4 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
-import { create_deferred } from '@fuzdev/fuz_util/async.ts';
 
 import { task as build_task } from '#lib/build.task.ts';
 import { fs } from '#lib/fs.ts';
@@ -76,8 +75,8 @@ describe('build_task optimization', () => {
 		const ctx = create_mock_build_task_context();
 
 		// each waits for the other, so calling them one after the other hangs in either order
-		const clean_called = create_deferred<void>();
-		const commit_called = create_deferred<void>();
+		const clean_called = Promise.withResolvers<void>();
+		const commit_called = Promise.withResolvers<void>();
 		vi.mocked(git_check_clean_workspace).mockImplementation(async () => {
 			clean_called.resolve();
 			await commit_called.promise;

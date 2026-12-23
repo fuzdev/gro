@@ -1,5 +1,4 @@
 import { watch, type FSWatcher } from 'chokidar';
-import { create_deferred, type Deferred } from '@fuzdev/fuz_util/async.ts';
 import type { PathFilter } from '@fuzdev/fuz_util/path.ts';
 
 import type { FileChangeType } from '../module_graph.ts';
@@ -34,12 +33,12 @@ export interface WatchDirOptions {
  */
 export const watch_dir = ({ dir, on_change, filter, on_error }: WatchDirOptions): WatchNodeFs => {
 	let watcher: FSWatcher | undefined;
-	let initing: Deferred<void> | undefined;
+	let initing: PromiseWithResolvers<void> | undefined;
 
 	return {
 		init: async () => {
 			if (initing) return initing.promise;
-			initing = create_deferred();
+			initing = Promise.withResolvers();
 			watcher = watch(dir, { ignored: TMP_FILE_PATTERN });
 			watcher.on('add', (path) => {
 				if (filter && !filter(path, false)) return;
