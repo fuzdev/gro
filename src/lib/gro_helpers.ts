@@ -9,18 +9,8 @@ and imports no `node:` builtin, so the plugins that run a file with the loader l
 */
 
 /**
- * Runs a file using the Gro loader.
- *
- * Uses conditional exports to correctly set up `esm-env` as development by default,
- * so if you want production set `NODE_ENV=production`.
- *
- * @param node - the `node` program, whose environment the root decides
- * @param loader_path - absolute path to the loader
- * @param invoke_path - path to file to spawn with `node`
- * @param argv - the args after `invoke_path`
- * @param node_env - the host's `NODE_ENV`, read by the root
- * @throws `TypeError` - when `loader_path` isn't absolute
- * @see https://nodejs.org/api/packages.html#conditional-exports
+ * Runs a file with Gro's loader registered, as `spawn_with_loader_args` says.
+ * @throws `TypeError` - when `loader_path` isn't absolute, synchronously rather than as a rejection
  */
 export const spawn_with_loader = (
 	node: SpawnProgram,
@@ -35,9 +25,12 @@ export const spawn_with_loader = (
  * The Node args that run `invoke_path` with Gro's loader registered.
  * @param loader_path - absolute path to the loader
  * @param invoke_path - path to the file, one starting with `-` given to Node as a relative path,
- *   so it's never read as Node's option
- * @param node_env - the host's `NODE_ENV`, read by the root
+ * so it's never read as Node's option
+ * @param argv - the args after `invoke_path`
+ * @param node_env - the host's `NODE_ENV`. Unless it's `'production'`, packages resolve with the
+ * `development` export condition, which `esm-env` reads.
  * @throws `TypeError` - when `loader_path` isn't absolute
+ * @see https://nodejs.org/api/packages.html#conditional-exports
  */
 export const spawn_with_loader_args = (
 	loader_path: string,
@@ -54,7 +47,6 @@ export const spawn_with_loader_args = (
 		// @sync Node options to `gro.ts`
 		'--experimental-import-meta-resolve' // for `import.meta.resolve`
 	];
-	// In almost all cases we want the exports condition to be `"development"`. Needed for `esm-env`.
 	if (node_env !== 'production') {
 		args.push('-C', 'development'); // same as `--conditions`
 	}
@@ -62,8 +54,7 @@ export const spawn_with_loader_args = (
 	return args;
 };
 
-// the `data:` URL of a module that registers the hooks of the loader at `loader_path`,
-// for `--import`
+/** The `data:` URL of a module that registers the hooks of the loader at `loader_path`, for `--import`. */
 const to_register_loader_url = (loader_path: string): string =>
 	'data:text/javascript,' +
 	encodeURIComponent(

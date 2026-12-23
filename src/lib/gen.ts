@@ -35,8 +35,8 @@ export const GEN_FILE_PATTERN_TEXT = 'gen';
 export const GEN_FILE_PATTERN = '.' + GEN_FILE_PATTERN_TEXT + '.';
 
 /**
- * Tests whether a path names a genfile by its file name,
- * so a directory like `my.gen.x/` doesn't make every file under it a genfile.
+ * Whether a path names a genfile, by its file name alone, so a directory like `my.gen.x/`
+ * doesn't make every file under it a genfile.
  */
 export const is_gen_path = (path: string): boolean =>
 	posix_basename(path).includes(GEN_FILE_PATTERN);
@@ -54,25 +54,24 @@ export interface GenFile {
 
 /**
  * What a genfile reads besides its imports, so `gro dev` reruns it when one changes:
- * `'all'` for every change the dev watch reports,
- * or files and patterns that add to its imports.
- * Plain data, read from the genfile's `gen` export.
- * `gro dev` sees changes only under `GroConfig.watch.dir` (default `src/`),
- * so an input outside it is declared but doesn't trigger a rerun.
+ * `'all'` for any file, or the files and patterns that add to its imports.
+ *
+ * `gro dev` sees changes only under `GroConfig.watch.dir` (default `src/`), so an input outside it
+ * never triggers a rerun. Neither does deleting a file.
  */
 export type GenInputs =
 	| 'all'
 	| {
-			/**
-			 * Exact paths, relative to the project root or absolute, possibly outside the root.
-			 */
+			/** Exact paths, relative to the project root or absolute, possibly outside the root. */
 			files?: Array<string>;
 			/**
 			 * Gitignore-syntax patterns anchored at the project root, like a root `.gitignore`,
-			 * so `*.json` matches at any depth, `/package.json` only at the root,
-			 * and `!` excludes a file an earlier pattern matched.
-			 * They match only files inside the root,
-			 * so one starting `./` or `../` or holding the root's absolute path is refused.
+			 * so `*.json` matches at any depth and `/package.json` only at the root.
+			 * `!` excludes a file an earlier pattern matched, but as in git,
+			 * not one under a directory an earlier pattern matched.
+			 *
+			 * They match only files inside the root. One starting with `./`, `../`,
+			 * or the root's absolute path is refused.
 			 */
 			patterns?: Array<string>;
 	  };
@@ -85,8 +84,8 @@ export type GenFunction = (ctx: GenContext) => RawGenResult | Promise<RawGenResu
 export interface GenConfig {
 	generate: GenFunction;
 	/**
-	 * What the genfile reads besides its imports.
-	 * Changes to its imports and to the genfile itself always rerun it.
+	 * What the genfile reads besides its imports. The genfile itself and the modules it imports
+	 * rerun it without being listed.
 	 */
 	inputs?: GenInputs;
 	// TODO think about what could be added
@@ -102,28 +101,23 @@ export interface GenContext {
 	svelte_config: Promise<ParsedSvelteConfig>;
 	log: Logger;
 	timings: Timings;
-	/**
-	 * Same as `import.meta.url` but in path form.
-	 */
+	/** The genfile's absolute path. */
 	origin_id: PathId;
-	/**
-	 * The `origin_id` relative to the root dir.
-	 */
+	/** The `origin_id` relative to the project root. */
 	origin_path: string;
 }
 
 /**
- * The `GenContext` values that are the same for every genfile in a run,
- * as opposed to the per-genfile ones `create_gen_context` derives,
- * and what loads the Svelte config, the invoking task's, called only when a genfile reads it.
+ * What every genfile in a run shares, from which `create_gen_context` makes each one's `GenContext`.
  */
 export interface GenContextBase extends Pick<GenContext, 'config' | 'log' | 'timings'> {
+	/** Called each time a genfile reads `svelte_config`, so it should memoize. */
 	load_svelte_config: () => Promise<ParsedSvelteConfig>;
 }
 
 /**
- * Builds a `GenContext` for one genfile, with a lazy `svelte_config`
- * that's a getter rather than a value so a genfile that ignores it never resolves it.
+ * Creates the `GenContext` for one genfile. Its `svelte_config` is a getter, so a genfile that
+ * ignores it never loads it.
  * @param root - the absolute project root `origin_path` is relative to
  */
 export const create_gen_context = (
@@ -148,10 +142,15 @@ export const create_gen_context = (
 export type RawGenResult = string | RawGenFile | null | Array<RawGenResult>;
 export interface RawGenFile {
 	content: string;
-	// Defaults to file name without the `.gen`, and can be a relative path.
 	// TODO maybe support a transform pattern or callback fn? like '[stem].thing.[ext]'
+	/**
+	 * The output's path, relative to the genfile's directory or absolute.
+	 * An output that resolves outside the project is refused.
+	 * @default the genfile's name through `to_output_file_name`
+	 */
 	filename?: string;
-	format?: boolean; // defaults to `true`
+	/** @default true */
+	format?: boolean;
 }
 
 export interface GenResults {
@@ -178,10 +177,10 @@ export interface GenfileModuleResultFailure {
 }
 
 /**
- * Normalizes what a genfile returned into its output files.
- * @throws `TaskError` - for a result that's not a `RawGenResult`, like a file whose `content`
- * isn't a string, naming the genfile and what it returned
- * @throws `Error` - for an invalid or duplicate output file name, or one that names a directory
+ * Normalizes what a genfile returned into its output files, nested arrays flattened and `null` none.
+ * @throws `TaskError` - for a result that isn't a `RawGenResult`
+ * @throws `Error` - for an output file name that is empty, repeated, a directory's, or the genfile's
+ * own, and, with no `filename`, for a genfile's name that `to_output_file_name` refuses
  */
 export const to_gen_result = (
 	origin_id: PathId,
@@ -219,7 +218,7 @@ const to_gen_files = (
 	return [to_gen_file(origin_id, raw_result)];
 };
 
-// what a genfile returned, for the error when it's no `RawGenResult`
+/** What a genfile returned, for the error when it isn't a `RawGenResult`. */
 const describe_raw_gen_result = (raw_result: unknown): string => {
 	if (raw_result === undefined) return 'undefined';
 	if (typeof raw_result !== 'object' || raw_result === null) return 'a ' + typeof raw_result;
@@ -236,7 +235,7 @@ const describe_raw_gen_result = (raw_result: unknown): string => {
 
 type UncheckedRawGenFile = { [K in keyof RawGenFile]?: unknown };
 
-// the first field of a returned file whose type isn't `RawGenFile`'s, or `null`
+/** The first field of a returned file whose type isn't `RawGenFile`'s, or `null`. */
 const find_invalid_field = (raw_file: UncheckedRawGenFile): keyof RawGenFile | null => {
 	const { content, filename, format } = raw_file;
 	if (typeof content !== 'string') return 'content';
@@ -269,6 +268,11 @@ const to_output_file_id = (origin_id: PathId, raw_file_name: string | undefined)
 	return output_file_id;
 };
 
+/**
+ * The default output file name for a genfile's file name: `a.gen.ts` gives `a.ts`,
+ * and `a.gen.html.ts` gives `a.html`.
+ * @throws `Error` - for a name without exactly one `gen` segment, or with more than two after it
+ */
 export const to_output_file_name = (filename: string): string => {
 	const parts = filename.split('.');
 	const gen_pattern_index = parts.indexOf(GEN_FILE_PATTERN_TEXT);
@@ -313,13 +317,11 @@ const validate_gen_files = (files: Array<GenFile>, root: PathId): void => {
 };
 
 /**
- * Refuses an output path that more than one of the run's genfiles writes, since their writes
- * would race and `gro gen --check` would then fail on every run.
- * It sees only the genfiles in `gen_results`: a run over some of the project's genfiles,
- * as `gro dev` starts for the ones a change touches, can't see a collision with a genfile
- * outside its set, which a full `gro gen` or `gro gen --check` refuses.
+ * Refuses an output path that more than one genfile writes, since their writes would race. It
+ * sees only the genfiles in `gen_results`, so a run over some of the project's genfiles can miss a
+ * collision that a full `gro gen` refuses.
  * @param root - the project root the paths print relative to
- * @throws `TaskError` - naming each output written by more than one genfile, and those genfiles
+ * @throws `TaskError` - when an output is written by more than one genfile
  */
 export const validate_gen_outputs = (gen_results: GenResults, root: PathId): void => {
 	const origins_by_id: Map<PathId, Array<PathId>> = new Map();
@@ -361,7 +363,7 @@ export type AnalyzedGenResult =
 
 /**
  * Reads each output of the successful genfiles to say whether it's new or changed.
- * @param fs_paths - opens the outputs, which must resolve beneath its project
+ * @throws `TaskError` - for an output outside the project or at the project directory itself
  */
 export const analyze_gen_results = async (
 	fs_paths: FsPaths,
@@ -372,11 +374,8 @@ export const analyze_gen_results = async (
 };
 
 /**
- * Opens a gen output's path, its symlinks followed, refusing one that resolves outside the
- * project or to the project directory itself, so a genfile writes and `gro gen --check`
+ * Opens a gen output's path, its symlinks followed, so a genfile writes and `gro gen --check`
  * reads only the project's files.
- * A relative `filename` that climbs out of the genfile's directory but stays in the project,
- * like `'../elsewhere/x.ts'`, is fine.
  * @throws `TaskError` - for an output outside the project or at the project directory itself
  */
 const open_gen_output = async (fs_paths: FsPaths, file: GenFile): Promise<FsOpenedPath> => {
@@ -399,7 +398,6 @@ const open_gen_output = async (fs_paths: FsPaths, file: GenFile): Promise<FsOpen
 
 /**
  * Reads a gen output to say whether it's new or changed.
- * @param fs_paths - opens the output, which must resolve beneath its project
  * @throws `TaskError` - for an output outside the project or at the project directory itself
  */
 export const analyze_gen_result = async (
@@ -425,8 +423,8 @@ export const analyze_gen_result = async (
 };
 
 /**
- * Writes the new and changed outputs of the successful genfiles.
- * @param fs_paths - opens the outputs, which must resolve beneath its project
+ * Writes the new and changed outputs of the successful genfiles, making missing directories.
+ * @param analyzed_gen_results - what `analyze_gen_results` returned for the same `gen_results`
  * @throws `TaskError` - for an output outside the project or at the project directory itself
  */
 export const write_gen_results = async (
@@ -460,7 +458,7 @@ export const write_gen_results = async (
 	});
 };
 
-// opened at the write, after any directory it needs is made
+/** Opens the output at the write, after any directory it needs is made. */
 const write_gen_output = async (fs_paths: FsPaths, file: GenFile): Promise<void> => {
 	const output = await open_gen_output(fs_paths, file);
 	await output.dir.write(output.path, file.content);
@@ -488,9 +486,11 @@ export type FindGenfilesFailure =
 	  };
 
 /**
- * Finds modules from input paths. (see `input_path.ts` for more)
- * @param fs_paths - stats the input paths and searches the directories among them
- * @param root - the project root `config.search_filters` test paths relative to,
+ * Finds the genfiles beneath the input paths that are directories, and takes the ones that are files
+ * as they are, whatever their names (`resolve_input_paths`). It fails when an input path names
+ * nothing, or only directories where the search finds no genfile.
+ * @param root_dirs - the absolute directories a relative input path is looked for in
+ * @param root - the absolute project root `config.search_filters` test paths relative to,
  * defaults to the project of `fs_paths`
  */
 export const find_genfiles = async (
@@ -503,7 +503,6 @@ export const find_genfiles = async (
 ): Promise<FindGenfilesResult> => {
 	const extensions: Array<string> = [GEN_FILE_PATTERN];
 
-	// Check which extension variation works - if it's a directory, prefer others first!
 	const timing_to_resolve_input_paths = timings?.start('resolve input paths');
 	const { resolved_input_paths, unmapped_input_paths } = await resolve_input_paths(
 		fs_paths,
@@ -539,7 +538,7 @@ export const find_genfiles = async (
 	);
 	timing_to_fs_search?.();
 
-	// Error if any input path has no files. (means we have an empty directory)
+	// Error if any input directory has no genfiles.
 	if (input_directories_with_no_files.length) {
 		return {
 			ok: false,
@@ -578,9 +577,9 @@ export type LoadGenfilesResult = Result<{ value: LoadedGenfiles }, LoadGenfilesF
 export type LoadGenfilesFailure = LoadModulesFailure<GenfileModuleMeta>;
 
 /**
- * Imports the genfiles `find_genfiles` found.
+ * Imports the genfiles `find_genfiles` found, failing with every one that doesn't import or has no
+ * valid `gen` export.
  * @param root - the absolute project root the failures name paths relative to
- * @param import_module - loads each genfile
  */
 export const load_genfiles = async (
 	found_genfiles: FoundGenfiles,
@@ -615,10 +614,9 @@ export const validate_gen_module = (mod: Record<string, any>): mod is GenfileMod
 
 /**
  * Normalizes a genfile's `gen` export to a `GenConfig`, validating its `inputs`.
- * @param gen - the genfile's `gen` export
  * @param id - the genfile, named in the error
  * @param root - the absolute project root that `inputs` patterns anchor at
- * @throws `TaskError` - for `inputs` that can never match as written, saying what to write instead
+ * @throws `TaskError` - for `inputs` of the wrong shape, or with a pattern `GenInputs` refuses
  */
 export const normalize_gen_config = (gen: Gen, id: PathId, root: PathId): GenConfig => {
 	if (typeof gen === 'function') return { generate: gen };
@@ -632,7 +630,7 @@ export const normalize_gen_config = (gen: Gen, id: PathId, root: PathId): GenCon
 const is_string_array = (value: unknown): value is Array<string> =>
 	Array.isArray(value) && value.every((v) => typeof v === 'string');
 
-// `inputs` come from a genfile's export at runtime, so the types don't guarantee them
+/** What's wrong with a genfile's `inputs`, whose type nothing checks at runtime, or `null`. */
 const to_gen_inputs_problem = (inputs: unknown, root: PathId): string | null => {
 	if (inputs === undefined || inputs === 'all') return null;
 	if (typeof inputs !== 'object' || inputs === null || Array.isArray(inputs)) {
@@ -649,7 +647,11 @@ const to_gen_inputs_problem = (inputs: unknown, root: PathId): string | null => 
 	return null;
 };
 
-// a leading `/` is gitignore's root anchor, so only a path through the root itself is absolute
+/**
+ * Why a pattern starting with `./`, `../`, or the root's path, after any `!`, can never match, or
+ * `null` for any other. A leading `/` is gitignore's root anchor, so only a path through the root
+ * itself is read as absolute.
+ */
 const to_gen_pattern_problem = (pattern: string, root: PathId): string | null => {
 	const negation = pattern.startsWith('!') ? '!' : '';
 	const path = pattern.slice(negation.length);

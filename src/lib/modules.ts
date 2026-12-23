@@ -24,17 +24,12 @@ export type LoadModuleFailure =
 	  };
 
 /**
- * Imports the project module at an absolute path, resolving to its namespace:
- * how Gro loads a project's files, its tasks, genfiles, and `gro.config.ts`,
- * given by the composition root. The Node gro's is `import_module_node`,
- * `(id) => import(to_file_url(id))`.
+ * Imports the project module at an absolute path, resolving to its namespace: how Gro loads
+ * a project's tasks, genfiles, and `gro.config.ts`. The Node gro's is `import_module_node`.
  */
 export type ImportModule = (id: PathId) => Promise<Record<string, any>>;
 
-/**
- * Imports the module at `id` through `import_module`, validating it.
- * @param import_module - loads the module
- */
+/** Imports the module at `id`, returning a failure when it throws or doesn't pass `validate`. */
 export const load_module = async <TModule extends Record<string, any>>(
 	id: PathId,
 	import_module: ImportModule,
@@ -56,7 +51,7 @@ export interface LoadModulesFailure<TModuleMeta extends ModuleMeta> {
 	type: 'load_module_failures';
 	load_module_failures: Array<LoadModuleFailure>;
 	reasons: Array<string>;
-	// still return the modules and timings, deferring to the caller
+	/** The modules that did load. */
 	modules: Array<TModuleMeta>;
 }
 
@@ -69,9 +64,8 @@ export type LoadModulesResult<TModuleMeta extends ModuleMeta> = Result<
 
 // TODO parallelize and sort afterwards
 /**
- * Imports each of the resolved input files, validating each module.
+ * Imports and validates the resolved input files one at a time, in order, continuing past failures.
  * @param root - the absolute project root the failures name paths relative to
- * @param import_module - loads each module
  */
 export const load_modules = async <
 	TModule extends Record<string, any>,

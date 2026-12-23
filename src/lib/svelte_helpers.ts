@@ -5,13 +5,13 @@ import { is_fs_error } from './fs_error.ts';
 import { compare_paths_by_segment } from './internal/code_points.ts';
 import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
-/**
- * The suffix of a Svelte component file, which only svelte-check typechecks.
- */
+/** The suffix of a Svelte component file, which only svelte-check typechecks. */
 export const SVELTE_FILE_SUFFIX = '.svelte';
 
-// the names TypeScript's `**` and `*` never match, so svelte-check never reads them with a tsconfig,
-// beside every name starting with `.`, at any depth
+/**
+ * The names TypeScript's `**` and `*` never match, at any depth, beside every name starting with
+ * `.`, so svelte-check never reads them with a tsconfig.
+ */
 const SVELTE_FILES_EXCLUDED_NAMES: ReadonlySet<string> = new Set([
 	'node_modules',
 	'bower_components',
@@ -22,21 +22,18 @@ const is_excluded_name = (name: string): boolean =>
 	name.startsWith('.') || SVELTE_FILES_EXCLUDED_NAMES.has(name);
 
 /**
- * Finds the Svelte component files beneath `dir`, the evidence `gro typecheck` reads
- * that a project needs svelte-check, as `find_test_files` finds the tests that need vitest.
+ * Finds the Svelte component files beneath `dir`, the ones svelte-check would read with a tsconfig
+ * that includes all of it.
  * No name starting with `.`, nor a `node_modules`, `bower_components`, or `jspm_packages`
  * directory, is searched or counted, as TypeScript's wildcards skip them.
  *
- * Symlinks are followed as svelte-check follows them with a tsconfig, through TypeScript's
- * directory reads: a link to a directory is searched, a link to a file counts by its own name,
- * and one that doesn't resolve, dangling or a loop, is skipped. Each real directory is searched
- * once, the first time a depth-first walk in name order reaches it, so a loop of links ends
- * and a directory reached by two paths is named by the first.
+ * Symlinks are followed, as svelte-check follows them with a tsconfig: a link to a file counts by its
+ * own name, and one that doesn't resolve is skipped. Each real directory is searched once, under the
+ * first path that reaches it, depth first in name order.
  *
- * @param fs_paths - opens `dir` and each symlink beneath it
- * @param dir - the directory to search, absolute, the project's `src/` for `gro typecheck`
- * @returns the files sorted by `path`, named through the links, with `kind` the listed one;
- * an empty array when nothing is at `dir`
+ * @param dir - the absolute directory to search
+ * @returns the files sorted by `path`, named through the links, with `kind` `'symlink'` for
+ * one that is itself a link; an empty array when nothing is at `dir`
  * @throws `FsError` - when `dir` isn't a directory, or a listing fails
  */
 export const find_svelte_files = async (

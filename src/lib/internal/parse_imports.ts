@@ -13,17 +13,14 @@ import {
 export type ImportSpecifier = Flavored<string, 'ImportSpecifier'>;
 
 /**
- * Collects the value import specifiers of a JS, TS, or Svelte module in source order: static
- * imports, re-exports, `import x = require()`, and dynamic imports whose source is a single
- * string (a string literal or a template literal without substitutions). A Svelte
- * component's are those of its `<script>` blocks, not its markup's expressions. Type-only
- * requests are skipped, both `import type` and those whose every specifier is an inline `type`
- * one, and type positions (`typeof import('./x')`) hold none. Any other file has none.
- *
- * @param id - the module's path, which picks the parser
- * @param contents - the module's source
- * @returns the specifiers, decoded, empty ones skipped, duplicates kept, or tsv's parse error
- *   when the source doesn't parse
+ * Collects the value import specifiers of a JS, TS, or Svelte module in source order, duplicates
+ * kept: static imports, re-exports, `import x = require()`, and dynamic imports whose source is
+ * a single string. A `require()` call isn't one, and a Svelte component's are those of its
+ * `<script>` blocks, not its markup's. Type-only requests are skipped, both `import type` and
+ * those whose every specifier is an inline `type` one.
+ * @param id - the module's path, whose extension picks the parser; a file with any
+ * other extension gives no specifiers
+ * @returns the specifiers, or tsv's error when the source doesn't parse
  */
 export const parse_imports = (
 	id: PathId,

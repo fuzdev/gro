@@ -11,8 +11,8 @@
  * Listens for the process's uncaught errors and its output streams' failures.
  *
  * A reader of stdout or stderr that left, like `head` in `gro foo | head`, only loses the writes
- * after it left: the run finishes with its own exit code, so `gro foo | head` exits `0`
- * only when `foo` passed, and a run that never ends on its own runs until signalled.
+ * after it left: the run finishes with its own exit code, so in `gro foo | head` gro still
+ * exits `0` only when `foo` passed, and a run that never ends on its own runs until signalled.
  * Any other stream failure is rethrown, as with no listener, unless the host is already exiting
  * on an uncaught error, whose own writes to the same failed output would otherwise never end.
  * @param on_uncaught - handles an uncaught error and its origin, and ends the process

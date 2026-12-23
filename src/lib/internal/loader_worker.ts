@@ -5,8 +5,8 @@
  * and `$app/env/*` shims, importing the project's env declarations for the last.
  * `loader_worker_client.ts` starts it and has the protocol.
  *
- * Its own imports are dynamic, inside a request, so a failure to load Svelte or Vite
- * is an answer and not a worker that died.
+ * It imports Svelte and Vite inside a request, so a failure to load them is an answer and not a
+ * worker that died.
  *
  * @module
  */
@@ -29,7 +29,6 @@ import type { ParsedSvelteConfig } from '../svelte_config.ts';
 if (loader_worker_data === null) throw Error('loader_worker.ts runs only as the loader worker');
 const { port, state } = loader_worker_data;
 
-// dev is always true in the loader
 const dev = true;
 
 // the rendered `$app/env/*` shims import these modules beside the loader when they run
@@ -61,8 +60,8 @@ const load = (): Promise<Loaded> =>
 	));
 
 /**
- * The env declarations module being imported, while it is.
- * Requests are one at a time, as the thread that asks blocks until it's answered.
+ * The env declarations module being imported, `null` when none is.
+ * Requests are one at a time, unless one has timed out.
  */
 let declaring: string | null = null;
 
@@ -159,9 +158,9 @@ const post = (answer: LoaderWorkerAnswer): void => {
 };
 
 /**
- * An error no request caught, like a rejection a preprocessor left unhandled, answers the
- * request in flight, or the next one, so the worker never dies of it and the thread that
- * asked never waits out the timeout.
+ * The request in flight. An error no request caught, like a rejection a preprocessor left
+ * unhandled, answers it, or the next one as `stray`, so the worker doesn't die of the error
+ * with the thread that asked still waiting.
  */
 let pending: { id: number; label: string } | null = null;
 let stray: { error: unknown } | null = null;

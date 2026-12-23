@@ -16,16 +16,18 @@ import {
  */
 export const SVELTEKIT_APP_ENV_VARS_MATCHER = /^\$app\/env\/(public|private)$/;
 
+// TODO SvelteKit looks for `env/index.*` before `env.*`, and reads `moduleExtensions` from the config
 /**
- * The candidates for the env declarations module, in SvelteKit's order -
- * its default `moduleExtensions` are `.js` then `.ts`, and a directory index also counts.
+ * The candidates for the env declarations module in `src/`, with the extensions SvelteKit's
+ * `moduleExtensions` has by default. The first that exists wins.
  */
 const SVELTEKIT_ENV_ENTRY_FILENAMES = ['env.js', 'env.ts', 'env/index.js', 'env/index.ts'];
 
 /**
  * The project's env var declarations module, like `src/env.ts`, if it has one.
  * SvelteKit has no env vars without one, so neither does the shim.
- * @param src_path - the SvelteKit `files.src`, relative to the cwd
+ * @param src_path - SvelteKit's `files.src`, relative to the cwd
+ * @returns the module's absolute path, or `null`
  */
 export const resolve_sveltekit_env_entry = (src_path: string): string | null => {
 	for (const filename of SVELTEKIT_ENV_ENTRY_FILENAMES) {
@@ -35,15 +37,10 @@ export const resolve_sveltekit_env_entry = (src_path: string): string | null => 
 	return null;
 };
 
-/**
- * Matches the names SvelteKit accepts for env vars, which become export names,
- * except `ENV_VAR_NAMES_RESERVED`.
- */
+/** Matches the names SvelteKit accepts for env vars, `ENV_VAR_NAMES_RESERVED` aside. */
 const ENV_VAR_NAME_MATCHER = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
 
-/**
- * The names SvelteKit refuses for env vars, as a module can't declare them.
- */
+/** The names SvelteKit refuses for env vars, as a module can't declare them. */
 const ENV_VAR_NAMES_RESERVED: ReadonlySet<string> = new Set([
 	'do',
 	'if',
@@ -100,7 +97,7 @@ const ENV_VAR_NAMES_RESERVED: ReadonlySet<string> = new Set([
  * The shims render static exports, so the declared names are needed before rendering -
  * the values aren't, those resolve when the rendered module runs.
  * @param entry_id - the env declarations module, from `resolve_sveltekit_env_entry`
- * @throws if the entry doesn't export a `variables` object, or declares an invalid name
+ * @throws `Error` - when the entry doesn't export a `variables` object, or declares an invalid name
  */
 export const load_sveltekit_env_declarations = async (
 	entry_id: string
@@ -117,59 +114,38 @@ export const load_sveltekit_env_declarations = async (
 	return variables;
 };
 
-/**
- * A project's env declarations module and the vars it declares.
- */
 export interface SveltekitEnvEntry {
-	/**
-	 * The module's path, from `resolve_sveltekit_env_entry`.
-	 */
+	/** The module's path, from `resolve_sveltekit_env_entry`. */
 	id: string;
-	/**
-	 * The declarations from `load_sveltekit_env_declarations`.
-	 */
+	/** From `load_sveltekit_env_declarations`. */
 	variables: EnvVarDeclarations;
 }
 
-/**
- * `dev` and `env_dir` are rendered into the module, which loads the env when it runs.
- */
 export interface RenderSveltekitShimAppEnvVarsOptions extends Pick<
 	LoadEnvOptions,
 	'dev' | 'env_dir'
 > {
 	visibility: EnvVisibility;
-	/**
-	 * The project's env declarations module, `null` if it has none.
-	 */
+	/** The project's env declarations module, `null` if it has none. */
 	entry: SveltekitEnvEntry | null;
-	/**
-	 * How the rendered module imports Gro's `env_files` module, a file URL.
-	 */
+	/** How the rendered module imports Gro's `env_files` module, a file URL. */
 	env_files_module_specifier: string;
-	/**
-	 * How the rendered module imports Gro's fs host module, a file URL.
-	 */
+	/** How the rendered module imports Gro's fs host module, a file URL. */
 	fs_module_specifier: string;
-	/**
-	 * How the rendered module imports Gro's `fs_paths` module, a file URL.
-	 */
+	/** How the rendered module imports Gro's `fs_paths` module, a file URL. */
 	fs_paths_module_specifier: string;
-	/**
-	 * How the rendered module imports Gro's env host module, a file URL.
-	 */
+	/** How the rendered module imports Gro's env host module, a file URL. */
 	env_module_specifier: string;
 }
 
 /**
- * Generates a module shim for SvelteKit's `$app/env/public` and `$app/env/private`.
- * Values resolve when the module runs, validated against the declarations,
- * so unlike SvelteKit's build, static vars aren't inlined - the module reads them
- * from the env files and ambient env, importing the declarations module and Gro's `env_files` module.
- * The rendered module is the composition root of that read: it imports the fs host module
- * and builds the `FsPaths` the env files are read through, and it imports the env host module
- * for the ambient env, so `$app/env/*` shows its fs and env reach in its imports,
- * while the shim's rendering, on the loader's worker, never loads a host module.
+ * Renders the source of the shim for SvelteKit's `$app/env/public` or `$app/env/private`,
+ * which exports each declared var of that visibility, or nothing when there is no `entry`.
+ *
+ * The values are read when the module runs, from the env files and the ambient env, and validated
+ * against the declarations, so unlike in SvelteKit's build, static vars aren't inlined.
+ * The rendered module imports the fs and env host modules itself, so its imports show what
+ * `$app/env/*` reaches, and rendering it, on the loader's worker, never loads one.
  */
 export const render_sveltekit_shim_app_env_vars = ({
 	visibility,
@@ -190,7 +166,7 @@ export const render_sveltekit_shim_app_env_vars = ({
 		.map(([name]) => name);
 	// an absent `env_dir` drops out, so `load_env` applies its default when the module runs
 	const load_env_options = JSON.stringify({ dev, env_dir });
-	// the module's own bindings are prefixed so no declared var name can collide with them
+	// the module's own bindings are prefixed so a declared var name is unlikely to collide with them
 	return `${header}
 import {variables as __gro_variables} from ${JSON.stringify(pathToFileURL(entry.id).href)};
 import {

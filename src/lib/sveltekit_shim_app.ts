@@ -1,8 +1,8 @@
 import type { ParsedSvelteConfig } from './svelte_config.ts';
 
 /**
- * Maps SvelteKit `$app` specifiers to the names of their Gro shim modules,
- * which sit beside the loader.
+ * Maps SvelteKit `$app` specifiers to the names of their Gro shim modules, without an extension,
+ * which are beside the loader.
  * `$app/env/public` and `$app/env/private` aren't files, see `sveltekit_shim_app_env_vars.ts`.
  * @see https://svelte.dev/docs/kit/$app-env
  */

@@ -18,9 +18,11 @@ import { escape_controls } from './escape_controls.ts';
 import type { format_file as base_format_file } from './format_file.ts';
 
 /**
- * Runs each genfile, normalizing and optionally formatting what it returns.
- * @param base - the context every genfile shares
- * @param root - the absolute project root, `origin_path` relative to it and `inputs` anchored at it
+ * Runs each genfile, several at once, and normalizes what it returns, writing nothing.
+ * One that throws, returns an invalid result, or fails to format is a failure in the results,
+ * with none of its files, and the others still run. The results are in the order of `gen_modules`.
+ * @param root - the absolute project root
+ * @param format_file - formats each file that doesn't set `format: false`; without it none are
  */
 export const run_gen = async (
 	gen_modules: Array<GenfileModuleMeta>,
@@ -56,8 +58,6 @@ export const run_gen = async (
 				};
 			}
 
-			// Format the files if needed. `format_file` is synchronous and throws
-			// on a real formatting error, which fails the genfile, so none of its files are written.
 			const files: Array<GenFile> = [];
 			for (const file of gen_result.files) {
 				if (!format_file || !file.format) {

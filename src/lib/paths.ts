@@ -22,14 +22,14 @@ like `create_paths(cwd())` at a composition root or `fs_paths.project.path` belo
 
 */
 
+/** A project's directories, each path ending in `/`. */
 export interface Paths {
-	/** @trailing_slash */
 	root: string;
-	/** @trailing_slash */
+	/** The `src/` directory. */
 	source: string;
-	/** @trailing_slash */
+	/** The `src/lib/` directory. */
 	lib: string;
-	/** @trailing_slash */
+	/** The `.gro/` directory, not the `build/` that a build writes. */
 	build: string;
 }
 
@@ -54,7 +54,7 @@ export const to_root_path = (id: PathId, root: string): string =>
 	posix_relative(root, posix_resolve(root, id)) || './';
 
 /**
- * A path for display, relative to the project root as `to_root_path` reads it, starting `.`,
+ * A path for display, relative to the project root, like `./src/a.ts`: gray when printing is colored,
  * its control, separator, and format characters escaped (`escape_controls`).
  * @param path - an absolute path, or one relative to `root`
  * @param root - the absolute project root
@@ -64,23 +64,25 @@ export const print_path = (path: string, root: string): string => {
 	return st('gray', escape_controls(root_path[0] === '.' ? root_path : './' + root_path));
 };
 
+/**
+ * Replaces a path's last extension with `new_extension`, like `.js` with its dot, or appends it when
+ * there is none.
+ */
 export const replace_extension = (path: string, new_extension: string): string => {
 	const { length } = posix_extname(path);
 	return (length === 0 ? path : path.substring(0, path.length - length)) + new_extension;
 };
 
 /**
- * Binds `search_filters` to the project root,
- * so each filter tests the path relative to `root` rather than the absolute id,
- * the same path whichever directory a search starts in,
- * and a project under a `.`-prefixed directory like `~/.cache/` still finds its files.
+ * Binds `search_filters` to the project root, so each filter tests the path relative to `root`
+ * rather than the absolute id, and a project under a `.`-prefixed directory like `~/.cache/`
+ * still finds its files.
  * A path outside `root` but under `search_dir` is tested relative to `search_dir`,
  * so a search of a directory outside the project, like `~/.cache/other/src`, finds its files too,
  * and any other path is tested as its absolute id.
- * @param search_filters - the filters each file and directory must pass, usually `config.search_filters`
- * @param root - the absolute project root the paths are relative to, usually `fs_paths.project.path`
- * @param search_dir - the absolute directory being searched, the base for the paths outside `root`
- * @returns filters for `fs_search`, which passes them absolute ids
+ * @param root - the absolute project root
+ * @param search_dir - the absolute directory being searched
+ * @returns filters that take absolute ids, as `fs_search` passes them
  */
 export const to_search_filters_relative = (
 	search_filters: PathFilter | Array<PathFilter> | null | undefined,

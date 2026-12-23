@@ -7,21 +7,17 @@ import { load_module, type ImportModule } from './modules.ts';
 import { create_ignore_stack } from './tsv.ts';
 
 /**
- * Checks if a file change should rerun a genfile:
- * the genfile itself changed, it imports the changed file directly or transitively,
- * or the changed file matches its `inputs`.
- * The genfile is imported to read its `inputs` only when the graph doesn't decide.
- * Node's module cache keeps the first read of a gen (and a failed evaluation),
- * so an edit to `inputs` applies on restart.
- * @param gen_file_id - the genfile that may rerun
- * @param changed_file_id - the file that changed
+ * Whether a file change should rerun a genfile: the genfile itself changed, it imports the changed
+ * file directly or transitively, or the changed file matches its `inputs`.
+ *
+ * The genfile is imported to read its `inputs`, only when its imports don't decide. One that fails
+ * to import or has invalid `inputs` is logged and gives `false`, and one with no valid `gen` export
+ * gives `false` unlogged. Node's module cache keeps the first import, a failed evaluation
+ * included, so an edit to `inputs` applies on restart.
  * @param dependents - the modules that import the changed file, directly or transitively,
- * from one `ModuleGraph.dependents` query shared by the genfiles a change checks
- * @param log - logs a genfile that fails to import or has invalid `inputs`
- * @param reported - the genfiles already logged here, so each is logged once;
- * an edit to one reruns it, which reports what's still wrong
- * @param root - the absolute project root that `inputs` resolve against and anchor at
- * @param import_module - loads the genfile
+ * from `ModuleGraph.dependents`
+ * @param reported - the genfiles already logged here, so each is logged once
+ * @param root - the absolute project root that `inputs` resolve against
  * @mutates reported - adds a genfile on logging it
  */
 export const should_trigger_gen = async (
@@ -59,11 +55,8 @@ export const should_trigger_gen = async (
 };
 
 /**
- * Checks if a file is one of a genfile's `inputs`.
- * `'all'` matches every file, `files` match exactly after resolving against the root,
- * and `patterns` match like a root `.gitignore`, only for files inside the root.
- * @param inputs - the genfile's `inputs`
- * @param id - the file to check
+ * Whether a file is one of a genfile's `inputs`, by the rules on `GenInputs`.
+ * @param id - the file's absolute path
  * @param root - the absolute project root that `files` resolve against and `patterns` anchor at
  */
 export const gen_inputs_match = (inputs: GenInputs, id: PathId, root: PathId): boolean => {

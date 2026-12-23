@@ -850,7 +850,7 @@ A task killed by a signal exits with `128` plus the signal's number, like a shel
 or `128` plus the number of the signal that ended it.
 
 A reader of stdout or stderr that leaves doesn't change that: Gro ignores the broken pipe and the run
-finishes with its own exit code, so `gro foo | head` exits `0` only when `foo` passed,
+finishes with its own exit code, so in `gro foo | head` gro still exits `0` only when `foo` passed,
 and `gro dev | head` keeps running until signalled.
 An uncaught error waits a few seconds at most for its output to be accepted before exiting,
 though after a child that inherits stdio, a write past the pipe's buffer can still block on the reader.

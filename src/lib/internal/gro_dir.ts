@@ -4,8 +4,8 @@
  *
  * `.gro/` is usually a plain directory in the project, which `gro clean` removes whole.
  * Linked elsewhere, like to a directory on a tmpfs, `gro clean` keeps the link and empties
- * what it points at, but only when that directory holds the marker, a small file named
- * `GRO_DIR_MARKER_FILENAME`, and isn't inside a git work tree, where the marker could be
+ * what it points at, but only when that directory is outside the project, holds the marker, a small
+ * file named `GRO_DIR_MARKER_FILENAME`, and isn't inside a git work tree, where the marker could be
  * a committed file. Gro writes the marker only into a `.gro/` directory it creates itself,
  * like the missing target of a `.gro/` linked to a fresh tmpfs path, never into one that
  * already exists, however empty, so a link to any other directory never gets one.
@@ -21,14 +21,10 @@ import { is_fs_error } from '../fs_error.ts';
 import type { FsPaths } from '../fs_paths.ts';
 import { posix_dirname } from '@fuzdev/fuz_util/path.ts';
 
-/**
- * The name of the marker in a `.gro/` directory Gro made.
- */
+/** The name of the marker in a `.gro/` directory Gro made. */
 export const GRO_DIR_MARKER_FILENAME = '.gro_marker';
 
-/**
- * The marker's text, which says what it's for to someone who finds it.
- */
+/** The marker's text, which says what it's for to someone who finds it. */
 export const GRO_DIR_MARKER_CONTENT =
 	'Gro made this directory as a `.gro/`, and `gro clean` empties it.\n';
 
@@ -42,20 +38,14 @@ const to_marker_path = (path: string): string =>
 export const gro_dir_has_marker = async (dir: FsReadDir, path: string): Promise<boolean> =>
 	(await dir.stat(to_marker_path(path), { follow: false }))?.kind === 'file';
 
-/**
- * Writes the marker into the directory at `path` beneath `dir`, leaving one that's there.
- */
+/** Writes the marker into the directory at `path` beneath `dir`, leaving one that's there. */
 export const gro_dir_mark = async (dir: FsDir, path: string): Promise<void> => {
 	await dir.write(to_marker_path(path), GRO_DIR_MARKER_CONTENT, { create_new: true });
 };
 
 /**
- * Whether the absolute real path `real` is inside a git work tree, by a `.git` entry
- * (a directory, a file for a linked worktree or submodule, or a symlink, never followed)
- * at it or any ancestor, one no-follow `stat` each.
- * Conservative: a `.git` anywhere above counts, whatever git would make of it,
- * and so does an ancestor that can't be read.
- * @param fs_paths - opens each directory
+ * Whether `real` is inside a git work tree. It's conservative: a `.git` entry of any kind, at `real`
+ * or an ancestor, counts whatever git would make of it, and so does a directory that can't be read.
  * @param real - an absolute real path, so its ancestors hold no symlink
  */
 export const gro_dir_is_in_git_work_tree = async (
@@ -75,10 +65,8 @@ export const gro_dir_is_in_git_work_tree = async (
 };
 
 /**
- * Makes a missing `.gro/` directory, its symlinks followed, and marks it as Gro's.
- * Only a directory this call creates is marked: one that exists, empty or not,
- * is left as it is, so the marker never claims a directory Gro didn't make.
- * @param fs_paths - opens `gro_dir`
+ * Makes a missing `.gro/` directory, its symlinks followed, and marks it as Gro's. One that exists,
+ * empty or not, is left as it is.
  * @param gro_dir - absolute, or relative to the project, defaults to the project's `.gro/`
  */
 export const gro_dir_ensure = async (

@@ -19,8 +19,10 @@ import { is_path_specifier, to_specifier_path_id } from '../resolve_specifier.ts
 import { NODE_MODULES_DIRNAME, SVELTEKIT_GLOBAL_SPECIFIER } from '../constants.ts';
 import type { Disknode } from './disknode.ts';
 
-// whether the path from `dir` to `id` passes through a `node_modules` directory,
-// so a `node_modules` holding `dir` itself, or a sibling like `node_modules_x`, doesn't count
+/**
+ * Whether the path from `dir` to `id` passes through a `node_modules` directory,
+ * so a `node_modules` holding `dir` itself, or a sibling like `node_modules_x`, doesn't count.
+ */
 const passes_node_modules = (dir: PathId, id: PathId): boolean =>
 	relative(dir, id).split('/').includes(NODE_MODULES_DIRNAME);
 
@@ -33,7 +35,7 @@ export interface FilerOptions extends OmitStrict<WatchDirOptions, 'on_change'> {
 
 export class Filer {
 	readonly root_dir: PathId;
-	// `root_dir`'s real path, set by `init`, which a resolved import's real path is judged from
+	/** `root_dir`'s real path, set by `init`, which a resolved import's real path is judged from. */
 	#real_root_dir: PathId | undefined;
 
 	// TODO rename everything to `disknode`
@@ -49,12 +51,14 @@ export class Filer {
 	#watching: WatchNodeFs | undefined;
 	#initing: Promise<void> | undefined;
 	#closing: Promise<void> | undefined;
-	// set by `close` or a failed `init` until the next `init`,
-	// the one check that stops processing: every queued change is skipped while it's set
+	/**
+	 * Set by `close` or a failed `init` until the next `init`, the one check that stops processing:
+	 * every queued change is skipped while it's set.
+	 */
 	#closed = false;
 
 	#change_queue: Array<WatcherChange> = [];
-	// the external nodes never read, reached only as a package's file so far
+	/** The external nodes never read, reached only as a package's file so far. */
 	#unread: Set<PathId> = new Set();
 	#processing_promise: Promise<void> | null = null;
 
@@ -80,8 +84,7 @@ export class Filer {
 	/**
 	 * Gets the node for `id`, creating it if needed.
 	 * @param read - whether an external node is read and parsed, `false` for a package's file,
-	 *   which stays a contentless node until a path or `#` import of the same file asks for it
-	 *   to be read
+	 * which stays contentless until a path or `#` import of the same file asks for it to be read
 	 */
 	get_or_create = (id: PathId, read = true): Disknode => {
 		const existing = this.get_by_id(id);
@@ -106,7 +109,7 @@ export class Filer {
 		return file;
 	};
 
-	// Defer external file change notification to avoid reentrancy during queue processing
+	/** Queues the read of an external file, deferred to avoid reentrancy during queue processing. */
 	#queue_external_add(id: PathId): void {
 		queueMicrotask(() => {
 			this.#on_change({ type: 'add', path: id, is_directory: false });
@@ -114,8 +117,8 @@ export class Filer {
 	}
 
 	/**
-	 * Initialize the filer to populate files without watching.
-	 * Safe to call multiple times - subsequent calls are no-ops.
+	 * Starts watching, resolving once the files already there are read. A call while it's watching or
+	 * starting shares that run, and one after `close` or a failure starts again.
 	 */
 	async init(): Promise<void> {
 		// a close in flight cleans up when it finishes, so let it before initing again
@@ -179,6 +182,11 @@ export class Filer {
 		}
 	}
 
+	/**
+	 * Calls `listener` with an `add` for each node held, external and contentless ones included, then
+	 * with each change. An error it throws is caught, and logged when there is a `log`.
+	 * @returns a function that removes the listener; the watcher runs until `close`
+	 */
 	async watch(listener: OnFilerChange): Promise<() => void> {
 		await this.#add_listener(listener);
 		return () => {
@@ -186,9 +194,6 @@ export class Filer {
 		};
 	}
 
-	/**
-	 * Internal cleanup of all state - can be called safely from anywhere
-	 */
 	#cleanup(): void {
 		this.#listeners.clear();
 		this.files.clear();
@@ -304,13 +309,12 @@ export class Filer {
 		for (const specifier of imported) {
 			if (SVELTEKIT_GLOBAL_SPECIFIER.test(specifier)) continue;
 			let path_id;
-			// a package's file is never read, so its imports aren't edges: one a bare specifier
-			// reaches, even when linked, and one whose path from the watched directory passes
-			// through a `node_modules` directory, both from the directory as named and from its
-			// real path; nothing reads a package's contents and its edge is all a dependent needs,
-			// so a `#` mapping such as `"#dep": "dep"` reaches a contentless node too,
-			// while a subpath import like `#lib/x.ts` names a project file, so it's read,
-			// and so is a file a path or subpath import also reaches, whichever came first
+			// importing a package's file doesn't read it: one a bare specifier reaches, even when linked,
+			// and one whose path from the watched directory passes through a `node_modules` directory,
+			// both from the directory as named and from its real path. Its edge is all a dependent needs,
+			// so a `#` mapping to an installed package, `"#dep": "dep"`, reaches a contentless node too.
+			// A subpath import like `#lib/x.ts` names a project file, so it's read, and so is a file
+			// a path or subpath import also reaches, whichever came first, or one the watcher adds
 			let read: boolean;
 			if (is_path_specifier(specifier)) {
 				// the exact named path, existing or not, so a file created later links to its importers
@@ -396,7 +400,7 @@ export class Filer {
 		await this.init();
 		// added after `init` and synced in the same synchronous step, so what's processed before
 		// arrives once, as the sync's `add`, and later changes live; a node whose read is in flight
-		// arrives as a contentless `add`, then live as its read finishes
+		// arrives as an `add` with what it last held, then live as its read finishes
 		this.#listeners.add(listener);
 		this.#sync_listener_with_files(listener);
 	}
@@ -470,8 +474,10 @@ export class Filer {
 		void this.#process_queue();
 	};
 
-	// a path holding the watched directory, as a project in a `node_modules` does, still reads
-	// its own files, and a resolved import's real path is judged from the directory's real path
+	/**
+	 * Whether `id` is a package's file. A project that is itself in a `node_modules` still reads its
+	 * own files, and a resolved import's real path is judged from the directory's real path.
+	 */
 	#is_package_path(id: PathId): boolean {
 		return (
 			passes_node_modules(this.root_dir, id) &&
@@ -486,6 +492,11 @@ export class Filer {
 }
 
 // TODO maybe `Disknode` class?
+/**
+ * The ids of the nodes that depend on `disknode`, directly or transitively, itself among them in
+ * an import cycle.
+ * @param filter - narrows the results, not the traversal
+ */
 export const filter_dependents = (
 	disknode: Disknode,
 	get_by_id: (id: PathId) => Disknode | undefined,

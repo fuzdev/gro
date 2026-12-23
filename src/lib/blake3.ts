@@ -1,24 +1,17 @@
 /**
  * The blake3 host module: BLAKE3 hashing over bytes, one-shot or incremental, reaching nothing.
  *
- * A digest is 32 bytes, a new `Uint8Array` each call. Bytes are a `Uint8Array`, its subclasses
- * included, and anything else, a proxy of one among them, is a `TypeError`, so nothing a caller
- * passes is converted or iterated. A view is read as it is when the call runs: one of a
- * detached buffer is a `TypeError`, and a fixed-length one a resize left out of its buffer's
- * bounds is empty. A derive-key context is a string, encoded as UTF-8 with each lone
- * surrogate replaced, as `TextEncoder` encodes it.
+ * A digest is 32 bytes, a new `Uint8Array` each call. Bytes are a `Uint8Array` or a subclass's, and
+ * anything else, a proxy of one included, is a `TypeError`, so nothing a caller passes is converted
+ * or iterated. A view of a detached buffer is a `TypeError` too, and a fixed-length view that
+ * a resize left out of its buffer's bounds is empty.
  *
- * A hasher holds its input's state, not its input, so a stream of any length is hashed in
- * constant memory: `update` it with each chunk, and `finalize` for the digest of what it was
- * given so far, as often as needed. Its state lives as long as it can be reached, with no call
- * to end it, and a hasher is frozen, null-prototype, and recognized by its methods, which throw
- * a `TypeError` called on any other object.
+ * A hasher holds its input's state, not its input, so a stream of any length is hashed in constant
+ * memory. It needs no cleanup. Its methods throw a `TypeError` when called on any other object.
  *
- * This is the Node implementation, which runs on the Node gro, over `@fuzdev/blake3-wasm`. On
- * gro the module is the runtime's own, over the native `blake3` crate, and grant-free, so the
- * project and every package may import it. Its gap against the runtime's builtin, which it
- * documents rather than the API weakening to match: a hasher's state is in the WASM module's
- * memory, released when the hasher is collected, by the package's `FinalizationRegistry`.
+ * This is the Node implementation, which runs on the Node gro, over `@fuzdev/blake3-wasm`. On gro
+ * the module is the runtime's own, over the native `blake3` crate, and grant-free, so the project
+ * and every package may import it. The rest is in `src/docs/host_modules.md` §blake3.
  *
  * @module
  */
@@ -33,31 +26,28 @@ const { freeze, setPrototypeOf } = Object;
 const NOT_BYTES = 'blake3 hashes a Uint8Array';
 const NOT_A_HASHER = "a hasher's methods are called on a hasher, not another object";
 
-/**
- * A hasher: BLAKE3's state over the input it has been given.
- */
+/** BLAKE3's state over the input it has been given. */
 export interface Blake3Hasher {
 	/**
 	 * Adds `data` to the input.
 	 * @throws `TypeError` - for `data` that isn't a `Uint8Array`
 	 */
 	update(data: Uint8Array): void;
-	/**
-	 * The digest of the input so far, 32 bytes, leaving the hasher as it was.
-	 */
+	/** The digest of the input so far, 32 bytes, leaving the hasher as it was. */
 	finalize(): Uint8Array;
 }
 
 const DETACHED = "blake3 can't read a view of a detached buffer";
 
-// what a view with no bytes that isn't detached is passed as: the package refuses a view a
-// resize left out of its buffer's bounds, which the runtime's module reads as empty
+/**
+ * What a view with no bytes that isn't detached is passed as: the package refuses a view a
+ * resize left out of its buffer's bounds, which the runtime's module reads as empty.
+ */
 const EMPTY = new Uint8Array(0);
 
 /**
- * `value` as bytes, a `Uint8Array`, or a `TypeError` of `message`; a view of a detached buffer is
- * a `TypeError` too, as the package throws for one. Another view with no bytes, one a resize left
- * out of its buffer's bounds among them, is an empty array.
+ * `value` as bytes, by the rules in the module comment.
+ * @throws `TypeError` - of `message` when it isn't a `Uint8Array`, and for a detached buffer's view
  */
 const check_bytes = (value: unknown, message: string): Uint8Array => {
 	if (!isUint8Array(value)) throw new TypeError(message);
@@ -66,7 +56,7 @@ const check_bytes = (value: unknown, message: string): Uint8Array => {
 	return EMPTY;
 };
 
-// the key only this module holds, so a hasher's `constructor` can't make another hasher
+/** The key only this module holds, so a hasher's `constructor` can't make another hasher. */
 const HASHER_KEY = Symbol('blake3 hasher');
 
 class NodeHasher implements Blake3Hasher {
@@ -79,9 +69,7 @@ class NodeHasher implements Blake3Hasher {
 		this.#inner = inner;
 	}
 
-	/**
-	 * The state of `hasher`, or a `TypeError` when it's no hasher: a proxy of one is none.
-	 */
+	/** The state of `hasher`, or a `TypeError` when it isn't one, as a proxy of one isn't. */
 	static #inner_of(hasher: unknown): WasmHasher {
 		if (typeof hasher !== 'object' || hasher === null || !(#inner in hasher)) {
 			throw new TypeError(NOT_A_HASHER);
@@ -104,9 +92,6 @@ setPrototypeOf(NodeHasher.prototype, null);
 freeze_methods(NodeHasher.prototype);
 freeze(NodeHasher);
 
-/**
- * A hasher of `inner`, frozen.
- */
 const to_hasher = (inner: WasmHasher): Blake3Hasher => freeze(new NodeHasher(HASHER_KEY, inner));
 
 /**
@@ -115,9 +100,7 @@ const to_hasher = (inner: WasmHasher): Blake3Hasher => freeze(new NodeHasher(HAS
  */
 export const hash = (data: Uint8Array): Uint8Array => wasm_hash(check_bytes(data, NOT_BYTES));
 
-/**
- * A new hasher, for BLAKE3's plain hash, the one `hash` computes.
- */
+/** A new hasher, for BLAKE3's plain hash, the one `hash` computes. */
 export const create_hasher = (): Blake3Hasher => to_hasher(new WasmHasher());
 
 /**
@@ -132,8 +115,9 @@ export const create_keyed_hasher = (key: Uint8Array): Blake3Hasher => {
 };
 
 /**
- * A new hasher for BLAKE3's key derivation in `context`, a string that names the application,
- * whose digest of the key material it's given is the derived key.
+ * A new hasher for BLAKE3's key derivation, whose digest of the key material it's given is the
+ * derived key.
+ * @param context - names the application, encoded as UTF-8 with each lone surrogate replaced
  * @throws `TypeError` - for a context that isn't a string
  */
 export const create_derive_key_hasher = (context: string): Blake3Hasher => {

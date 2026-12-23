@@ -223,15 +223,15 @@ so `gro task ~/.cache/other/src` still finds its tasks,
 and any other path is given as its absolute id.
 
 By default, it uses the `SEARCH_EXCLUDER_DEFAULT` to exclude
-dot-prefixed directories and files, node_modules,
-and SvelteKit's build and dist directories.
+files and directories at any depth whose name begins with `.`,
+or is `node_modules`, `build`, or `dist`.
 
 ## `watch`
 
 What the task context's `graph` watches:
 `dir`, the directory holding the project modules (default `src/`),
 and `filter`, a `PathFilter` excluding the paths it rejects (default `null`).
-Files outside `dir` enter the graph only when a project module imports them.
+Files outside `dir` enter the graph only when a module in the graph imports them.
 A relative `dir` resolves against the project root when Gro loads the config,
 so the config a task or genfile gets has it absolute.
 

@@ -22,77 +22,59 @@ import { posix_basename, posix_dirname, posix_join } from '@fuzdev/fuz_util/path
 import type { SpawnProgram } from './spawn.ts';
 import { format_error_detail } from './error_detail.ts';
 
-// the cache's filename in a repo's `.gro` directory
+/** The cache's filename in a repo's `.gro/`. */
 const LIBRARY_CACHE_FILENAME = 'library.json';
 
 /**
- * Format version for the `.gro/library.json` cache. The cache key is the git
- * commit hash, which does NOT change when the cached *shape* changes — so bump
- * this whenever `LibraryCache`'s shape changes (e.g. the `LibraryJson` /
- * `PkgJson` split, then slimming `LibraryJson` to the raw `pkg_json`/`source_json`
- * pair) to self-invalidate stale caches across the ecosystem rather than serve
- * old-shaped data at an unchanged commit. Upstream analyzer changes need no
- * bump: each record also stamps `SVELTE_DOCINFO_VERSION` and self-invalidates
- * when the installed `svelte-docinfo` moves.
+ * The format version of the `.gro/library.json` cache. Bump it whenever the shape of `LibraryCache`
+ * changes, since the cache key is the git commit hash, which doesn't change with the shape.
+ * A new `svelte-docinfo` version needs no bump (`SVELTE_DOCINFO_VERSION`).
  */
 export const LIBRARY_CACHE_VERSION = 2;
 
 /**
- * The installed `svelte-docinfo` version — read from the same copy that
- * `analyzeFromFiles` resolves to. Stamped into each cache record and compared
- * on read, so caches analyzed by a different `svelte-docinfo` self-invalidate:
- * `source_json.modules` is cached verbatim, and the cache key (the analyzed
- * repo's commit hash) doesn't move when the *analyzer's* dependency changes
- * its output shape.
+ * The version of the installed `svelte-docinfo`, the copy `analyzeFromFiles` comes from.
+ * Each cache record holds it, and one from another version isn't used, since the analyzer can
+ * change its output while the analyzed repo's commit stays the same.
  */
 export const SVELTE_DOCINFO_VERSION: string = svelte_docinfo_package_json.version;
 
 /**
- * Result of loading a repo's library metadata: the curated `LibraryJson`
- * (carrying the publish-safe `pkg_json`) plus the repo's full `package.json`.
- *
- * The full `package_json` is kept alongside — not folded into `LibraryJson` —
- * because tooling like fuz_gitops needs `dependencies`/`devDependencies`, which
- * the curated `LibraryJson.pkg_json` deliberately omits.
+ * A repo's library metadata and its full `package.json`, whose fields such as `dependencies`
+ * the publish-safe `LibraryJson.pkg_json` omits.
  */
 export interface LibraryLoadResult {
 	library_json: LibraryJson;
 	package_json: PackageJson;
 }
 
-/**
- * On-disk shape of the `.gro/library.json` cache file.
- * The `hash` is the git-based cache key the result was computed at; `version`
- * is the `LIBRARY_CACHE_VERSION` it was written under;
- * `svelte_docinfo_version` is the `SVELTE_DOCINFO_VERSION` that analyzed it.
- */
+/** What the `.gro/library.json` cache file holds: a result and what it was computed at. */
 export interface LibraryCache extends LibraryLoadResult {
+	/** The `library_cache_key`. */
 	hash: string;
+	/** The `LIBRARY_CACHE_VERSION` it was written under. */
 	version: number;
+	/** The `SVELTE_DOCINFO_VERSION` that analyzed it. */
 	svelte_docinfo_version: string;
 }
 
-/**
- * What loading a repo's library reaches: its files, and git to read its cache key.
- */
 export interface LibraryLoadDeps {
 	fs_paths: FsPaths;
-	/**
-	 * Reads only, so `to_git_program(spawn, {pass_env: GIT_LOCAL_PASS_ENV})` is enough.
-	 */
+	/** Reads only, so `to_git_program(spawn, {pass_env: GIT_LOCAL_PASS_ENV})` is enough. */
 	git: SpawnProgram;
 }
 
 export interface LibraryLoadOptions {
 	log?: Logger;
-	/** Set to `false` to bypass the `.gro` cache (always re-analyze, but still write the result). */
+	/**
+	 * Whether to read the cache. With `false` the repo is always analyzed, and a result that can be
+	 * cached is still written.
+	 * @default true
+	 */
 	cache?: boolean;
 }
 
-/**
- * Opens `repo_dir` as a handle, `null` for a directory that isn't there,
- * a repo elsewhere than the project included, as `FsPaths` opens any path.
- */
+/** Opens `repo_dir` as a handle, `null` when nothing is there or it isn't a directory. */
 const open_repo_dir = async (fs_paths: FsPaths, repo_dir: string): Promise<FsDir | null> => {
 	try {
 		return await fs_paths.open_dir_path(repo_dir);
@@ -103,17 +85,15 @@ const open_repo_dir = async (fs_paths: FsPaths, repo_dir: string): Promise<FsDir
 };
 
 /**
- * Computes the cache key for a repo at `repo_dir`: the git `HEAD` commit hash.
+ * The cache key for the repo at `repo_dir`: the hash of its `HEAD` commit, or `null` when its
+ * analysis can't be cached:
  *
- * Returns `null` (uncacheable — analysis still runs, caching is skipped) when
- * the dir is missing, or not a git repo, OR when the working tree is dirty. A dirty tree is
- * deliberately uncacheable: the commit hash doesn't capture uncommitted edits,
- * so a single `-dirty` key would serve a stale analysis across successive edits.
- * Skipping the cache while dirty guarantees fresh metadata; clean commits cache.
+ * - the directory is missing or isn't one, isn't in a git repo, or has no commit
+ * - the working tree is dirty, since the hash doesn't capture uncommitted edits
+ * - git can't read the repo (a corrupt index, dubious ownership) or was stopped
  *
- * A repo git can't read (a corrupt index, dubious ownership) or a stopped read is also
- * `null`: the status isn't known, so its analysis runs fresh, and one unreadable sibling
- * repo in a scan doesn't fail the scan.
+ * @throws `FsError` - when opening `repo_dir` fails, other than for being missing or not a
+ * directory
  */
 export const library_cache_key = async (
 	{ fs_paths, git }: LibraryLoadDeps,
@@ -133,19 +113,10 @@ export const library_cache_key = async (
 };
 
 /**
- * Reads and validates the `.gro/library.json` cache at `cache_path`.
- *
- * Returns the cached `{library_json, package_json}` only when the file exists,
- * its stored `hash` matches `key`, and its `version` and
- * `svelte_docinfo_version` stamps match the current `LIBRARY_CACHE_VERSION`
- * and `SVELTE_DOCINFO_VERSION`. Returns `null` on every miss - absent, stale
- * (different `hash` or stamps), or unreadable/corrupt - signalling the caller
- * to re-analyze.
- *
- * @param fs_paths - opens the cache file, following its symlinks
+ * Reads the cached result at `cache_path`, or `null` on a miss: the file is missing, unreadable, or
+ * corrupt, or its `hash` isn't `key` or its versions aren't the current ones (`LibraryCache`).
  * @param cache_path - absolute path to the cache file
- * @param key - the expected cache key (a clean git commit hash)
- * @returns the cached result, or `null` on any miss
+ * @param key - from `library_cache_key`
  */
 export const library_cache_read = async (
 	fs_paths: FsPaths,
@@ -175,17 +146,10 @@ export const library_cache_read = async (
 };
 
 /**
- * Writes `result` to the `.gro/library.json` cache at `cache_path`, keyed by
- * `key` and stamped with the current `LIBRARY_CACHE_VERSION` and
- * `SVELTE_DOCINFO_VERSION`, creating the parent directory as needed.
- *
- * Best effort: caching is optional, so write failures are logged as a warning
- * and swallowed rather than thrown.
- *
- * @param fs_paths - makes the cache's directory and writes the file, following their symlinks
+ * Writes `result` to the cache at `cache_path`, making its directory when it's missing.
+ * A failure is logged as a warning and never thrown, since caching is optional.
  * @param cache_path - absolute path to the cache file
- * @param key - the cache key to store (a clean git commit hash)
- * @param result - the `{library_json, package_json}` to cache
+ * @param key - from `library_cache_key`
  */
 export const library_cache_write = async (
 	fs_paths: FsPaths,
@@ -214,34 +178,24 @@ export const library_cache_write = async (
 };
 
 /**
- * Loads a repo's library metadata via `svelte-docinfo`, with a `.gro` cache
- * keyed by git hash.
+ * Loads a repo's library metadata, by its `package.json` and an analysis of its source with
+ * `svelte-docinfo`.
  *
- * Analyzes `repo_dir` with `analyzeFromFiles` and combines the result with the
- * repo's `package.json` into a `LibraryJson`, returned alongside the full
- * `package.json`. Results are cached at `<repo_dir>/.gro/library.json` keyed by
- * the current git `HEAD`, so repeated loads at the same commit skip the
- * (potentially slow) analysis. A dirty working tree (or a non-git dir) is
- * uncacheable, so analysis re-runs on every load until the changes are
- * committed - see `library_cache_key`.
+ * The result is cached at `<repo_dir>/.gro/library.json`, so loading the same commit again skips
+ * the analysis. A repo with uncommitted changes is analyzed on every load (`library_cache_key`),
+ * and so is one that doesn't gitignore `.gro/`, as the cache file itself is then a change.
  *
- * Refuses to analyze a repo whose `tsconfig.json` extends `$app/tsconfig` but
- * that hasn't been synced (see `sveltekit_tsconfig_is_unsynced`): its analysis
- * would read external types as `any`. The check runs only on a cache miss - a
- * cache hit is served as written. `svelte-docinfo` logs to a child of `log`
- * labelled with the repo dir's name: its diagnostics as warnings and errors,
- * its progress at debug level.
- *
- * The repo's files are read through `fs_paths` by path, not beneath a handle on the repo,
- * so a `package.json`, `tsconfig.json`, or `.gro` symlinked from outside the repo is followed.
- *
- * @param deps - `fs_paths` reads the repo's files and the cache, from the caller's root,
- *   and `git` reads the commit and status of the repo for the cache key
- * @param repo_dir - absolute path to the repo to analyze
- * @returns the repo's `LibraryLoadResult` (`library_json` + full `package_json`)
- * @throws Error if the repo extends `$app/tsconfig` without
- *   `node_modules/$app/tsconfig.json` - install its dependencies if needed, then
- *   run `gro sync` in it
+ * `svelte-docinfo` logs to a child of `log` labelled with the repo directory's name: its diagnostics
+ * as warnings and errors, its progress at debug level.
+ * @param deps - `fs_paths` opens the `package.json`, `tsconfig.json`, and cache by path, so one
+ * symlinked from outside the repo is followed; `svelte-docinfo` reads the source itself
+ * @param repo_dir - absolute path to the repo
+ * @throws `Error` - on a cache miss, when the repo's `tsconfig.json` extends `$app/tsconfig` and the
+ * repo hasn't been synced (`sveltekit_tsconfig_is_unsynced`), as its external types would
+ * be read as `any`, when its `package.json` is invalid or has no `name` or `version`, or when
+ * `svelte-docinfo` can't analyze it, such as with no `tsconfig.json` in it or a parent directory
+ * @throws `FsError` - when its `package.json` is missing, or the repo, its `package.json`, or its
+ * `tsconfig.json` can't be read
  */
 export const library_load_from_repo = async (
 	deps: LibraryLoadDeps,
@@ -255,7 +209,6 @@ export const library_load_from_repo = async (
 
 	const key = await library_cache_key(deps, repo_dir);
 
-	// Try the cache first. A `null` key (not a git repo, or a dirty tree) is never cacheable.
 	if (cache && key !== null) {
 		const cached = await library_cache_read(fs_paths, cache_path, key, log);
 		if (cached !== null) return cached;
@@ -299,8 +252,6 @@ export const library_load_from_repo = async (
 
 	const result: LibraryLoadResult = { library_json, package_json };
 
-	// Cache the result (best effort). Skip when there's no usable key, e.g. not a
-	// git repo or a dirty working tree.
 	if (key !== null) {
 		await library_cache_write(fs_paths, cache_path, key, result, log);
 	}

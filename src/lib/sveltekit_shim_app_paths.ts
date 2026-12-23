@@ -5,7 +5,6 @@
 /**
  * A placeholder: the loader resolves `$app/paths` to this module
  * and loads it with the source `render_sveltekit_shim_app_paths` renders from the Svelte config.
- * @see https://github.com/nodejs/loaders for details about the forthcoming virtual file support
  *
  * @module
  */

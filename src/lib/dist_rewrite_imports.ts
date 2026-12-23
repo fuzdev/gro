@@ -1,3 +1,24 @@
+/**
+ * Rewrites relative `.ts` import specifiers to `.js` in the `dist` that `svelte-package` writes.
+ *
+ * Source has the real extension in its specifiers (`./foo.ts`, `./bar.svelte.ts`). The rewrite covers
+ * the `.js`, `.svelte`, and `.d.ts` files, so a consumer resolves the package's modules and types
+ * without `allowImportingTsExtensions`. It changes nothing on a second run.
+ *
+ * Only `./` and `../` specifiers change. A bare `@fuzdev/*.ts` specifier resolves in both source and
+ * dist through its package's `exports`. A subpath import (`#lib`, `#routes`) stays as written, so
+ * published code can't rely on this pass for one. `tsc`'s `rewriteRelativeImportExtensions` isn't
+ * used because under it a subpath import like `#lib/a.ts` is an error.
+ *
+ * `.js` and `.svelte` files are rewritten at the specifier spans tsv's import parse reports, so
+ * a specifier-shaped string inside a template literal or comment, as in a package's code-generation
+ * templates, stays as written. tsv doesn't report the spans of a type-position `import('./y.ts')`,
+ * so a `.d.ts` file is rewritten by a pattern over its text, which also reaches its comments and its
+ * string-literal types. A string-literal type can then disagree with its value in the `.js` file.
+ *
+ * @module
+ */
+
 import { map_concurrent } from '@fuzdev/fuz_util/async.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
@@ -7,56 +28,9 @@ import type { FsPaths } from './fs_paths.ts';
 import { posix_join, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import { parse_imports_svelte, parse_imports_typescript } from './tsv.ts';
 
-/*
-
-Post-`svelte-package` pass that rewrites relative `.ts` import specifiers to `.js`
-in the published `dist` output.
-
-The ecosystem writes import specifiers with the real source extension
-(`./foo.ts`, `./bar.svelte.ts`) and relies on an emit-only rewrite to make `dist`
-resolve for external consumers. This pass owns that rewrite end-to-end, across
-every output `svelte-package` produces:
-
-- `.js` runtime files (including `.svelte.js` compiled from `.svelte.ts`),
-- `.svelte` files, which `svelte-package` ships verbatim (source `<script>` and
-  its relative specifiers intact), and
-- `.d.ts` / `*.svelte.d.ts` declaration files.
-
-This closes the gap so a flagless external consumer (no
-`allowImportingTsExtensions`) resolves the package's types and runtime.
-
-It deliberately does **not** rely on `tsc`'s `rewriteRelativeImportExtensions`:
-that flag rewrites only relative specifiers, so it can't carry a `#lib`/`#routes`
-subpath import - a non-relative `.ts` specifier is a hard error under it,
-which would force dissolving those imports into relative paths. With the rewrite
-owned here, source keeps its subpath imports and the flag stays off. The pass is
-idempotent, so it's a safe no-op on any `.js` `tsc` did happen to rewrite.
-
-Only **relative** specifiers (`./`, `../`) are rewritten. Bare `@fuzdev/*.ts`
-specifiers are left alone - the package `exports` `.js`/`.ts` mirror resolves them
-in both source and dist. Subpath imports (`#lib`, `#routes`) live only in
-non-published app/test code, never in `dist`. `.svelte` component imports and
-specifiers already ending in `.js` are likewise untouched.
-
-`.js` and `.svelte` output is rewritten at the specifier spans tsv's import parse
-reports, so a specifier-shaped string inside a template literal or comment (a
-package's code-generation templates) stays as written. A file tsv can't parse falls
-back to a pattern match over its text, with a warning, so it still ships resolvable.
-
-`.d.ts` output stays on the pattern because tsv doesn't report the spans of
-type-position `import('./y.ts')`. A declaration file has no code bodies, so all the
-pattern can misread there is comments and string-typed declarations, which nothing
-resolves, though a string-typed declaration can then disagree with its `.js` value,
-which keeps `.ts`. The same parse reports no type-position `import()` in a `.svelte`
-script, so those stay as written, erased at compile time. The long-term home for the
-rewrite is tsv.
-
-*/
-
 /**
- * Matches a relative import/export specifier ending in `.ts` (including the
- * `.svelte.ts` double extension), capturing the introducer, the opening quote,
- * and the path body so the trailing `.ts` can be swapped for `.js`.
+ * Matches a relative import/export specifier ending in `.ts`, capturing the introducer,
+ * the opening quote, and the path body before the `.ts`.
  *
  * Anchored on a module-specifier introducer (`from`, `import`, `require`) so it
  * doesn't touch incidental relative-looking string literals, on a `./`/`../`
@@ -71,10 +45,9 @@ const RELATIVE_TS_IMPORT_MATCHER =
 const RELATIVE_TS_SPECIFIER_MATCHER = /^\.\.?\/[^'"\n]*\.ts$/;
 
 /**
- * Rewrites relative `.ts` (and `.svelte.ts`) import specifiers to `.js` (and
- * `.svelte.js`) by pattern across a chunk of TypeScript source, including any
- * specifier-shaped text inside its strings and comments. For a dist file, use
- * `rewrite_dist_file_imports`.
+ * Rewrites relative `.ts` import specifiers to `.js` by pattern across a chunk of TypeScript
+ * source, specifier-shaped text inside its strings and comments included.
+ * For a dist file, use `rewrite_dist_file_imports`.
  */
 export const rewrite_relative_ts_imports = (content: string): string =>
 	content.replace(
@@ -98,11 +71,11 @@ const rewrite_svelte_ts_imports = (content: string): string =>
 /**
  * Rewrites the relative `.ts` import specifiers of one file of `dist` to `.js`. A `.js`
  * or `.svelte` file changes only at its import requests, a `.d.ts` file by pattern.
+ * A `.js` or `.svelte` file that doesn't parse is rewritten by pattern too, with a warning.
  *
+ * A dynamic import in a component's markup, like `{#await import('./x.ts')}`, isn't rewritten.
+ * Import it in the `<script>` instead.
  * @param path - the file's path, whose extension picks the rewrite and which names it in the warning
- * @param content - the file's text
- * @param log - warned of a `.js` or `.svelte` file that doesn't parse and is rewritten by pattern
- * @returns the rewritten text
  */
 export const rewrite_dist_file_imports = (path: string, content: string, log?: Logger): string => {
 	// TODO: if tsv reports type-position `import()` spans, `.d.ts` can use them too, and `.svelte`
@@ -135,9 +108,9 @@ export const rewrite_dist_file_imports = (path: string, content: string, log?: L
 };
 
 export interface RewriteDistImportsResult {
-	/** Number of files scanned (`.js`, `.d.ts`, and `.svelte`). */
+	/** How many `.js`, `.d.ts`, and `.svelte` files were read. */
 	scanned: number;
-	/** Number of scanned files whose contents changed. */
+	/** How many of them changed. */
 	rewritten: number;
 }
 
@@ -145,15 +118,11 @@ export interface RewriteDistImportsResult {
 const DIST_REWRITE_CONCURRENCY = 16;
 
 /**
- * Walks `dist_dir` and rewrites relative `.ts` import specifiers to `.js` in every
- * `.js` runtime file, `.d.ts` declaration file, and `.svelte` file, as
- * `rewrite_dist_file_imports` does. Source maps (`*.map`) and symlinks are skipped.
- *
- * @param fs_paths - opens `dist_dir`, its symlinks followed, beneath which the files are rewritten
- * @param dist_dir - the packaged output directory, absolute or relative to the `fs_paths` project;
+ * Rewrites every `.js`, `.d.ts`, and `.svelte` file beneath `dist_dir` in place, as
+ * `rewrite_dist_file_imports` does. A symlink inside it is skipped, one that is the directory itself
+ * is followed, and a missing directory holds no files.
+ * @param dist_dir - the packaged output directory, absolute or relative to the `fs_paths` project,
  * defaults to `dist`
- * @param log - logs the counts, and warns of a file that doesn't parse
- * @returns counts of files scanned and rewritten
  */
 export const rewrite_dist_imports = async (
 	fs_paths: FsPaths,

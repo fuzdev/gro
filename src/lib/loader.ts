@@ -32,10 +32,10 @@ gro run foo.ts
 ```
 
 Direct usage without register, the args `spawn_with_loader_args` in `gro_helpers.ts` builds,
-which percent-encode the `data:` URL's source and import the loader by its file URL:
+which leaves out `-C development` when `NODE_ENV` is `production`:
 
 ```bash
-node --import 'data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fpath%2Fto%2Fgro%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B' --experimental-import-meta-resolve foo.ts
+node --import 'data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fpath%2Fto%2Fgro%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B' --experimental-import-meta-resolve -C development foo.ts
 ```
 
 The hooks are sync, registered with `registerHooks` in the thread that loads,
@@ -77,15 +77,15 @@ never load - tasks and genfiles are TypeScript, and `gro test` hands its files t
 rather than to this loader - so the config is read lazily, and its errors surface there.
 The worker reads the project in the cwd, which it shares with the thread that started it.
 
-A Vite config that imports a module `load` needs the config for - a `.svelte`, `.svelte.ts`,
-`$app/env`, or `$app/paths` import reached from the config graph - is refused with an error
-naming the module, as there's no config to load it with while the config is what's loading.
+A Vite config that imports a module `load` needs the config for, such as a `.svelte` or `$app/env`
+import reached from the config graph, is refused with an error naming the module, as there's no config
+to load it with while the config is what's loading.
 
 */
 
 const RAW_MATCHER = /(\?raw|\.css|\.svg)$/; // TODO others? configurable?
 
-// the `require()` condition, which Node gives a `require()`'s hooks and never an import's
+/** Whether a hook runs for a `require()`, whose conditions hold `require`, as an import's never do. */
 const is_require = (conditions: ReadonlyArray<string> | undefined): boolean =>
 	!!conditions?.includes('require');
 
@@ -147,7 +147,7 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
 		});
 		return { format: 'module', shortCircuit: true, source };
 	} else if (context.importAttributes?.type === 'json') {
-		// json - any file extension, parsed by Node as data, never run as code
+		// json - any extension not matched above, parsed by Node as data, never run as code
 		return nextLoad(url, { ...context, format: 'json' });
 	} else if (RAW_MATCHER.test(url)) {
 		// raw text imports like `?raw`, `.css`, `.svg`

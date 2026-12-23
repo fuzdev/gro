@@ -117,13 +117,9 @@ export interface GenContext {
 	svelte_config: Promise<ParsedSvelteConfig>;
 	log: Logger;
 	timings: Timings;
-	/**
-	 * Same as `import.meta.url` but in path form.
-	 */
+	/** The genfile's absolute path. */
 	origin_id: PathId;
-	/**
-	 * The `origin_id` relative to the root dir.
-	 */
+	/** The `origin_id` relative to the project root. */
 	origin_path: string;
 }
 // export const gen: Gen = ({config, svelte_config, origin_id, origin_path, log}) => {
@@ -287,7 +283,7 @@ They match only files inside the project root; `files` can name any path.
 A pattern starting `./` or `../` or holding the root's absolute path can never match,
 so `gro gen` fails and `gro dev` logs an error naming the gen file,
 as they do for `files` or `patterns` that aren't arrays of strings.
-`inputs: 'all'` reruns the gen file on every change `gro dev` sees.
+`inputs: 'all'` reruns the gen file when any file `gro dev` watches is added or changed.
 
 `gro dev` sees changes only under `watch.dir` in the [config](config.md) (default `src/`),
 so an input or an imported module outside it doesn't trigger a rerun.

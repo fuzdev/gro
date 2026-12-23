@@ -1,3 +1,23 @@
+/**
+ * Reads a project's Svelte config through Vite, never from `svelte.config.js` directly,
+ * with the same `resolveConfig` call as SvelteKit's `load_vite_config`, so it sees what SvelteKit
+ * sees: the options passed to the `sveltekit()` plugin.
+ *
+ * It's always the project in the cwd, as with SvelteKit's own CLI. A project with no Vite config,
+ * or one that configures no Svelte plugin, reads as having no Svelte config, so one that doesn't use
+ * Vite works on the defaults. A Vite config that can't be resolved is an error, since falling back
+ * would mean compiling against the wrong config in silence.
+ *
+ * Without SvelteKit, the options read are `vite-plugin-svelte`'s resolved ones, not the user's:
+ * its own `css`, `dev`, and `hmr` are mixed into `compilerOptions`, for a production build. It deletes
+ * `generate`, so Gro's server default holds, and what cares about `dev` sets it, as the loader does.
+ *
+ * The module has few dependencies, to avoid over-imports in the CLI, and imports Vite only to read
+ * a config.
+ *
+ * @module
+ */
+
 import type { Config as SvelteConfig } from '@sveltejs/kit/vite';
 import type { CompileOptions, ModuleCompileOptions, PreprocessorGroup } from 'svelte/compiler';
 import { isAbsolute, join, relative } from 'node:path';
@@ -12,53 +32,23 @@ import { VITE_CONFIG_FILENAMES } from './constants.ts';
 // and warns about `alias`, which it doesn't support
 /* eslint-disable @typescript-eslint/no-deprecated */
 
-/*
-
-This module is intended to have minimal dependencies to avoid over-imports in the CLI.
-Loading is lazy and memoized - see `load_default_svelte_config`.
-
-The Svelte config is read through Vite, never from `svelte.config.js` directly,
-with the same `resolveConfig` call SvelteKit's own `load_config` makes.
-So this sees exactly what SvelteKit sees - the options passed to the `sveltekit()` plugin,
-the only place SvelteKit reads its config from (it throws if a `svelte.config.js` exists).
-
-A project with no Vite config, or one whose Vite config configures no Svelte plugin,
-is read as having no Svelte config, so projects that don't use Vite keep working on the
-defaults. Having a Vite config that can't be resolved is an error rather than a fallback,
-because falling back would mean compiling against the wrong config in silence.
-
-The `api.options` read back off `vite-plugin-svelte` is that plugin's *resolved* options,
-not the user's, so a plain Svelte project's `compilerOptions` arrive with the plugin's own
-`css`, `dev`, and `hmr` mixed in, resolved for the `build`/`production` pass below.
-It deletes `generate` (along with `format` and `filename`), so Gro's server default survives,
-and consumers that care about `dev` set it themselves - the loader always compiles for dev.
-
-Always the project in the cwd, never an arbitrary directory - Gro resolves the cwd's
-Vite config, the way SvelteKit's own CLI does.
-
-*/
-
 /**
  * The names of the Vite plugins that carry the resolved Svelte config, most specific first.
- * SvelteKit's `api.options` is its validated config, flat with its defaults filled in -
- * it's the only one SvelteKit itself reads. `vite-plugin-svelte`'s is that plugin's resolved
- * options, which lack SvelteKit's but overlap in `compilerOptions` and `preprocess`,
- * so a plain Svelte project still gets its compiler options and preprocessors.
+ * SvelteKit's `api.options` is its validated config, flat with its defaults filled in.
+ * `vite-plugin-svelte`'s lack SvelteKit's options but have `compilerOptions` and `preprocess`,
+ * so a plain Svelte project still gets its own.
  */
 const CONFIG_PROVIDER_PLUGIN_NAMES = ['vite-plugin-sveltekit-setup', 'vite-plugin-svelte:config'];
 
-/**
- * Whether the project in `dir` has a Vite config, and so anything to read a Svelte config through.
- * Which of several configs wins is Vite's call, not Gro's,
- * so their filenames are treated as a set rather than privileging one extension.
- */
 const has_vite_config = (dir: string): boolean =>
 	VITE_CONFIG_FILENAMES.some((filename) => existsSync(join(dir, filename)));
 
 /**
  * Loads the Svelte config of the project in the cwd by resolving its Vite config.
+ * Each call resolves it again (`load_default_svelte_config`).
  * @returns `null` if the project has no Vite config, or one that configures no Svelte plugin
- * @throws if the project has a Vite config but Vite isn't installed, or if it fails to resolve
+ * @throws `Error` - when the project has a Vite config but Vite isn't installed, or the config fails
+ * to resolve
  */
 export const load_svelte_config = async (): Promise<SvelteConfig | null> => {
 	const dir = process.cwd();
@@ -68,8 +58,6 @@ export const load_svelte_config = async (): Promise<SvelteConfig | null> => {
 	try {
 		vite = await import('vite');
 	} catch (err) {
-		// Only reachable with a Vite config in hand, so the project is meant to build with Vite
-		// and can't. Degrading would mean compiling against the wrong config in silence.
 		throw new Error(`Found a Vite config at ${dir} but failed to import Vite`, { cause: err });
 	}
 
@@ -80,9 +68,8 @@ export const load_svelte_config = async (): Promise<SvelteConfig | null> => {
 	// The restore can't cover the await itself, but it bounds the window to this call.
 	const node_env = process.env.NODE_ENV;
 	try {
-		// The same call SvelteKit's `load_config` makes, minus the `process.chdir` it needs
-		// only to point at another directory - so Gro reads the config SvelteKit would read.
-		// No `root` or `configFile`, so Vite picks its own config the way it does everywhere
+		// The same call SvelteKit's `load_vite_config` makes, so Gro reads the config SvelteKit
+		// would read. No `root` or `configFile`, so Vite picks its own config the way it does everywhere
 		// else; `logLevel` is Gro's, to keep config reads off the CLI's output.
 		resolved = await vite.resolveConfig(
 			{ logLevel: 'error' },
@@ -108,58 +95,52 @@ export const load_svelte_config = async (): Promise<SvelteConfig | null> => {
 };
 
 /**
- * A subset of SvelteKit's config in a form that Gro uses.
- * Flattens things out to keep them simple and easy to pass around,
- * and doesn't deal with most properties, but includes the full `svelte_config`.
- * The `base` and `assets` in particular are renamed for clarity with Gro's internal systems,
- * so these properties become first-class vocabulary inside Gro.
+ * What Gro uses of a project's Svelte config, flattened, with the full config as `svelte_config`,
+ * which is `null` for a project that has none.
  */
 export interface ParsedSvelteConfig {
 	svelte_config: SvelteConfig | null;
+	/** SvelteKit's `paths.base`. */
 	base_url: '' | `/${string}` | undefined;
+	/** SvelteKit's `paths.assets`. */
 	assets_url: '' | `http://${string}` | `https://${string}` | undefined;
 
 	// TODO others, but maybe replace with a fuz_schema schema? https://svelte.dev/docs/kit/configuration
 	/**
-	 * Same as the SvelteKit `files.routes`, relative to the project directory.
+	 * SvelteKit's `files.routes`, relative to the project directory.
+	 * @default 'src/routes'
 	 */
 	routes_path: string;
 	/**
-	 * Same as the SvelteKit `files.src`, relative to the project directory.
-	 * The env declarations entry `env.ts` lives here.
+	 * SvelteKit's `files.src`, relative to the project directory.
+	 * @default 'src'
 	 */
 	src_path: string;
 
+	/** SvelteKit's `env.dir`, relative to the project directory. */
 	env_dir: string | undefined;
-	/**
-	 * Same as the SvelteKit `version.name`, exposed as `version` by the `$app/env` shim.
-	 */
+	/** SvelteKit's `version.name`, exposed as `version` by the `$app/env` shim. */
 	version_name: string | undefined;
+	/** The config's `compilerOptions`, with `generate` defaulting to `'server'`. */
 	svelte_compile_options: CompileOptions;
 	svelte_compile_module_options: ModuleCompileOptions;
 	svelte_preprocessors: PreprocessorGroup | Array<PreprocessorGroup> | undefined;
 }
 
-/**
- * Resolving through Vite yields absolute `files` paths, but Gro's vocabulary is relative
- * to the project directory. The cwd is the base because that's what SvelteKit resolved
- * them against, and what every consumer of these paths resolves them against in turn.
- */
+/** An absolute path that SvelteKit resolved against the cwd, made relative to it again. */
 const to_project_relative_path = (path: string | undefined): string | undefined =>
 	path === undefined || !isAbsolute(path) ? path : relative(process.cwd(), path) || '.';
 
 export interface ParseSvelteConfigOptions {
-	/**
-	 * An already-loaded config to parse instead of resolving the project's Vite config.
-	 */
+	/** An already-loaded config to parse instead of resolving the project's Vite config. */
 	svelte_config?: SvelteConfig;
 }
 
 const log = new Logger('svelte_config');
 
 /**
- * SvelteKit still applies its deprecated `alias`, so a project that sets it resolves
- * differently under Vite than under Gro's loader - loud, not silent.
+ * Warns of SvelteKit's deprecated `alias`, which SvelteKit still applies, so a project that sets it
+ * resolves differently under Vite than under Gro's loader.
  */
 const warn_unsupported_alias = (alias: Record<string, string> | undefined): void => {
 	if (!alias) return;
@@ -173,8 +154,9 @@ const warn_unsupported_alias = (alias: Record<string, string> | undefined): void
 };
 
 /**
- * Returns Gro-relevant properties of a SvelteKit config
- * as a convenience wrapper around `load_svelte_config`.
+ * Parses what Gro uses of a Svelte config, by default the project's (`load_svelte_config`).
+ * A project with none gets the defaults. Warns when the config sets SvelteKit's `alias`, which
+ * Gro doesn't support.
  */
 export const parse_svelte_config = async (
 	options: ParseSvelteConfigOptions = EMPTY_OBJECT
@@ -189,8 +171,7 @@ export const parse_svelte_config = async (
 	const base_url = svelte_config?.paths?.base;
 	const assets_url = svelte_config?.paths?.assets;
 
-	// Relative like the paths above: `env_dir` is serialized into
-	// the generated `$app/env/*` modules, which resolve it against the project.
+	// `env_dir` is serialized into the generated `$app/env/*` modules, which resolve it against the project.
 	const env_dir = to_project_relative_path(svelte_config?.env?.dir);
 	const version_name = svelte_config?.version?.name;
 
@@ -225,16 +206,13 @@ export const parse_svelte_config = async (
 let default_svelte_config: Promise<ParsedSvelteConfig> | undefined;
 
 /**
- * The parsed Svelte config for the project in the cwd, memoized.
- *
- * Reading it costs a full Vite config resolution, which runs every Vite plugin's
- * config hooks, so callers pull it in on demand instead of paying for it
- * on every Gro invocation.
+ * The parsed Svelte config for the project in the cwd, memoized until a failure, so the next call
+ * after one tries again. The first call costs a full Vite config resolution, which runs every
+ * Vite plugin's config hooks.
  */
 export const load_default_svelte_config = (): Promise<ParsedSvelteConfig> => {
 	if (default_svelte_config === undefined) {
 		const loading = (default_svelte_config = parse_svelte_config());
-		// Evict failures so a long-lived process like `gro dev` picks up a fixed config.
 		// Attaching the handler here also keeps the cached promise from being reported
 		// as an unhandled rejection when nothing has awaited it yet.
 		void loading.catch(() => {

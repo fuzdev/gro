@@ -7,18 +7,15 @@ export interface Disknode {
 	// TODO figure out the best API that makes this lazy
 	/**
 	 * The file decoded as UTF-8. Invalid sequences, as in binary files, decode to U+FFFD.
-	 * `null` contents means it doesn't exist.
-	 * We create the file in memory to track its dependents regardless of its existence on disk.
+	 * `null` when it hasn't been read, or isn't a readable regular file. The node still tracks its
+	 * dependents.
 	 */
 	contents: string | null;
-	/**
-	 * Is the source file outside of the `root_dir` or excluded by the Filer's `filter`?
-	 */
+	/** Whether the file is outside the Filer's `root_dir` or rejected by its `filter`. */
 	external: boolean;
 	/**
-	 * BLAKE3 hash of the file's raw bytes, so binary files compare exactly.
-	 * `null` iff `contents` is `null`.
-	 * Used for content-based change detection and caching.
+	 * The BLAKE3 hash of the file's raw bytes, so binary files compare exactly.
+	 * `null` when `contents` is `null`.
 	 */
 	content_hash: string | null;
 	dependents: Map<PathId, Disknode>;

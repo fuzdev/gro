@@ -14,23 +14,15 @@ export const GRO_DIRNAME = '.gro';
  * which `gro build` and `gro clean` delete and the build cache hashes.
  */
 export const GRO_DIST_PREFIX = 'dist_';
-/** @trailing_slash */
 export const SOURCE_DIR = SOURCE_DIRNAME + '/';
-/** @trailing_slash */
 export const GRO_DIR = GRO_DIRNAME + '/';
 export const GRO_CONFIG_FILENAME = 'gro.config.ts';
-/**
- * The library directory - SvelteKit has no `files.lib` option, so it's always here.
- * Lives here rather than in `./paths.ts` because it's a constant that reads no config.
- */
+/** The name of the library directory, always in `src/`, since SvelteKit has no `files.lib` option. */
 export const LIB_DIRNAME = 'lib';
 export const LIB_PATH = SOURCE_DIR + LIB_DIRNAME;
-/** @trailing_slash */
 export const LIB_DIR = LIB_PATH + '/';
 /**
  * Every filename Vite picks up as its config, in Vite's own precedence order.
- * Which one wins is Vite's call, so Gro treats them as a set rather than privileging
- * one extension - it detects a Vite config with all of them, and formats all of them.
  * @see https://vite.dev/config/
  */
 export const VITE_CONFIG_FILENAMES = [
@@ -44,9 +36,7 @@ export const VITE_CONFIG_FILENAMES = [
 export const NODE_MODULES_DIRNAME = 'node_modules';
 export const PACKAGE_JSON_FILENAME = 'package.json';
 export const LOCKFILE_FILENAME = 'package-lock.json';
-/**
- * npm's hidden lockfile, which records the packages installed in `node_modules`.
- */
+/** npm's hidden lockfile, which records the packages installed in `node_modules`. */
 export const NPM_HIDDEN_LOCKFILE_PATH = NODE_MODULES_DIRNAME + '/.package-lock.json';
 export const SVELTEKIT_DEV_DIRNAME = '.svelte-kit'; // TODO use Svelte config value `outDir`
 /**
@@ -56,9 +46,7 @@ export const SVELTEKIT_DEV_DIRNAME = '.svelte-kit'; // TODO use Svelte config va
  * can exist unsynced, emptied or made by another tool.
  */
 export const SVELTEKIT_ROUTE_META_DATA_PATH = SVELTEKIT_DEV_DIRNAME + '/types/route_meta_data.json';
-/**
- * The tsconfig SvelteKit generates for projects to extend as `$app/tsconfig`.
- */
+/** The tsconfig SvelteKit generates for projects to extend as `$app/tsconfig`. */
 export const SVELTEKIT_TSCONFIG_PATH = NODE_MODULES_DIRNAME + '/$app/tsconfig.json';
 /**
  * The `extends` specifier SvelteKit projects use for the tsconfig that
@@ -82,7 +70,11 @@ export const SVELTE_MATCHER = /\.svelte$/;
  */
 export const SVELTE_RUNES_MATCHER = /\.svelte\.(?:[^.\\/]+\.)*(?:js|ts)$/;
 export const CSS_MATCHER = /\.css$/;
-/** Extracts the script content from Svelte files. */
+/**
+ * Matches each `<script>` block in a Svelte file, capturing its content. A `>` in an attribute, as in
+ * `generics`, ends the tag early, so the capture starts there. It's global, so `test` and `exec` keep
+ * a `lastIndex` between calls.
+ */
 export const SVELTE_SCRIPT_MATCHER = /<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gim; // TODO maybe this shouldnt be global? or make a getter?
 export const SVELTEKIT_GLOBAL_SPECIFIER = /^\$(env|app)\//;
 

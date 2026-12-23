@@ -3,12 +3,12 @@ import type { CreateGroConfig } from './gro_config.ts';
 // TODO hacky, maybe extract utils?
 
 /**
- * This is the default config that's passed to `gro.config.ts`
- * if it exists in the current project, and if not, this is the final config.
- * It looks at `package.json` and the filesystem and tries to do the right thing:
+ * The default config, which a project without a `gro.config.ts` gets, and which is passed to the
+ * function one exports. Its plugins are:
  *
- * - if `@sveltejs/kit`, assumes a SvelteKit frontend
- * - if `@sveltejs/package` + the lib directory, assumes a Node library
+ * - `gro_plugin_gen`, always
+ * - `gro_plugin_sveltekit_library`, when `has_sveltekit_library` finds a SvelteKit library
+ * - `gro_plugin_sveltekit_app`, when `has_sveltekit_app` finds a SvelteKit app
  */
 const config: CreateGroConfig = (cfg) => {
 	// Detection is deferred into `plugins` because every Gro invocation loads the config,

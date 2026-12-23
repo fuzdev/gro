@@ -6,29 +6,16 @@ import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 
 import { replace_extension } from './paths.ts';
 
-/**
- * A relative or absolute specifier resolved by `resolve_specifier`.
- */
 export interface ResolvedSpecifier {
-	/**
-	 * The resolved filesystem path for the specifier.
-	 */
+	/** The absolute path the specifier names, its symlinks not followed. */
 	path_id: PathId;
-	/**
-	 * Whether the specifier ends in `?raw`, importing the file's text.
-	 */
+	/** Whether the specifier ends in `?raw`, importing the file's text. */
 	raw: boolean;
 }
 
-/**
- * The query that imports a file's text as its default export, the only query Gro recognizes.
- */
+/** The query that imports a file's text as its default export, the only query Gro recognizes. */
 export const RAW_QUERY = '?raw';
 
-/**
- * Strips a trailing `?raw` from `specifier`.
- * @param specifier - an import specifier or URL, optionally ending in `?raw`
- */
 const strip_raw_query = (specifier: string): string =>
 	specifier.endsWith(RAW_QUERY) ? specifier.slice(0, -RAW_QUERY.length) : specifier;
 
@@ -36,7 +23,7 @@ const DIRECTORY_LIKE_MATCHER = /(^|\/)\.{0,2}$/;
 
 const PATH_SPECIFIER_MATCHER = /^(\.\.?(\/|$)|\/)/;
 
-// Node reads a specifier as a URL, where a leading '//' names a host, so it's no path
+/** Node reads a specifier as a URL, where a leading `//` names a host, so it's no path. */
 const names_url_host = (specifier: string): boolean => specifier.startsWith('//');
 
 const URL_HOST_REFUSAL: Refusal = {
@@ -47,15 +34,15 @@ const URL_HOST_REFUSAL: Refusal = {
 /**
  * Whether an import `specifier` is a path, relative or absolute,
  * as Node reads one: `./`, `../`, or `/` starting it, or exactly `.` or `..`.
- * Anything else, like `'.hidden.ts'`, is bare and resolves as a package.
- * @param specifier - an import specifier
+ * Anything else, like `'.hidden.ts'`, isn't a path.
  */
 export const is_path_specifier = (specifier: string): boolean =>
 	PATH_SPECIFIER_MATCHER.test(specifier);
 
 /**
- * The path a relative or absolute `specifier` names, whether or not it exists.
- * @param specifier - a relative or absolute path, optionally ending in `?raw`
+ * The absolute path a relative or absolute `specifier` names, whether or not it exists.
+ * It ends in a slash when the specifier's last segment is empty, `.`, or `..`.
+ * @param specifier - a relative or absolute path, optionally ending in `?raw`, which is dropped
  * @param importer - the path of the importing module
  */
 export const to_specifier_path_id = (specifier: string, importer: PathId): PathId => {
@@ -71,12 +58,12 @@ export const to_specifier_path_id = (specifier: string, importer: PathId): PathI
  * the rule gro's runtime resolver follows: extensions are mandatory,
  * nothing is probed, and `.js` never maps to `.ts`.
  * The specifier is read as a filesystem path, never URL-decoded; `?raw` is the only query recognized.
- * @param specifier - a relative or absolute path, optionally ending in `?raw`
+ * One starting with `//` is refused as a missing file, since Node reads a URL host there.
  * @param importer - the path of the importing module
- * @throws if the specifier doesn't name an existing file, with the fix when there is one,
- *   `code` `'ERR_UNSUPPORTED_DIR_IMPORT'` for a directory or else `'ERR_MODULE_NOT_FOUND'`,
- *   and the path's `url` (with any `?raw`), as Node sets them; any other filesystem error
- *   (like `EACCES`) is rethrown naming the specifier and importer, the original as `cause`
+ * @throws `Error` - when the specifier doesn't name an existing regular file, the message naming the
+ * fix when there is one, with the path's `url` and a `code`: `'ERR_UNSUPPORTED_DIR_IMPORT'` for an
+ * existing directory, else `'ERR_MODULE_NOT_FOUND'`
+ * @throws `Error` - on any other filesystem error, like `EACCES`, which is its `cause`
  */
 export const resolve_specifier = (specifier: string, importer: PathId): ResolvedSpecifier => {
 	const final_specifier = strip_raw_query(specifier);
@@ -92,7 +79,7 @@ export const resolve_specifier = (specifier: string, importer: PathId): Resolved
 		});
 	}
 	if (refusal !== null) {
-		// `code` and `url` as Node sets them, so `import.meta.resolve` returns the URL
+		// `import.meta.resolve` reads `code` and `url` to return the URL
 		// for a path that doesn't load, as it does without the loader
 		throw Object.assign(
 			new Error(`cannot resolve '${specifier}' from ${importer}: ${refusal.reason}`),
@@ -103,20 +90,16 @@ export const resolve_specifier = (specifier: string, importer: PathId): Resolved
 	return { path_id, raw };
 };
 
-/**
- * Why a path doesn't load, and the error `code` Node gives it.
- */
+/** Why a path doesn't load, and its error's `code`. */
 interface Refusal {
 	reason: string;
 	code: 'ERR_MODULE_NOT_FOUND' | 'ERR_UNSUPPORTED_DIR_IMPORT';
 }
 
 /**
- * Why `path_id` doesn't load, or `null` when it names a file,
- * a `specifier` naming a URL host refused before the path is read.
+ * Why `path_id` doesn't load, or `null` when it names a regular file.
  * The sibling checks run only after the exact path fails,
  * to name the fix - resolution itself never probes.
- * @param specifier - the specifier as written, optionally ending in `?raw`, which the named fix keeps
  */
 const to_refusal = (path_id: string, specifier: string): Refusal | null => {
 	if (names_url_host(specifier)) return URL_HOST_REFUSAL;
@@ -138,33 +121,22 @@ const to_refusal = (path_id: string, specifier: string): Refusal | null => {
 };
 
 /**
- * The file a missing path likely meant, the specifier naming it, and the hint naming the fix.
+ * The file an unresolved path likely meant.
  * @internal
  */
 export interface SiblingHint {
-	/**
-	 * The existing file.
-	 */
 	sibling_id: PathId;
-	/**
-	 * The specifier as written with the sibling's extension, keeping any `?raw`.
-	 */
+	/** The specifier as written with the sibling's extension, keeping any `?raw`. */
 	sibling_specifier: string;
-	/**
-	 * The fix, like `'./x.ts' exists; write the real extension (.js never maps to .ts)`.
-	 */
+	/** The fix, like `'./x.ts' exists; write the real extension (.js never maps to .ts)`. */
 	hint: string;
 }
 
 /**
- * Finds the file a missing `path_id` likely meant, when it exists:
- * `.ts` in place of `.js` or `.js` in place of `.ts`,
- * or for a path with no extension, `.ts` or `.js` appended.
- * Shared by the resolver's refusal and the loader's subpath imports,
- * so each names the fix the same way.
- * @param path_id - the missing path `specifier` names
- * @param specifier - the specifier as written, optionally ending in `?raw`, which the fix keeps
- * @returns the sibling and the hint, or `null` when no sibling exists
+ * Finds the file an unresolved `path_id` likely meant: `.ts` in place of `.js`, `.js` in place of
+ * `.ts`, or for a path with no extension, `.ts` or else `.js` appended.
+ * `null` when no such file exists.
+ * @param specifier - the specifier as written that names `path_id`
  * @internal
  */
 export const to_sibling_hint = (path_id: PathId, specifier: string): SiblingHint | null => {
