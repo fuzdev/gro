@@ -69,7 +69,7 @@ impl ArgvKeys {
 
     /// These keys with `forwarded`'s merged over them, Gro's
     /// `merge_forwarded_args`: each forwarded key after every key of these,
-    /// by spelling.
+    /// by spelling, as no builtin's arg has an alias.
     pub fn merge(&self, forwarded: &Self) -> Self {
         let mut merged: Vec<(String, ArgValue)> = self
             .0

@@ -843,8 +843,8 @@ A failed task is reported once, where it fails:
 so an invoking task reports only that it failed.
 Any other error is logged with its stack: a host module's (`FsError`, `SpawnError`, `NetError`,
 `EnvError`, `StdioError`) as the task's own failure, like a missing file, and anything else as unexpected.
-The CLI exits with `1`, or with the `exit_code` of a `TaskError` thrown by the task it invoked,
-an integer 1–255, like `throw new TaskError('failed', {exit_code: 3})`.
+The CLI exits with `1`, or with the `exit_code` of the error that failed the task it invoked
+or was thrown outside any task, an integer 1–255, like `throw new TaskError('failed', {exit_code: 3})`.
 A task killed by a signal exits with `128` plus the signal's number, like a shell.
 `gro run` and `gro test` pass on the code their program failed with, the script's or Vitest's,
 or `128` plus the number of the signal that ended it.

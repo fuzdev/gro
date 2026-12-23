@@ -11,8 +11,10 @@ import {
 	type SchemaField
 } from '@fuzdev/fuz_schema/introspect.ts';
 
-import { to_task_command, type TaskModuleMeta } from './task.ts';
+import { is_task_path_input, TASK_VERB, to_task_command, type TaskModuleMeta } from './task.ts';
 import { GRO_BUILTIN_TASK_SUMMARIES } from './gro_builtin_tasks.ts';
+import { escape_controls } from './escape_controls.ts';
+import { shell_quote } from './internal/shell_quote.ts';
 
 /**
  * Logs the tasks found in a directory with their summaries, and how to run them.
@@ -28,7 +30,9 @@ export const log_tasks = (log: Logger, modules: Array<TaskModuleMeta>, dir_label
 	const logged: Array<string> = [
 		`\n\n${modules.length} task${plural(modules.length)} in ${dir_label}:\n`
 	];
-	logged.push(...to_task_row_segments(modules.map((m) => [m.name, m.mod.task.summary ?? ''])));
+	logged.push(
+		...to_task_row_segments(modules.map((m) => [escape_controls(m.name), m.mod.task.summary ?? '']))
+	);
 	logged.push(
 		`\n\n${st('gray', 'Run a task:')} gro task [path]`,
 		`\n${st('gray', 'View help:')}  gro task [path] --help`
@@ -95,11 +99,15 @@ export const log_task_help = (log: Logger, meta: TaskModuleMeta): void => {
 		name,
 		mod: { task }
 	} = meta;
+	// as typed, a path quoted for a shell
+	const command = is_task_path_input(name)
+		? `gro ${TASK_VERB} ${shell_quote(name)}`
+		: to_task_command(name);
 	const logged: Array<string> = [];
 	logged.push(
-		st('cyan', name),
+		st('cyan', escape_controls(name)),
 		'help',
-		st('cyan', `\n\n${to_task_command(name)}`) + `: ${task.summary ?? '(no summary available)'}\n`
+		st('cyan', `\n\n${command}`) + `: ${task.summary ?? '(no summary available)'}\n`
 	);
 	if (task.Args) {
 		const properties = to_arg_properties(task.Args, meta, log);
@@ -139,7 +147,7 @@ const to_arg_properties = (
 ): Array<ArgSchemaProperty> => {
 	if (!get_schema_entries(schema)) {
 		log.error(
-			`Expected Args for task "${meta.name}" to be an object schema but got ${unwrap_schema(schema).kind}`
+			`Expected Args for task "${escape_controls(meta.name)}" to be an object schema but got ${unwrap_schema(schema).kind}`
 		);
 		return [];
 	}

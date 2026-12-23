@@ -266,9 +266,9 @@ export const invoke_task = async (
 	const project_root = fs_paths.project.path;
 	// Create child logger if parent exists, otherwise root logger,
 	// labeled by the name the task is displayed by when it's a normalized path
-	const log_label = is_task_path(task_name)
-		? to_task_path(task_name, project_root)
-		: task_name || 'gro';
+	const log_label = escape_controls(
+		is_task_path(task_name) ? to_task_path(task_name, project_root) : task_name || 'gro'
+	);
 	const log = parent_log ? parent_log.child(log_label) : new Logger(log_label);
 	log.info('invoking', st('cyan', log_label));
 
@@ -286,6 +286,8 @@ export const invoke_task = async (
 		throw new ReportedError();
 	}
 	const task = loaded.value;
+	// printed only, as `task.name` keys the forwarded args
+	const printed_name = escape_controls(task.name);
 
 	let forwarded: Args;
 	try {
@@ -320,15 +322,15 @@ export const invoke_task = async (
 	const total_timing = create_stopwatch();
 
 	log.info(
-		`\u2192 ${st('cyan', task.name)} ${
+		`\u2192 ${st('cyan', printed_name)} ${
 			(task.mod.task.summary && st('gray', task.mod.task.summary)) ?? ''
 		}`
 	);
 
-	const timing_to_run_task = timings.start('run task ' + task.name);
+	const timing_to_run_task = timings.start('run task ' + printed_name);
 	let result;
 	try {
-		result = await run_task(deps, task, merge_forwarded_args(args, forwarded), {
+		result = await run_task(deps, task, merge_forwarded_args(args, forwarded, task.mod.task.Args), {
 			invoke_task,
 			config,
 			implicit_rest_args,
@@ -344,7 +346,7 @@ export const invoke_task = async (
 	}
 	timing_to_run_task();
 	if (!result.ok) {
-		log.info(`${st('red', '\u{1f7a9}')} ${st('cyan', task.name)}`);
+		log.info(`${st('red', '\u{1f7a9}')} ${st('cyan', printed_name)}`);
 		log_error_reasons(log, [result.reason]);
 		// an unexpected error's stack is logged here, once, as nothing above reports it
 		if (!is_task_error(result.error) && !is_reported_error(result.error)) log.error(result.error);
@@ -352,7 +354,7 @@ export const invoke_task = async (
 		// with the original as `cause` for a task that catches it
 		throw new ReportedError(undefined, { cause: result.error });
 	}
-	log.info(`\u2713 ${st('cyan', task.name)}`);
+	log.info(`\u2713 ${st('cyan', printed_name)}`);
 
 	// only the top-level task prints the timings, which nested tasks share
 	if (owns_timings) {

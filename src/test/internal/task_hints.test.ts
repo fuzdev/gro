@@ -1,5 +1,5 @@
 import { test, assert } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,7 +8,7 @@ import {
 	to_task_path_hint,
 	to_task_path_without_verb_message
 } from '#lib/internal/task_hints.ts';
-import { create_project_fs_paths } from '../fs_test_helpers.ts';
+import { create_project_fs_paths, require_modes_bind } from '../fs_test_helpers.ts';
 
 // the tests run in Gro's own repo, the project of these `FsPaths`
 const fs_paths = await create_project_fs_paths(process.cwd());
@@ -51,6 +51,29 @@ test('a hint stats a path outside the project as one inside it', async () => {
 			`List the directory's tasks with \`gro task ${dir}\`.`
 		);
 	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});
+
+test("a path that can't be read gets no hint, as what's there isn't known", async () => {
+	require_modes_bind();
+	const dir = mkdtempSync(join(tmpdir(), 'gro_task_hints_'));
+	const locked = join(dir, 'locked');
+	mkdirSync(locked);
+	writeFileSync(join(locked, 'greet.task.ts'), '');
+	// a task file likely meant, whose target can't be read
+	symlinkSync(join(locked, 'greet.task.ts'), join(dir, 'linked.task.ts'));
+	chmodSync(locked, 0o000);
+	try {
+		for (const input of [join(locked, 'greet'), join(locked, 'greet') + '/', join(dir, 'linked')]) {
+			assert.strictEqual(await to_task_path_hint(input, fs_paths), null, input);
+			assert.strictEqual(
+				await to_task_path_without_verb_message(input, fs_paths),
+				`\`${input}\` is a path, not a builtin name: task paths end in \`.task.ts\` or \`.task.js\`.`
+			);
+		}
+	} finally {
+		chmodSync(locked, 0o700);
 		rmSync(dir, { recursive: true });
 	}
 });

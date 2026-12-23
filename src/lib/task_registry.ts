@@ -3,6 +3,7 @@ import {
 	posix_dirname,
 	posix_join,
 	posix_relative,
+	posix_resolve,
 	type PathFilter,
 	type PathId
 } from '@fuzdev/fuz_util/path.ts';
@@ -90,7 +91,11 @@ export const task_registry_find = async (
 	root: PathId = fs_paths.project.path
 ): Promise<Array<TaskRegistryEntry>> => {
 	const found = await fs_paths.search_path(dir, {
-		filter: to_search_filters_relative(search_filters, root, dir),
+		filter: to_search_filters_relative(
+			search_filters,
+			root,
+			posix_resolve(fs_paths.project.path, dir)
+		),
 		file_filter: is_task_path
 	});
 	return found.map(({ id }) => ({ name: to_task_path(id, root), id }));

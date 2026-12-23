@@ -6,6 +6,7 @@ import { meta } from '@fuzdev/fuz_schema/meta.ts';
 
 import { invoke_task } from '#lib/invoke_task.ts';
 import { run_task } from '#lib/run_task.ts';
+import { load_task } from '#lib/task.ts';
 import type { GroConfig } from '#lib/gro_config.ts';
 import { log_error_reasons } from '#lib/task_logging.ts';
 import { ReportedError } from '#lib/task_error.ts';
@@ -69,6 +70,30 @@ describe('invoke_task forwarded args', () => {
 		expect(vi.mocked(run_task)).toHaveBeenCalledTimes(1);
 		const parsed = args_parse(vi.mocked(run_task).mock.calls[0]![2], ColorArgs);
 		expect(parsed.ok && parsed.value).toEqual({ color: true, 'no-color': false });
+	});
+
+	test("a forwarded alias of the task's `Args` overrides a direct canonical arg", async () => {
+		vi.mocked(load_task).mockResolvedValueOnce({
+			ok: true,
+			value: {
+				id: resolve('src/lib/check.task.ts'),
+				name: 'src/lib/check.task.ts',
+				mod: { task: { Args: ColorArgs, run: () => {} } }
+			}
+		});
+		await invoke_task(
+			create_test_deps({
+				fs_paths,
+				raw_rest_args: to_raw_rest_args('x -- gro task src/lib/check.task.ts -c'.split(' '))
+			}),
+			'src/lib/check.task.ts',
+			{ color: false, b: 1 },
+			{
+				config: {} as unknown as GroConfig,
+				graph: create_mock_module_graph()
+			}
+		);
+		expect(vi.mocked(run_task).mock.calls[0]![2]).toEqual({ b: 1, c: true });
 	});
 
 	test('a task path is forwarded args by `gro task` and its normalized path', async () => {

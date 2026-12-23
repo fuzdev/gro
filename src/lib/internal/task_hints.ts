@@ -52,12 +52,25 @@ const to_task_file_candidates = (input: string): Array<string> =>
 export const find_task_file_for_input = async (
 	input: string,
 	fs_paths: FsPaths
-): Promise<string | null> => {
-	if (input.endsWith('/')) return null;
-	for (const candidate of to_task_file_candidates(input)) {
-		if ((await stat_for_hint(fs_paths, candidate))?.kind === 'file') return candidate;
+): Promise<string | null> => (await find_task_file(input, fs_paths)).task_file;
+
+/**
+ * `find_task_file_for_input`'s search, with whether a candidate it passed over couldn't be read,
+ * so a hint never says nothing is there.
+ */
+const find_task_file = async (
+	input: string,
+	fs_paths: FsPaths
+): Promise<{ task_file: string | null; unreadable: boolean }> => {
+	let unreadable = false;
+	if (!input.endsWith('/')) {
+		for (const candidate of to_task_file_candidates(input)) {
+			const stats = await stat_for_hint(fs_paths, candidate);
+			if (stats === 'unreadable') unreadable = true;
+			else if (stats?.kind === 'file') return { task_file: candidate, unreadable };
+		}
 	}
-	return null;
+	return { task_file: null, unreadable };
 };
 
 /**
@@ -77,7 +90,8 @@ export const to_run_task_file_hint = (path: string): string =>
  * @param listable - whether to name listing a directory, `false` for a forwarded section,
  *   which can only run a task
  * @returns the hint, or `null` when `input` names something else,
- *   like a file without a task suffix, or a directory when not `listable`
+ *   like a file without a task suffix, or a directory when not `listable`,
+ *   or when it finds neither and one of the paths can't be read, so what's there isn't known
  */
 export const to_task_path_hint = async (
 	input: string,
@@ -85,14 +99,14 @@ export const to_task_path_hint = async (
 	listable = true
 ): Promise<string | null> => {
 	const hints: Array<string> = [];
-	const task_file = await find_task_file_for_input(input, fs_paths);
+	const { task_file, unreadable } = await find_task_file(input, fs_paths);
 	if (task_file !== null) hints.push(to_run_task_file_hint(task_file));
 	const stats = await stat_for_hint(fs_paths, input);
-	if (listable && stats?.kind === 'directory') {
+	if (listable && stats !== 'unreadable' && stats?.kind === 'directory') {
 		hints.push(`List the directory's tasks with \`gro ${TASK_VERB} ${shell_quote(input)}\`.`);
 	}
 	if (hints.length) return hints.join(' ');
-	if (stats) return null;
+	if (stats || unreadable) return null;
 	return input.endsWith('/')
 		? `Nothing is at \`${escape_controls(input)}\`.`
 		: `Nothing is at \`${escape_controls(input)}\`, ${to_task_file_candidates(input)
@@ -102,15 +116,19 @@ export const to_task_path_hint = async (
 
 /**
  * Stats `path`, relative to the project or absolute, for a hint, its symlinks followed,
- * `null` when nothing is there or for an fs error, like a path through a file,
- * since then there's nothing to hint.
+ * `null` when nothing is there, a path through a file included,
+ * and `'unreadable'` for any other fs error, like a permission denied.
  */
-const stat_for_hint = async (fs_paths: FsPaths, path: string): Promise<FileInfo | null> => {
+const stat_for_hint = async (
+	fs_paths: FsPaths,
+	path: string
+): Promise<FileInfo | 'unreadable' | null> => {
 	try {
 		const opened = await fs_paths.open_path(posix_resolve(fs_paths.project.path, path));
 		return await opened.dir.stat(opened.path);
 	} catch (error) {
-		if (is_fs_error(error)) return null;
+		if (is_fs_error(error, 'not_a_directory')) return null;
+		if (is_fs_error(error)) return 'unreadable';
 		throw error;
 	}
 };

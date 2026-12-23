@@ -172,25 +172,20 @@ export const log_cli_error = (error: unknown, label: string): void => {
 		// a known failure, so its message with no stack
 		new Logger('gro').error(st('red', error.message));
 	} else if (!is_reported_error(error)) {
-		// `print_error` reads properties, so a thrown `undefined` or `null` would throw here
-		new Logger(label).error(
-			error == null ? `Unknown error: ${error}` : print_error_with_causes(error as Error)
-		);
+		new Logger(label).error(print_error_with_causes(error));
 	}
 };
 
 /**
- * The code the CLI exits with for an uncaught error:
- * a `TaskError`'s `exit_code`, like `gro run`'s script's own, when it's an integer from 1 to 255
- * (a process exit code is a byte, so `256` would exit `0`)
- * and it's the uncaught error itself, as when thrown from `gro.config.ts` before any task runs,
- * or failed the task the CLI invoked (the `cause` of `invoke_task`'s `ReportedError`),
- * and `1` otherwise, including for a nested task's failure.
+ * The code the CLI exits with for an uncaught error: its own `exit_code`, or without one, for a
+ * `ReportedError`, its `cause`'s, as when `gro test` fails with Vitest's code.
+ * `1` when that isn't an integer from 1 to 255 (a process exit code is a byte, so `256` would
+ * exit `0`), for a nested task's failure, and for any other error's `cause`.
  */
 export const to_exit_code = (error: unknown): number => {
-	const value = error as
-		{ exit_code?: unknown; cause?: { exit_code?: unknown } } | null | undefined;
-	const exit_code = value?.exit_code ?? value?.cause?.exit_code;
+	const read = (value: unknown): unknown =>
+		(value as { exit_code?: unknown } | null | undefined)?.exit_code;
+	const exit_code = read(error) ?? (is_reported_error(error) ? read(error.cause) : undefined);
 	return typeof exit_code === 'number' &&
 		Number.isInteger(exit_code) &&
 		exit_code > 0 &&

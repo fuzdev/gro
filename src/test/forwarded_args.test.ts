@@ -403,6 +403,29 @@ describe('merge_forwarded_args', () => {
 		expect(Object.getOwnPropertyDescriptor(kept, '__proto__')?.value).toBe('a');
 	});
 
+	test('with the schema a forwarded key overrides a direct one of any spelling of the same arg', () => {
+		const Args = s.object({
+			name: meta(s.optional(s.string), { aliases: ['n', 'nm'] }),
+			other: meta(s.optional(s.string), { aliases: ['o'] })
+		});
+		for (const [direct, forwarded] of [
+			['name', 'n'],
+			['n', 'name'],
+			['n', 'nm'],
+			['n', 'n']
+		] as const) {
+			const merged = merge_forwarded_args({ [direct]: 'a', o: 'kept' }, { [forwarded]: 'b' }, Args);
+			expect(merged).toEqual({ o: 'kept', [forwarded]: 'b' });
+			const parsed = args_parse(merged, Args);
+			expect(parsed.ok && parsed.value).toEqual({ name: 'b', other: 'kept' });
+		}
+		// an alias of `no-color` isn't `color`, so the pair still resolves by order
+		expect(merge_forwarded_args({ C: true }, { color: true }, ColorArgs)).toEqual({
+			C: true,
+			color: true
+		});
+	});
+
 	test('undefined direct args and empty forwarded args', () => {
 		expect(merge_forwarded_args(undefined, { a: 1 })).toEqual({ a: 1 });
 		const args = { a: 1 };

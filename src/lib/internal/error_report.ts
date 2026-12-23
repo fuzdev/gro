@@ -8,7 +8,7 @@
 
 import { print_error, st } from '@fuzdev/fuz_util/print.ts';
 
-import { format_error_causes } from '../error_detail.ts';
+import { format_error_causes, format_error_detail } from '../error_detail.ts';
 
 /**
  * `text`, an error's stack or message, followed by a line of `error`'s causes when it has any:
@@ -23,9 +23,18 @@ export const append_error_causes = (text: string, error: unknown): string => {
 
 /**
  * `error`'s stack as `print_error` prints it, followed by its causes, colored alike.
- * @param error - a thrown value that isn't `null` or `undefined`
+ * A value `print_error` throws for, like `undefined`, prints as `Unknown error: undefined`.
+ * @param error - any thrown value
  */
-export const print_error_with_causes = (error: Error): string => {
+export const print_error_with_causes = (error: unknown): string => {
 	const causes = format_error_causes(error);
-	return print_error(error) + (causes === null ? '' : st('yellow', `\ncause: ${causes}`));
+	try {
+		return (
+			print_error(error as Error) + (causes === null ? '' : st('yellow', `\ncause: ${causes}`))
+		);
+	} catch {
+		// `undefined`, `null`, a symbol, or an object with no string form
+		const text = error === null ? 'null' : format_error_detail(error);
+		return st('yellow', `Unknown error: ${text}`);
+	}
 };

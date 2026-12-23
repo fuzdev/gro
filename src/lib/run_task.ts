@@ -1,8 +1,8 @@
-import { args_parse, type Args } from '@fuzdev/fuz_util/args.ts';
+import { args_extract_aliases, args_parse, type Args } from '@fuzdev/fuz_util/args.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import type { Timings } from '@fuzdev/fuz_util/timings.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
-import { format_issue, type SchemaIssue } from '@fuzdev/fuz_schema/schema.ts';
+import { format_issue, type AnySchema, type SchemaIssue } from '@fuzdev/fuz_schema/schema.ts';
 
 import type { ModuleGraph } from './module_graph.ts';
 import type { GroConfig } from './gro_config.ts';
@@ -21,6 +21,7 @@ import {
 	type BuiltinTaskGrants
 } from './builtin_host.ts';
 import { log_task_help } from './task_logging.ts';
+import { escape_controls } from './escape_controls.ts';
 import { is_fs_error } from './fs_error.ts';
 import { is_net_error } from './net_error.ts';
 import { is_spawn_error } from './spawn_error.ts';
@@ -97,6 +98,7 @@ export const run_task = async (
 	const { invoke_task, config, implicit_rest_args, grants, graph, log, timings } = options;
 	const { task } = task_meta.mod;
 	const { listed_task } = plan;
+	const printed_name = escape_controls(task_meta.name);
 
 	if (unparsed_args.help) {
 		log_task_help(log, task_meta);
@@ -106,18 +108,19 @@ export const run_task = async (
 	// a builtin's task run by path, or re-exported from a project module, has grants but no name,
 	// and a path is a file, while a builtin's grants are known before it starts only by its name
 	if (!grants && hasOwn(task, 'grants')) {
-		const error = new TaskError(to_builtin_by_path_message(task_meta.name, task.summary));
+		const error = new TaskError(to_builtin_by_path_message(printed_name, task.summary));
 		return { ok: false, reason: error.message, error };
 	}
 
 	// Parse and validate args.
 	let args = unparsed_args;
 	if (task.Args) {
-		const parsed = args_parse(unparsed_args, task.Args);
+		const { Args } = task;
+		const parsed = args_parse(unparsed_args, Args);
 		if (!parsed.ok) {
 			const error = new TaskError(
-				`Failed task args validation for task '${task_meta.name}':\n${parsed.issues
-					.map((issue) => format_issue(issue) + to_flag_value_hint(issue, unparsed_args))
+				`Failed task args validation for task '${printed_name}':\n${parsed.issues
+					.map((issue) => format_issue(issue) + to_flag_value_hint(issue, unparsed_args, Args))
 					.join('\n')}`
 			);
 			return { ok: false, reason: error.message, error };
@@ -157,7 +160,7 @@ export const run_task = async (
 					const invoke = to_invoke_grant(grants, invoked_task_name);
 					if (!invoke) {
 						throw new TaskError(
-							`Task ${st('cyan', task_meta.name)} invokes \`${invoked_task_name}\`, which its grants don't name.`
+							`Task ${st('cyan', printed_name)} invokes \`${escape_controls(invoked_task_name)}\`, which its grants don't name.`
 						);
 					}
 					// the closure holds the invoked builtin only when the arg is on, as parsed with its default
@@ -187,7 +190,7 @@ export const run_task = async (
 						) {
 							listed_task.refuse();
 							throw new TaskError(
-								to_unlisted_invoke_message(task_meta.name, invoked_task_name, listed_task)
+								to_unlisted_invoke_message(printed_name, invoked_task_name, listed_task)
 							);
 						}
 						await invoke_any_task(invoked_task_name, invoked_args, invoked_options);
@@ -215,8 +218,8 @@ export const run_task = async (
 				: // already reported, like a failed nested `invoke_task`,
 					// or a host module's, the task's own failure like a missing file, its stack logged
 					is_reported_error(error) || is_host_module_error(error)
-					? `Task ${st('cyan', task_meta.name)} failed.`
-					: `Unexpected error running task ${st('cyan', task_meta.name)}.`,
+					? `Task ${st('cyan', printed_name)} failed.`
+					: `Unexpected error running task ${st('cyan', printed_name)}.`,
 			error
 		};
 	}
@@ -224,17 +227,26 @@ export const run_task = async (
 };
 
 /**
- * The hint for a boolean arg the args parser gave a string, as it does the arg after a flag,
- * so `--check src` reads `src` as `check`'s value: say to move the flag after the other args.
- * None for `'true'` or `'false'`, as `--check=true` writes one, which no move fixes.
- * @param issue - an issue of the task's `Args`
+ * The hint for a boolean arg the args parser gave a string or a number, as it does the arg after
+ * a flag, so `--check src` reads `src` as `check`'s value: say to move the flag after the other args.
+ * None for `true`, `false`, `1`, or `0`, as `--check=true` writes one, which no move fixes.
+ * @param issue - an issue of `Args`
  * @param unparsed_args - the args the issue's path reads its value from
+ * @param Args - the task's, whose aliases find an arg given by one, which the issue names canonically
  */
-const to_flag_value_hint = (issue: SchemaIssue, unparsed_args: Args): string => {
-	if (issue.kind !== 'boolean' || issue.received !== 'string' || issue.path.length !== 1) return '';
-	const name = String(issue.path[0]);
-	const value = hasOwn(unparsed_args, name) ? unparsed_args[name] : undefined;
-	if (typeof value !== 'string' || value === 'true' || value === 'false') return '';
+const to_flag_value_hint = (issue: SchemaIssue, unparsed_args: Args, Args: AnySchema): string => {
+	if (issue.kind !== 'boolean' || issue.path.length !== 1) return '';
+	const canonical = String(issue.path[0]);
+	let name: string | undefined = canonical;
+	if (!hasOwn(unparsed_args, canonical)) {
+		const { aliases } = args_extract_aliases(Args);
+		// the first given, as `args_parse` reads it
+		name = keys(unparsed_args).find((key) => aliases.get(key) === canonical);
+		if (name === undefined) return '';
+	}
+	const value = unparsed_args[name];
+	if (typeof value !== 'string' && typeof value !== 'number') return '';
+	if (['true', 'false', '1', '0'].includes(String(value))) return '';
 	const flag = (name.length === 1 ? '-' : '--') + name;
 	return `; a flag takes the arg after it as its value, so put ${flag} after the task's other args`;
 };
@@ -266,7 +278,7 @@ const to_invoke_grant = (
  */
 const to_unlisted_invoke_message = (name: string, invoked: string, listed: ListedTask): string =>
 	`Task ${st('cyan', name)} invokes \`${invoked}\`, which gro.policy.json's ` +
-	`tasks[${JSON.stringify(listed.entry)}].invokes doesn't list: list it there` +
+	`tasks[${escape_controls(JSON.stringify(listed.entry))}].invokes doesn't list: list it there` +
 	(listed.node_command === null
 		? '.'
 		: `, or run \`${listed.node_command}\` on the Node gro, unconfined.`);

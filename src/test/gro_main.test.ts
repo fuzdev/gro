@@ -197,6 +197,10 @@ test("to_exit_code reads a task error's code, its own or its cause's, else 1", (
 	assert.strictEqual(to_exit_code(new ReportedError(undefined, { cause: { exit_code: 7 } })), 7);
 	assert.strictEqual(to_exit_code(Object.assign(Error('x'), { exit_code: 256 })), 1);
 	assert.strictEqual(to_exit_code(Object.assign(Error('x'), { exit_code: 1.5 })), 1);
+	// a cause's code counts only for a failure `invoke_task` reported
+	const inner = new TaskError('inner', { exit_code: 9 });
+	assert.strictEqual(to_exit_code(new TaskError('outer', { cause: inner })), 1);
+	assert.strictEqual(to_exit_code(new ReportedError(undefined, { cause: inner })), 9);
 	assert.strictEqual(to_exit_code(undefined), 1);
 	assert.strictEqual(to_exit_code(Error('x')), 1);
 });

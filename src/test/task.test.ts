@@ -162,6 +162,28 @@ describe('task', () => {
 		}
 	});
 
+	test('load_task reports a module that throws a value with no stack or string form', async () => {
+		for (const [thrown, printed] of [
+			[undefined, 'undefined'],
+			[null, 'null'],
+			[Symbol('s'), 'Symbol(s)'],
+			[Object.create(null), '[object]']
+		] as const) {
+			const reject = async (): Promise<never> => {
+				throw thrown;
+			};
+			const result = await load_task('/p/src/x.task.ts', 'x', '/p', reject);
+			assert.ok(!result.ok);
+			assert.include(result.reason, `failed to import: Unknown error: ${printed}`);
+			const builtin = await load_builtin_task('test', {
+				...GRO_BUILTIN_TASK_IMPORTS,
+				test: reject
+			});
+			assert.ok(!builtin.ok);
+			assert.include(builtin.reason, `failed to import: Unknown error: ${printed}`);
+		}
+	});
+
 	test('load_task fails on a missing module', async () => {
 		const result = await load_task(
 			resolve('src/test/fixtures/missing.task.ts'),

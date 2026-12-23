@@ -7,7 +7,8 @@
  * @module
  */
 
-import { argv_parse, type Args } from '@fuzdev/fuz_util/args.ts';
+import { args_extract_aliases, argv_parse, type Args } from '@fuzdev/fuz_util/args.ts';
+import type { AnySchema } from '@fuzdev/fuz_schema/schema.ts';
 
 import { is_task_path_input, TASK_VERB, to_task_path } from './task.ts';
 import { TaskError } from './task_error.ts';
@@ -178,16 +179,25 @@ export const to_forwarded_args = async (
  * `args_parse` resolves a `no-x` pair given both ways to the later key,
  * so a forwarded `--color` overrides a direct `-C` (an alias of `no-color`),
  * where a spread keeps the overridden key at its original position.
- * Keys match by spelling, not by schema alias, so a forwarded alias (`-n`) doesn't displace
- * a direct canonical key (`--name`), which `args_parse` prefers.
  * @param args - the direct args, if any, not mutated
  * @param forwarded - the args forwarded to this command, which win over `args`
- * @returns a new object with the keys of `args` not in `forwarded`, then the keys of `forwarded`
+ * @param schema - the task's `Args`, whose aliases match keys, so a forwarded `-n` replaces a direct
+ * `--name`; without it keys match only by spelling, and `args_parse` prefers the direct `--name`
+ * @returns a new object with the keys of `args` naming no arg `forwarded` gives, then `forwarded`'s keys
  */
-export const merge_forwarded_args = (args: Args | undefined, forwarded: Args): Args => {
+export const merge_forwarded_args = (
+	args: Args | undefined,
+	forwarded: Args,
+	schema?: AnySchema
+): Args => {
+	const aliases = schema && args_extract_aliases(schema).aliases;
+	const to_canonical = (key: string): string => aliases?.get(key) ?? key;
+	const forwarded_keys = new Set(Object.keys(forwarded).map(to_canonical));
 	// `fromEntries` and spread define own keys, so an own `__proto__` arg stays an own key
 	const unforwarded = args
-		? Object.fromEntries(Object.entries(args).filter(([key]) => !Object.hasOwn(forwarded, key)))
+		? Object.fromEntries(
+				Object.entries(args).filter(([key]) => !forwarded_keys.has(to_canonical(key)))
+			)
 		: {};
 	return { ...unforwarded, ...forwarded };
 };

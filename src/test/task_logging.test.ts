@@ -124,6 +124,14 @@ describe('log_task_help', () => {
 		assert.include(text, 'gro task src/lib/x.task.ts: a path task');
 	});
 
+	test('a project task path is quoted in its command, as a shell reads it back', () => {
+		const { text } = render_help({
+			...to_task_meta('x', { run: () => {} }),
+			name: 'src/a b/x.task.ts'
+		});
+		assert.include(text, "gro task 'src/a b/x.task.ts': ");
+	});
+
 	test('a task without `Args` renders no table', () => {
 		const { text } = render_help(to_task_meta('fake', { run: () => {} }));
 		assert.include(text, 'gro fake: (no summary available)');
@@ -158,6 +166,18 @@ describe('log_task_help for builtins', () => {
 	});
 });
 
+test("log_task_help escapes the controls in the task's path", () => {
+	const { text, log } = render_help({
+		...to_task_meta('a', { Args: s.string as any, run: () => {} }),
+		name: 'src/a\u0007.task.ts'
+	});
+	assert.include(text, 'src/a\\u{7}.task.ts help');
+	assert.include(text, "gro task 'src/a\\u{7}.task.ts': ");
+	assert.notInclude(text, '\u0007');
+	const error = String(vi.mocked(log.error).mock.calls[0]![0]);
+	assert.include(error, 'task "src/a\\u{7}.task.ts"');
+});
+
 describe('log_tasks', () => {
 	const render = (modules: Array<TaskModuleMeta>): string => {
 		const log = create_mock_logger();
@@ -177,6 +197,13 @@ describe('log_tasks', () => {
 		assert.match(text, /^src\/lib\/b\.task\.ts\s*$/m);
 		assert.include(text, 'Run a task: gro task [path]');
 		assert.include(text, 'View help:  gro task [path] --help');
+	});
+
+	test("escapes the controls in a task's path", () => {
+		const text = render([
+			{ ...to_task_meta('a', { summary: 'does a', run: () => {} }), name: 'src/a\u0007.task.ts' }
+		]);
+		assert.match(text, /^src\/a\\u\{7\}\.task\.ts {2}does a$/m);
 	});
 
 	test('says when there are none', () => {

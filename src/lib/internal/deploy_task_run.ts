@@ -304,7 +304,7 @@ export const run_deploy_task = async ({
 						'- nothing was deployed'
 					]),
 			// a `ReportedError` means the build's failure is already reported above
-			...(is_reported_error(error) ? [] : [print_error_with_causes(error as Error)])
+			...(is_reported_error(error) ? [] : [print_error_with_causes(error)])
 		);
 		if (dry) {
 			log.info(st('red', 'dry deploy failed'));

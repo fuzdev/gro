@@ -139,6 +139,24 @@ describe('task_registry_find', () => {
 		);
 	});
 
+	test('searches a relative directory as its absolute path', async () => {
+		const tmp = create_project([
+			'project/src/lib/a.task.ts',
+			'.cache/other/src/b.task.ts',
+			'.cache/other/src/.hidden/c.task.ts'
+		]);
+		const root = join(tmp, 'project');
+		for (const [dir, expected] of [
+			['src', ['src/lib/a.task.ts']],
+			// outside the root, where the filters get paths relative to the searched directory
+			['../.cache/other/src', ['../.cache/other/src/b.task.ts']]
+		] as const) {
+			const entries = await find_tasks(dir, search_filters, root);
+			assert.deepEqual(to_names(entries), [...expected]);
+			assert.deepEqual(entries, await find_tasks(join(root, dir), search_filters, root));
+		}
+	});
+
 	test('filters relative to the root, whichever directory it searches', async () => {
 		const dir = create_project(['src/lib/a.task.ts', 'src/lib/fixtures/b.task.ts']);
 		const filters = [(p: string) => !p.startsWith('src/lib/fixtures')];

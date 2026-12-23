@@ -368,7 +368,7 @@ const to_command_args = async (
 		return { outcome: 'refused', refused: 'forwarded_args' };
 	}
 	if (forwarded.help) return { outcome: 'refused', refused: 'forwarded_help' };
-	const merged = merge_forwarded_args(args, forwarded);
+	const merged = merge_forwarded_args(args, forwarded, Args);
 	if (merged.help) return { outcome: 'help' };
 	if (!Args) return { outcome: 'runs', args: merged };
 	const parsed = args_parse(merged, Args);
@@ -462,8 +462,8 @@ const to_closure = async (
 			const forwarded = forwarded_by_command[to_task_command(invoked)];
 			if (invoke.check === true && forwarded) {
 				// what `invoke_task` runs it with, parsed as `run_task` parses it: invalid args run nothing
-				const invoked_args = merge_forwarded_args({ check: true }, forwarded);
 				const Args = table.builtins.get(invoked)?.Args;
+				const invoked_args = merge_forwarded_args({ check: true }, forwarded, Args);
 				const parsed = Args ? args_parse(invoked_args, Args) : { ok: true, value: invoked_args };
 				if (parsed.ok && parsed.value.check !== true) check_turned_off.push(invoked);
 			}

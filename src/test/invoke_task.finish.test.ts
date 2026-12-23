@@ -87,6 +87,32 @@ describe('invoke_task finish', () => {
 		assert.ok(lines.some((line) => line.includes('run task ') && line.includes('inner.task.ts')));
 	});
 
+	test("a task's name prints its controls escaped, in every line of its run", async () => {
+		for (const [file, source] of [
+			['ok', '{run: () => {}}'],
+			// with a stack of its own, as the engine writes the file's name into one
+			['fails', "{run: () => { throw Object.assign(Error('no'), {stack: 'the stack'}); }}"],
+			['invokes', "{run: ({invoke_task}) => invoke_task('n\\u001bope')}"]
+		] as const) {
+			const task = join(dir, `${file}\u001b[2J\u202e.task.ts`);
+			writeFileSync(task, `export const task = ${source};\n`);
+			lines = [];
+			try {
+				await invoke_task(create_test_deps({ fs_paths }), task, undefined, {
+					config,
+					parent_log: create_log()
+				});
+			} catch (error) {
+				assert.instanceOf(error, ReportedError);
+			}
+			const text = lines.join('\n');
+			assert.include(text, `invoking ${file}\\u{1b}[2J\\u{202e}.task.ts`);
+			// the timings print only on success
+			if (file === 'ok') assert.include(text, `run task ${file}\\u{1b}[2J\\u{202e}.task.ts`);
+			for (const raw of ['\u001b', '\u202e']) assert.notInclude(text, raw, file);
+		}
+	});
+
 	test('a failing task still closes the graph it owns', async () => {
 		const failing = join(dir, 'failing.task.ts');
 		writeFileSync(

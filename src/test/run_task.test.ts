@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { styleText } from 'node:util';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
+import { meta } from '@fuzdev/fuz_schema/meta.ts';
 
 import { spawn_with_loader } from '#lib/gro_helpers.ts';
 import { spawn } from '#lib/spawn.ts';
@@ -132,7 +133,8 @@ test("run_task's issue for a boolean arg given a string says to move the flag af
 							_: s.with_default(s.array(s.string), []),
 							check: s.with_default(s.boolean, false),
 							c: s.optional(s.boolean),
-							count: s.optional(s.number)
+							count: s.optional(s.number),
+							verbose: meta(s.optional(s.boolean), { aliases: ['v'] })
 						}),
 						run: vi.fn()
 					}
@@ -151,10 +153,62 @@ test("run_task's issue for a boolean arg given a string says to move the flag af
 		'check: expected boolean, received string' + hint('--check')
 	);
 	assert.strictEqual(await fail({ c: 'x' }), 'c: expected boolean, received string' + hint('-c'));
+	// the parser reads digits as a number, and an alias is named as given
+	assert.strictEqual(
+		await fail({ check: 2024 }),
+		'check: expected boolean, received number' + hint('--check')
+	);
+	assert.strictEqual(
+		await fail({ v: 'src' }),
+		'verbose: expected boolean, received string' + hint('-v')
+	);
+	assert.strictEqual(await fail({ check: 1 }), 'check: expected boolean, received number');
+	assert.strictEqual(await fail({ check: 0 }), 'check: expected boolean, received number');
 	// a `true` or `false` written as the flag's value, which no move fixes, and an arg not boolean
 	assert.strictEqual(await fail({ check: 'true' }), 'check: expected boolean, received string');
 	assert.strictEqual(await fail({ check: 'false' }), 'check: expected boolean, received string');
 	assert.strictEqual(await fail({ count: 'x' }), 'count: expected number, received string');
+});
+
+test("run_task's failures print the controls in a name escaped", async () => {
+	const run_named = async (
+		task: object,
+		options: object = {},
+		listed_task: ListedTask | null = null
+	): Promise<string> => {
+		const result = await run_task(
+			create_test_deps({ plan: { ...NODE_COMMAND_PLAN, listed_task } }),
+			{ name: 'src/a\u001b.task.ts', id: '/p/src/a\u001b.task.ts', mod: { task: task as Task } },
+			{ x: 1 },
+			{ ...(await create_mock_run_task_options()), ...options }
+		);
+		assert(!result.ok);
+		return result.reason;
+	};
+	const name = 'src/a\\u{1b}.task.ts';
+	assert.include(await run_named({ Args: s.object({}), run: vi.fn() }), `for task '${name}':`);
+	assert.include(await run_named({ grants: {}, run: vi.fn() }), `${name} declares \`grants\``);
+	for (const error of [Error('x'), new ReportedError()]) {
+		const reason = await run_named({ run: () => Promise.reject(error) });
+		assert.include(reason, name);
+		assert.notInclude(reason, '\u001b');
+	}
+	const invoked: string = 'b\u001b';
+	const ungranted = await run_named(
+		{ run: ({ invoke_task }: TaskContext) => invoke_task(invoked) },
+		{ grants: {} }
+	);
+	assert.include(ungranted, name);
+	assert.include(ungranted, "invokes `b\\u{1b}`, which its grants don't name");
+	assert.notInclude(ungranted, '\u001b');
+	const unlisted = await run_named(
+		{ run: ({ invoke_task }: TaskContext) => invoke_task('test') },
+		{},
+		{ ...create_listed_task(['gen'], null), entry: 'src/a\u202e.task.ts' }
+	);
+	assert.include(unlisted, `Task ${name} invokes \`test\``);
+	assert.include(unlisted, 'tasks["src/a\\u{202e}.task.ts"]');
+	for (const raw of ['\u001b', '\u202e']) assert.notInclude(unlisted, raw);
 });
 
 test('run_task prints the issue of each bad forwarded arg of `gro run`', async () => {
