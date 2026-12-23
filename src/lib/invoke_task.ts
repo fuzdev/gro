@@ -188,7 +188,7 @@ export interface ListedTask {
 	readonly node_command: string | null;
 	/**
 	 * Records a refusal of an invoke the entry doesn't list, so the run fails
-	 * even when the task catches it.
+	 * even when the task catches it, unless it then calls `exit`.
 	 */
 	readonly refuse: () => void;
 }

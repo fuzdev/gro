@@ -376,6 +376,25 @@ describe('a symlink swapped in', () => {
 			writeFileSync(join(sandbox.root, 'w', `poked${i}.txt`), '')
 		);
 	});
+
+	test('the watched directory replaced by one with the same names ends with `not_found`', async () => {
+		for (const [index, names] of [[], ['a.txt']].entries()) {
+			const dir = join(sandbox.root, `w${index}`);
+			const make = (): void => {
+				mkdirSync(dir);
+				for (const name of names) writeFileSync(join(dir, name), '');
+			};
+			make();
+			const events = await start(sandbox.dir.dir(`w${index}`), { recursive: true });
+			renameSync(dir, join(sandbox.root, `moved${index}`));
+			make();
+			// nothing changes after the swap, so only the swap itself can end the watch
+			await assert_fs_error_rejects(
+				read_until(events, () => true),
+				'not_found'
+			);
+		}
+	});
 });
 
 describe('the handle', () => {
@@ -455,6 +474,26 @@ describe('the handle', () => {
 		for (const dir of [real, real.readonly(), real.dir('sub').readonly()]) {
 			const watcher = await watch.dir(dir);
 			watchers.push(watcher);
+		}
+	});
+});
+
+describe('a `\\` in a name', () => {
+	test('a file is reported as any other', async () => {
+		const path = join(sandbox.root, 'a\\b.txt');
+		const events = await start(sandbox.dir, { recursive: true });
+		writeFileSync(path, '1');
+		await read_until(events, is_event('add', 'a\\b.txt'));
+		writeFileSync(path, 'longer');
+		await read_until(events, is_event('update', 'a\\b.txt'));
+		unlinkSync(path);
+		await read_until(events, is_event('delete', 'a\\b.txt'));
+	});
+
+	test('a watched directory whose path holds one rejects with `io_error`', async () => {
+		mkdirSync(join(sandbox.root, 'a\\b', 'sub'), { recursive: true });
+		for (const dir of ['a\\b', 'a\\b/sub']) {
+			await assert_fs_error_rejects(watch.dir(sandbox.dir.dir(dir)), 'io_error');
 		}
 	});
 });
@@ -621,6 +660,19 @@ describe('ending', () => {
 		assert.ok(is_fs_error(error, 'not_found'), String(error));
 		assert.deepEqual(to_summary(read), ['delete a.txt']);
 		assert.deepEqual(await events.next(), { done: true, value: undefined });
+	});
+
+	test('`close` drops what wasn’t read after the watched directory is removed too', async () => {
+		mkdirSync(join(sandbox.root, 'w'));
+		writeFileSync(join(sandbox.root, 'w', 'a.txt'), '');
+		const watcher = await watch.dir(sandbox.dir.dir('w'));
+		watchers.push(watcher);
+		const witness = await start(sandbox.dir);
+		rmSync(join(sandbox.root, 'w'), { recursive: true });
+		await read_until(witness, is_event('delete', 'w'));
+		await watcher.close();
+		const iterator = watcher[Symbol.asyncIterator]();
+		assert.deepEqual(await iterator.next(), { done: true, value: undefined });
 	});
 
 	test('the watched directory removed before the watch is in place still settles', async () => {

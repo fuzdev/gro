@@ -69,6 +69,10 @@
  * - An entry replaced at once by one of another type can go unreported, with no `rescan`:
  *   a file replaced by a directory reports nothing, not even the directory's entries later,
  *   and a directory replaced by a symlink is an `update` of the link.
+ * - Chokidar gives the watcher's check a path with each `\` made a `/`, so a directory with a `\` in
+ *   its name can go unreported and unwatched, and so can a file `a\b` beside a symlink `a`.
+ *   `watch.dir` refuses a directory whose own path holds one with `io_error`, as chokidar would
+ *   watch the path with each `\` made a `/`.
  * - Names are decoded as UTF-8 by Node, so a name that isn't UTF-8 may go unreported, or arrive
  *   with `U+FFFD` in place of its bytes, naming no entry the handle reaches, and listing its
  *   directory through the handle fails with `io_error`.
@@ -172,7 +176,7 @@ export interface Watch {
 	 * @param dir - the handle to watch, read-only or not
 	 * @throws `FsError` - `not_found`, `not_a_directory`, `permission_denied`, `outside_root`, or
 	 * `io_error`, as listing the handle's directory throws, and for a directory removed or replaced
-	 * before the watch is in place
+	 * before the watch is in place, and on Node `io_error` for a path that holds a `\`
 	 * @throws `TypeError` - for a `dir` that isn't a handle this copy of `fs` made, a forged
 	 * object or another copy's handle, or an invalid option
 	 * @throws the `signal`'s reason, when it aborts before the watch is in place
@@ -328,16 +332,16 @@ class WatchQueue {
 
 	/**
 	 * Ends the queue. With `failure` the queued events are still read, then it's thrown;
-	 * without, they're dropped.
+	 * without, they're dropped, and so is the failure of a queue that had ended.
 	 */
 	end(failure?: FsError): void {
-		if (this.#ended) return;
-		this.#ended = true;
 		if (failure === undefined) {
 			this.#events = [];
-		} else {
-			this.#failure = failure;
+			this.#failure = null;
 		}
+		if (this.#ended) return;
+		this.#ended = true;
+		if (failure !== undefined) this.#failure = failure;
 		// waiters exist only while the queue is empty
 		const waiters = this.#waiters;
 		this.#waiters = [];
@@ -430,6 +434,11 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 	await check_listable(dir);
 	if (signal?.aborted) throw signal.reason;
 	const root_stats = read_root_stats(root);
+	if (root.includes('\\')) {
+		throw new FsError('io_error', root, {
+			cause: new Error('chokidar reads each `\\` in a path as `/`, so it would watch another path')
+		});
+	}
 
 	const prefix = root === '/' ? '/' : root + '/';
 	// a path beneath the root relative to it, `''` for the root, and `null` for any other
@@ -461,6 +470,12 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 			if (!lstat_quietly(prefix + relative.slice(0, i))?.isDirectory()) return false;
 		}
 		return true;
+	};
+	const passes_through_symlink = (relative: string): boolean => {
+		for (let i = relative.indexOf('/'); i !== -1; i = relative.indexOf('/', i + 1)) {
+			if (lstat_quietly(prefix + relative.slice(0, i))?.isSymbolicLink()) return true;
+		}
+		return false;
 	};
 	// the nearest directory at or above an error's path that `lstat` reaches, `''` for the root,
 	// since chokidar can name an entry beneath the directory it couldn't read
@@ -495,7 +510,10 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 		void stop();
 	};
 	// a directory chokidar would descend into, refused before it watches or reads it;
-	// a non-directory's report is checked when it arrives, so the scan `lstat`s no file
+	// a non-directory's report is checked when it arrives, so the scan `lstat`s no file.
+	// A call with no stats still checks the root, as a replacement with the same names brings no event
+	// that would end the watch, but refuses only a path through a symlink: chokidar gives the path
+	// with each `\` made a `/`, so a directory missing on the way may be part of a file's name
 	const ignored = (path: string, stats?: { isDirectory: () => boolean }): boolean => {
 		if (stats !== undefined && !stats.isDirectory()) return false;
 		const relative = to_relative(path);
@@ -504,7 +522,9 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 			end_root_gone();
 			return true;
 		}
-		return !passes_through_directories(relative);
+		return stats === undefined
+			? passes_through_symlink(relative)
+			: !passes_through_directories(relative);
 	};
 
 	const { watch: chokidar_watch } = await import('chokidar');

@@ -82,6 +82,19 @@ describe('format_error_detail', () => {
 		assert.strictEqual(detail, `top (${shown.join(' (')} (…${')'.repeat(MAX_ERROR_CAUSES + 1)}`);
 	});
 
+	test('ends a chain that makes a new cause with no message on each read', () => {
+		let reads = 0;
+		class Endless extends Error {
+			override get cause(): Endless {
+				// a throw would end the chain, as any getter's does
+				if (++reads > 1000) throw new Error('read without end');
+				return new Endless();
+			}
+		}
+		assert.strictEqual(format_error_detail(new Endless('a')), 'a (\u2026)');
+		assert.isAtMost(reads, MAX_ERROR_CAUSES + 1);
+	});
+
 	test('never throws: a getter that throws or a proxy ends the chain there', () => {
 		const throwing_cause = new Error('a');
 		Object.defineProperty(throwing_cause, 'cause', {

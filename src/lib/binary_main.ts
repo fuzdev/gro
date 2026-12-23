@@ -10,6 +10,7 @@
  * binary to print its own report after. It fails the run too, caught or not, when code asked
  * for what only the Node gro has (the Svelte config or the module graph), and, for a project
  * task the policy file lists, when the task's run invoked a builtin its entry doesn't list.
+ * Code that catches such a refusal and then calls `exit` ends the run first, with its own code.
  *
  * @module
  */
@@ -152,6 +153,7 @@ const to_node_only_fails = (what: string, node_run: string): string =>
  * Runs the Gro CLI on `deps.args` with what gro's entry hands it, reporting a failure
  * and setting the exit code from it, or to 1, printing why, when it succeeded after a refusal
  * its code caught: of what only the Node gro has, or of a listed task's unlisted invoke.
+ * Code that calls `exit` ends the run before either.
  * @throws only when reading what `gro_main` threw throws, as from an `exit_code` getter that throws,
  * which leaves the entry's rejection to fail the run
  */
@@ -209,8 +211,9 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
  * gro's platform: the running Gro has no package directory, and the module graph and the
  * Svelte config, read through Node's machinery, refuse naming the command and its Node run, each
  * as gro spelled it, or for a task the policy file lists, its entry to drop so `gro task` falls
- * back to the Node gro, each refusal handed to `fail` so the run fails even when the code catches
- * it, a guardrail against code written for Node that would otherwise run less without saying so.
+ * back to the Node gro, each refusal handed to `fail` so the run fails when the code catches it
+ * (`binary_main`), a guardrail against code written for Node that would otherwise run less without
+ * saying so.
  * @param plan - the run's plan, as gro's entry handed it
  * @param fail - records the line that fails the run after a refusal its code caught
  */

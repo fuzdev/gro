@@ -29,3 +29,23 @@ test('a chokidar error goes to `on_error`, not thrown', async () => {
 	assert.equal(errors.length, 1);
 	assert.equal((errors[0] as NodeJS.ErrnoException).code, 'EACCES');
 });
+
+test('a `.tmp.` in the path of the directory ignores nothing, only one beneath it', async () => {
+	const base = await mkdtemp(join(tmpdir(), 'gro_watch_dir_tmp_'));
+	onTestFinished(() => rm(base, { recursive: true, force: true }));
+	const dir = join(base, 'my.tmp.project');
+	await mkdir(join(dir, 'sub.tmp.dir'), { recursive: true });
+	await writeFile(join(dir, 'a.ts'), '');
+	await writeFile(join(dir, 'b.tmp.ts'), '');
+	await writeFile(join(dir, 'sub.tmp.dir', 'c.ts'), '');
+	const added: Array<string> = [];
+	const watcher = watch_dir({
+		dir,
+		on_change: ({ type, path }) => {
+			if (type === 'add') added.push(path);
+		}
+	});
+	await watcher.init();
+	await watcher.close();
+	assert.deepEqual(added.sort(), [dir, join(dir, 'a.ts')]);
+});

@@ -587,8 +587,8 @@ and a package's module imports them as the project's does (built on gro, [host m
 - **A task it doesn't list runs on the Node gro**, after a `note:` line saying so, unless the project installed another version of Gro, which gro refuses unless `GRO_FALLBACK=all`; its fallback is decided before the kernel is probed, so a kernel below the box's floor doesn't refuse it.
   A listed one falls back as every command does, for another installed version of Gro or a kernel below the box's floor, which gro refuses unless `GRO_FALLBACK=all`.
 - **Invoking a builtin the entry doesn't list fails** with a `TaskError` naming the entry, before the builtin runs,
-  from the listed task and from every project task it invokes by path, and it fails the run even when the task catches it.
-- **Asking for what only the Node gro has fails the run**, the Svelte config or the module graph, even when the task catches the refusal.
+  from the listed task and from every project task it invokes by path, and it fails the run even when the task catches it, unless it then calls `exit`.
+- **Asking for what only the Node gro has fails the run**, the Svelte config or the module graph, even when the task catches the refusal, unless it then calls `exit`.
   A refusal whose fix is the Node gro, of an import like a Node built-in or a host module not on gro yet, or of the Svelte config or the module graph, names the task's entry to drop instead of a command, since `gro task` then runs the task on the Node gro; in a project with no Node gro, whose fallback is refused, it reads as any run's fix does.
 - **A task written for Node can still run less on gro without failing:**
   code that tests `typeof process` or `typeof fetch` takes its other branch, which Gro doesn't guard, so list a task once it runs green on gro.
@@ -598,6 +598,7 @@ a [boundary](glossary.md#boundary) whose bound is their union, which the entry a
 The refusal of an invoke the entry doesn't list is a [guardrail](glossary.md#guardrail):
 it runs in the shared realm, and a task defeats it in a few lines, by calling `invoke_task` with deps of its own.
 The failed run after a caught refusal of the Svelte config or the module graph is one too, and a task defeats both in a few lines, by setting the exit code from a timer that outlasts the run.
+A call of `exit` skips both failures: a task that catches either refusal and calls `exit(0)` ends the run with 0 and no line saying why.
 Only what falls outside the listed builtins' grants is refused natively, at its first op:
 with `gen` listed, an invoke of `format` runs whole, while one of `test` fails when it starts `vitest`.
 Listing `gen` or `format` hands the task their write on the project, so it can rewrite `package.json` and the sources a later command runs, never this file

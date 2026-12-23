@@ -52,6 +52,14 @@ describe('load_from_env', () => {
 		assert.strictEqual(await load_from_env(child_paths, process.env, KEY, paths), 'project');
 	});
 
+	test('a key `Object.prototype` has is unset unless the env or a file sets it', async () => {
+		await temp.write('.env', 'A=1');
+		assert.strictEqual(await load_from_env(fs_paths, {}, 'toString'), undefined);
+		await temp.write('.env', 'toString=file');
+		assert.strictEqual(await load_from_env(fs_paths, {}, 'toString'), 'file');
+		assert.strictEqual(await load_from_env(fs_paths, { toString: 'env' }, 'toString'), 'env');
+	});
+
 	test('process.env wins over the files', async () => {
 		await temp.write('.env', `${KEY}=local`);
 		process.env[KEY] = 'ambient';

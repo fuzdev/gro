@@ -56,6 +56,13 @@ describe('resolve_env_vars', () => {
 		);
 	});
 
+	test('names an invalid value for a validator error with no message, as `defineEnvVars` does', () => {
+		const schema = (): never => {
+			throw new Error();
+		};
+		expect(() => resolve_env_vars({ A: { schema } }, 'private', {})).toThrow(/- A: Invalid value$/);
+	});
+
 	test('rejects async validators and reports every invalid var at once', () => {
 		const vars: EnvVarDeclarations = { A: { schema: async (v) => v }, B: {} };
 		expect(() => resolve_env_vars(vars, 'private', {})).toThrow(

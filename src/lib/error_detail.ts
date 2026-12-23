@@ -12,7 +12,8 @@ import { escape_controls } from './escape_controls.ts';
  */
 
 /**
- * The most causes printed beneath an error; a longer chain ends with an ellipsis.
+ * The most causes followed beneath an error, counting one with an empty message, which prints
+ * nothing. A longer chain ends with an ellipsis.
  */
 export const MAX_ERROR_CAUSES = 8;
 
@@ -46,7 +47,7 @@ export const format_error_causes = (error: unknown): string | null => {
 	const printed: Array<string> = [];
 	let cause = read_cause(error);
 	while (cause !== undefined && !seen.has(cause)) {
-		if (printed.length === MAX_ERROR_CAUSES) {
+		if (seen.size > MAX_ERROR_CAUSES) {
 			printed.push('\u2026');
 			break;
 		}

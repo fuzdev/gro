@@ -8,6 +8,7 @@ import {
 	type LoadEnvOptions
 } from './env_declarations.ts';
 import type { FsPaths } from './fs_paths.ts';
+import { read_own } from './internal/records.ts';
 import { TaskError } from './task_error.ts';
 import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
@@ -69,11 +70,11 @@ export const load_from_env = async (
 	key: string,
 	paths = ['.env']
 ): Promise<string | undefined> => {
-	let v = ambient_env[key];
+	let v = read_own(ambient_env, key) as string | undefined;
 	if (v) return v;
 	for (const path of paths) {
 		const env = await load_env_file(fs_paths, path);
-		v = env?.[key];
+		v = read_own(env, key) as string | undefined;
 		if (v) return v;
 	}
 	return undefined;
@@ -264,7 +265,11 @@ const to_standard_schema = (schema: EnvVarSchema | undefined): StandardSchema | 
 					if (result instanceof Promise) return result;
 					return { value: result };
 				} catch (error) {
-					return { issues: [{ message: error instanceof Error ? error.message : String(error) }] };
+					return {
+						issues: [
+							{ message: error instanceof Error ? error.message || 'Invalid value' : String(error) }
+						]
+					};
 				}
 			}
 		}
@@ -279,7 +284,7 @@ const to_standard_schema = (schema: EnvVarSchema | undefined): StandardSchema | 
  * @param visibility - which of the declared vars to resolve
  * @param env - the values to resolve them from, usually from `load_env`
  * @returns the resolved values keyed by var name
- * @throws listing every invalid var, so a misconfigured env fails all at once
+ * @throws `Error` listing every invalid var, or what a Standard Schema's own `validate` throws
  */
 export const resolve_env_vars = (
 	variables: EnvVarDeclarations,

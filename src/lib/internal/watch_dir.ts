@@ -1,9 +1,10 @@
+import { relative } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import type { PathFilter } from '@fuzdev/fuz_util/path.ts';
 
 import type { FileChangeType } from '../module_graph.ts';
 
-const TMP_FILE_PATTERN = /\.tmp\./;
+const TMP_INFIX = '.tmp.';
 
 export interface WatchNodeFs {
 	init: () => Promise<void>;
@@ -30,6 +31,7 @@ export interface WatchDirOptions {
 
 /**
  * Watch for changes on the filesystem using chokidar.
+ * A path with `.tmp.` in it, relative to `dir`, is ignored.
  */
 export const watch_dir = ({ dir, on_change, filter, on_error }: WatchDirOptions): WatchNodeFs => {
 	let watcher: FSWatcher | undefined;
@@ -39,7 +41,7 @@ export const watch_dir = ({ dir, on_change, filter, on_error }: WatchDirOptions)
 		init: async () => {
 			if (initing) return initing.promise;
 			initing = Promise.withResolvers();
-			watcher = watch(dir, { ignored: TMP_FILE_PATTERN });
+			watcher = watch(dir, { ignored: (path) => relative(dir, path).includes(TMP_INFIX) });
 			watcher.on('add', (path) => {
 				if (filter && !filter(path, false)) return;
 				on_change({ type: 'add', path, is_directory: false });
