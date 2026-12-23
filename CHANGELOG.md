@@ -1,5 +1,16 @@
 # @fuzdev/gro
 
+## 0.248.0
+
+### Minor Changes
+
+- Update dependencies (BREAKING CHANGES) ([19d6271](https://github.com/fuzdev/gro/commit/19d6271))
+  
+  Breaking dependency changes:
+  - svelte-docinfo: 0.20.1 → 0.24.0 (minor)
+  - @fuzdev/fuz_util: 0.88.0 → 0.89.0 (minor)
+- deps: upgrade to `@fuzdev/tsv@0.13.0`, and gro's tsv crates with it; `gro format` matches Prettier in more member chain, callback, ternary, logical operand, and function composition layouts, so some files need formatting again, and settles in one pass on Svelte text after inline elements; the type strip and the import parse take more valid TypeScript; `gro eval`'s envelope names tsv 0.13.0's commit as `runtime.tsv_rev` ([ba55edc](https://github.com/fuzdev/gro/commit/ba55edc))
+
 ## 0.247.0
 
 ### Minor Changes
