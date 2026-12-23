@@ -347,8 +347,8 @@ Be aware that these values may also appear in:
 ### how it works
 
 Config normalization (in `load_gro_config(fs_paths, import_module, dir?)`) neither calls nor hashes
-the `build_cache_config`: it moves the value into `GroConfig.load_build_cache_config_hash`
-and drops the raw value from the config, so plugins and tasks never see it.
+the `build_cache_config`: only `GroConfig.load_build_cache_config_hash` holds the raw value,
+which the config that plugins and tasks get leaves out.
 
 Every build calls `load_build_cache_config_hash` once, before its plugins run,
 whether or not it then checks the cache, so a function that throws fails the build.

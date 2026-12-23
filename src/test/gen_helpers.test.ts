@@ -178,6 +178,31 @@ describe('should_trigger_gen', () => {
 		expect(log.error).toHaveBeenCalledWith(`Failed to import ${TEST_GEN_FILE}:`, expect.any(Error));
 	});
 
+	test('logs a failed import once, and does not trigger after', async () => {
+		vi.mocked(modules.load_module).mockResolvedValue({
+			ok: false,
+			type: 'failed_import',
+			id: TEST_GEN_FILE,
+			error: new Error('Module not found')
+		});
+		const log = create_mock_logger();
+		const reported = new Set<string>();
+		for (let i = 0; i < 2; i++) {
+			const result = await should_trigger_gen(
+				TEST_GEN_FILE,
+				TEST_OTHER_FILE,
+				NO_DEPENDENTS,
+				log,
+				reported,
+				paths.root,
+				import_module_node
+			);
+			expect(result).toBe(false);
+		}
+		expect(log.error).toHaveBeenCalledTimes(1);
+		expect(reported).toEqual(new Set([TEST_GEN_FILE]));
+	});
+
 	test('logs invalid inputs naming the genfile and does not trigger, without throwing', async () => {
 		mock_inputs({ patterns: 'src/*.json' as unknown as Array<string> });
 		const log = create_mock_logger();

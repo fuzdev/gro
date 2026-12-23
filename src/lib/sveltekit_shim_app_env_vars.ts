@@ -36,9 +36,64 @@ export const resolve_sveltekit_env_entry = (src_path: string): string | null => 
 };
 
 /**
- * Matches the names SvelteKit accepts for env vars, which become export names.
+ * Matches the names SvelteKit accepts for env vars, which become export names,
+ * except `ENV_VAR_NAMES_RESERVED`.
  */
 const ENV_VAR_NAME_MATCHER = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
+
+/**
+ * The names SvelteKit refuses for env vars, as a module can't declare them.
+ */
+const ENV_VAR_NAMES_RESERVED: ReadonlySet<string> = new Set([
+	'do',
+	'if',
+	'in',
+	'for',
+	'let',
+	'new',
+	'try',
+	'var',
+	'case',
+	'else',
+	'enum',
+	'eval',
+	'null',
+	'this',
+	'true',
+	'void',
+	'with',
+	'await',
+	'break',
+	'catch',
+	'class',
+	'const',
+	'false',
+	'super',
+	'throw',
+	'while',
+	'yield',
+	'delete',
+	'export',
+	'import',
+	'public',
+	'return',
+	'static',
+	'switch',
+	'typeof',
+	'default',
+	'extends',
+	'finally',
+	'package',
+	'private',
+	'continue',
+	'debugger',
+	'function',
+	'arguments',
+	'interface',
+	'protected',
+	'implements',
+	'instanceof'
+]);
 
 /**
  * Imports the `variables` declared in a project's env entry module.
@@ -55,7 +110,7 @@ export const load_sveltekit_env_declarations = async (
 		throw Error(`Expected ${entry_id} to export a \`variables\` object from \`defineEnvVars\``);
 	}
 	for (const name of Object.keys(variables)) {
-		if (!ENV_VAR_NAME_MATCHER.test(name)) {
+		if (!ENV_VAR_NAME_MATCHER.test(name) || ENV_VAR_NAMES_RESERVED.has(name)) {
 			throw Error(`Invalid env var name ${JSON.stringify(name)} in ${entry_id}`);
 		}
 	}

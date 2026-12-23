@@ -199,8 +199,13 @@ export const parse_svelte_config = async (
 	svelte_compile_options.generate ??= 'server';
 	// TODO will kit have these separately?
 	// the loader sets `dev` and `filename` per module
-	const { generate, rootDir, warningFilter } = svelte_compile_options;
-	const svelte_compile_module_options: ModuleCompileOptions = { generate, rootDir, warningFilter };
+	const { generate, rootDir, warningFilter, experimental } = svelte_compile_options;
+	const svelte_compile_module_options: ModuleCompileOptions = {
+		generate,
+		rootDir,
+		warningFilter,
+		experimental
+	};
 	const svelte_preprocessors = svelte_config?.preprocess;
 
 	return {

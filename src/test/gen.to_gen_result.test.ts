@@ -1,7 +1,8 @@
-import { test, expect } from 'vitest';
+import { test, expect, assert } from 'vitest';
 import { resolve } from 'node:path';
 
-import { to_gen_result } from '#lib/gen.ts';
+import { to_gen_result, type RawGenResult } from '#lib/gen.ts';
+import { is_task_error } from '#lib/task_error.ts';
 import { paths } from './test_helpers.ts';
 
 const origin_id = resolve('src/foo.gen.ts');
@@ -342,4 +343,41 @@ test('to_gen_result refuses a result whose content is not a string, naming the g
 			`Genfile ./src/foo.gen.ts returned ${described},`
 		);
 	}
+});
+
+test('to_gen_result refuses a `filename` or `format` of the wrong type, naming the genfile', () => {
+	const cases: Array<[label: string, raw_file: object, returned: string]> = [
+		['a number', { content: '', filename: 1 }, '`filename` is a number'],
+		['an object', { content: '', filename: {} }, '`filename` is an object'],
+		['null', { content: '', filename: null }, '`filename` is null'],
+		['a string `format`', { content: '', format: 'no' }, '`format` is a string'],
+		['a null `format`', { content: '', format: null }, '`format` is null'],
+		['the content first', { filename: 1 }, '`content` is missing']
+	];
+	for (const [label, raw_file, returned] of cases) {
+		for (const raw_result of [raw_file, [raw_file]]) {
+			let thrown: unknown;
+			try {
+				to_gen_result(origin_id, raw_result as RawGenResult, paths.root);
+			} catch (error) {
+				thrown = error;
+			}
+			assert.ok(is_task_error(thrown), `${label}: ${String(thrown)}`);
+			assert.include(thrown.message, './src/foo.gen.ts', label);
+			assert.include(thrown.message, returned, label);
+		}
+	}
+});
+
+test('to_gen_result refuses a `filename` that names a directory', () => {
+	for (const filename of ['made/', '/made/', '/', '.', '..', './', 'a/.', '../src/x/..']) {
+		assert.throws(
+			() => to_gen_result(origin_id, { content: '', filename }, paths.root),
+			`Output file name cannot name a directory: ${filename}`
+		);
+	}
+	assert.throws(
+		() => to_gen_result(origin_id, { content: '', filename: '\x1b[2J/' }, paths.root),
+		'Output file name cannot name a directory: \\u{1b}[2J/'
+	);
 });

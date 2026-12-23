@@ -181,7 +181,7 @@ export interface GenfileModuleResultFailure {
  * Normalizes what a genfile returned into its output files.
  * @throws `TaskError` - for a result that's not a `RawGenResult`, like a file whose `content`
  * isn't a string, naming the genfile and what it returned
- * @throws `Error` - for an invalid or duplicate output file name
+ * @throws `Error` - for an invalid or duplicate output file name, or one that names a directory
  */
 export const to_gen_result = (
 	origin_id: PathId,
@@ -208,10 +208,11 @@ const to_gen_files = (
 		validate_gen_files(files, root);
 		return files;
 	}
-	if (typeof raw_result !== 'object' || typeof raw_result.content !== 'string') {
+	if (typeof raw_result !== 'object' || find_invalid_field(raw_result) !== null) {
 		throw new TaskError(
 			`Genfile ${print_path(origin_id, root)} returned ${describe_raw_gen_result(raw_result)},` +
-				' expected a string, `{content: string}`, an array of them, or `null`' +
+				' expected a string, `{content: string, filename?: string, format?: boolean}`,' +
+				' an array of them, or `null`' +
 				' (a `gen` export that is a factory, like `gen_task_registry`, must be called)'
 		);
 	}
@@ -222,12 +223,26 @@ const to_gen_files = (
 const describe_raw_gen_result = (raw_result: unknown): string => {
 	if (raw_result === undefined) return 'undefined';
 	if (typeof raw_result !== 'object' || raw_result === null) return 'a ' + typeof raw_result;
-	const keys = Object.keys(raw_result);
-	const content = (raw_result as { content?: unknown }).content;
+	const raw_file: UncheckedRawGenFile = raw_result;
+	const keys = Object.keys(raw_file);
+	const field = find_invalid_field(raw_file) ?? 'content';
+	const value = raw_file[field];
+	const type = typeof value;
 	return (
 		`an object with ${keys.length ? 'keys ' + keys.map((k) => `\`${k}\``).join(', ') : 'no keys'}` +
-		` whose \`content\` is ${content === undefined ? 'missing' : content === null ? 'null' : 'a ' + typeof content}`
+		` whose \`${field}\` is ${value === undefined ? 'missing' : value === null ? 'null' : (type === 'object' ? 'an ' : 'a ') + type}`
 	);
+};
+
+type UncheckedRawGenFile = { [K in keyof RawGenFile]?: unknown };
+
+// the first field of a returned file whose type isn't `RawGenFile`'s, or `null`
+const find_invalid_field = (raw_file: UncheckedRawGenFile): keyof RawGenFile | null => {
+	const { content, filename, format } = raw_file;
+	if (typeof content !== 'string') return 'content';
+	if (filename !== undefined && typeof filename !== 'string') return 'filename';
+	if (format !== undefined && typeof format !== 'boolean') return 'format';
+	return null;
 };
 
 const to_gen_file = (origin_id: PathId, raw_gen_file: RawGenFile): GenFile => {
@@ -239,6 +254,9 @@ const to_gen_file = (origin_id: PathId, raw_gen_file: RawGenFile): GenFile => {
 const to_output_file_id = (origin_id: PathId, raw_file_name: string | undefined): string => {
 	if (raw_file_name === '') {
 		throw Error(`Output file name cannot be an empty string`);
+	}
+	if (raw_file_name !== undefined && /(^|\/)\.{0,2}$/.test(raw_file_name)) {
+		throw Error(`Output file name cannot name a directory: ${escape_controls(raw_file_name)}`);
 	}
 	const filename = raw_file_name ?? to_output_file_name(posix_basename(origin_id));
 	// normalized, so two spellings of one path are one output

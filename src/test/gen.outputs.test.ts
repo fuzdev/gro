@@ -102,7 +102,7 @@ describe('gen outputs', () => {
 
 	test('an output resolving to the project directory itself is refused as that', async () => {
 		try {
-			await analyze_gen_results(fs_paths, to_results('../..'));
+			await analyze_gen_results(fs_paths, to_results(project));
 			assert.fail('expected a refusal');
 		} catch (error) {
 			assert.include(String(error), 'resolves to the project directory itself');

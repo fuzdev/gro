@@ -18,18 +18,18 @@ import { create_ignore_stack } from './tsv.ts';
  * @param dependents - the modules that import the changed file, directly or transitively,
  * from one `ModuleGraph.dependents` query shared by the genfiles a change checks
  * @param log - logs a genfile that fails to import or has invalid `inputs`
- * @param reported_invalid_inputs - the genfiles whose invalid `inputs` were already logged,
- * so each is reported once, as its `inputs` are read once
+ * @param reported - the genfiles already logged here, so each is logged once;
+ * an edit to one reruns it, which reports what's still wrong
  * @param root - the absolute project root that `inputs` resolve against and anchor at
  * @param import_module - loads the genfile
- * @mutates reported_invalid_inputs - adds a genfile on logging its invalid `inputs`
+ * @mutates reported - adds a genfile on logging it
  */
 export const should_trigger_gen = async (
 	gen_file_id: PathId,
 	changed_file_id: PathId,
 	dependents: ReadonlySet<PathId>,
 	log: Logger,
-	reported_invalid_inputs: Set<PathId>,
+	reported: Set<PathId>,
 	root: PathId,
 	import_module: ImportModule
 ): Promise<boolean> => {
@@ -37,7 +37,8 @@ export const should_trigger_gen = async (
 
 	const result = await load_module(gen_file_id, import_module, validate_gen_module);
 	if (!result.ok) {
-		if (result.type === 'failed_import') {
+		if (result.type === 'failed_import' && !reported.has(gen_file_id)) {
+			reported.add(gen_file_id);
 			log.error(`Failed to import ${gen_file_id}:`, result.error);
 		}
 		return false;
@@ -48,8 +49,8 @@ export const should_trigger_gen = async (
 		({ inputs } = normalize_gen_config(result.mod.gen, gen_file_id, root));
 	} catch (error) {
 		// logged rather than thrown, as one bad genfile shouldn't end the dev server
-		if (!reported_invalid_inputs.has(gen_file_id)) {
-			reported_invalid_inputs.add(gen_file_id);
+		if (!reported.has(gen_file_id)) {
+			reported.add(gen_file_id);
 			log.error(to_error_message(error));
 		}
 		return false;

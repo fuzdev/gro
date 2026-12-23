@@ -111,18 +111,26 @@ test('cook_gro_config defaults each `watch` field and resolves a relative `dir`'
 	expect(with_dir.watch).toEqual({ dir: resolve('lib'), filter: null });
 });
 
-test('cook_gro_config hashes `build_cache_config` as deterministic JSON and drops the raw value', async () => {
+test('cook_gro_config hashes `build_cache_config` as deterministic JSON, its result without the raw value', async () => {
 	const expected = hash_blake3(json_stringify_deterministic({ a: '1', m: '2', z: '3' }));
 	for (const build_cache_config of [
 		{ z: '3', a: '1', m: '2' },
 		{ a: '1', m: '2', z: '3' }
 	]) {
-		const raw = { build_cache_config };
-		const cooked = cook_gro_config(raw, paths.root);
+		const cooked = cook_gro_config({ build_cache_config }, paths.root);
 		expect(await cooked.load_build_cache_config_hash()).toBe(expected);
-		expect('build_cache_config' in raw).toBe(false);
 		expect('build_cache_config' in cooked).toBe(false);
 	}
+});
+
+test("cook_gro_config leaves the caller's config alone, so it can be frozen and cooked again", async () => {
+	const expected = hash_blake3(json_stringify_deterministic({ a: '1' }));
+	const raw = { build_cache_config: { a: '1' } };
+	for (const config of [raw, raw, Object.freeze({ ...raw })]) {
+		const cooked = cook_gro_config(config, paths.root);
+		expect(await cooked.load_build_cache_config_hash()).toBe(expected);
+	}
+	expect(raw).toEqual({ build_cache_config: { a: '1' } });
 });
 
 test('cook_gro_config keeps the hash of a known `build_cache_config` byte for byte', async () => {

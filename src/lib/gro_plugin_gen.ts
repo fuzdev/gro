@@ -53,7 +53,7 @@ export const gro_plugin_gen = ({
 	flush_debounce_delay = FLUSH_DEBOUNCE_DELAY
 }: GroPluginGenOptions = EMPTY_OBJECT): Plugin => {
 	const queued_files: Set<string> = new Set();
-	const reported_invalid_inputs: Set<string> = new Set();
+	const reported: Set<string> = new Set();
 
 	let cleanup_watch: (() => Promise<void>) | undefined;
 
@@ -120,7 +120,7 @@ export const gro_plugin_gen = ({
 										change.id,
 										dependents,
 										log,
-										reported_invalid_inputs,
+										reported,
 										fs_paths.project.path,
 										import_module
 									)

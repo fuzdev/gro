@@ -185,48 +185,80 @@ const clones = (value: unknown): boolean => {
 const THROWN_DEPTH_MAX = 8;
 const THROWN_VALUES_MAX = 1000;
 
+// what a getter that throws hides is left out, so the rest of the error still crosses
+const read = (error: Error, key: 'name' | 'message' | 'stack' | 'cause' | 'errors'): unknown => {
+	try {
+		return (error as unknown as Record<string, unknown>)[key];
+	} catch {
+		return undefined;
+	}
+};
+
+// `name`, `message`, and `stack` can be set to anything, so they cross as text, which always clones
+const to_text = (value: unknown): string => {
+	if (value === undefined) return '';
+	try {
+		return String(value); // eslint-disable-line @typescript-eslint/no-base-to-string
+	} catch {
+		return ''; // like an object with no `toString`
+	}
+};
+
 /**
- * What a load threw, as data that crosses to the thread that asked.
+ * What a load threw, as data that crosses to the thread that asked, whatever the value,
+ * since a throw here or an answer that doesn't clone can leave that thread waiting out the timeout.
  */
 export const to_loader_worker_thrown = (thrown: unknown): LoaderWorkerThrown => {
 	let count = 0;
 	const to_thrown = (value: unknown, depth: number): LoaderWorkerThrown => {
 		count++;
 		if (!(value instanceof Error)) {
-			return { value: clones(value) ? value : String(value) };
+			return { value: clones(value) ? value : to_text(value) };
 		}
 		const properties: Record<string, unknown> = {};
 		for (const key of Object.keys(value)) {
 			if (key === 'name' || key === 'message' || key === 'stack' || key === 'cause') continue;
-			const property = (value as unknown as Record<string, unknown>)[key];
-			if (typeof property !== 'function' && clones(property)) properties[key] = property;
+			try {
+				const property = (value as unknown as Record<string, unknown>)[key];
+				if (typeof property !== 'function' && clones(property)) properties[key] = property;
+			} catch {
+				// a getter that throws, left out as in `read`
+			}
 		}
 		const nests = depth < THROWN_DEPTH_MAX;
+		const raw_cause = read(value, 'cause');
 		const cause =
-			value.cause === undefined || !nests || count >= THROWN_VALUES_MAX
+			raw_cause === undefined || !nests || count >= THROWN_VALUES_MAX
 				? undefined
-				: to_thrown(value.cause, depth + 1);
+				: to_thrown(raw_cause, depth + 1);
+		const raw_errors = value instanceof AggregateError && nests ? read(value, 'errors') : undefined;
 		let errors: Array<LoaderWorkerThrown> | undefined;
-		if (value instanceof AggregateError && nests && Array.isArray(value.errors)) {
+		if (Array.isArray(raw_errors)) {
 			errors = [];
-			for (const e of value.errors as Array<unknown>) {
+			for (const e of raw_errors as Array<unknown>) {
 				if (count >= THROWN_VALUES_MAX) break;
 				errors.push(to_thrown(e, depth + 1));
 			}
 		}
+		const stack = read(value, 'stack');
 		return {
 			error: {
 				error_class: to_error_class(value),
-				name: value.name,
-				message: value.message,
-				stack: value.stack,
+				name: to_text(read(value, 'name')),
+				message: to_text(read(value, 'message')),
+				stack: stack === undefined ? undefined : to_text(stack),
 				properties,
 				cause,
 				errors
 			}
 		};
 	};
-	return to_thrown(thrown, 0);
+	try {
+		return to_thrown(thrown, 0);
+	} catch (error) {
+		// a Proxy's trap threw
+		return to_thrown(Error(to_text(error)), 0);
+	}
 };
 
 /**

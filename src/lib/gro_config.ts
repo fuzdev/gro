@@ -56,7 +56,7 @@ export interface GroConfig extends RawGroConfig {
 	 * so a function form runs on no other command.
 	 * The first call's promise is kept, so every later call in the run gets the same hash
 	 * and the function runs at most once.
-	 * Config normalization holds the raw value only in this closure, dropping it from the config.
+	 * The raw value stays in this closure, never on this config.
 	 * @see `RawGroConfig.build_cache_config`
 	 */
 	load_build_cache_config_hash: () => Promise<string>;
@@ -144,8 +144,8 @@ export const SEARCH_EXCLUDER_DEFAULT = new RegExp(
 /**
  * Transforms a `RawGroConfig` to the more strict `GroConfig`.
  * This allows users to provide a more relaxed config.
- * Moves the `build_cache_config` into `load_build_cache_config_hash`, without calling or hashing it,
- * and drops the raw value from the config.
+ * The result holds the `build_cache_config` only in `load_build_cache_config_hash`'s closure,
+ * neither called nor hashed yet.
  * @param root - the absolute project root a relative `watch.dir` resolves against
  */
 export const cook_gro_config = (raw_config: RawGroConfig, root: string): GroConfig => {
@@ -161,13 +161,10 @@ export const cook_gro_config = (raw_config: RawGroConfig, root: string): GroConf
 		watch
 	} = raw_config;
 
-	// the raw value lives on only in the closure, so it isn't passed around with the config
+	// the result has the raw value only in the closure, so it isn't passed around with the config
 	const load_build_cache_config_hash = build_cache_config
 		? to_build_cache_config_hash_loader(build_cache_config)
 		: empty_config.load_build_cache_config_hash;
-
-	// `delete` drops the reference, it doesn't scrub memory
-	delete (raw_config as any).build_cache_config;
 
 	return {
 		plugins,

@@ -397,6 +397,37 @@ console.log(JSON.stringify(readFileSync(new URL('./preloads.txt', import.meta.ur
 	TIMEOUT
 );
 
+test(
+	'the `experimental` compiler options reach a `.svelte.ts` module, as they do a component',
+	() => {
+		const dir = write_project({
+			'vite.config.js': to_vite_config('{compilerOptions: {experimental: {async: true}}}'),
+			'src/m.svelte.ts':
+				'export const load = async (a: number) => {\n\tconst b = $derived(await a);\n\treturn b;\n};\n',
+			'src/C.svelte': '<script>\n\tconst b = $derived(await 1);\n</script>\n{b}\n',
+			'main.js': to_import_script(['./src/C.svelte', './src/m.svelte.ts'])
+		});
+		assert.deepEqual(run_script(dir, 'main.js'), [{ ok: ['default'] }, { ok: ['load'] }]);
+	},
+	TIMEOUT
+);
+
+test(
+	"an error whose message can't cross to the loading thread is answered, not waited out",
+	() => {
+		const dir = write_project({
+			'vite.config.js': to_vite_config(
+				"{preprocess: {name: 'p', markup: () => { throw Object.assign(Error(), {message: () => 1}); }}}"
+			),
+			'src/C.svelte': '<p>c</p>\n',
+			'main.js': to_import_script(['./src/C.svelte'])
+		});
+		const [{ name, message }] = run_script(dir, 'main.js');
+		assert.deepEqual({ name, message }, { name: 'Error', message: '() => 1' });
+	},
+	TIMEOUT
+);
+
 describe('the env declarations', () => {
 	const ENV_PRELUDE = "import {defineEnvVars} from '@sveltejs/kit/env';\n";
 	const ENV_VARIABLES = 'export const variables = defineEnvVars({A: {public: true}});\n';
@@ -411,6 +442,27 @@ describe('the env declarations', () => {
 				'main.js': MAIN
 			});
 			assert.strictEqual(run_script(dir, 'main.js', { A: 'a' }), 'a');
+		},
+		TIMEOUT
+	);
+
+	test(
+		"refuse a name SvelteKit reserves, which can't be an export",
+		() => {
+			for (const name of ['delete', 'arguments', 'public']) {
+				const dir = write_project({
+					'vite.config.js': to_vite_config('{}'),
+					'src/env.ts':
+						ENV_PRELUDE + `export const variables = defineEnvVars({${name}: {public: true}});\n`,
+					'main.js': to_import_script(['$app/env/public'])
+				});
+				assert.deepEqual(run_script(dir, 'main.js'), [
+					{
+						name: 'Error',
+						message: `Invalid env var name "${name}" in ${join(dir, 'src/env.ts')}`
+					}
+				]);
+			}
 		},
 		TIMEOUT
 	);
