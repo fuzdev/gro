@@ -94,8 +94,9 @@ export interface FsPaths {
 	/**
 	 * Copies a file, or with `recursive` a directory tree, as `FsDir.copy` does,
 	 * symlinks in a tree copied as links. Both paths are resolved as `open_path` resolves them,
-	 * and the copy runs beneath their nearest common directory, opened by its own path,
-	 * the project's `project`, so on gro that handle must both read `from` and write `to`.
+	 * except that a trailing `/.` or `/..` still asks for a directory, and the copy runs beneath
+	 * their nearest common directory, opened by its own path, the project's `project`, so on gro
+	 * that handle must both read `from` and write `to`.
 	 * @param from - absolute, or relative to the project
 	 * @param to - absolute, or relative to the project
 	 * @throws `FsError` - as `open_path` and `FsDir.copy` do
@@ -123,7 +124,7 @@ export interface FsRemovablePaths extends FsPaths {
 	 * Removes the entry at a path, never what a final symlink points at:
 	 * the parent is opened as `open_dir_path` opens it, symlinks followed,
 	 * and the final entry is removed as `FsDir.remove` does, a symlink removed itself.
-	 * A trailing `/` removes only a directory, as in `FsDir.remove`.
+	 * A trailing `/` or `/.` removes only a directory, as in `FsDir.remove`.
 	 * @param path - absolute, or relative to the project
 	 * @throws `FsError` - `io_error` for the project, the working directory or `$HOME` it was built
 	 * with (`FsPathsOptions`), or an ancestor of one; as `fs.real_path` throws for `$HOME`,

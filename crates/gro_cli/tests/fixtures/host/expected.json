@@ -17709,6 +17709,44 @@
 					"path": "{project}/scratch/a.txt"
 				}
 			},
+			"write_unawaited": {
+				"resolved": "ab 1400000 of 700000 each, size after the first 700000, after close io_error"
+			},
+			"read_unawaited": {
+				"resolved": "01234 | 56789"
+			},
+			"read_a_link_out_slashed_kept": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: up/",
+					"kind": "outside_root",
+					"path": "up/"
+				}
+			},
+			"read_a_link_slashed_kept": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch/to_sub",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch/to_sub"
+				}
+			},
+			"write_a_link_out_slashed_kept": {
+				"rejected": {
+					"class": "FsError",
+					"message": "outside_root: up/",
+					"kind": "outside_root",
+					"path": "up/"
+				}
+			},
+			"write_a_link_slashed_kept": {
+				"rejected": {
+					"class": "FsError",
+					"message": "is_a_directory: {project}/scratch/to_sub",
+					"kind": "is_a_directory",
+					"path": "{project}/scratch/to_sub"
+				}
+			},
 			"closed_written": {
 				"rejected": {
 					"class": "FsError",
@@ -17733,10 +17771,12 @@
 				"missing.txt: w",
 				"moved.txt: held",
 				"new.txt: w",
+				"order.txt: 0123456789",
 				"sub/",
 				"sub/b.txt: b",
 				"to_file (symlink)",
 				"to_sub (symlink)",
+				"up (symlink)",
 				"went.txt: written",
 				"x.txt: "
 			]
@@ -20181,6 +20221,7 @@
 			"sub_disposes": false,
 			"read_only_disposes": false,
 			"real": true,
+			"refused": "FsError permission_denied naming it",
 			"disposed": {},
 			"left": false,
 			"again": {},

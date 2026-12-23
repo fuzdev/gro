@@ -225,6 +225,119 @@ describe('open_write', () => {
 	});
 });
 
+describe('calls made without awaiting the one before', () => {
+	// more than one of Node's writes each, so writes that overlap interleave
+	const SIZE = 1_500_000;
+	/** The runs of one character in `s`, a character for each. */
+	const runs = (s: string): string => s.replace(/(.)\1*/g, '$1');
+
+	test.each([
+		['emptied', undefined],
+		['append', { append: true }]
+	])('writes land whole, in the order called (%s)', async (_label, options) => {
+		await using file = await dir.open_write('f.txt', options);
+		await Promise.all(['a', 'b', 'c'].map((char) => file.write(char.repeat(SIZE))));
+		const written = readFileSync(at('f.txt'), 'utf8');
+		assert.strictEqual(runs(written), 'abc');
+		assert.strictEqual(written.length, SIZE * 3);
+	});
+
+	test('stat and sync wait for the write before them', async () => {
+		await using file = await dir.open_write('f.txt');
+		const [, info] = await Promise.all([file.write('a'.repeat(SIZE)), file.stat(), file.sync()]);
+		assert.strictEqual(info.size, SIZE);
+
+		// large enough that a `sync` outside the queue settles first
+		const order: Array<string> = [];
+		await Promise.all([
+			file.write('a'.repeat(6_000_000)).then(() => order.push('write')),
+			file.sync().then(() => order.push('sync'))
+		]);
+		assert.deepEqual(order, ['write', 'sync']);
+	});
+
+	test('reads take the file in the order called', async () => {
+		const steps = 64;
+		writeFileSync(
+			at('f.bin'),
+			Uint8Array.from({ length: steps * 4 }, (_, i) => i >> 2)
+		);
+		for (let round = 0; round < 50; round++) {
+			await using file = await dir.open_read('f.bin');
+			const buffers = Array.from({ length: steps }, () => new Uint8Array(4));
+			await Promise.all(buffers.map((buffer) => file.read(buffer)));
+			assert.deepEqual(
+				buffers.map((buffer) => buffer[0]),
+				buffers.map((_, i) => i)
+			);
+		}
+	});
+
+	test('close waits for the calls before it and refuses the ones after', async () => {
+		const written = await dir.open_write('f.txt');
+		const write = written.write('a'.repeat(SIZE));
+		const closed = written.close();
+		await assert_fs_error_rejects(written.write('b'), 'io_error');
+		await Promise.all([write, closed]);
+		assert.strictEqual(runs(readFileSync(at('f.txt'), 'utf8')), 'a');
+		const read = await dir.open_read('f.txt');
+		const [bytes] = await Promise.all([read.read_all(), read.close()]);
+		assert.strictEqual(bytes.byteLength, SIZE);
+	});
+
+	test('a second close settles once the file is closed', async () => {
+		const file = await dir.open_write('f.txt');
+		let wrote = false;
+		const write = file.write('a'.repeat(SIZE)).then(() => (wrote = true));
+		const closed = file.close();
+		await file.close();
+		assert.ok(wrote);
+		await Promise.all([write, closed]);
+	});
+
+	test('a call that fails leaves the next to run', async () => {
+		writeFileSync(at('f.txt'), '0123');
+		await using file = await dir.open_read('f.txt');
+		const refused = file.read_all({ max_bytes: 1 });
+		const rest = file.read_all();
+		await assert_fs_error_rejects(refused, 'io_error');
+		assert.strictEqual(text(await rest), '0123');
+	});
+
+	test('read refuses a buffer detached while it waits', async () => {
+		writeFileSync(at('f.txt'), '0123');
+		await using file = await dir.open_read('f.txt');
+		const buffer = new Uint8Array(2);
+		const first = file.read(new Uint8Array(1));
+		const second = file.read(buffer);
+		structuredClone(buffer.buffer, { transfer: [buffer.buffer] });
+		await assert_rejects_type(() => second, 'detached');
+		await first;
+		assert.strictEqual(text(await file.read_all()), '123');
+	});
+});
+
+describe('a final symlink named with a trailing `/`', () => {
+	test('is followed and confined with follow: false too', async () => {
+		mkdirSync(at('d'));
+		symlinkSync('d', at('in'));
+		symlinkSync('../outside', at('out'));
+		symlinkSync(sandbox.outside, at('absolute'));
+		for (const follow of [true, false]) {
+			for (const open of [
+				(path: string) => dir.open_read(path, { follow }),
+				(path: string) => dir.open_write(path, { follow, create: false })
+			]) {
+				await assert_fs_error_rejects(open('in/'), 'is_a_directory');
+				await assert_fs_error_rejects(open('out/'), 'outside_root');
+				await assert_fs_error_rejects(open('absolute/'), 'outside_root');
+			}
+			// a creating open fails before the link is followed
+			await assert_fs_error_rejects(dir.open_write('out/', { follow }), 'is_a_directory');
+		}
+	});
+});
+
 describe('a file handle', () => {
 	test('closes once, every method but close io_error after', async () => {
 		writeFileSync(at('f.txt'), 'f');

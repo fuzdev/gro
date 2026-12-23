@@ -1272,6 +1272,43 @@ const SCENARIOS = {
 				await file.close();
 				return await file.read_all();
 			},
+			// calls made without awaiting the one before, each write more than one of Node's own
+			write_unawaited: async () => {
+				const file = await dir.open_write('unawaited.txt', { append: true });
+				const size = 700_000;
+				const called = [
+					file.write('a'.repeat(size)),
+					file.stat(),
+					file.write('b'.repeat(size)),
+					file.close(),
+					file.write('c')
+				];
+				const [, info, , , late] = await Promise.allSettled(called);
+				const written = await dir.read_text('unawaited.txt');
+				await dir.remove('unawaited.txt');
+				return (
+					`${written.replace(/(.)\1*/g, '$1')} ${written.length} of ${size} each, ` +
+					`size after the first ${/** @type {any} */ (info).value.size}, ` +
+					`after close ${/** @type {any} */ (late).reason?.kind}`
+				);
+			},
+			read_unawaited: async () => {
+				await dir.write('order.txt', '0123456789');
+				const file = await dir.open_read('order.txt');
+				const buffers = Array.from({ length: 5 }, () => new Uint8Array(1));
+				const reads = buffers.map((buffer) => file.read(buffer));
+				const rest = file.read_all();
+				await Promise.all([...reads, file.close()]);
+				return `${buffers.map(text).join('')} | ${text(await rest)}`;
+			},
+			// a `/` follows a final symlink, `follow: false` or not
+			read_a_link_out_slashed_kept: async () => {
+				await dir.symlink('up', '..');
+				return await dir.open_read('up/', { follow: false });
+			},
+			read_a_link_slashed_kept: read('to_sub/', { follow: false }),
+			write_a_link_out_slashed_kept: write('up/', { follow: false, create: false }),
+			write_a_link_slashed_kept: write('to_sub/', { follow: false, create: false }),
 			closed_written: async () => {
 				const file = await dir.open_write('closed.txt');
 				await file[Symbol.asyncDispose]();
@@ -1552,6 +1589,19 @@ const SCENARIOS = {
 			sub_disposes: Symbol.asyncDispose in sub,
 			read_only_disposes: Symbol.asyncDispose in dir.readonly(),
 			real: relative(await fs.real_path(dir.path)) === relative(dir.path),
+			refused: await (async () => {
+				await dir.mkdir('shut');
+				await dir.write('shut/f', 'f');
+				await dir.set_mode('shut', 0);
+				try {
+					await dispose.call(dir);
+					return 'disposed';
+				} catch (/** @type {any} */ error) {
+					return `${error.name} ${error.kind} naming ${error.path === dir.path ? 'it' : 'another path'}`;
+				} finally {
+					await dir.set_mode('shut', 0o700);
+				}
+			})(),
 			disposed: await outcome(() => dispose.call(dir)),
 			left: await left(dir),
 			again: await outcome(() => dispose.call(dir)),

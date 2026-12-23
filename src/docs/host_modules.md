@@ -185,7 +185,8 @@ await out.write('notes.json', JSON.stringify({text}));
   `open_read(path, {follow: false})`, then `stat()` for its `kind`, `mode`, `size`, and `nlink`, then `read_all({max_bytes})` reads a secret
   no name swapped in between can stand in for.
   A failure `close` reports rejects with `FsError` on Node and is dropped on the runtime.
-  A file closed is closed once, and every method but `close` on one is `io_error`;
+  Calls on one file run in the order they're made, awaited or not, `close()` after the ones before it.
+  A file closed is closed once, and every method but `close` called after is `io_error`;
   one collected open is closed then, a backstop, never a way to rely on.
   A read into a view of a detached, shared, or resizable buffer is a `TypeError`.
   A file renamed into place outlasts a crash once its directory is synced too: `file.sync()`, `close()`, `dir.rename(...)`, `dir.sync()`.
@@ -1141,7 +1142,7 @@ It documents each gap rather than weakening the API to match, and its checks are
 
 - Confinement is a check, then an open: a path is walked beneath the handle's directory,
   reading each symlink, then the op runs. A symlink swapped in between escapes, since Node has no `openat2`.
-  Recursive `copy` and `remove` hand the whole tree to Node, which walks it by path.
+  A recursive `remove` hands the whole tree to Node, and a recursive `copy` takes it entry by entry, both by path.
   `read_link`, `set_times`, `set_mode`, and `symlink` run by path too, so a swap retimes, rechmods,
   reads, or links through what the swapped-in link leads to.
 - The walk that follows a path's symlinks is synchronous, in the async ops too, so it blocks the event loop for those lookups,
@@ -1171,8 +1172,8 @@ It documents each gap rather than weakening the API to match, and its checks are
 - `open_read` and `open_write` confine the path, then open it, a final symlink refused with `O_NOFOLLOW` for `follow: false`,
   so a symlink swapped in on the way between escapes as any op's does; the file held from then on is the one opened.
   A file collected open is closed through a `FinalizationRegistry` holding Node's handle, so Node never closes one itself and warns.
-  `read_all` awaits several of Node's calls, so a `close()` between them ends it with `io_error`, its cause Node's `EBADF`,
-  where the runtime's has already settled.
+  A `read` waits for the calls made before it, so its buffer can be detached first, a `TypeError`,
+  where the runtime's has already filled it.
 - `fs.open_dir` and `fs.real_path` take any absolute path, checked against no grant,
   so no op throws `not_granted`, which the runtime's throws for a reach outside the run's grants.
 - Any module can import the `node:` builtin a host module stands for, and the `process` global and the global `fetch` stay,
@@ -1401,7 +1402,7 @@ What the Node implementation can't hold is [its gaps](#the-node-implementations-
   Disposing of the handle (`await using`, or its `[Symbol.asyncDispose]()`) removes the directory and everything in it beneath the root's own descriptor, then retires the root:
   every op through a handle on it or beneath it is `io_error` after, where the Node module's finds nothing there (`exists` false, `stat` null, the rest `not_found`),
   its path is no root, and disposing again does nothing, as Node's forced `rm` does.
-  A disposal that fails rejects with an `FsError`, where the Node module rejects with Node's own error, and keeps the root, so a later one can try again.
+  A disposal that fails rejects with an `FsError` naming the directory, as on Node, and keeps the root, so a later one can try again.
   A directory never disposed of stays after the run, as on Node.
 
 ### spawn, call by call

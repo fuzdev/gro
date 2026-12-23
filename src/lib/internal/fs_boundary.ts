@@ -125,6 +125,10 @@ const to_refusal_subject = (path: string, target: string): string =>
 
 const strip_trailing_slashes = (path: string): string => path.replace(/(.)\/+$/, '$1');
 
+// whether a path as given names a directory, ending in `/`, `/.`, or `/..`, as an op on a
+// handle reads one, which its resolution drops
+const names_dir = (path: string): boolean => /(^|\/)\.{0,2}$/.test(path);
+
 // null-prototype, as the fs handles are, so awaiting one adopts no polluted `Object.prototype.then`,
 // which an opened path would hand its handle
 const to_opened_path = (dir: FsDir, path: string): FsOpenedPath =>
@@ -197,7 +201,11 @@ export const create_fs_boundary = (fs: Fs, to_absolute: (path: string) => string
 		while (common !== '/' && !real_to.startsWith(common + '/')) common = posix_dirname(common);
 		const dir = common === project.path ? project : await fs.open_dir(common);
 		const start = common === '/' ? 1 : common.length + 1;
-		await dir.copy(real_from.slice(start), real_to.slice(start), options);
+		const to_end = (path: string, real: string): string => {
+			const relative = real.slice(start);
+			return relative && names_dir(path) ? relative + '/' : relative;
+		};
+		await dir.copy(to_end(from, real_from), to_end(to, real_to), options);
 	};
 
 	return Object.freeze(
@@ -275,7 +283,7 @@ export const create_removable_fs_boundary = (
 				)
 			});
 		}
-		await parent.remove(path.endsWith('/') ? name + '/' : name, options);
+		await parent.remove(names_dir(path) ? name + '/' : name, options);
 	};
 
 	return Object.freeze(

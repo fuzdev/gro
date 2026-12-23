@@ -71,7 +71,7 @@ export const fs_search = async (
 	if ((await dir.stat(path)) === null) return [];
 
 	const base = strip_end(path, '/');
-	const id_dir = ensure_end(options?.id_dir ?? (base ? dir.path + '/' + base : dir.path), '/');
+	const id_dir = ensure_end(options?.id_dir ?? ensure_end(dir.path, '/') + base, '/');
 	const filters = to_filters(filter);
 	const file_filters = to_filters(file_filter);
 

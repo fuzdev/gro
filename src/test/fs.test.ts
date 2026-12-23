@@ -71,6 +71,25 @@ describe('fs', () => {
 		assert.ok(!existsSync(path));
 	});
 
+	test('a temp_dir whose disposal fails throws an `FsError`, and a later one can remove it', async () => {
+		require_modes_bind();
+		const temp = await fs.temp_dir();
+		await temp.mkdir('shut');
+		await temp.write('shut/a.txt', 'a');
+		await temp.set_mode('shut', 0);
+		try {
+			const error = await assert_fs_error_rejects(
+				(async () => temp[Symbol.asyncDispose]())(),
+				'permission_denied'
+			);
+			assert.strictEqual(error.path, temp.path);
+		} finally {
+			await temp.set_mode('shut', 0o700);
+			await temp[Symbol.asyncDispose]();
+		}
+		assert.ok(!existsSync(temp.path));
+	});
+
 	test('temp_dir refuses a prefix with a separator', async () => {
 		try {
 			await fs.temp_dir('../x');

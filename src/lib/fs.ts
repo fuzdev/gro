@@ -1050,9 +1050,30 @@ const READ_ALL_STEP = 64 * 1024;
 const to_closed_error = (path: string): FsError =>
 	new FsError('io_error', path, { cause: new Error(`${path} is closed`) });
 
+/**
+ * A queue that runs one op at a time, in the order they're given, for one open file: the runtime's
+ * builtin ends each op before its call returns, where Node's overlap, so writes would interleave
+ * and reads take the file out of order. An op that fails rejects its own promise, and the next runs.
+ */
+const create_op_queue = (): (<T>(op: () => Promise<T>) => Promise<T>) => {
+	let last: Promise<unknown> = Promise.resolve();
+	return (op) => {
+		const result = last.then(op);
+		// settles with nothing, so the queue doesn't keep an op's result
+		last = result.then(
+			() => {},
+			() => {}
+		);
+		return result;
+	};
+};
+
 class NodeFsReadFile implements FsReadFile {
 	readonly path: string;
+	// `null` from the call of `close`, so an op called after it is refused, while the ones called
+	// before it hold the handle and run first
 	#handle: FileHandle | null;
+	readonly #enqueue = create_op_queue();
 	// the bytes read so far, where the next read starts, which `read_all` checks the size past
 	#position = 0;
 
@@ -1070,14 +1091,18 @@ class NodeFsReadFile implements FsReadFile {
 
 	async read(buffer: Uint8Array): Promise<number> {
 		const handle = this.#open();
-		const view = assert_fillable(buffer);
-		try {
-			const { bytesRead } = await handle.read(view, 0, view.byteLength, null);
-			this.#position += bytesRead;
-			return bytesRead;
-		} catch (error) {
-			throw to_fs_error(error, this.path);
-		}
+		assert_fillable(buffer);
+		return this.#enqueue(async () => {
+			// again, since the buffer can be detached while the read waits its turn
+			const view = assert_fillable(buffer);
+			try {
+				const { bytesRead } = await handle.read(view, 0, view.byteLength, null);
+				this.#position += bytesRead;
+				return bytesRead;
+			} catch (error) {
+				throw to_fs_error(error, this.path);
+			}
+		});
 	}
 
 	async read_all(options?: FsReadAllOptions): Promise<Uint8Array<ArrayBuffer>> {
@@ -1087,57 +1112,64 @@ class NodeFsReadFile implements FsReadFile {
 			new FsError('io_error', this.path, {
 				cause: new Error(`${this.path} holds more than ${max} bytes past where it is`)
 			});
-		try {
-			const size = (await handle.stat()).size - this.#position;
-			if (size > max) throw too_large();
-			const chunks: Array<Uint8Array> = [];
-			let total = 0;
-			for (;;) {
-				// the rest the size reported, or a step once it's read (a file that grew, or a `/proc`
-				// file, which reports 0), one byte past `max` at most, so a file grown past it fails
-				// without being read whole
-				const left = size - total;
-				const chunk = new Uint8Array(
-					Math.max(1, Math.min(max + 1 - total, left > 0 ? left : READ_ALL_STEP))
-				);
-				const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, null);
-				if (bytesRead === 0) break;
-				total += bytesRead;
-				this.#position += bytesRead;
-				if (total > max) throw too_large();
-				chunks.push(chunk.subarray(0, bytesRead));
+		return this.#enqueue(async () => {
+			try {
+				const size = (await handle.stat()).size - this.#position;
+				if (size > max) throw too_large();
+				const chunks: Array<Uint8Array> = [];
+				let total = 0;
+				for (;;) {
+					// the rest the size reported, or a step once it's read (a file that grew, or a `/proc`
+					// file, which reports 0), one byte past `max` at most, so a file grown past it fails
+					// without being read whole
+					const left = size - total;
+					const chunk = new Uint8Array(
+						Math.max(1, Math.min(max + 1 - total, left > 0 ? left : READ_ALL_STEP))
+					);
+					const { bytesRead } = await handle.read(chunk, 0, chunk.byteLength, null);
+					if (bytesRead === 0) break;
+					total += bytesRead;
+					this.#position += bytesRead;
+					if (total > max) throw too_large();
+					chunks.push(chunk.subarray(0, bytesRead));
+				}
+				const bytes = new Uint8Array(total);
+				let at = 0;
+				for (const chunk of chunks) {
+					bytes.set(chunk, at);
+					at += chunk.byteLength;
+				}
+				return bytes;
+			} catch (error) {
+				throw to_fs_error(error, this.path);
 			}
-			const bytes = new Uint8Array(total);
-			let at = 0;
-			for (const chunk of chunks) {
-				bytes.set(chunk, at);
-				at += chunk.byteLength;
-			}
-			return bytes;
-		} catch (error) {
-			throw to_fs_error(error, this.path);
-		}
+		});
 	}
 
 	async stat(): Promise<FileInfo> {
 		const handle = this.#open();
-		try {
-			return to_file_info(await handle.stat());
-		} catch (error) {
-			throw to_fs_error(error, this.path);
-		}
+		return this.#enqueue(async () => {
+			try {
+				return to_file_info(await handle.stat());
+			} catch (error) {
+				throw to_fs_error(error, this.path);
+			}
+		});
 	}
 
 	async close(): Promise<void> {
 		const handle = this.#handle;
-		if (handle === null) return;
+		// a close called before settles first, its failure its own to report
+		if (handle === null) return this.#enqueue(async () => {});
 		this.#handle = null;
 		open_files.unregister(this);
-		try {
-			await handle.close();
-		} catch (error) {
-			throw to_fs_error(error, this.path);
-		}
+		return this.#enqueue(async () => {
+			try {
+				await handle.close();
+			} catch (error) {
+				throw to_fs_error(error, this.path);
+			}
+		});
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {
@@ -1147,7 +1179,9 @@ class NodeFsReadFile implements FsReadFile {
 
 class NodeFsWriteFile implements FsWriteFile {
 	readonly path: string;
+	// as `NodeFsReadFile`'s
 	#handle: FileHandle | null;
+	readonly #enqueue = create_op_queue();
 
 	constructor(key: symbol, path: string, handle: FileHandle) {
 		check_handle_key(key);
@@ -1164,42 +1198,51 @@ class NodeFsWriteFile implements FsWriteFile {
 	async write(data: Uint8Array | string): Promise<void> {
 		const handle = this.#open();
 		const bytes = to_write_data(data);
-		try {
-			// a `FileHandle`'s `writeFile` writes all of it from where the file is, never emptying it
-			await handle.writeFile(bytes);
-		} catch (error) {
-			throw to_fs_error(error, this.path);
-		}
+		return this.#enqueue(async () => {
+			try {
+				// a `FileHandle`'s `writeFile` writes all of it from where the file is, never emptying it
+				await handle.writeFile(bytes);
+			} catch (error) {
+				throw to_fs_error(error, this.path);
+			}
+		});
 	}
 
 	async sync(): Promise<void> {
 		const handle = this.#open();
-		try {
-			await handle.sync();
-		} catch (error) {
-			throw to_fs_error(error, this.path);
-		}
+		return this.#enqueue(async () => {
+			try {
+				await handle.sync();
+			} catch (error) {
+				throw to_fs_error(error, this.path);
+			}
+		});
 	}
 
 	async stat(): Promise<FileInfo> {
 		const handle = this.#open();
-		try {
-			return to_file_info(await handle.stat());
-		} catch (error) {
-			throw to_fs_error(error, this.path);
-		}
+		return this.#enqueue(async () => {
+			try {
+				return to_file_info(await handle.stat());
+			} catch (error) {
+				throw to_fs_error(error, this.path);
+			}
+		});
 	}
 
 	async close(): Promise<void> {
 		const handle = this.#handle;
-		if (handle === null) return;
+		// a close called before settles first, its failure its own to report
+		if (handle === null) return this.#enqueue(async () => {});
 		this.#handle = null;
 		open_files.unregister(this);
-		try {
-			await handle.close();
-		} catch (error) {
-			throw to_fs_error(error, this.path);
-		}
+		return this.#enqueue(async () => {
+			try {
+				await handle.close();
+			} catch (error) {
+				throw to_fs_error(error, this.path);
+			}
+		});
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {
@@ -1276,7 +1319,8 @@ class NodeFsReadDir implements FsReadDir {
 
 	async open_read(path: string, options?: FsOpenReadOptions): Promise<FsReadFile> {
 		const lexical = to_lexical_path(this.#root, path);
-		const follow = options?.follow ?? true;
+		// a trailing `/` follows a final symlink, as in the kernel, so the walk confines it
+		const follow = (options?.follow ?? true) || lexical.dir;
 		try {
 			const target = to_op_path(await confine(this.#root, path, lexical, follow), lexical);
 			const flags = O_RDONLY | (follow ? 0 : O_NOFOLLOW);
@@ -1452,12 +1496,12 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		const requested_mode = options?.mode;
 		const mode =
 			requested_mode === undefined ? 0o666 : to_create_mode(requested_mode, 'open_write');
-		// `'new'` never follows a final symlink, as `O_EXCL` doesn't, and neither does a creating
-		// open of a name a `/` follows, which the kernel refuses with `EISDIR` before following it
-		const follow =
-			(options?.follow ?? true) &&
-			(created & O_EXCL) === 0 &&
-			!(lexical.dir && (created & O_CREAT) !== 0);
+		// a trailing `/` follows a final symlink whatever `follow` is, but in a creating open, which
+		// the kernel refuses with `EISDIR` before following it; `'new'` never follows one, as
+		// `O_EXCL` doesn't
+		const follow = lexical.dir
+			? (created & O_CREAT) === 0
+			: (options?.follow ?? true) && (created & O_EXCL) === 0;
 		try {
 			const target = to_op_path(await confine(this.#root, path, lexical, follow), lexical);
 			const flags = O_WRONLY | created | kept | (follow ? 0 : O_NOFOLLOW);
@@ -1778,7 +1822,11 @@ class NodeFsTempDir extends NodeFsDir implements AsyncDisposable {
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {
-		await rm(this.#path, { recursive: true, force: true });
+		try {
+			await rm(this.#path, { recursive: true, force: true });
+		} catch (error) {
+			throw to_fs_error(error, this.#path);
+		}
 	}
 }
 

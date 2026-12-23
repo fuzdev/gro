@@ -2,7 +2,7 @@ import { describe, test, assert, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { FsDir } from '#lib/fs.ts';
+import { fs, type FsDir } from '#lib/fs.ts';
 import { fs_search } from '#lib/fs_search.ts';
 import {
 	assert_fs_error_rejects,
@@ -47,6 +47,15 @@ describe('fs_search', () => {
 				['b.ts', join(sandbox.root, 'b/b.ts')],
 				['c/c.md', join(sandbox.root, 'b/c/c.md')]
 			]
+		);
+	});
+
+	test('ids beneath a handle on `/` start with one `/`', async () => {
+		const slash = (await fs.open_dir('/')).readonly();
+		const found = await fs_search(slash, { path: join(sandbox.root, 'b/c').slice(1) });
+		assert.deepEqual(
+			found.map((f) => f.id),
+			[join(sandbox.root, 'b/c/c.md')]
 		);
 	});
 

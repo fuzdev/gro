@@ -14,6 +14,7 @@ import { dirname, join, relative } from 'node:path';
 
 import type { FsPaths, FsRemovablePaths } from '#lib/fs_paths.ts';
 import { format_error_detail } from '#lib/error_detail.ts';
+import type { FsErrorKind } from '#lib/fs_error.ts';
 
 import {
 	assert_fs_error_rejects,
@@ -626,6 +627,27 @@ describe('fs_copy_path', () => {
 		assert.strictEqual(readFileSync(join(sandbox.outside, 'b.txt'), 'utf8'), 'a');
 	});
 
+	test('a trailing `/` on either path means a directory, as in `FsDir.copy`', async () => {
+		const { root, dir } = sandbox;
+		writeFileSync(join(root, 'a.txt'), 'a');
+		mkdirSync(join(root, 'tree'));
+		writeFileSync(join(root, 'tree/b.txt'), 'b');
+		for (const slash of ['/', '/.']) {
+			const ends: Array<[from: string, to: string, kind: FsErrorKind]> = [
+				['a.txt', 'made' + slash, 'is_a_directory'],
+				['a.txt' + slash, 'made', 'not_a_directory']
+			];
+			for (const [from, to, kind] of ends) {
+				await assert_fs_error_rejects(dir.copy(from, to), kind);
+				await assert_fs_error_rejects(fs_copy_path(`${root}/${from}`, `${root}/${to}`), kind);
+				assert.ok(!existsSync(join(root, 'made')));
+			}
+			await fs_copy_path(`${root}/tree${slash}`, `${root}/copied${slash}`, { recursive: true });
+			assert.strictEqual(readFileSync(join(root, 'copied/b.txt'), 'utf8'), 'b');
+			rmSync(join(root, 'copied'), { recursive: true });
+		}
+	});
+
 	test('a missing source throws `not_found`', async () => {
 		await assert_fs_error_rejects(
 			fs_copy_path(join(sandbox.root, 'missing.txt'), join(sandbox.outside, 'b.txt')),
@@ -705,6 +727,21 @@ describe('fs_remove_path', () => {
 		writeFileSync(join(sandbox.root, 'a.txt'), 'a');
 		await assert_fs_error_rejects(fs_remove_path(join(sandbox.root, 'a.txt/')), 'not_a_directory');
 		assert.ok(existsSync(join(sandbox.root, 'a.txt')));
+	});
+
+	test('a trailing `/.` or `/..` removes only a directory, as in `FsDir.remove`', async () => {
+		const { root, dir } = sandbox;
+		mkdirSync(join(root, 'd'));
+		writeFileSync(join(root, 'a.txt'), 'a');
+		symlinkSync('d', join(root, 'link'));
+		for (const path of ['link/', 'link/.', 'link/x/..', 'a.txt/.']) {
+			await assert_fs_error_rejects(dir.remove(path), 'not_a_directory');
+			await assert_fs_error_rejects(fs_remove_path(`${root}/${path}`), 'not_a_directory');
+		}
+		assert.ok(lstatSync(join(root, 'link')).isSymbolicLink());
+		assert.ok(existsSync(join(root, 'a.txt')));
+		await fs_remove_path(`${root}/d/.`);
+		assert.ok(!existsSync(join(root, 'd')));
 	});
 
 	// never `recursive` here: a regression would then fail with `not_empty`, deleting nothing
