@@ -1,5 +1,5 @@
 /**
- * The check of an environment variable's name, shared by the process and spawn host modules.
+ * The check of an environment variable's name, shared by the env and spawn host modules.
  * Imports nothing, so either can use it without linking the other.
  *
  * @module
@@ -8,7 +8,7 @@
 /**
  * A variable name: non-empty, well-formed, without NUL or `=`, none of which can name a variable.
  * @param what - how an error names the value
- * @throws `TypeError` - for anything else, its message never holding the text after a `=`
+ * @throws `TypeError` - for anything else, its message never holding the value
  */
 export const check_env_name = (value: unknown, what: string): string => {
 	if (typeof value !== 'string') throw new TypeError(`${what} must be a string`);

@@ -10,15 +10,16 @@
 
 import { realpathSync } from 'node:fs';
 
-// the libc call on `.` itself, where the JS `realpathSync` resolves `.` against `process.cwd()`
+/** The libc call on `.` itself, where the JS `realpathSync` resolves `.` against `process.cwd()`. */
 const realpath_native = realpathSync.native;
 
-// fatal, so a path that isn't UTF-8 throws rather than decoding to U+FFFD, BOM kept
+/** Fatal, so a path that isn't UTF-8 throws rather than decoding to U+FFFD, a BOM kept. */
 const utf8_decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /**
- * The working directory's real path, read as bytes, one syscall.
- * @throws `Error` - when the path isn't UTF-8, or isn't what `process.cwd()` reports
+ * The working directory's real path, read as bytes.
+ * @throws `Error` - when the path isn't UTF-8, or isn't what `process.cwd()` reports, or the OS's
+ * `ENOENT` when the directory was removed
  */
 export const to_checked_cwd = (): string => {
 	const cwd = process.cwd();

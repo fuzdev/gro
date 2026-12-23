@@ -9,22 +9,20 @@
 import type { EnvVarConfig } from '@sveltejs/kit/env';
 
 export interface LoadEnvOptions {
-	/**
-	 * Picks the `development` or `production` mode files for the default `env_files`.
-	 */
+	/** Picks the `development` or `production` mode files for the default `env_files`. */
 	dev: boolean;
 	/**
 	 * The directory the env files are resolved against, absolute or relative to the project
-	 * of the `FsPaths` that reads them, defaults to the project.
+	 * of the `FsPaths` that reads them.
+	 * @default the project
 	 */
 	env_dir?: string;
 	/**
-	 * The env files to load, in order, defaults to the same files as Vite.
+	 * The env files to load, in order.
+	 * @default the files Vite loads for the mode (`to_default_env_files`)
 	 */
 	env_files?: Array<string>;
-	/**
-	 * The env merged in last, a plain record a root builds, like `env.get_all()`.
-	 */
+	/** The env merged in last, a plain record a root builds, like `env.get_all()`. */
 	ambient_env: Readonly<Record<string, string | undefined>>;
 }
 

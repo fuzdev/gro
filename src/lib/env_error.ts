@@ -4,7 +4,6 @@
  * Making or matching an error reads no environment, so this module grants nothing:
  * code that only classifies a failure, or builds one, imports it without linking the
  * host module, and a mock of the host module throws the same errors it does.
- * The class and its prototype are frozen.
  *
  * @module
  */
@@ -12,7 +11,8 @@
 import { is_error_class_named } from './internal/error_class.ts';
 
 /**
- * Why an env op failed. `not_granted` is a variable name outside what the handle allows.
+ * Why an env op failed. `not_granted` is a variable name outside what the handle allows. On gro it
+ * also fails the run, even when caught.
  */
 export type EnvErrorKind = 'not_granted';
 
@@ -25,9 +25,7 @@ export type EnvErrorKind = 'not_granted';
 export class EnvError extends Error {
 	override name = 'EnvError';
 	readonly kind: EnvErrorKind;
-	/**
-	 * The variable's name, never its value.
-	 */
+	/** The variable's name, never its value. */
 	readonly target: string;
 
 	constructor(kind: EnvErrorKind, target: string, options?: ErrorOptions) {

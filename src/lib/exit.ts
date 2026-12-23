@@ -1,18 +1,12 @@
 /**
  * The exit host module: control over how the run ends, as an import rather than a global.
  *
- * `exit` ends the process now and `set_exit_code` sets the code it ends with on its own,
- * the outcome whoever started the run sees. Neither flushes a stream: `exit` drops writes
- * to `stdout` and `stderr` not yet accepted, so await a write before exiting.
+ * `exit` ends the process now, and `set_exit_code` sets the code it ends with on its own.
  *
- * Both are frozen functions taking no receiver, and an exit code is checked before it's used,
- * with `typeof` first, so a thenable or a `Symbol.toPrimitive` code runs no code of the caller's.
- *
- * This is the Node implementation, which runs on the Node gro. Its gaps against
- * the runtime's builtin, which it documents rather than the API weakening to match:
- *
- * - The global `process` stays, and any module can call `process.exit` or set `process.exitCode`.
- * - `exit` in a Node worker ends the thread, not the process.
+ * This is the Node implementation, and on gro the import is a builtin module with the same members.
+ * Here any module can still call `process.exit` or set `process.exitCode`. The rest is in
+ * `src/docs/host_modules.md` §The process modules, §The process modules' invariants, and §The Node
+ * implementation's gaps.
  *
  * @module
  */
@@ -33,9 +27,10 @@ const check_exit_code = (code: unknown): number => {
 /**
  * Exits with `code`, or without one the code from `set_exit_code`, else `0`.
  * Spawned children are cleaned up on the way out, by the spawn module's exit hook.
- * Writes not yet accepted are dropped, so await a write before exiting.
+ * Writes to `stdout` and `stderr` not yet accepted are dropped, so await a write before exiting.
+ * In a Node worker it ends the thread, not the process.
  * @param code - an integer from 0 to 255
- * @throws `TypeError` - for any other value, without calling a thenable or a `toPrimitive`
+ * @throws `TypeError` - for any other value
  */
 export const exit = (code?: number): never => {
 	if (code === undefined) process_exit();

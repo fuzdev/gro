@@ -30,8 +30,10 @@ export interface WatchDirOptions {
 }
 
 /**
- * Watch for changes on the filesystem using chokidar.
- * A path with `.tmp.` in it, relative to `dir`, is ignored.
+ * Watches `dir` and everything beneath it with chokidar, once `init` is called, which resolves
+ * after an `add` for each entry already there that `filter` passes, `dir` included. A path with
+ * `.tmp.` in it, relative to `dir`, is ignored. Await `init` before `close`, or `init` may never
+ * settle.
  */
 export const watch_dir = ({ dir, on_change, filter, on_error }: WatchDirOptions): WatchNodeFs => {
 	let watcher: FSWatcher | undefined;

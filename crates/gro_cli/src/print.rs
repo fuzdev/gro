@@ -26,9 +26,7 @@ pub fn stderr_line(line: impl Display) {
 
 /// `text` with each character [`is_escaped`] names written as its `\u{…}`
 /// escape, so text a program chose, like a specifier, prints as one line
-/// that can't move the cursor, erase or hide a line, break one where a
-/// terminal or a reader would, hide itself, or reorder what a terminal
-/// shows of the text around it.
+/// that can't move the cursor or erase what's shown.
 pub fn escape_controls(text: &str) -> Cow<'_, str> {
     if !text.chars().any(is_escaped) {
         return Cow::Borrowed(text);

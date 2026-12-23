@@ -33,12 +33,12 @@ export interface TaskContext<TArgs = object> {
 	/**
 	 * Loaded on first access, so tasks that don't touch it never pay to read the SvelteKit config.
 	 * It's a getter, so spreading the context loads it too. On gro it rejects and fails the run,
-	 * caught or not.
+	 * caught or not, unless the code then calls `exit`.
 	 */
 	svelte_config: Promise<ParsedSvelteConfig>;
 	/**
 	 * The project's module graph, loaded on first use. On gro each query of it rejects and fails the
-	 * run, caught or not.
+	 * run, caught or not, unless the code then calls `exit`.
 	 */
 	graph: ModuleGraph;
 	log: Logger;

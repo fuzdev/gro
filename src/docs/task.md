@@ -228,7 +228,7 @@ It loads on first use, so a task that never touches it never starts a watch;
 A task invoked with `invoke_task` shares its invoker's `graph`.
 The run's platform creates it (`create_module_graph`), as it loads `svelte_config`
 (`load_svelte_config`), so neither is imported by the modules that run tasks.
-On gro the platform has neither, so reading either rejects with a `TaskError` naming the command on the Node gro, and the run fails even when the code catches it, unless it then calls `exit`, a genfile's `svelte_config` included.
+On gro the platform has neither, so reading either rejects with a `TaskError` naming the command on the Node gro, and the run fails, a genfile's `svelte_config` included, even when the code catches it, unless it then calls `exit`.
 
 `gro` is the running Gro, a `GroPackage` (`package_json.ts`): its `version` and its package
 directory, `dir`, `null` when it isn't on disk, as the root found them.

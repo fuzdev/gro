@@ -1,86 +1,47 @@
 /**
  * The watch host module: changes beneath an fs handle, as an async iterator of events.
  *
- * `watch.dir(dir, options?)` watches the directory a handle is on and resolves once the
- * watch is in place, reporting no entry that was already there. Each event's `path` is
- * relative to the handle and `/`-separated, the handle's own directory `''`, so a path from
- * an event goes straight back to the handle's ops. The handle is the grant: a read-only one
- * is enough, and nothing beyond it is watched or reported.
+ * `watch.dir(dir, options?)` watches the directory a handle is on. The handle is the grant: a
+ * read-only one is enough, and nothing outside it is reported. An event's `path` is relative to the
+ * handle, so it goes straight back to the handle's ops.
  *
- * Events are `add`, `update`, and `delete`, each with `is_directory`, and `rescan`, which
- * says changes beneath a path may have been missed and its state is to be read again:
- * the events not yet read overflowed `max_pending`, or a directory couldn't be watched.
- * They're hints for a caller to act on, not a log to replay:
+ * Events are hints to act on, not a log to replay:
  *
- * - A symlink is an entry like a file, `is_directory: false`, never followed, as `fs_search`
- *   treats one: what it points at is never watched, so a change there reports nothing,
- *   and replacing the link reports the link itself.
+ * - A symlink is an entry like a file, `is_directory: false`, and never followed. A change to what
+ *   it points at reports nothing, and replacing the link reports the link itself.
  * - A rename is a `delete` of the old path and an `add` of the new, unpaired,
  *   and a file replaced by a rename over it (an atomic save) may be an `update` or a
  *   `delete` then an `add`.
- * - Events for one directory arrive in the order they happened; across directories there's no order.
- * - A directory created or moved in is an `add`, then an `add` for each entry found in it
- *   once its own watch is in place. An entry created and removed before then is never seen,
- *   and one created as the watch lands may be reported twice.
+ * - Events for one directory arrive in the order they happened, but for the Node gap below. Across
+ *   directories there's no order.
+ * - With `recursive`, a directory created or moved in is an `add`, then an `add` for each entry
+ *   found in it once its own watch is in place. An entry created and removed before then is never
+ *   seen, and one created as the watch lands may be reported twice.
  * - A directory removed or moved out is a `delete`, and its entries may or may not have
  *   `delete`s of their own.
- * - `update` is a change to a non-directory's contents or metadata; a directory's own
- *   changes show as its entries' events.
  * - Debouncing is the caller's.
  *
- * Events not yet read are buffered up to `max_pending`, by default 4096. Past it they're
- * dropped for one `rescan` of `''`, as a kernel's event queue overflows, and the events
- * after it are dropped until that `rescan` is read, since reading the tree then sees them.
+ * This is the Node implementation, over chokidar. It misses or misreports some changes without an
+ * error or a `rescan`:
  *
- * A watcher ends when it's closed (`close()`, `await using`, or leaving its `for await`),
- * when its `signal` aborts, or when the watched directory is removed, moved, or replaced.
- * Closing or aborting ends the iteration and drops the events not yet read; a watched
- * directory that's gone delivers what was queued, then the iteration throws `FsError`
- * `not_found`. An open watcher keeps the process alive, as a listening server does, and
- * once it has ended nothing of it does.
- *
- * Watchers and their iterators are frozen and null-prototype, and hold their state in
- * private fields, so a method called on any other object throws `TypeError`.
- * Events and iterator results are frozen null-prototype records,
- * so a polluted `Object.prototype.then` is never consulted on the way to the reader.
- *
- * This is the Node implementation, which runs on the Node gro, over chokidar's
- * per-directory native backend, symlinks never followed. Its gaps against the runtime's
- * builtin, which it documents rather than the API weakening to match:
- *
- * - A real handle is told by a registry in `internal/fs_handles.ts`, which the package doesn't
- *   export, but code importing that file by its path can register any object, and the watch is on
- *   that object's `path`. The runtime's builtin tells a handle by the brand the host gave it.
- * - The watch is bound to the directory's path, not its inode, as an fs handle is, so a moved
- *   watched directory ends the watch as a removed one does, where the runtime's keeps
- *   watching the directory it opened.
- * - Chokidar checks an entry with `lstat` and then watches and reads it by path, so a directory
- *   swapped for a symlink in between is watched through the link. The watcher checks each path
- *   before chokidar descends into it and before reporting it, the root still the directory the
- *   watch started on and each directory on the way still a directory, a check then a use as fs's
- *   walk is: a swap between the two escapes, and chokidar can be left watching the directory
- *   a swapped-in link points at, never beneath it, and the directories beneath one renamed away
- *   for the link, their events dropped.
- *   The runtime's builtin watches by descriptor, so no path is resolved after the scan.
- * - The root is told apart by device and inode, which a filesystem can reuse: on ext4 a watched
- *   directory removed and another made at once at its path usually gets its inode, and the watch
- *   then goes on in the new one, the directory the handle's path names, before the watch is in
- *   place or after. The runtime's builtin ends on the removal itself.
- * - An entry replaced at once by one of another type can go unreported, with no `rescan`:
- *   a file replaced by a directory reports nothing, not even the directory's entries later,
- *   and a directory replaced by a symlink is an `update` of the link.
+ * - One directory's events can arrive out of order when they happen close together: creating one
+ *   file and then deleting another can report the `delete` first.
+ * - An entry replaced at once by one of another type can go unreported. A file or symlink replaced by
+ *   a directory brings neither its own `delete` nor an `add` for the directory, and what's made in the
+ *   directory later isn't reported. A directory replaced by a symlink, or without `recursive` by a
+ *   file, brings only an `update` of the new entry, and nothing for the entries it held.
  * - Chokidar gives the watcher's check a path with each `\` made a `/`, so a directory with a `\` in
  *   its name can go unreported and unwatched, and so can a file `a\b` beside a symlink `a`.
- *   `watch.dir` refuses a directory whose own path holds one with `io_error`, as chokidar would
- *   watch the path with each `\` made a `/`.
- * - Names are decoded as UTF-8 by Node, so a name that isn't UTF-8 may go unreported, or arrive
- *   with `U+FFFD` in place of its bytes, naming no entry the handle reaches, and listing its
- *   directory through the handle fails with `io_error`.
- * - Node exposes no kernel overflow, so a `rescan` comes only from `max_pending` and a
- *   directory chokidar couldn't watch, never from events the kernel dropped. A directory that
- *   can't be read when the watch starts stays unwatched after it's readable.
- * - Any module can import `node:fs` and call `watch` on any path, so a handle holds only
- *   code that uses it, a guardrail against mistakes, not a boundary.
+ * - A watched directory that's removed, with another made at its path at once, can get the same inode,
+ *   and the watch then goes on in the new one.
+ * - A name that isn't UTF-8 may go unreported, or arrive with `U+FFFD` in place of its bytes, naming
+ *   no entry the handle reaches.
+ * - Node doesn't say when the kernel's event queue overflowed, so changes lost to that bring no
+ *   `rescan`.
+ *
+ * Here a handle is a guardrail against mistakes, not a boundary, since any module can import
+ * `node:fs`. The rest is in `src/docs/host_modules.md` §watch's invariants and §The Node
+ * implementation's gaps.
  *
  * @module
  */
@@ -100,48 +61,38 @@ const { AbortSignal: AbortSignalClass } = globalThis;
 const { isSafeInteger } = Number;
 const { freeze, setPrototypeOf } = Object;
 
-/**
- * A change to an entry beneath a watched directory.
- */
+/** A change to an entry beneath a watched directory. */
 export interface WatchChange {
 	/**
 	 * `add` for an entry that appeared, `update` for a non-directory whose contents or
 	 * metadata changed, `delete` for one that's gone.
 	 */
 	readonly kind: 'add' | 'update' | 'delete';
-	/**
-	 * The entry's path relative to the watched handle, `/`-separated.
-	 */
+	/** The entry's path relative to the watched handle, `/`-separated. */
 	readonly path: string;
-	/**
-	 * Whether the entry is a directory; a symlink is not, whatever it points at.
-	 */
+	/** Whether the entry is a directory; a symlink is not, whatever it points at. */
 	readonly is_directory: boolean;
 }
 
 /**
- * Changes beneath `path` may have been missed, so its state is to be read again.
+ * Changes beneath `path` may have been missed, so its state is to be read again: the events not yet
+ * read overflowed `max_pending`, or a directory couldn't be watched, such as one this user can't
+ * read. Later changes beneath such a directory may go unreported for the rest of the watch, and an
+ * entry already in it may arrive as an `add`.
  */
 export interface WatchRescan {
 	readonly kind: 'rescan';
-	/**
-	 * The directory to read again, relative to the watched handle, `''` for all of it.
-	 */
+	/** The directory to read again, relative to the watched handle, `''` for all of it. */
 	readonly path: string;
 }
 
-/**
- * What a `Watcher` yields.
- */
 export type WatchEvent = WatchChange | WatchRescan;
 
-/**
- * The options of `watch.dir`.
- */
 export interface WatchDirOptions {
 	/**
-	 * Whether the directories beneath are watched too, defaults to `false`,
-	 * which reports the directory's own entries, a subdirectory's `add` and `delete` included.
+	 * Whether the directories beneath are watched too. Without it only the directory's own entries are
+	 * reported, a subdirectory's `add` and `delete` included.
+	 * @default false
 	 */
 	recursive?: boolean;
 	/**
@@ -150,41 +101,45 @@ export interface WatchDirOptions {
 	 */
 	signal?: AbortSignal;
 	/**
-	 * How many events not yet read are buffered before they're dropped for one `rescan` of `''`,
-	 * a positive safe integer, defaults to 4096.
+	 * How many events not yet read are buffered, a positive safe integer. Past it they're dropped for
+	 * one `rescan` of `''`, and so are the events after it until that `rescan` is read.
+	 * @default 4096
 	 */
 	max_pending?: number;
 }
 
 /**
- * A running watch: an async iterable of its events, read once.
+ * A running watch: an async iterable of its events, read once, a second iteration a `TypeError`.
+ *
+ * It ends when it's closed (`close`, `await using`, or leaving its `for await`) or its `signal`
+ * aborts, which ends the iteration and drops the events not yet read. It also ends when the watched
+ * directory is removed, moved, or replaced: the iteration delivers what was queued, then throws
+ * `FsError` `not_found`.
+ *
+ * It keeps the process alive until it ends.
  */
 export interface Watcher extends AsyncIterable<WatchEvent>, AsyncDisposable {
-	/**
-	 * Ends the watch, dropping the events not yet read. Resolves once nothing of it is left running.
-	 */
+	/** Ends the watch, dropping the events not yet read. Resolves once nothing of it is left running. */
 	close(): Promise<void>;
 }
 
-/**
- * The watch host module's root.
- */
+/** The watch host module's root. */
 export interface Watch {
 	/**
-	 * Watches the directory a handle is on, resolving once the watch is in place,
-	 * with no event for what was already there.
+	 * Watches the directory a handle is on, resolving once the watch is in place. What was already
+	 * there brings no event, but for a directory that can't be read (`WatchRescan`).
 	 * @param dir - the handle to watch, read-only or not
 	 * @throws `FsError` - `not_found`, `not_a_directory`, `permission_denied`, `outside_root`, or
 	 * `io_error`, as listing the handle's directory throws, and for a directory removed or replaced
 	 * before the watch is in place, and on Node `io_error` for a path that holds a `\`
 	 * @throws `TypeError` - for a `dir` that isn't a handle this copy of `fs` made, a forged
 	 * object or another copy's handle, or an invalid option
-	 * @throws the `signal`'s reason, when it aborts before the watch is in place
+	 * @throws {unknown} the `signal`'s reason, when it aborts before the watch is in place
 	 */
 	dir(dir: FsReadDir, options?: WatchDirOptions): Promise<Watcher>;
 }
 
-// the key only this module holds, so a watcher's `constructor` can't make another
+/** The key only this module holds, so a watcher's `constructor` can't make another. */
 const WATCHER_KEY = Symbol('watcher');
 
 const check_watcher_key = (key: symbol): void => {
@@ -281,17 +236,15 @@ interface Waiter {
 	reject: (error: unknown) => void;
 }
 
-/**
- * The buffer between chokidar's listeners and the reader, and how the watch ended.
- */
+/** The buffer between chokidar's listeners and the reader, and how the watch ended. */
 class WatchQueue {
 	readonly #max_pending: number;
 	#events: Array<WatchEvent> = [];
-	// a `rescan` of `''` stands for every event dropped since it was queued
+	/** Whether a queued `rescan` of `''` stands for every event dropped since. */
 	#overflowed = false;
 	#waiters: Array<Waiter> = [];
 	#ended = false;
-	// the error the iteration throws once the queue is read, thrown once
+	/** The error the iteration throws once the queue is read, thrown once. */
 	#failure: FsError | null = null;
 
 	constructor(max_pending: number) {
@@ -358,7 +311,7 @@ class WatchQueue {
 	}
 }
 
-// set in `NodeWatcher`'s static block, where its private fields are in scope
+/** Set in `NodeWatcher`'s static block, where its private fields are in scope. */
 let to_queue: (watcher: NodeWatcher) => WatchQueue;
 
 class WatchIterator implements AsyncIterator<WatchEvent> {
@@ -441,7 +394,7 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 	}
 
 	const prefix = root === '/' ? '/' : root + '/';
-	// a path beneath the root relative to it, `''` for the root, and `null` for any other
+	/** A path beneath the root relative to it, `''` for the root, and `null` for any other. */
 	const to_relative = (path: string): string | null =>
 		path === root ? '' : path.startsWith(prefix) ? path.slice(prefix.length) : null;
 
@@ -451,8 +404,11 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 	// directory between it and the entry still a directory, not a symlink. A check then a use,
 	// as fs's walk is, so a swap between the two still escapes, the Node gap the docs state.
 
-	// whether the root's path still names the directory the watch started on; a missing root passes
-	// with `missing_ok`, since a removed root's last events arrive before its own removal ends the watch
+	/**
+	 * Whether the root's path still names the directory the watch started on. A missing root passes
+	 * with `missing_ok`, since a removed root's last events arrive before its own removal ends the
+	 * watch.
+	 */
 	const is_root_kept = (missing_ok: boolean): boolean => {
 		const stats = lstat_quietly(root);
 		if (stats === undefined) return missing_ok;
@@ -463,8 +419,10 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 			stats.dev === root_stats.dev
 		);
 	};
-	// whether each directory between the root and an entry is still a directory; one missing fails
-	// too, since a removed directory's entries need no events of their own
+	/**
+	 * Whether each directory between the root and an entry is still a directory. One missing fails
+	 * too, since a removed directory's entries need no events of their own.
+	 */
 	const passes_through_directories = (relative: string): boolean => {
 		for (let i = relative.indexOf('/'); i !== -1; i = relative.indexOf('/', i + 1)) {
 			if (!lstat_quietly(prefix + relative.slice(0, i))?.isDirectory()) return false;
@@ -477,8 +435,10 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 		}
 		return false;
 	};
-	// the nearest directory at or above an error's path that `lstat` reaches, `''` for the root,
-	// since chokidar can name an entry beneath the directory it couldn't read
+	/**
+	 * The nearest directory at or above an error's path that `lstat` reaches, `''` for the root,
+	 * since chokidar can name an entry beneath the directory it couldn't read.
+	 */
 	const to_rescan_path = (path: unknown): string => {
 		let relative = typeof path === 'string' ? to_relative(path) : null;
 		while (relative) {
@@ -509,11 +469,14 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 		reject_start?.(failure);
 		void stop();
 	};
-	// a directory chokidar would descend into, refused before it watches or reads it;
-	// a non-directory's report is checked when it arrives, so the scan `lstat`s no file.
-	// A call with no stats still checks the root, as a replacement with the same names brings no event
-	// that would end the watch, but refuses only a path through a symlink: chokidar gives the path
-	// with each `\` made a `/`, so a directory missing on the way may be part of a file's name
+	/**
+	 * Refuses a directory reached through anything but directories, before chokidar watches or reads it. A
+	 * non-directory's report is checked when it arrives, so the scan `lstat`s no file.
+	 *
+	 * A call with no stats still checks the root, as a replacement with the same names brings no
+	 * event that would end the watch. It refuses only a path through a symlink: chokidar gives the
+	 * path with each `\` made a `/`, so a directory missing on the way may be part of a file's name.
+	 */
 	const ignored = (path: string, stats?: { isDirectory: () => boolean }): boolean => {
 		if (stats !== undefined && !stats.isDirectory()) return false;
 		const relative = to_relative(path);

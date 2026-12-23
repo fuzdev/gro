@@ -1,17 +1,9 @@
 /**
  * The stdin host module: the running process's standard input, as an import rather than a global.
  *
- * Handles and their prototypes are frozen, null-prototype so none of them is thenable even with a
- * polluted `Object.prototype.then`, and constructing one takes a key only this module holds.
- * A method called on any other object throws `TypeError`, private fields being the only state.
- *
- * This is the Node implementation, which runs on the Node gro. Its gaps against
- * the runtime's builtin, which it documents rather than the API weakening to match:
- *
- * - The global `process` stays, and any module can read `process.stdin`.
- * - Intrinsics stay pollutable. The stream classes and `EventEmitter.prototype` (`emit`) stay,
- *   so code that patches them runs inside these ops holding the raw stream.
- * - A chunk read from stdin passes through Node's iterator, so a polluted `then` can replace it.
+ * This is the Node implementation. Here any module can still read `process.stdin`. The rest is in
+ * `src/docs/host_modules.md` §The process modules, §The process modules' invariants, and §The Node
+ * implementation's gaps.
  *
  * @module
  */
@@ -28,7 +20,7 @@ const { isUint8Array } = node_util.types;
 const { freeze, setPrototypeOf } = Object;
 const Uint8ArrayClass = Uint8Array;
 
-// the key only this module holds, so a handle's `constructor` can't make another handle
+/** The key only this module holds, so a handle's `constructor` can't make another handle. */
 const HANDLE_KEY = Symbol('stdin handle');
 
 const check_handle_key = (key: symbol): void => {
@@ -37,13 +29,9 @@ const check_handle_key = (key: symbol): void => {
 	}
 };
 
-/**
- * The process's stdin.
- */
+/** The process's stdin. */
 export interface ProcessInput extends AsyncIterable<Uint8Array> {
-	/**
-	 * Whether stdin is a terminal.
-	 */
+	/** Whether stdin is a terminal. */
 	readonly is_terminal: boolean;
 }
 
@@ -97,14 +85,14 @@ class NodeProcessInputIterator implements AsyncIterator<Uint8Array> {
 		return to_chunk_result(new Uint8ArrayClass(value));
 	}
 
-	// reached by leaving a `for await` early
+	/** Reached by leaving a `for await` early. */
 	async return(): Promise<IteratorResult<Uint8Array>> {
 		await this.#stop();
 		return to_chunk_result(null);
 	}
 
 	/**
-	 * Stops the read, so a child inheriting stdin gets what's left and the host can exit.
+	 * Stops the read, so the host can exit and a child inheriting stdin gets what Node hadn't read.
 	 */
 	async #stop(): Promise<void> {
 		const stream = this.#stream;
@@ -125,6 +113,10 @@ for (const handle_class of [NodeProcessInput, NodeProcessInputIterator]) {
 
 /**
  * Stdin. Iterating is once only and reads bytes as plain `Uint8Array` copies, a second
- * iteration throwing `TypeError`. Leaving a loop early stops reading.
+ * iteration throwing `TypeError`. A read that fails is a `StdioError`, but on Node a stdin that's
+ * closed or a directory reads as empty.
+ *
+ * Leaving a loop early stops reading, so the process can exit with stdin still open. A child that
+ * inherits stdin then gets what Node hadn't read, which can start past the chunk the loop ended on.
  */
 export const stdin: ProcessInput = freeze(new NodeProcessInput(HANDLE_KEY));

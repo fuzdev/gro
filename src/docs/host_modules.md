@@ -672,7 +672,7 @@ None of that is built: under `gro run` each is the real value.
   A write to the global's `process.env` afterward changes nothing here, as on gro, where there's no such write.
   Spawned children keep reading the live environment when a `SpawnProgram` is made, since that's when the module reads it,
   and restoring a tool's write to `process.env` (as Gro does around `resolveConfig`) still goes through the global.
-- A value can be a secret. The module prints none, and its errors name a variable, never its value.
+- A value can be a secret. The module prints none, and no error holds a value.
   What a read value becomes is the caller's concern, so hand a library a `narrow` or a plain record of only what it needs.
 - `args` are the arguments after the script, a frozen real array, what a script under `gro run` or plain `node` is given.
   In the CLI's own process they're the CLI's arguments, the task name included;
@@ -784,7 +784,7 @@ There's no bare `fetch` export, so a module using the network shows `net` in its
   and not `http://example.com/`.
   `*` is a `TypeError`, as for `env.narrow`, and so is anything but a host, like a scheme, a path, userinfo, or an empty port.
 - Only `http:` and `https:` are sent. `data:`, `blob:`, and every other scheme are `not_granted`, on the root handle too.
-- Errors are `NetError`, of kind `not_granted`, its `target` the refused `hostname:port` or scheme and never a whole URL, which can carry a token.
+- Errors are `NetError`, of kind `not_granted`, its `target` the refused host, with its port unless `narrow` was given none, or scheme, and never a whole URL, which can carry a token.
   Match one with `is_net_error(error, kind?)`, in `@fuzdev/gro/net_error.ts`, apart from the host module,
   so matching one grants nothing; on gro it's a builtin module that grants nothing, built ahead of `net`,
   so code that only makes or matches a `NetError` runs there.
@@ -1106,7 +1106,7 @@ The fs module keeps these in the Node implementation, and the runtime's builtin 
 
 - Handles come only from `env`, `Env.narrow`, `stdin`, `stdout`, and `stderr`, through a key private to their implementation,
   and hold their state in private fields, so a method or getter called on any other object throws `TypeError`,
-  or, for a write, rejects with it.
+  or, for a write or an iterator's `next` or `return`, rejects with it.
 - The handles, `get_all`'s records, their prototypes, and the methods on them are frozen,
   and every prototype is null-prototype, so none of them is thenable even with a polluted `Object.prototype.then`.
   `args` is the exception, a frozen real array, so its prototype is the unfrozen `Array.prototype` and awaiting it adopts a polluted `then`.
@@ -1132,7 +1132,7 @@ The fs module keeps these in the Node implementation, and the runtime's builtin 
 ### watch's invariants
 
 - Watchers come only from `watch.dir`, through a module-private key, and hold their state in private fields,
-  so a method called on any other object throws `TypeError`.
+  so a method called on any other object throws `TypeError`, or for an iterator's `return` rejects with it.
 - `watch` and its `dir`, watchers, their iterators, their prototypes, and the methods on them are frozen, and the prototypes are null-prototype.
 - Events and iterator results are frozen null-prototype records, so a polluted `Object.prototype.then` isn't consulted on the way to the reader.
 - The handle is checked against the handles this copy of `fs` made, read once, for its `path`,
@@ -1302,11 +1302,16 @@ It documents each gap rather than weakening the API to match, and its checks are
 - The root is told apart by device and inode, which a filesystem can reuse: on ext4 a watched directory removed and another made at once at its path usually gets its inode,
   and the watch then goes on in the new one, the directory the handle's path names, before the watch is in place or after.
 - An entry replaced at once by one of another type can go unreported, with no `rescan`:
-  a file replaced by a directory reports nothing, not even the directory's entries later, and a directory replaced by a symlink is an `update` of the link.
+  a file or symlink replaced by a directory brings neither its own `delete` nor an `add` for the directory, and what's made in it later isn't reported,
+  and a directory replaced by a symlink, or without `recursive` by a file, is only an `update` of the new entry, with nothing for the entries it held.
+- One directory's events can arrive out of order when they happen close together: creating one file and then deleting another can report the `delete` first.
+- Chokidar gives the watcher's check a path with each `\` made a `/`, so a directory with a `\` in its name can go unreported and unwatched,
+  and so can a file `a\b` beside a symlink `a`.
+  `watch.dir` refuses a directory whose own path holds a `\` with `io_error`, as chokidar would watch the path with each `\` made a `/`.
 - Names are decoded as UTF-8 by Node, so a name that isn't UTF-8 may go unreported, or arrive with `U+FFFD` in place of its bytes,
   naming no entry the handle reaches, and listing its directory through the handle fails with `io_error`.
 - Node exposes no kernel overflow, so a `rescan` comes only from `max_pending` and a directory that couldn't be watched, never from events the kernel dropped.
-  A directory that can't be read when the watch starts stays unwatched after it's readable.
+  A directory that can't be read when the watch starts stays unwatched after it's readable, though an entry already in it may arrive as an `add`.
 
 ## Native requirements
 

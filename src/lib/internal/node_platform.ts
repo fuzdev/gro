@@ -18,7 +18,7 @@ import { load_default_svelte_config } from '../svelte_config.ts';
 /**
  * Finds the Gro package directory from the path of this module,
  * by its location in the package (`src/lib/internal/` from source, `dist/internal/` built),
- * so a checkout or worktree of any name works.
+ * so a checkout or worktree of any name works. Any other path gives the directory it's in.
  * @param module_path - the absolute path of this module
  * @returns the package directory with a trailing slash
  */
@@ -35,7 +35,6 @@ export const to_gro_package_dir = (module_path: PathId): string =>
 /**
  * Reads the running Gro's version from the `package.json` in its package directory.
  * @param fs_paths - opens Gro's `package.json`, beneath the project or not
- * @param dir - Gro's package directory
  */
 export const load_gro_package = async (fs_paths: FsPaths, dir: string): Promise<GroPackage> => {
 	const opened = await fs_paths.open_path(posix_join(dir, 'package.json'));

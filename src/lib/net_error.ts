@@ -4,7 +4,6 @@
  * Making or matching an error reaches no network, so this module grants nothing:
  * code that only classifies a failure, or builds one, imports it without linking the
  * host module, and a mock of the host module throws the same errors it does.
- * The class and its prototype are frozen.
  *
  * @module
  */
@@ -12,15 +11,15 @@
 import { is_error_class_named } from './internal/error_class.ts';
 
 /**
- * Why a request was refused. `not_granted` is a host outside what the handle allows, or a
- * scheme other than `http:` and `https:`, on the first request or a redirect.
+ * Why a request or a `narrow` was refused. `not_granted` is a host outside what the handle allows,
+ * or a request's scheme other than `http:` and `https:`, on the first request or a redirect.
  * A failure of the network itself is a `TypeError`, as from any `fetch`.
  */
 export type NetErrorKind = 'not_granted';
 
 /**
- * The error `net.ts` throws when a request is refused before it's sent, typed by `kind`.
- * Its `message` is exactly `kind: target`, and why the module refused is its `cause`, an `Error` holding its explanation.
+ * The error `net.ts` throws when it refuses a request before it's sent, or a host given to `narrow`,
+ * typed by `kind`. Its `message` is exactly `kind: target`, and its `cause` is an `Error` saying why.
  * Match it with `is_net_error`, which also recognizes one from another copy of Gro.
  * The class and its prototype are frozen.
  */
@@ -28,8 +27,8 @@ export class NetError extends Error {
 	override name = 'NetError';
 	readonly kind: NetErrorKind;
 	/**
-	 * What was refused: a host as `hostname:port`, or a scheme like `data:`.
-	 * Never the whole URL, which can carry a token.
+	 * What was refused: a host as `hostname:port`, without the port when `narrow` was given none, or a
+	 * scheme like `data:`. Never the whole URL, which can carry a token.
 	 */
 	readonly target: string;
 

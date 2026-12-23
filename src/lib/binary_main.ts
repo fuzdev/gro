@@ -2,15 +2,11 @@
  * The body of gro's CLI root, as `invoke.ts` is the Node gro's: made for the entry the
  * binary generates for a command to call with the host modules every command's run grants.
  *
- * Such an entry imports those rows and this module and makes one call. This module is Gro's
- * embedded code, whose origin holds no grant, so it imports no granted host module itself:
- * it builds the `FsPaths`, the project loader, and gro's `GroPlatform` from what the entry
- * hands it, runs `gro_main`, and reports what that throws with `log_cli_error`, setting the
- * exit code from `to_exit_code` rather than exiting, so the run ends on its own, leaving the
- * binary to print its own report after. It fails the run too, caught or not, when code asked
- * for what only the Node gro has (the Svelte config or the module graph), and, for a project
- * task the policy file lists, when the task's run invoked a builtin its entry doesn't list.
- * Code that catches such a refusal and then calls `exit` ends the run first, with its own code.
+ * This module is Gro's embedded code, whose origin holds no grant, so it imports no granted host
+ * module itself. The entry imports them, at the project's origin, and hands them over.
+ *
+ * `binary_main` sets the exit code rather than exiting, so the run ends on its own and the binary
+ * prints its own report after.
  *
  * @module
  */
@@ -39,42 +35,20 @@ export interface BinaryMainDeps {
 	 * `grant_flags`, the args host module's `args`.
 	 */
 	readonly args: ReadonlyArray<string>;
-	/**
-	 * The fs host module's `fs`, the project its `project`.
-	 */
+	/** The fs host module's `fs`, the project its `project`. */
 	readonly fs: Fs;
-	/**
-	 * The env host module's `env`.
-	 */
 	readonly env: Env;
-	/**
-	 * The spawn host module's `spawn`.
-	 */
 	readonly spawn: Spawn;
-	/**
-	 * The stdout host module's `stdout`.
-	 */
 	readonly stdout: ProcessOutput;
-	/**
-	 * The stderr host module's `stderr`.
-	 */
 	readonly stderr: ProcessOutput;
-	/**
-	 * The cwd host module's `cwd`, the working directory, which the `FsPaths` refuse to remove.
-	 */
+	/** The cwd host module's `cwd`, the working directory, which the `FsPaths` refuse to remove. */
 	readonly cwd: () => string;
-	/**
-	 * The exit host module's `set_exit_code`, which takes the code of a failed run.
-	 */
 	readonly set_exit_code: (code: number) => void;
 	/**
 	 * Imports a project module by its `file:` URL, `(url) => import(url)` in the entry, so the
 	 * import resolves from the project's origin, where Gro's embedded code may import no file.
 	 */
 	readonly import_url: (url: string) => Promise<Record<string, any>>;
-	/**
-	 * What gro read and decided for the run.
-	 */
 	readonly plan: BinaryMainPlan;
 }
 
@@ -83,21 +57,15 @@ export interface BinaryMainDeps {
  * `binary_main` as one JSON value, each unset one `null`.
  */
 export interface BinaryMainPlan {
-	/**
-	 * `HOME`, which gro reads and the `FsPaths` refuse to remove, `null` when it's unset.
-	 */
+	/** `HOME`, which gro reads and the `FsPaths` refuse to remove, `null` when it's unset. */
 	readonly home: string | null;
 	/**
 	 * `PUBLIC_LOG_LEVEL` as gro read it, unparsed, the CLI's `log_level`, `null` when it's unset.
 	 */
 	readonly log_level: string | null;
-	/**
-	 * The binary's version, every task's context's `gro.version`.
-	 */
+	/** The binary's version, every task's context's `gro.version`. */
 	readonly version: string;
-	/**
-	 * The binary's name, which its builtins' listing tells a user to type.
-	 */
+	/** The binary's name, which its builtins' listing tells a user to type. */
 	readonly cli_name: string;
 	/**
 	 * The command line as a refusal of what only the Node gro has names it, gro's name and
@@ -117,14 +85,12 @@ export interface BinaryMainPlan {
 	 */
 	readonly node_command: string | null;
 	/**
-	 * Where the run's box gives Vitest its module cache, an absolute path in Vitest's own tool
-	 * directory, `null` when Vitest's box is wider than the grants table's or the run made no
-	 * such directory, the command plan's `vitest_module_cache`.
+	 * Where `gro test` points Vitest's module cache, `null` to turn it off, the command plan's
+	 * `vitest_module_cache`.
 	 */
 	readonly vitest_module_cache: string | null;
 	/**
-	 * Whether gro diffed the policy file on the run's thread before the entry ran, the command
-	 * plan's `diffs_policy`: `gro check` unless `--no-policy_diff`.
+	 * Whether gro diffed the policy file before the entry ran, the command plan's `diffs_policy`.
 	 */
 	readonly diffs_policy: boolean;
 	/**
@@ -150,12 +116,12 @@ const to_node_only_fails = (what: string, node_run: string): string =>
 	`a refusal of ${what}, which only the Node gro has, fails the run, whether or not the code caught it${node_run}`;
 
 /**
- * Runs the Gro CLI on `deps.args` with what gro's entry hands it, reporting a failure
- * and setting the exit code from it, or to 1, printing why, when it succeeded after a refusal
- * its code caught: of what only the Node gro has, or of a listed task's unlisted invoke.
- * Code that calls `exit` ends the run before either.
- * @throws only when reading what `gro_main` threw throws, as from an `exit_code` getter that throws,
- * which leaves the entry's rejection to fail the run
+ * Runs the Gro CLI on `deps.args` with what gro's entry hands it. A failure is reported, and sets
+ * the exit code (`to_exit_code`). A run that succeeded after its code caught a refusal, of what only
+ * the Node gro has or of a listed task's unlisted invoke, gets `1` and a line saying why, unless
+ * the code ended it with `exit`.
+ * @throws {unknown} only when reading what `gro_main` threw throws, as from an `exit_code` getter
+ * that throws, which leaves the entry's rejection to fail the run
  */
 export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 	const { args, fs, env, spawn, stdout, stderr, import_url, plan } = deps;
@@ -208,13 +174,11 @@ export const binary_main = async (deps: BinaryMainDeps): Promise<void> => {
 };
 
 /**
- * gro's platform: the running Gro has no package directory, and the module graph and the
- * Svelte config, read through Node's machinery, refuse naming the command and its Node run, each
- * as gro spelled it, or for a task the policy file lists, its entry to drop so `gro task` falls
- * back to the Node gro, each refusal handed to `fail` so the run fails when the code catches it
- * (`binary_main`), a guardrail against code written for Node that would otherwise run less without
- * saying so.
- * @param plan - the run's plan, as gro's entry handed it
+ * gro's platform: no package directory for the running Gro, and a module graph and a Svelte config
+ * that refuse, since both are read through Node's machinery. A refusal names the command line and
+ * its Node run, or for a task the policy file lists, the entry to drop so `gro task` falls back to
+ * the Node gro. Each is handed to `fail`, a guardrail against code written for Node that would
+ * otherwise catch it and run less without saying so.
  * @param fail - records the line that fails the run after a refusal its code caught
  */
 const create_binary_platform = (

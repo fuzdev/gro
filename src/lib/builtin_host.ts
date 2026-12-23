@@ -1,3 +1,18 @@
+/**
+ * The grants a builtin task declares, and the `host` its context gets, cut from the run's handles by
+ * them.
+ *
+ * Gro's tasks are exported, so a builtin that imported a granted host module would lend its grant to
+ * every importer. It declares its `task.grants` instead, which the genfile of `gro_builtin_tasks.ts`
+ * writes to `GRO_BUILTIN_TASK_GRANTS`, and to `src/builtin_grants.json` for gro to read before any
+ * JS runs. Run `gro gen` after changing them.
+ *
+ * The cut is a guardrail on either runtime, against a builtin's own mistakes, never a boundary
+ * (`src/docs/task.md`, under "a builtin's `host` and `grants`").
+ *
+ * @module
+ */
+
 import type { Args } from '@fuzdev/fuz_util/args.ts';
 import type { Schema } from '@fuzdev/fuz_schema/schema.ts';
 
@@ -13,70 +28,34 @@ import { SpawnError } from './spawn_error.ts';
 import { find_local_cli, to_local_cli_path } from './cli.ts';
 import { create_record } from './internal/records.ts';
 
-/*
-
-What a builtin task holds comes from the composition root, never from a host module the task imports,
-since Gro's tasks are exported and a granted import would lend its grant to every importer.
-Each builtin declares its `task.grants`, the summaries genfile emits them as `GRO_BUILTIN_TASK_GRANTS`,
-and the run's handles are cut by them into the builtin's `host`.
-The run's project loader is the one every task and the project's modules load through,
-so a builtin that loads the project's modules takes it from its `host` rather than importing Node's.
-
-The cut is a guardrail on either runtime, against a builtin's own mistakes, never a boundary.
-On the Node gro `env` is narrowed and `programs` refuses a role the grants don't list,
-but `fs_paths` is the run's whole `FsPaths`, and any module can still import a host module.
-On gro the cut sits inside the run's grant set, the CLI's row and the grants of every builtin in the command's closure
-beside the grant flags. The project's code shares the realm, where a project task runs only when the policy file lists it,
-and the config, the genfiles, and such a task run as the project's own modules, at its origin by their paths, imported through the generated entry, and import any host module the set holds,
-and a package they import, granted nothing itself, can patch a shared prototype the builtins' handles pass through,
-so that code holds the whole set, which only the native checks and the run's box bound.
-`Object.freeze` and `Object.hasOwn` are copied when this module loads, the host and its
-`programs` are null-prototype records, and `GRO_BUILTIN_TASK_GRANTS` is deep-frozen with
-null-prototype objects, so a property added to `Object.prototype` widens no host:
-a guardrail against accidental prototype pollution, not against a module built to defeat it,
-and an `invoke_task` of a builtin lends its grants by design.
-
-*/
-
+// copied at load, and the host and its `programs` are null-prototype records, a guardrail against
+// accidental prototype pollution widening a host
 const { freeze, hasOwn } = Object;
 
 /**
- * A program a builtin starts, keyed in its grants by its role: the program's name, how it's found,
- * and how the root builds its environment, as `SpawnProgramOptions` has it.
+ * A program a builtin starts, keyed in its grants by its role.
  * A role is its tool's name with `_cli` (`eslint_cli`, `vitest_cli`, `git_cli`),
  * the tool's dashes dropped or made underscores (`sveltekit_cli`, `svelte_check_cli`),
- * and the tool is the product when its program is named otherwise (`typescript_cli` runs `tsc`);
- * the program is always the one its grant names.
- * Data a runtime reads from the table without importing the task.
+ * and the tool is the product when its program is named otherwise (`typescript_cli` runs `tsc`).
  */
 export interface BuiltinProgramGrant {
-	/**
-	 * The program, as `spawn.program` resolves it.
-	 */
+	/** The program, as `spawn.program` resolves it. */
 	readonly name: string;
 	/**
 	 * Whether the program is the project's own install, `node_modules/.bin/<name>`,
 	 * never one on `PATH`, as `find_local_cli` looks.
 	 */
 	readonly local?: true;
-	/**
-	 * The host variables the program sees beyond the base set.
-	 */
+	/** The host variables passed beyond the base set, or `'all'` (`SpawnProgramOptions.pass_env`). */
 	readonly pass_env?: ReadonlyArray<string> | 'all';
-	/**
-	 * The variables left out of what `pass_env` passes.
-	 */
+	/** The variables left out of what `pass_env: 'all'` passes. */
 	readonly omit_env?: ReadonlyArray<string>;
-	/**
-	 * The variables set for the program, whatever the host's are.
-	 */
+	/** The variables set for the program, whatever the host's are. */
 	readonly env?: Readonly<Record<string, string>>;
 	/**
-	 * The tool directories the program writes on its own, each made a write root of its box
-	 * on gro when the project declares the dependency that writes it,
-	 * so the program's box writes them and no tool directory beyond them
-	 * but by an `--allow-run-write=` that covers it;
-	 * nothing reads it on Node, where no box holds a program.
+	 * The tool directories the program writes on its own. On gro the program's box writes each one the
+	 * project declares a dependency for, and no other tool directory unless an `--allow-run-write=`
+	 * covers it. Nothing reads this on Node, where no box holds a program.
 	 */
 	readonly write?: ReadonlyArray<BuiltinToolDir>;
 }
@@ -99,19 +78,13 @@ export type BuiltinToolDir =
 	| 'node_modules/.vite-temp'
 	| 'node_modules/.vite/vitest';
 
-/**
- * The filesystem a builtin reaches, each path relative to the project root, `.` the project.
- */
+/** The filesystem a builtin reaches, each path relative to the project root, `.` the project. */
 export interface BuiltinFsGrant {
 	readonly read?: ReadonlyArray<string>;
 	readonly write?: ReadonlyArray<string>;
 }
 
-/**
- * What a builtin task needs, the data its `host` is cut by,
- * declared as the builtin's `task.grants` and emitted as `GRO_BUILTIN_TASK_GRANTS`,
- * which a runtime reads without importing the task.
- */
+/** What a builtin task needs, declared as its `task.grants`, the data its `host` is cut by. */
 export interface BuiltinTaskGrants {
 	readonly fs?: BuiltinFsGrant;
 	/**
@@ -124,13 +97,9 @@ export interface BuiltinTaskGrants {
 	 * through the run's project loader, `host.import_module`.
 	 */
 	readonly project_modules?: true;
-	/**
-	 * Whether the task writes to standard output, `host.stdout`.
-	 */
+	/** Whether the task writes to standard output, `host.stdout`. */
 	readonly stdout?: true;
-	/**
-	 * Whether the task writes to standard error, `host.stderr`.
-	 */
+	/** Whether the task writes to standard error, `host.stderr`. */
 	readonly stderr?: true;
 	/**
 	 * The builtins the task invokes, by name, each run with its own grants,
@@ -152,8 +121,6 @@ export interface BuiltinInvokeGrant {
 	 * so the closure holds the invoked builtin only when the command's args leave it on:
 	 * `check`'s `build` under `--build`, and its `test` unless `--no-test`;
 	 * an invoke when it's not is an error.
-	 * The table records each builtin's boolean args with their defaults for a runtime
-	 * that reads the command line before any JS runs.
 	 */
 	readonly when?: string;
 	/**
@@ -170,19 +137,14 @@ export interface BuiltinInvokeGrant {
 }
 
 /**
- * The programs a builtin's grants name, by role, each the grant's `name` built by the run's `spawn`
- * with the grant's environment, as `Spawn`'s `program` and `find` resolve them,
- * only in the project's `node_modules/.bin` for a grant that's `local`, as `find_local_cli` looks.
+ * The programs a builtin's grants name, by role, each built by the run's `spawn` with the grant's
+ * environment. A `local` one is looked for only in the project's `node_modules/.bin`.
  * A role the grants don't list throws `SpawnError` `not_granted`.
  */
 export interface BuiltinPrograms<TRole extends string = string> {
-	/**
-	 * @param role - the grant's key
-	 * @throws `SpawnError` - `not_found` and the rest `Spawn.program` throws, or `not_granted`
-	 */
+	/** @throws `SpawnError` - `not_found` and the rest `Spawn.program` throws, or `not_granted` */
 	program(role: TRole): SpawnProgram;
 	/**
-	 * @param role - the grant's key
 	 * @returns the program, or `null` when it isn't found
 	 * @throws `SpawnError` - as `Spawn.find` does, or `not_granted`
 	 * @throws `TaskError` - for a `local` grant, as `find_local_cli` throws
@@ -191,8 +153,8 @@ export interface BuiltinPrograms<TRole extends string = string> {
 }
 
 /**
- * The handles a builtin task gets, each present only when its grants name it,
- * its `fs_paths` with removals only when they name a `write`.
+ * The handles a builtin task gets, each present only when its grants name it.
+ * `fs_paths` is the run's whole `FsPaths`, typed with its removals only when they name a `write`.
  */
 export type BuiltinHost<TGrants extends BuiltinTaskGrants = BuiltinTaskGrants> = object &
 	(TGrants extends { fs: BuiltinFsGrant }
@@ -210,9 +172,7 @@ export type BuiltinHost<TGrants extends BuiltinTaskGrants = BuiltinTaskGrants> =
 		? { readonly programs: BuiltinPrograms<Extract<keyof TPrograms, string>> }
 		: unknown);
 
-/**
- * The builtins a builtin's grants let it invoke, `never` when they name none.
- */
+/** The builtins a builtin's grants let it invoke, `never` when they name none. */
 export type BuiltinInvokes<TGrants extends BuiltinTaskGrants> = TGrants extends {
 	invokes: infer TInvokes;
 }
@@ -263,11 +223,8 @@ export interface BuiltinTask<TArgs = Args, TGrants extends BuiltinTaskGrants = B
 
 /**
  * Cuts the run's handles by a builtin's grants into its `host`, a frozen null-prototype record
- * holding each handle only when the grants name it: `fs_paths` with an `fs` grant,
- * `import_module` with `project_modules`, `env` narrowed to the grant's names,
- * and `programs` built by `spawn` for the roles the grants list.
- * @param handles - the run's handles
- * @param grants - the builtin's grants
+ * holding each handle only when the grants name it. `env` is narrowed to the grant's names, while
+ * `fs_paths` isn't narrowed to its paths.
  */
 export const create_builtin_host = <TGrants extends BuiltinTaskGrants>(
 	handles: GroHandles,
@@ -282,7 +239,7 @@ export const create_builtin_host = <TGrants extends BuiltinTaskGrants>(
 	const { programs } = grants;
 	if (programs) {
 		const { spawn } = handles;
-		// the grant of `role` and the program's environment, refusing a role it doesn't grant
+		/** The grant of `role` and the program's environment, refusing a role it doesn't grant. */
 		const to_granted = (
 			role: string
 		): { grant: BuiltinProgramGrant; options: SpawnProgramOptions } => {

@@ -15,7 +15,7 @@ import { posix_join } from '@fuzdev/fuz_util/path.ts';
 /**
  * Loads every env var from the env files plus the ambient env, later sources winning,
  * so the ambient env overrides the files.
- * A missing env file is skipped; one that can't be read throws.
+ * A missing env file is skipped.
  * @param fs_paths - reads the env files, a relative `env_dir` or file resolved against its project
  * @returns all loaded vars, unfiltered - `resolve_env_vars` picks out the declared ones
  * @throws `FsError` - when reading an env file fails other than by its absence
@@ -57,7 +57,7 @@ export const to_default_env_files = (dev: boolean): Array<string> => {
  * Loads a single env value without merging it into the ambient env.
  * Searches `ambient_env`, then each of `paths` that exists, by default only the project's `.env` -
  * never a parent directory's, so one directory's `.env` isn't a secret channel to every repo under it.
- * Empty strings are semantically the same as `undefined` for more ergonomic fallbacks.
+ * The first value found wins, an empty one counting as unset.
  * @param fs_paths - reads the env files, a relative path resolved against its project
  * @param ambient_env - a plain record a root builds, needing only `key`
  * @param paths - absolute, or relative to the project
@@ -121,17 +121,17 @@ const WHITESPACE_MATCHER = /\s/;
  * A value is one of:
  *
  * - unquoted, ending at a `#` after whitespace, which begins a comment, and trimmed
- * - in `'`, `"`, or `` ` `` quotes, its content kept as written, whitespace included,
+ * - in single quotes, double quotes, or backticks, its content kept as written, whitespace included,
  *   which may span lines and be followed by a comment;
- *   in `"` quotes, `\n` and `\r` are a line feed and a carriage return,
+ *   in double quotes, `\n` and `\r` are a line feed and a carriage return,
  *   and no other escape is read, so `\` is kept as written
  *
  * No variable is expanded, and a CRLF or CR line break reads as LF, in values too.
  *
  * Refused, where dotenv reads something else silently:
  *
- * - a line that isn't one of those, like `KEY: value` or a bare `KEY`,
- *   which dotenv skips or joins with the next line
+ * - a line that isn't one of those, like `KEY: value`, which dotenv reads as `KEY=value`,
+ *   or a bare `KEY`, which it skips or joins with the next line
  * - an unquoted `#` not after whitespace, which dotenv reads as a comment,
  *   so `KEY=a#b` is `a` there
  * - text after a closing quote but a comment, and a quote with no closing one,
@@ -283,8 +283,8 @@ const to_standard_schema = (schema: EnvVarSchema | undefined): StandardSchema | 
  * @param variables - the declarations from the project's `src/env.ts`
  * @param visibility - which of the declared vars to resolve
  * @param env - the values to resolve them from, usually from `load_env`
- * @returns the resolved values keyed by var name
- * @throws `Error` listing every invalid var, or what a Standard Schema's own `validate` throws
+ * @throws `Error` - listing every invalid var, unless a Standard Schema's own `validate` throws,
+ * whose error comes through alone
  */
 export const resolve_env_vars = (
 	variables: EnvVarDeclarations,

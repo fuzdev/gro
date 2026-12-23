@@ -21,12 +21,11 @@ export const MAX_ERROR_CAUSES = 8;
  * The message of `error` followed by its causes', each in parentheses inside the one before:
  * `not_found: /p/a.txt (ENOENT: no such file or directory, open '/p/a.txt')`.
  * An `Error`'s message and a string are printed; the chain ends at any other value, at a cause
- * already printed, and past `MAX_ERROR_CAUSES`. A thrown value that isn't an `Error` prints as
- * `String` prints a primitive, and an object as its type in brackets (`[object]`). Control,
- * separator, and format characters (the bidirectional ones among them) are written as `\u{...}`
- * escapes (`escape_controls`), so text the error's maker chose prints as one line that can't move
- * the cursor or reorder what a terminal shows. Never throws: a getter that throws, or a proxy,
- * ends the chain there.
+ * already printed, and past `MAX_ERROR_CAUSES`. The errors an `AggregateError` holds aren't printed.
+ * A thrown value that isn't an `Error` prints as `String` prints a primitive, but `[null]` for
+ * `null`, and an object as its type in brackets (`[object]`). The text is escaped with
+ * `escape_controls`, so it prints as one line. Never throws: a cause whose getter or proxy trap
+ * throws ends the chain there.
  * @param error - any thrown value, typically a host module's error
  */
 export const format_error_detail = (error: unknown): string => {
@@ -63,7 +62,7 @@ export const format_error_causes = (error: unknown): string | null => {
 	return joined;
 };
 
-// an `Error`'s message or a string, escaped, else `null`; never throws
+/** An `Error`'s message or a string, escaped, else `null`. Never throws. */
 const to_text = (value: unknown): string | null => {
 	try {
 		if (typeof value === 'string') return escape_controls(value);
@@ -77,7 +76,7 @@ const to_text = (value: unknown): string | null => {
 	return null;
 };
 
-// a primitive as `String` prints it, escaped, and an object or function as its type in brackets
+/** A primitive as `String` prints it, escaped, and `null`, an object, or a function as its type in brackets. */
 const to_primitive_text = (value: unknown): string => {
 	switch (typeof value) {
 		case 'object':
@@ -92,7 +91,7 @@ const to_primitive_text = (value: unknown): string => {
 	}
 };
 
-// an `Error`'s `cause`, or `undefined` for anything else and for a read that throws
+/** An `Error`'s `cause`, or `undefined` for anything else and for a read that throws. */
 const read_cause = (value: unknown): unknown => {
 	try {
 		return value instanceof Error ? value.cause : undefined;

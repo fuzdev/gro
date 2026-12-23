@@ -1,28 +1,19 @@
 /**
  * The env host module: the environment of the running process, as an import rather than a global.
  *
- * An `Env` is read-only and holds a snapshot taken when this module loads, the runtime's
- * fixed environment: a write to the global's `process.env` afterward changes nothing here,
- * and only names listed by `env.narrow` reach a narrowed handle. A name outside its set throws
- * `not_granted`, so a denial is never read as a variable that's unset, which is
- * `undefined` from `get`. Library edges take plain records, built at a root from `get_all`.
- * An environment value can be a secret: this module prints none, its errors naming the variable,
- * never the value, so what a value becomes after a read is up to the caller.
+ * An `Env` is read-only and holds a snapshot taken when this module loads, so a write to
+ * `process.env` afterward changes nothing here. A name outside a handle's set throws
+ * `not_granted`, so a denial is never read as a variable that's unset, which is `undefined` from
+ * `get`.
  *
- * Handles and their prototypes are frozen, null-prototype so none of them is thenable even with a
- * polluted `Object.prototype.then`, and constructing one takes a key only this module holds.
- * A method called on any other object throws `TypeError`, private fields being the only state.
+ * An environment value can be a secret. No error here holds one, and what a value becomes after a
+ * read is up to the caller.
  *
- * This is the Node implementation, which runs on the Node gro. Its gaps against
- * the runtime's builtin, which it documents rather than the API weakening to match:
- *
- * - The global `process` stays, and any module can read `process.env`,
- *   so a narrowed `Env` holds only code that uses it, a guardrail against mistakes, not a boundary.
- * - The root `Env` allows every name, where the runtime's holds only the granted ones
- *   (every name under `gro run -A`) and a name outside them throws `not_granted`.
- * - A `not_granted` is only thrown here, where on the runtime it also fails the run,
- *   even when the program catches it.
- * - The snapshot is taken at this module's load, so a write to `process.env` before that shows.
+ * This is the Node implementation, and on gro the import is a builtin module with the same members.
+ * Here a narrowed `Env` is a guardrail against mistakes, not a boundary, since any module can read
+ * `process.env`, and the root `env` allows every name, where on gro it holds only the granted ones.
+ * The rest is in `src/docs/host_modules.md` §The process modules, §The process modules' invariants,
+ * and §The Node implementation's gaps.
  *
  * @module
  */
@@ -35,7 +26,7 @@ const host_env = globalThis.process.env;
 const { isArray } = Array;
 const { freeze, keys, setPrototypeOf } = Object;
 
-// the key only this module holds, so a handle's `constructor` can't make another handle
+/** The key only this module holds, so a handle's `constructor` can't make another handle. */
 const HANDLE_KEY = Symbol('env handle');
 
 const check_handle_key = (key: symbol): void => {
@@ -46,9 +37,7 @@ const check_handle_key = (key: symbol): void => {
 
 type Allowed = Readonly<Record<string, true | undefined>>;
 
-/**
- * The environment, read-only, a snapshot taken when the module loads.
- */
+/** The environment, read-only, a snapshot taken when the module loads. */
 export interface Env {
 	/**
 	 * A variable's value, `undefined` when it's unset. Own names only, so `toString` is unset.
@@ -71,9 +60,7 @@ export interface Env {
 	narrow(names: ReadonlyArray<string>): Env;
 }
 
-/**
- * A narrowed set's name: exact, with no `*` a reader could take for a glob.
- */
+/** A narrowed set's name: exact, with no `*` a reader could take for a glob. */
 const check_narrow_name = (value: unknown): string => {
 	const name = check_env_name(value, 'a `narrow` name');
 	if (name.includes('*')) {

@@ -4,7 +4,6 @@
  * Making or matching an error touches no stream, so this module grants nothing:
  * code that only classifies a failure, or builds one, imports it without linking a
  * host module, and a mock of one throws the same errors it does.
- * The class and its prototype are frozen.
  *
  * @module
  */
@@ -19,16 +18,15 @@ export type StdioErrorKind = 'io_error';
 
 /**
  * The error the stdio host modules throw, typed by `kind`.
- * Its `message` is exactly `kind: target`, and its `cause` is the stream's error, or the module's explanation where it has one.
+ * Its `message` is exactly `kind: target`, and its `cause` is the stream's error, or an `Error` with
+ * the module's explanation where it has one.
  * Match it with `is_stdio_error`, which also recognizes one from another copy of Gro.
  * The class and its prototype are frozen.
  */
 export class StdioError extends Error {
 	override name = 'StdioError';
 	readonly kind: StdioErrorKind;
-	/**
-	 * The stream: `stdin`, `stdout`, or `stderr`.
-	 */
+	/** The stream: `stdin`, `stdout`, or `stderr`. */
 	readonly target: string;
 
 	constructor(kind: StdioErrorKind, target: string, options?: ErrorOptions) {
