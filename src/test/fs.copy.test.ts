@@ -1,4 +1,4 @@
-import { describe, test, assert, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, assert, beforeEach, afterEach, vi, type TestContext } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
 	chmodSync,
@@ -38,6 +38,48 @@ afterEach(() => {
 });
 
 const at = (path: string): string => join(sandbox.root, path);
+
+/**
+ * Copies `from` to `to` as a tree, once the shell's `mount` ran in a private user and mount
+ * namespace, then runs `after`, all in the directory `mount` left the shell in. Skips the test
+ * where the host refuses the mount.
+ * @returns the copy's error kind, or `copied`, on a line, then what `after` printed
+ */
+const copy_mounted = (
+	ctx: TestContext,
+	mount: string,
+	from: string,
+	to: string,
+	after = 'true'
+): string => {
+	const script = `
+		import { fs } from ${JSON.stringify(import.meta.resolve('#lib/fs.ts'))};
+		const copying = fs.project.copy(...process.argv.slice(1), { recursive: true });
+		console.log(await copying.then(() => 'copied', (error) => error.kind));
+	`;
+	const { stdout, stderr, error } = spawnSync(
+		'unshare',
+		['-rm', 'sh', '-c', `${mount} && echo mounted && { "$@"; ${after}; }`, 'sh'].concat([
+			process.execPath,
+			'-e',
+			script,
+			from,
+			to
+		]),
+		{ cwd: sandbox.root, encoding: 'utf8', timeout: 20_000 }
+	);
+	if (!stdout?.startsWith('mounted\n')) {
+		ctx.skip(`can't mount here: ${error?.message ?? stderr}`);
+	}
+	return stdout.slice('mounted\n'.length);
+};
+
+/**
+ * Leaves the shell in a directory of trees to mount, on a small filesystem, which a copy that never
+ * ends fills at once.
+ */
+const SMALL_TREES =
+	'mount -t tmpfs -o size=1m,nr_inodes=200 tmpfs . && mkdir -p "$PWD/in" && cd "$PWD/in" && mkdir -p src/sub/b m dst/sub && echo top > src/x && echo sub > src/sub/x';
 
 describe('copy with recursive', () => {
 	test('writes a file over a file in place, so a holder of the file sees it', async () => {
@@ -260,6 +302,41 @@ describe('copy with recursive', () => {
 		assert.deepEqual(readdirSync(at('src')), ['sub']);
 		assert.deepEqual(readdirSync(at('src/sub')), []);
 		assert.strictEqual(readFileSync(at('f.txt'), 'utf8'), 'f');
+	});
+
+	test('refuses a directory mounted at its own copy, keeping what it holds', (ctx) => {
+		mkdirSync(at('src/sub'), { recursive: true });
+		mkdirSync(at('dst/sub'), { recursive: true });
+		writeFileSync(at('src/sub/f.txt'), 'f');
+		assert.strictEqual(
+			copy_mounted(ctx, 'mount --bind src/sub dst/sub', 'src', 'dst'),
+			'io_error\n'
+		);
+		assert.strictEqual(readFileSync(at('src/sub/f.txt'), 'utf8'), 'f');
+	});
+
+	test.for([
+		['its own', 'src m', 'src', 'm/new'],
+		['its own, with missing parents', 'src m', 'src', 'm/a/b/new'],
+		['its own, into a directory there', 'src m', 'src', 'm/sub'],
+		['the directory it is copied in', '. m', 'm', 'new'],
+		['one above that directory', '.. m', 'm', 'new'],
+		['a directory inside it', 'src/sub m', 'src', 'm/new'],
+		['a directory inside it, in the destination', 'src/sub/b dst/sub', 'src', 'dst'],
+		['its own, in the destination', 'src dst/sub', 'src', 'dst']
+	] as const)('refuses a tree that meets itself through a mount: %s', ([, bind, from, to], ctx) => {
+		assert.strictEqual(
+			copy_mounted(ctx, `${SMALL_TREES} && mount --bind ${bind}`, from, to, 'cat src/x'),
+			'io_error\ntop\n'
+		);
+	});
+
+	test('copies a bind mount beneath its own directory, onto a mount it lacks', (ctx) => {
+		const mounts = `${SMALL_TREES} && mount -t tmpfs tmpfs src/sub/b && mount --bind src m`;
+		assert.strictEqual(
+			copy_mounted(ctx, mounts, 'm', 'src/sub/b/new', 'cat src/sub/b/new/sub/x'),
+			'copied\nsub\n'
+		);
 	});
 
 	test('copies a name that is not UTF-8 as its bytes', async () => {

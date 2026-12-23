@@ -1571,7 +1571,20 @@ const SCENARIOS = {
 				}
 			},
 			a_private_tree_s_mode: mode_of('p2'),
-			a_private_tree_s_mode_inside: mode_of('p2/q')
+			a_private_tree_s_mode_inside: mode_of('p2/q'),
+			// what's there stays when the source's file can't be read
+			a_tree_it_cant_read_over_a_file: async () => {
+				await dir.mkdir('r');
+				await dir.write('r/f', 'new');
+				await dir.set_mode('r/f', 0);
+				await dir.mkdir('r2');
+				await dir.write('r2/f', 'kept');
+				try {
+					return await dir.copy('r', 'r2', { recursive: true });
+				} finally {
+					await dir.set_mode('r/f', 0o600);
+				}
+			}
 		});
 	},
 	// `temp_dir` under the temporary directory the case names, `scratch/`: each directory's path

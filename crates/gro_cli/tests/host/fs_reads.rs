@@ -2,7 +2,8 @@
 //! once, reads held within a data cap and in memory once, a name that
 //! isn't UTF-8, a hard link's count, listings holding no descriptor, a
 //! write of a view of a detached buffer refused before its target is opened,
-//! and an atomic write's FIFO and hard link.
+//! an atomic write's FIFO and hard link, and a copy that meets its own
+//! source through a bind mount.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
@@ -698,4 +699,136 @@ fn fs_atomic_write_replaces_only_the_name() {
             "listed": ["a.txt file", "b.txt file", "fifo other"],
         })
     );
+}
+
+/// The script [`fs_copy_refuses_a_directory_mounted_at_its_own_copy`] runs.
+const FS_COPY_MOUNTED: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+try {
+\tawait fs.project.copy('src', 'dst', { recursive: true });
+\tconsole.log('copied');
+} catch (error) {
+\tconsole.log(error.kind);
+}
+";
+
+/// A tree copied over one where a directory of its own is bind-mounted is
+/// refused there, before a file of it is removed to be copied from itself.
+/// The mount is made in a private user and mount namespace, and the test
+/// says why it skips where one can't be made (user namespaces refused).
+#[test]
+fn fs_copy_refuses_a_directory_mounted_at_its_own_copy() {
+    let project = Scratch::new(
+        "fs_copy_mounted",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_copy_mounted\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_COPY_MOUNTED),
+            ("src/sub/f.txt", "f"),
+        ],
+    );
+    std::fs::create_dir_all(project.0.join("dst/sub")).unwrap();
+    let mut wrapper = std::process::Command::new("unshare");
+    wrapper.args([
+        "-rm",
+        "sh",
+        "-c",
+        "mount --bind src/sub dst/sub && echo mounted && exec \"$@\"",
+        "sh",
+    ]);
+    let mut command =
+        support::wrapped_fgro_command(wrapper, &["run", "--allow-write=.", "main.js"]);
+    command.current_dir(&project.0);
+    let output = spawn(command, b"");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+    if !stdout.starts_with("mounted\n") {
+        eprintln!("skipped: this case needs a bind mount in a private namespace ({stderr})");
+        return;
+    }
+    assert_eq!(stdout, "mounted\nio_error\n", "{stderr}");
+    let kept = std::fs::read_to_string(project.0.join("src/sub/f.txt")).unwrap();
+    assert_eq!(kept, "f");
+}
+
+/// The script [`fs_copy_refuses_a_tree_that_meets_itself_through_a_mount`]
+/// runs, given a directory's path, then a copy's `from` and `to` in it.
+const FS_COPY_THROUGH_MOUNT: &str = "import { args } from '@fuzdev/gro/args.ts';
+import { fs } from '@fuzdev/gro/fs.ts';
+const [root, from, to] = args;
+const copying = (await fs.open_dir(root)).copy(from, to, { recursive: true });
+console.log(await copying.then(() => 'copied', (error) => error.kind));
+";
+
+/// A tree that meets itself through a bind mount is refused before it's
+/// copied into itself or over its own files, by a run granted no more than
+/// the directory it's copied in, while one copied onto a mount it lacks,
+/// beneath the directory it's a mount of, is copied. Each copy is on a small
+/// filesystem, which one that never ends fills at once, in a private
+/// namespace, skipped as
+/// [`fs_copy_refuses_a_directory_mounted_at_its_own_copy`] is.
+#[test]
+fn fs_copy_refuses_a_tree_that_meets_itself_through_a_mount() {
+    let project = Scratch::new(
+        "fs_copy_through_mount",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_copy_through_mount\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_COPY_THROUGH_MOUNT),
+        ],
+    );
+    let root = project.0.join("mounted/in");
+    std::fs::create_dir(project.0.join("mounted")).unwrap();
+    let mut wrong = Vec::new();
+    for (mounts, from, to, printed) in [
+        ("mount --bind src m", "src", "m/new", "io_error\ntop\n"),
+        ("mount --bind src m", "src", "m/a/b/new", "io_error\ntop\n"),
+        ("mount --bind src m", "src", "m/sub", "io_error\ntop\n"),
+        ("mount --bind . m", "m", "new", "io_error\ntop\n"),
+        // a directory above the run's root
+        ("mount --bind .. m", "m", "new", "io_error\ntop\n"),
+        ("mount --bind src/sub m", "src", "m/new", "io_error\ntop\n"),
+        (
+            "mount --bind src/sub/b dst/sub",
+            "src",
+            "dst",
+            "io_error\ntop\n",
+        ),
+        ("mount --bind src dst/sub", "src", "dst", "io_error\ntop\n"),
+        (
+            "mount -t tmpfs tmpfs src/sub/b && mount --bind src m",
+            "m",
+            "src/sub/b/new",
+            "copied\ntop\n",
+        ),
+    ] {
+        let script = format!(
+            "mount -t tmpfs -o size=1m,nr_inodes=200 tmpfs mounted \
+             && mkdir -p mounted/in && cd mounted/in && mkdir -p src/sub/b m dst/sub \
+             && echo top > src/x && echo sub > src/sub/x \
+             && {mounts} && cd ../.. && echo mounted && {{ \"$@\"; cat mounted/in/src/x; }}"
+        );
+        let mut wrapper = std::process::Command::new("unshare");
+        wrapper.args(["-rm", "sh", "-c", &script, "sh"]);
+        let root = root.to_str().unwrap();
+        let mut command = support::wrapped_fgro_command(
+            wrapper,
+            &["run", "--allow-write=mounted/in", "main.js", root, from, to],
+        );
+        command.current_dir(&project.0);
+        let output = spawn(command, b"");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+        let Some(found) = stdout.strip_prefix("mounted\n") else {
+            eprintln!("skipped: this case needs mounts in a private namespace ({stderr})");
+            return;
+        };
+        if found != printed {
+            wrong.push(format!("{mounts}, {from} to {to}: {found:?} {stderr}"));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
 }

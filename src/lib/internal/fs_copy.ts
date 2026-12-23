@@ -40,6 +40,12 @@ const SLASH = to_buffer('/');
  */
 const to_copied_mode = (s: Stats | BigIntStats): number => Number(s.mode) & 0o777;
 
+/** Whether two are one entry, by exact ids, since two past `2 ** 53` can round to one number. */
+const is_same_entry = (a: BigIntStats, b: BigIntStats): boolean =>
+	a.dev === b.dev && a.ino === b.ino;
+
+const INTO_ITSELF = "a copy can't copy a directory into itself";
+
 /**
  * Makes the directory at `path` for a copy to fill, with `mode`, the bits it ends with, and all of
  * its owner's, which adding its entries takes, less the umask. So a copy that's running or failed
@@ -77,11 +83,11 @@ export const copy_tree = async (
 		await copy_link(op_target, await readlink(source, { encoding: 'buffer' }));
 		return;
 	}
-	const there = await stat(op_target).catch((error: unknown) => {
+	const there = await stat(op_target, { bigint: true }).catch((error: unknown) => {
 		if (code_of(error) === 'ENOENT') return null;
 		throw error;
 	});
-	if (there !== null && there.dev === found.dev && there.ino === found.ino) {
+	if (there !== null && is_same_entry(await stat(source, { bigint: true }), there)) {
 		throw to_refusal(undefined, "a copy's source and destination are one entry");
 	}
 	if (found.isFile()) {
@@ -100,7 +106,7 @@ export const copy_tree = async (
 		throw to_refusal(undefined, "a copy can't replace a file with a directory");
 	}
 	if (source === '/' || target === source || target.startsWith(source + '/')) {
-		throw to_refusal(undefined, "a copy can't copy a directory into itself");
+		throw to_refusal(undefined, INTO_ITSELF);
 	}
 	let made: number | undefined;
 	if (there === null) {
@@ -121,7 +127,7 @@ export const copy_tree = async (
 export const copy_file = async (
 	source: string,
 	target: string | Buffer,
-	there: Stats | null
+	there: Stats | BigIntStats | null
 ): Promise<void> => {
 	if (there !== null) assert_writes_over(there);
 	await copy_opened(source, target, false);
@@ -136,25 +142,27 @@ const COPY_STEP = 1024 * 1024;
 
 /**
  * Copies the regular file at `source` to `target`. With `fresh`, `target` is only made, any entry
- * there failing with `EEXIST`, and a symlink at `source` fails with `ELOOP`.
+ * there failing with `EEXIST`, and a symlink at `source` fails with `ELOOP`. With `replaces` too,
+ * what's at `target` is removed first, once `source` is open.
  */
 const copy_opened = async (
 	source: string | Buffer,
 	target: string | Buffer,
-	fresh: boolean
+	fresh: boolean,
+	replaces = false
 ): Promise<void> => {
 	const from = await open(source, O_RDONLY | NO_WAIT | (fresh ? O_NOFOLLOW : 0));
 	await use_handle(from, async () => {
-		// exact ids, since two past 2 ** 53 can round to one number, which would skip the copy
 		const found = await from.stat({ bigint: true });
 		if (!found.isFile()) throw to_refusal(undefined, 'a copy reads a regular file only');
 		const mode = to_copied_mode(found);
+		if (replaces) await unlink(target);
 		const to = await open(target, O_WRONLY | O_CREAT | NO_WAIT | (fresh ? O_EXCL : 0), mode);
 		await use_handle(to, async () => {
 			if (!fresh) {
 				const there = await to.stat({ bigint: true });
 				assert_writes_over(there);
-				if (there.dev === found.dev && there.ino === found.ino) return;
+				if (is_same_entry(found, there)) return;
 				// the bits it has and the source lacks go before it's emptied, so one whose bits the
 				// process can't set keeps its contents, and those the source adds come after, so they
 				// never open what it held
@@ -229,6 +237,8 @@ const copy_link = async (path: string | Buffer, link_target: Buffer): Promise<vo
 interface Copying {
 	source: Buffer;
 	target: Buffer;
+	source_stats: BigIntStats;
+	target_stats: BigIntStats;
 	/** The entries not copied yet. */
 	left: Array<Dirent<Buffer>>;
 	/**
@@ -236,6 +246,22 @@ interface Copying {
 	 */
 	mode: number | undefined;
 }
+
+/**
+ * Whether copying the directory `source` over what's at `target` would copy a directory being
+ * filled, or write into one being copied, as a mount can make it without the paths telling.
+ */
+const meets_itself = (
+	stack: Array<Copying>,
+	source: BigIntStats,
+	target: BigIntStats | null
+): boolean =>
+	(target !== null && is_same_entry(source, target)) ||
+	stack.some(
+		(level) =>
+			is_same_entry(source, level.target_stats) ||
+			(target !== null && is_same_entry(target, level.source_stats))
+	);
 
 /** The entries of the directory at `path`, in the order the kernel lists them. */
 const read_entries = async (path: Buffer): Promise<Array<Dirent<Buffer>>> => {
@@ -267,7 +293,7 @@ const to_entry_kind = async (
 /**
  * Copies every entry of the directory `source` into `target`, by the rules on
  * `FsCopyOptions.recursive`. A file is made anew over what's there, never written in place as the
- * top of the copy is.
+ * top of the copy is. A directory by which the tree `meets_itself` is refused before it's touched.
  *
  * It keeps an explicit stack, and takes each directory's entries in the kernel's listing order, the
  * last first, as the runtime's builtin does, so a copy that fails partway leaves what the builtin's
@@ -279,7 +305,16 @@ const copy_entries = async (
 	target: Buffer,
 	mode: number | undefined
 ): Promise<void> => {
-	const stack: Array<Copying> = [{ source, target, mode, left: await read_entries(source) }];
+	const stack: Array<Copying> = [
+		{
+			source,
+			target,
+			source_stats: await lstat(source, { bigint: true }),
+			target_stats: await lstat(target, { bigint: true }),
+			mode,
+			left: await read_entries(source)
+		}
+	];
 	for (;;) {
 		const level = stack.at(-1);
 		if (level === undefined) return;
@@ -292,7 +327,7 @@ const copy_entries = async (
 		const from = join_bytes(level.source, entry.name);
 		const to = join_bytes(level.target, entry.name);
 		const kind = await to_entry_kind(entry, from);
-		const there = await lstat(to).catch((error: unknown) => {
+		const there = await lstat(to, { bigint: true }).catch((error: unknown) => {
 			if (code_of(error) === 'ENOENT') return null;
 			throw error;
 		});
@@ -300,19 +335,28 @@ const copy_entries = async (
 			throw to_refusal(undefined, "a copy can't replace a directory");
 		}
 		if (kind === 'file') {
-			if (there !== null) await unlink(to);
-			await copy_opened(from, to, true);
+			await copy_opened(from, to, true, there !== null);
 		} else if (kind === 'symlink') {
 			await copy_link(to, await readlink(from, { encoding: 'buffer' }));
 		} else if (kind === 'directory') {
-			let made: number | undefined;
-			if (there === null) {
-				made = to_copied_mode(await lstat(from));
-				await make_copied_dir(to, made);
-			} else if (!there.isDirectory()) {
+			if (there?.isDirectory() === false) {
 				throw to_refusal(undefined, "a copy can't replace a file with a directory");
 			}
-			stack.push({ source: from, target: to, mode: made, left: await read_entries(from) });
+			const found = await lstat(from, { bigint: true });
+			if (meets_itself(stack, found, there)) throw to_refusal(undefined, INTO_ITSELF);
+			let made: number | undefined;
+			if (there === null) {
+				made = to_copied_mode(found);
+				await make_copied_dir(to, made);
+			}
+			stack.push({
+				source: from,
+				target: to,
+				source_stats: found,
+				target_stats: there ?? (await lstat(to, { bigint: true })),
+				mode: made,
+				left: await read_entries(from)
+			});
 		} else {
 			throw to_refusal(undefined, 'a copy copies a file, a directory, or a symlink');
 		}

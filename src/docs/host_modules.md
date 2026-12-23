@@ -1392,7 +1392,9 @@ What the Node implementation can't hold is [its gaps](#the-node-implementations-
   A copy that fails after it opens `to`, on Node too, leaves that file emptied or part written, or as it was when the process can't set its bits.
   With `recursive`, a tree is copied entry by entry, on Node too: a missing parent of `to` made, a directory merged into one there,
   a symlink copied as the link, an entry over a directory or a directory over a file refused `io_error`, and a tree into itself refused, by real paths.
-  A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there;
+  A tree that meets itself through a mount is refused `io_error` where it does, by device and inode, before it copies a directory it's filling or fills one it's copying, and what it copied until then stays.
+  One directory of the tree mounted at another's copy isn't refused, and its files can be overwritten.
+  A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there, removed once the source's file is open, so a copy that then can't make the new one, as with no descriptor left, leaves nothing there;
   a dangling symlink at `from` is copied as the link, over a symlink at `to` too;
   and a file copied with `recursive` to a dangling symlink makes the link's target, or is `not_found` when the target's parent is missing.
   Its error names `from` or `to`, never an entry inside, as on Node: a missing entry or a non-directory, which could be either end's, names `to` when `from` is there, else `from`;

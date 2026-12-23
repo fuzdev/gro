@@ -1062,7 +1062,7 @@ fn copy_tree(
             .strip_prefix(&source_real)
             .is_some_and(|rest| rest.starts_with('/'))
     {
-        return Err(refused("a copy can't copy a directory into itself"));
+        return Err(refused(INTO_ITSELF));
     }
     let made = destination.is_none().then(|| copied_mode(&metadata));
     if let Some(mode) = made {
@@ -1072,15 +1072,26 @@ fn copy_tree(
     let source = beneath::open(dir, from, OpenAs::Directory, Links::Beneath).map_err(at_source)?;
     let destination =
         beneath::open(dir, to, OpenAs::Directory, Links::Beneath).map_err(at_destination)?;
-    copy_entries(source, destination, made)
+    copy_entries(source.into(), destination.into(), made)
+}
+
+/// Why a tree copied into itself is refused.
+const INTO_ITSELF: &str = "a copy can't copy a directory into itself";
+
+/// What tells one entry from another, its device and inode.
+type EntryId = (u64, u64);
+
+fn entry_id(metadata: &std::fs::Metadata) -> EntryId {
+    use std::os::unix::fs::MetadataExt as _;
+    (metadata.dev(), metadata.ino())
 }
 
 /// A directory [`copy_entries`] is copying: its source's and its
 /// destination's descriptors, the entries it has left, and the permission
 /// bits its destination gets once they're copied, when the copy made it.
 struct Copying {
-    source: OwnedFd,
-    destination: OwnedFd,
+    source: std::fs::File,
+    destination: std::fs::File,
     left: Vec<beneath::DirEntry>,
     mode: Option<u32>,
 }
@@ -1089,13 +1100,24 @@ struct Copying {
 /// explicit stack, never recursion, each entry acted on by its name in its
 /// own directory's descriptor, no symlink followed (`RESOLVE_NO_SYMLINKS`),
 /// as Node's `cp` judges each: a file over nothing, a file, or a symlink,
-/// which is removed first; a directory made, or merged into one there,
-/// given its source's bits once it's copied when made; a symlink copied as
-/// the link, its target as stored, over nothing or over a symlink, and
-/// `EEXIST` over a file; any entry over a directory, or a directory over
-/// anything else, refused, as is an entry of any other kind. A failure
-/// names no entry inside, as each end's error is its own.
-fn copy_entries(source: OwnedFd, destination: OwnedFd, mode: Option<u32>) -> Result<(), Failed> {
+/// which is removed once the source is open; a directory made, given its
+/// source's bits once it's copied, or merged into one there; a directory
+/// refused before it's touched when it's one being filled, or would fill one
+/// being copied, as a mount can make it without the paths telling; a symlink
+/// copied as the link, its target as stored, over nothing or over a symlink,
+/// and `EEXIST` over a file; any entry over a directory, or a directory over
+/// anything else, refused, as is an entry of any other kind.
+/// A failure names no entry inside, as each end's error is its own.
+fn copy_entries(
+    source: std::fs::File,
+    destination: std::fs::File,
+    mode: Option<u32>,
+) -> Result<(), Failed> {
+    // what each level of the stack is copying, then filling
+    let mut entered = vec![(
+        entry_id(&source.metadata().map_err(at_source)?),
+        entry_id(&destination.metadata().map_err(at_destination)?),
+    )];
     let left = beneath::read_dir(source.as_fd(), Path::new(".")).map_err(at_source)?;
     let mut stack = vec![Copying {
         source,
@@ -1105,6 +1127,7 @@ fn copy_entries(source: OwnedFd, destination: OwnedFd, mode: Option<u32>) -> Res
     }];
     while let Some(level) = stack.last_mut() {
         let Some(entry) = level.left.pop() else {
+            entered.pop();
             if let Some(done) = stack.pop()
                 && let Some(mode) = done.mode
             {
@@ -1133,15 +1156,15 @@ fn copy_entries(source: OwnedFd, destination: OwnedFd, mode: Option<u32>) -> Res
         }
         let next = match kind {
             FileKind::File => {
+                let source =
+                    beneath::open(from, name, OpenAs::Read, Links::Refused).map_err(at_source)?;
+                let source = std::fs::File::from(source);
+                let mode = copied_mode(&source.metadata().map_err(at_source)?);
                 if there.is_some() {
                     Last::open(to, name)
                         .and_then(|last| last.remove_file())
                         .map_err(at_destination)?;
                 }
-                let source =
-                    beneath::open(from, name, OpenAs::Read, Links::Refused).map_err(at_source)?;
-                let source = std::fs::File::from(source);
-                let mode = copied_mode(&source.metadata().map_err(at_source)?);
                 let how = OpenAs::Write {
                     create: Create::New,
                     append: false,
@@ -1157,22 +1180,29 @@ fn copy_entries(source: OwnedFd, destination: OwnedFd, mode: Option<u32>) -> Res
                 None
             }
             FileKind::Directory => {
-                let mode = match there {
-                    None => {
-                        let stat = beneath::stat(from, name, FinalLink::Keep).map_err(at_source)?;
-                        let mode = stat.mode & 0o777;
-                        make_copied_dir(to, name, mode)?;
-                        Some(mode)
-                    }
-                    Some(FileKind::Directory) => None,
-                    Some(_) => {
-                        return Err(refused("a copy can't replace a file with a directory"));
-                    }
-                };
+                if there.is_some_and(|there| there != FileKind::Directory) {
+                    return Err(refused("a copy can't replace a file with a directory"));
+                }
                 let source = beneath::open(from, name, OpenAs::Directory, Links::Refused)
                     .map_err(at_source)?;
+                let source = std::fs::File::from(source);
+                let found = source.metadata().map_err(at_source)?;
+                let copied = entry_id(&found);
+                if entered.iter().any(|(_, filled)| *filled == copied) {
+                    return Err(refused(INTO_ITSELF));
+                }
+                let mode = there.is_none().then(|| copied_mode(&found));
+                if let Some(mode) = mode {
+                    make_copied_dir(to, name, mode)?;
+                }
                 let destination = beneath::open(to, name, OpenAs::Directory, Links::Refused)
                     .map_err(at_destination)?;
+                let destination = std::fs::File::from(destination);
+                let filled = entry_id(&destination.metadata().map_err(at_destination)?);
+                entered.push((copied, filled));
+                if entered.iter().any(|(copied, _)| *copied == filled) {
+                    return Err(refused(INTO_ITSELF));
+                }
                 let left = beneath::read_dir(source.as_fd(), Path::new(".")).map_err(at_source)?;
                 Some(Copying {
                     source,
