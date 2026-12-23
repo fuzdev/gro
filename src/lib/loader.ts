@@ -132,8 +132,8 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
 			source: stripped.code
 		});
 		return { format: 'module', shortCircuit: true, source };
-	} else if (TS_MATCHER.test(url)) {
-		// ts but not `.svelte.ts`
+	} else if (TS_MATCHER.test(url) && !url.endsWith('.cts')) {
+		// ts but not `.svelte.ts`, always an ES module; a `.cts` file is CommonJS, which Node loads
 		return nextLoad(url, { ...context, format: 'module-typescript' });
 	} else if (SVELTE_MATCHER.test(url)) {
 		// Svelte, `.svelte`
@@ -235,11 +235,7 @@ export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 		return nextResolve(s, context);
 	}
 
-	// Fast path: parent inside `node_modules`.
-	// Defer to Node's default resolution and format detection — skips the fs.stat work in
-	// `resolve_specifier` and preserves CJS/ESM interop. e.g. `ws/wrapper.mjs` statically
-	// imports `./lib/permessage-deflate.js` (CJS) and reads its `default` export, which Node
-	// only synthesizes when the file is loaded as CommonJS.
+	// Fast path: a parent inside `node_modules` skips the fs.stat work in `resolve_specifier`
 	if (parent_url.includes('/node_modules/')) {
 		return nextResolve(s, context);
 	}
@@ -248,15 +244,7 @@ export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 	// `?raw` is a real query, as Node gives it, not part of the path
 	const url = pathToFileURL(resolved.path_id).href + (resolved.raw ? RAW_QUERY : '');
 
-	// Safety net for project code doing `import './node_modules/...'`:
-	// same CJS interop reason as above.
-	if (url.includes('/node_modules/')) {
-		return { url, shortCircuit: true };
-	}
-
-	return {
-		url,
-		format: 'module',
-		shortCircuit: true
-	};
+	// Node follows the path's symlinks and gives the real file's format: CommonJS, wasm,
+	// or a `.json` file refused without `type: 'json'`, never run as JS
+	return nextResolve(url, context);
 };
