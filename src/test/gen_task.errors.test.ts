@@ -25,8 +25,14 @@ const ID = '/p/src/a.gen.ts';
  * Runs the task to a single genfile failing with `error`,
  * returning everything it logged about the failure.
  */
-const run_failing = async (error: Error): Promise<string> => {
-	const failure = { ok: false as const, id: ID, reason: 'failed', error, elapsed: 1 };
+const run_failing = async (error: unknown): Promise<string> => {
+	const failure = {
+		ok: false as const,
+		id: ID,
+		reason: 'failed',
+		error: error as Error,
+		elapsed: 1
+	};
 	vi.mocked(run_gen).mockResolvedValue({
 		results: [failure],
 		successes: [],
@@ -54,7 +60,7 @@ const run_failing = async (error: Error): Promise<string> => {
 	} catch (e) {
 		thrown = e;
 	}
-	assert.ok(thrown instanceof TaskError);
+	assert.ok(thrown instanceof TaskError, String(thrown));
 	assert.include(thrown.message, 'Failed to generate 1 file');
 	return [...vi.mocked(deps.log.info).mock.calls, ...vi.mocked(deps.log.error).mock.calls]
 		.flat()
@@ -86,6 +92,14 @@ test('a genfile failing with an error that has a cause prints the cause after th
 	// the table's line and the failure's
 	assert.equal(output.split('\ncause: too many symlinks at /p/x').length - 1, 2, output);
 });
+
+test.each([undefined, null])(
+	'a genfile throwing `%s` is reported in both places',
+	async (value) => {
+		const output = await run_failing(value);
+		assert.equal(output.split(`Unknown error: ${value}`).length - 1, 2, output);
+	}
+);
 
 test('two genfiles writing one output fail the run naming the path and both genfiles, checked or not', async () => {
 	const success = (id: string) => ({

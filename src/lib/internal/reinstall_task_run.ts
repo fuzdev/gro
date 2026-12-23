@@ -26,9 +26,10 @@ export const run_reinstall_task = async ({ log }: TaskContext<Args>): Promise<vo
 	});
 
 	// Deleting both the lockfile and node_modules upgrades to the latest minor/patch versions.
+	// npm makes no lockfile under `package-lock=false`, and no node_modules for a project with no deps.
 	await Promise.all([
-		fs_paths.remove_path(LOCKFILE_FILENAME),
-		fs_paths.remove_path(NODE_MODULES_DIRNAME, { recursive: true })
+		fs_paths.remove_path(LOCKFILE_FILENAME, { missing_ok: true }),
+		fs_paths.remove_path(NODE_MODULES_DIRNAME, { recursive: true, missing_ok: true })
 	]);
 	log.info(
 		`running \`npm install\` after deleting ${LOCKFILE_FILENAME} and ${
@@ -44,7 +45,7 @@ export const run_reinstall_task = async ({ log }: TaskContext<Args>): Promise<vo
 	// TODO @many this relies on npm behavior that changed in v11
 	// Deleting the lockfile and reinstalling cleans the lockfile of unnecessary dep noise,
 	// like a native tool's many packages for each platform.
-	await fs_paths.remove_path(LOCKFILE_FILENAME);
+	await fs_paths.remove_path(LOCKFILE_FILENAME, { missing_ok: true });
 	log.info(`running \`npm install\` one last time to clean ${LOCKFILE_FILENAME}`);
 	await install_with_cache_healing_or_throw(to_install_programs(spawn), {
 		log,

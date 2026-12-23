@@ -22,21 +22,23 @@ export const Args = s.object({
 	dir: s.with_default(meta(s.string, { description: 'changeset dir' }), CHANGESET_DIR),
 	access: s.optional(
 		meta(ChangesetAccess, {
-			description: "changeset 'access' config value, the default depends on package.json#private"
+			description:
+				"changeset 'access' config value when initing, the default depends on package.json#private"
 		})
 	),
 	changelog: s.with_default(
 		meta(s.string, {
-			description: 'changelog dep package name, used as changeset\'s "changelog" config'
+			description:
+				'changelog dep package name, used as changeset\'s "changelog" config when initing'
 		}),
 		'@changesets/changelog-git'
 	),
 	dep: s.with_default(meta(s.boolean, { description: 'dual of no-dep' }), true),
 	'no-dep': s.with_default(
-		meta(s.boolean, { description: 'opt out of installing the changelog package' }),
+		meta(s.boolean, { description: 'opt out of installing the changelog package when initing' }),
 		false
 	),
-	origin: s.with_default(meta(GitOrigin, { description: 'git origin to deploy to' }), 'origin')
+	origin: s.with_default(meta(GitOrigin, { description: 'git origin to push to' }), 'origin')
 });
 export type Args = s.Infer<typeof Args>;
 

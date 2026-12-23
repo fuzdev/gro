@@ -160,7 +160,7 @@ describe('log_task_help for builtins', () => {
 			'root_dirs',
 			'Array<string>',
 			`['${process.cwd()}']`,
-			'root directories to resolve input paths against'
+			'root directories to look for relative input paths in, except ones starting with `.`'
 		);
 		assert.strictEqual(vi.mocked(log.error).mock.calls.length, 0);
 	});

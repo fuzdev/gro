@@ -1,7 +1,7 @@
 {
 	"default": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -83,7 +83,7 @@
 	},
 	"sveltekit": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -125,7 +125,7 @@
 	},
 	"no_sveltekit": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -207,7 +207,7 @@
 	},
 	"build_dist": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -307,7 +307,7 @@
 	},
 	"nodemodules": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -363,7 +363,7 @@
 	},
 	"forwarded": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -445,7 +445,7 @@
 	},
 	"empty_project": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -465,7 +465,7 @@
 	},
 	"dist_kinds": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -523,7 +523,7 @@
 	},
 	"gro_unmarked": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/g, without emptying it: it has no `.gro_marker`, so Gro didn't create it - Gro marks a `.gro/` target only when it creates it, so link `.gro/` to a path that does not exist yet, like a fresh one on a tmpfs\n",
 		"after": [
 			{
@@ -556,7 +556,7 @@
 	},
 	"gro_marked": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -603,7 +603,7 @@
 	},
 	"gro_marked_relative": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -641,7 +641,7 @@
 	},
 	"gro_dangling": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -666,7 +666,7 @@
 	},
 	"gro_inner": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -700,7 +700,7 @@
 	},
 	"gro_project": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -730,7 +730,7 @@
 	},
 	"gro_in_git": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/repo/g, without emptying it: it is inside a git work tree, where its marker could be a committed file - link `.gro/` to a path outside any git work tree\n",
 		"after": [
 			{
@@ -776,7 +776,7 @@
 	},
 	"gro_in_git_file": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/repo/g, without emptying it: it is inside a git work tree, where its marker could be a committed file - link `.gro/` to a path outside any git work tree\n",
 		"after": [
 			{
@@ -823,7 +823,7 @@
 	},
 	"gro_home": {
 		"code": 1,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] 🞩 clean\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] 🞩 clean\n",
 		"stderr": "🞩error🞩 [clean] Task clean failed.\n🞩error🞩 [clean] FsError: io_error: {scratch}/p/.gro {\n  kind: 'io_error',\n  path: '{scratch}/p/.gro',\n  [cause]: Error: {scratch}/home (from {scratch}/p/.gro) is the project, the working directory, the home directory, or one of their ancestors, which can't be emptied\n}\n",
 		"after": [
 			{
@@ -858,7 +858,7 @@
 	},
 	"gro_ancestor": {
 		"code": 1,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] 🞩 clean\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] 🞩 clean\n",
 		"stderr": "🞩error🞩 [clean] Task clean failed.\n🞩error🞩 [clean] FsError: io_error: {scratch}/p/.gro {\n  kind: 'io_error',\n  path: '{scratch}/p/.gro',\n  [cause]: Error: {scratch} (from {scratch}/p/.gro) is the project, the working directory, the home directory, or one of their ancestors, which can't be emptied\n}\n",
 		"after": [
 			{
@@ -888,7 +888,7 @@
 	},
 	"gro_file": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -908,7 +908,7 @@
 	},
 	"gro_link_file": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -937,7 +937,7 @@
 	},
 	"gro_loop": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -957,7 +957,7 @@
 	},
 	"gro_marker_link": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/g, without emptying it: it has no `.gro_marker`, so Gro didn't create it - Gro marks a `.gro/` target only when it creates it, so link `.gro/` to a path that does not exist yet, like a fresh one on a tmpfs\n",
 		"after": [
 			{
@@ -995,7 +995,7 @@
 	},
 	"gro_marker_dir": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "⚑warn⚑ [clean] unlinking {scratch}/p/.gro, which points at {scratch}/outside/g, without emptying it: it has no `.gro_marker`, so Gro didn't create it - Gro marks a `.gro/` target only when it creates it, so link `.gro/` to a path that does not exist yet, like a fresh one on a tmpfs\n",
 		"after": [
 			{
@@ -1032,7 +1032,7 @@
 	},
 	"gro_dir_inner_link": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -1065,7 +1065,7 @@
 	},
 	"sveltekit_links": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -1116,7 +1116,7 @@
 	},
 	"linked_node_modules_sveltekit": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -1158,7 +1158,7 @@
 	},
 	"linked_node_modules_nodemodules": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "",
 		"after": [
 			{
@@ -1247,7 +1247,7 @@
 	},
 	"grant_flag": {
 		"code": 0,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
 		"stderr": "grant flags have no effect on the Node gro, which confines nothing: `--allow-read=.`\n",
 		"after": [
 			{
@@ -1276,7 +1276,7 @@
 	},
 	"unknown": {
 		"code": 1,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] 🞩 clean\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] 🞩 clean\n",
 		"stderr": "🞩error🞩 [clean] Failed task args validation for task 'clean':\nfoo: expected no unknown keys, received boolean\n",
 		"after": [
 			{
@@ -1323,7 +1323,7 @@
 	},
 	"positional": {
 		"code": 1,
-		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune git branches\n[clean] 🞩 clean\n",
+		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] 🞩 clean\n",
 		"stderr": "🞩error🞩 [clean] Failed task args validation for task 'clean':\n_: expected no unknown keys, received array\n",
 		"after": [
 			{

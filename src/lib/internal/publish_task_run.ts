@@ -10,14 +10,21 @@ import {
 	git_head_subject,
 	git_pull,
 	git_tag_exists,
-	to_git_program
+	to_git_program,
+	type GitOrigin
 } from '../git.ts';
 import {
 	install_with_cache_healing_or_throw,
 	to_install_programs
 } from '../npm_install_helpers.ts';
 import { package_json_load, package_json_parse_repo_url } from '../package_json.ts';
-import { find_cli, spawn_cli, spawn_result_is_ok, to_cli_finder } from '../cli.ts';
+import {
+	find_cli,
+	spawn_cli,
+	spawn_result_is_ok,
+	to_cli_finder,
+	to_spawn_result_message
+} from '../cli.ts';
 import {
 	has_sveltekit_library,
 	SVELTEKIT_PROGRAM_OPTIONS,
@@ -28,12 +35,39 @@ import { load_from_env } from '../env_files.ts';
 import { CHANGESET_CLI, changeset_has_pending } from '../changeset_helpers.ts';
 import { fs } from '../fs.ts';
 import { create_fs_paths } from '../fs_paths.ts';
-import { spawn } from '../spawn.ts';
+import { spawn, type SpawnProgram } from '../spawn.ts';
+import { escape_controls } from '../escape_controls.ts';
 import { env } from '../env.ts';
 import { stderr } from '../stderr.ts';
 import { shell_quote } from './shell_quote.ts';
 
 const to_release_commit_subject = (version: string): string => `publish v${version}`;
+
+/**
+ * Whether `origin` has the tag, the remote twin of `git_tag_exists`.
+ * It doesn't check the tag's name, so call that first, which refuses a name git would misread.
+ * @throws `TaskError` - if `git ls-remote` fails for a reason other than the tag not existing
+ */
+const git_remote_tag_exists = async (
+	git: SpawnProgram,
+	origin: GitOrigin,
+	tag: string
+): Promise<boolean> => {
+	const result = await git.run([
+		'ls-remote',
+		'--exit-code',
+		'--tags',
+		'--end-of-options',
+		origin,
+		'refs/tags/' + tag
+	]);
+	if (spawn_result_is_ok(result)) return true;
+	// `--exit-code`'s answer for no match
+	if (result.kind === 'exited' && result.code === 2) return false;
+	throw new TaskError(
+		`failed to check the remote '${escape_controls(origin)}' for the tag ${tag}: ${to_spawn_result_message(result)}`
+	);
+};
 
 /**
  * Runs `gro publish`, the body `publish.task.ts` imports when the task runs.
@@ -63,23 +97,6 @@ export const run_publish_task = async ({
 
 	const fs_paths = create_fs_paths(fs);
 
-	const package_json = await package_json_load(fs_paths);
-
-	const has_sveltekit_library_result = await has_sveltekit_library(fs_paths, package_json);
-	if (!has_sveltekit_library_result.ok) {
-		throw new TaskError(
-			'Failed to find SvelteKit library: ' + has_sveltekit_library_result.message
-		);
-	}
-
-	const changelog_file = await fs_paths.open_path(changelog);
-	const changelog_exists = await changelog_file.dir.exists(changelog_file.path);
-
-	const found_changeset_cli = find_cli(spawn, CHANGESET_CLI, { pass_env: 'all' });
-	if (!found_changeset_cli) {
-		throw new TaskError('changeset command not found, install @changesets/cli locally or globally');
-	}
-
 	// a named unconfined phase, `-A`-equivalent: it pushes and signs with the user's git setup
 	const git = to_git_program(spawn, { pass_env: 'all' });
 
@@ -93,12 +110,30 @@ export const run_publish_task = async ({
 		await git_pull(git, origin, branch);
 	}
 
+	// read after the checkout and the pull, which can change them
+	const package_json = await package_json_load(fs_paths);
+
+	const has_sveltekit_library_result = await has_sveltekit_library(fs_paths, package_json);
+	if (!has_sveltekit_library_result.ok) {
+		throw new TaskError(
+			'Failed to find SvelteKit library: ' + has_sveltekit_library_result.message
+		);
+	}
+
+	const changelog_file = await fs_paths.open_path(changelog);
+
 	// Install packages to ensure deps are current.
 	// Handles cases like branch switches where package.json changed.
 	// Skip gen because it will run after version bump.
 	if (sync || install) {
 		if (!sync) log.warn('sync is false but install is true, so ignoring the sync option');
 		await invoke_task('sync', { install, gen: false });
+	}
+
+	// found after the install, which can add or remove the project's own
+	const found_changeset_cli = find_cli(spawn, CHANGESET_CLI, { pass_env: 'all' });
+	if (!found_changeset_cli) {
+		throw new TaskError('changeset command not found, install @changesets/cli locally or globally');
 	}
 
 	// Check before proceeding, defaults to true.
@@ -123,10 +158,13 @@ export const run_publish_task = async ({
 	}
 
 	// Changesets tags only after npm takes the version, and the release commit comes first,
-	// so a release commit without its tag is a publish that stopped short of npm
+	// so a release commit without its tag is a publish that stopped short of npm.
+	// The remote is asked too, as pulling a branch brings another machine's release commit, not its tag.
+	const release_tag = `v${package_json.version}`;
 	const resuming =
 		(await git_head_subject(git)) === to_release_commit_subject(package_json.version) &&
-		!(await git_tag_exists(git, `v${package_json.version}`));
+		!(await git_tag_exists(git, release_tag)) &&
+		!(await git_remote_tag_exists(git, origin, release_tag));
 	const has_changesets = resuming || (await changeset_has_pending(fs_paths.project));
 	// before the `dry` branch, so a dry run refuses what a real publish would
 	if (!has_changesets && !optional) {
@@ -209,7 +247,8 @@ export const run_publish_task = async ({
 				throw new TaskError(`\`${CHANGESET_CLI} version\` failed: are there any changes?`);
 			}
 		} else {
-			if (!changelog_exists && (await changelog_file.dir.exists(changelog_file.path))) {
+			// `commit -a` leaves out an untracked one, as the first bump creates it
+			if (await changelog_file.dir.exists(changelog_file.path)) {
 				await git.run(['add', '--', changelog]);
 			}
 			const commit_result = await git.run([

@@ -48,7 +48,7 @@ export const Args = s.object({
 	),
 	force: s.with_default(
 		meta(s.boolean, {
-			description: 'caution!! destroys the target branch both locally and remotely'
+			description: `caution!! allows a target branch other than \`${DEPLOY_TARGET_BRANCH}\`, which the deploy overwrites`
 		}),
 		false
 	),

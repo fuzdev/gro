@@ -130,10 +130,10 @@ Nothing reaches npm until the release is committed and built,
 so what a failure leaves behind depends on the step that failed:
 
 - Before the commit, the version bump is uncommitted in the working tree.
-  Undo it with `git reset --hard`.
+  Undo it with `git reset --hard`, and delete `CHANGELOG.md` if the bump created it.
 - At the build or `changeset publish`, the release commit has no tag yet.
   A common failure is not being logged into npm. (see the instructions above)
-  Fix it and run `gro publish` again, which sees the untagged release commit and resumes from it.
+  Fix it and run `gro publish` again, which resumes from a release commit whose tag is neither here nor on the remote.
   Or undo it with `git reset --hard HEAD~1`, which restores the changesets.
 - At the push, the version is on npm and the commit and tag are local only.
   Resolve the failure and run `git push --follow-tags`.

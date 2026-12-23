@@ -41,6 +41,10 @@ export interface MockGitOps {
 	git_remote_branch_exists: Mock<(...args: Array<any>) => Promise<boolean>>;
 	git_local_branch_exists: Mock<(...args: Array<any>) => Promise<boolean>>;
 	git_tag_exists: Mock<(...args: Array<any>) => Promise<boolean>>;
+	/**
+	 * An `ls-remote --tags`, which `gro publish` composes itself, asked `(origin, tag)`.
+	 */
+	git_remote_tag_exists: Mock<(...args: Array<any>) => Promise<boolean>>;
 	git_head_subject: Mock<(...args: Array<any>) => Promise<string | null>>;
 	git_check_clean_workspace: Mock<(...args: Array<any>) => Promise<string | null>>;
 	git_fetch: Mock<(...args: Array<any>) => Promise<void>>;
@@ -79,6 +83,7 @@ export const git_ops: MockGitOps = {
 	git_delete_local_branch: vi.fn(),
 	git_current_commit_hash: vi.fn(),
 	git_tag_exists: vi.fn(),
+	git_remote_tag_exists: vi.fn(),
 	git_head_subject: vi.fn(),
 	git_current_branch_first_commit_hash: vi.fn(),
 	git_check_setting_pull_rebase: vi.fn(),
@@ -130,6 +135,14 @@ export const answer_git_call = async (
 	const rest = after_end_of_options(args);
 	switch (command) {
 		case 'ls-remote':
+			if (args.includes('--tags')) {
+				return from_exit_code_answer(
+					await ops.git_remote_tag_exists(
+						...to_call_args(rest[0], rest[1]?.replace('refs/tags/', ''), opts)
+					),
+					2
+				);
+			}
 			return from_exit_code_answer(
 				await ops.git_remote_branch_exists(
 					...to_call_args(rest[0], rest[1]?.replace('refs/heads/', ''), opts)

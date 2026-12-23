@@ -29,7 +29,7 @@ export const Args = s.object({
 	git: s.with_default(
 		meta(s.boolean, {
 			description:
-				'run "git remote prune" to delete local branches referencing nonexistent remote branches'
+				'run "git remote prune" to delete remote-tracking branches whose remote branch is gone'
 		}),
 		false
 	),
@@ -50,7 +50,7 @@ const grants = {
 
 /** @nodocs */
 export const task: BuiltinTask<Args, typeof grants> = {
-	summary: 'remove build files, and optionally prune git branches',
+	summary: 'remove build files, and optionally prune stale remote-tracking branches',
 	Args,
 	grants,
 	run: ({ task_args, log, host }) =>

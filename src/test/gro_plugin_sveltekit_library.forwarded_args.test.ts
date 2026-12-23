@@ -1,4 +1,5 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
+import { parseArgs } from 'node:util';
 
 import { gro_plugin_sveltekit_library } from '#lib/gro_plugin_sveltekit_library.ts';
 import { rewrite_dist_imports } from '#lib/dist_rewrite_imports.ts';
@@ -45,11 +46,36 @@ const to_rewritten_dir = async (
 	return vi.mocked(rewrite_dist_imports).mock.calls[0]![1]!;
 };
 
+// the options with a short flag that `@sveltejs/package` passes to `parseArgs`
+const SVELTE_PACKAGE_OPTIONS = {
+	input: { type: 'string', short: 'i' },
+	output: { type: 'string', short: 'o' },
+	'preserve-output': { type: 'boolean', short: 'p' },
+	types: { type: 'boolean', short: 't' },
+	watch: { type: 'boolean', short: 'w' }
+} as const;
+
 describe('gro_plugin_sveltekit_library forwarded output', () => {
 	test('a forwarded `--output` or `-o` wins over the config', async () => {
 		expect(await to_rewritten_dir(['--output', 'x'], 'configured')).toBe('x');
 		vi.clearAllMocks();
 		expect(await to_rewritten_dir(['--output=y', '-oz'], 'configured')).toBe('z');
+	});
+
+	test.each([
+		['its value the next arg', ['-po', 'x'], 'x'],
+		['its value attached', ['-ptox'], 'x'],
+		['the last flag winning', ['-o', 'x', '-wo', 'y'], 'y'],
+		['a value that reads as flags', ['-otpo'], 'tpo']
+	])('reads an `-o` grouped after boolean flags, %s', async (_label, forwarded, expected) => {
+		expect(await to_rewritten_dir(forwarded, 'configured')).toBe(expected);
+		// the directory `svelte-package` itself reads from those args
+		const { values } = parseArgs({ args: forwarded, options: SVELTE_PACKAGE_OPTIONS });
+		expect(values.output).toBe(expected);
+	});
+
+	test('an `o` in the value of `-i` is no flag', async () => {
+		expect(await to_rewritten_dir(['-pio'], 'configured')).toBe('configured');
 	});
 
 	test('falls back to the config, then `dist`', async () => {

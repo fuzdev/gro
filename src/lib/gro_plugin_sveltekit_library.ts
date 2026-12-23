@@ -35,6 +35,9 @@ const chmod_bin = async (fs_paths: FsPaths, bin_path: string): Promise<string | 
 	}
 };
 
+// `svelte-package`'s boolean short flags, before an `-o` in the same group, like `-po out`
+const BOOLEAN_FLAGS_BEFORE_OUTPUT = /^-[ptwvh]+(?=o)/;
+
 export const gro_plugin_sveltekit_library = ({
 	svelte_package_options
 }: GroPluginSveltekitLibraryOptions = {}): Plugin => {
@@ -56,7 +59,11 @@ export const gro_plugin_sveltekit_library = ({
 				// `dist` resolves for external consumers without `allowImportingTsExtensions`.
 				// a forwarded `-- svelte-package --output x` wins, like it does for `svelte-package`
 				const output_dir =
-					to_forwarded_flag_value(forwarded_argv, 'output', 'o') ??
+					to_forwarded_flag_value(
+						forwarded_argv.map((arg) => arg.replace(BOOLEAN_FLAGS_BEFORE_OUTPUT, '-')),
+						'output',
+						'o'
+					) ??
 					svelte_package_options?.output ??
 					svelte_package_options?.o ??
 					SVELTEKIT_DIST_DIRNAME;

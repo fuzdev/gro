@@ -13,7 +13,7 @@ export const Args = s.object({
 		s.min_length(1),
 		s.max_length(1)
 	),
-	origin: s.with_default(meta(GitOrigin, { description: 'git origin to commit to' }), 'origin')
+	origin: s.with_default(meta(GitOrigin, { description: 'git origin to push to' }), 'origin')
 });
 export type Args = s.Infer<typeof Args>;
 

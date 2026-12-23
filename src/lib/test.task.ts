@@ -30,7 +30,7 @@ export const Args = s.object({
 		() => [TEST_FILE_PATTERN]
 	),
 	dir: s.with_default_fn(
-		meta(s.string, { description: 'working directory for tests' }),
+		meta(s.string, { description: 'directory to search for tests' }),
 		() => create_paths(cwd()).source
 	),
 	fail_without_tests: s.with_default(

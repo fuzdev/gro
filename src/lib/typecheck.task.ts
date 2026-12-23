@@ -39,11 +39,11 @@ const SVELTE_FILES_PRINTED_MAX = 5;
 /** @nodocs */
 export const Args = s.object({
 	path_replacement: s.with_default(
-		meta(s.string, { description: 'replacement string for current working directory in output' }),
+		meta(s.string, { description: 'replacement for `cwd` in the output of svelte-check' }),
 		'.'
 	),
 	cwd: s.with_default_fn(
-		meta(s.string, { description: 'current working directory' }),
+		meta(s.string, { description: 'path to replace in the output of svelte-check' }),
 		() => create_paths(process_cwd()).root
 	)
 });

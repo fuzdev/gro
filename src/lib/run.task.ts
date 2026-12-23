@@ -33,7 +33,7 @@ export type Args = s.Infer<typeof Args>;
 
 /** @nodocs */
 export const task: Task<Args> = {
-	summary: 'execute a file with the loader, like `node` but works for TypeScript',
+	summary: "execute a JS or TypeScript file with Gro's loader",
 	Args,
 	// its body loads only when it runs, so reading its summary and `Args` runs none of it
 	run: async (ctx) => (await import('./internal/run_task_run.ts')).run_run_task(ctx)

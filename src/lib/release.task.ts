@@ -35,7 +35,9 @@ export const Args = s.object({
 	),
 	gen: s.with_default(meta(s.boolean, { description: 'dual of no-gen' }), true),
 	'no-gen': s.with_default(
-		meta(s.boolean, { description: 'opt out of gro gen in deploy build' }),
+		meta(s.boolean, {
+			description: 'opt out of gro gen in the deploy build, which is skipped for a library'
+		}),
 		false
 	),
 	force_build: s.with_default(

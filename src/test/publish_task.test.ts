@@ -10,7 +10,7 @@ import { stderr } from '#lib/stderr.ts';
 
 import { create_mock_task_context } from './test_helpers.ts';
 import { get_mock_spawn } from './spawn_mocks.ts';
-import { git_ops, install_mock_git } from './git_mocks.ts';
+import { answer_git_call, git_ops, install_mock_git } from './git_mocks.ts';
 
 vi.mock('#lib/package_json.ts', async (import_original) => {
 	const actual = await import_original<typeof import('#lib/package_json.ts')>();
@@ -99,9 +99,13 @@ describe('publish_task version bump', () => {
 		const { has_sveltekit_library } = vi.mocked(await import('#lib/sveltekit_helpers.ts'));
 		has_sveltekit_library.mockResolvedValue({ ok: true });
 
+		// a queued answer mustn't outlive its test
+		git_ops.git_checkout.mockReset();
+		git_ops.git_pull.mockReset();
 		git_ops.git_command.mockResolvedValue({ kind: 'exited', code: 0 });
 		git_ops.git_head_subject.mockResolvedValue('feat: something');
 		git_ops.git_tag_exists.mockResolvedValue(false);
+		git_ops.git_remote_tag_exists.mockResolvedValue(false);
 
 		const { changeset_has_pending } = vi.mocked(await import('#lib/changeset_helpers.ts'));
 		changeset_has_pending.mockResolvedValue(true);
@@ -349,6 +353,38 @@ describe('publish_task version bump', () => {
 		}
 	});
 
+	test('stages an untracked changelog that an earlier bump left, before the release commit', async () => {
+		const mock_spawn = await get_mock_spawn();
+		const dir = mkdtempSync(join(tmpdir(), 'gro-publish-changelog-'));
+		try {
+			const changelog = join(dir, 'CHANGELOG.md');
+			writeFileSync(changelog, '# left by a bump whose gen failed\n');
+
+			await publish_task.run(create_mock_publish_task_context({ changelog }));
+
+			const steps = mock_spawn.calls.map(({ name, args }) => `${name} ${args.join(' ')}`);
+			const add_index = steps.indexOf(`git add -- ${changelog}`);
+			assert.ok(add_index !== -1, 'expected the changelog staged');
+			assert.ok(add_index < steps.findIndex((step) => step.startsWith('git commit')));
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
+	});
+
+	test('adds no changelog where the bump wrote none', async () => {
+		const mock_spawn = await get_mock_spawn();
+		const dir = mkdtempSync(join(tmpdir(), 'gro-publish-changelog-'));
+		try {
+			await publish_task.run(
+				create_mock_publish_task_context({ changelog: join(dir, 'CHANGELOG.md') })
+			);
+
+			assert.notInclude(to_steps(mock_spawn.calls), 'git add');
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
+	});
+
 	test('--no-build still commits before publishing', async () => {
 		const mock_spawn = await get_mock_spawn();
 		const ctx = create_mock_publish_task_context();
@@ -494,6 +530,143 @@ describe('publish_task version bump', () => {
 		changeset_has_pending.mockResolvedValue(false);
 	};
 
+	describe('reads the project as the checkout and pull leave it', () => {
+		test('a bump that changes nothing the pull brought is refused, before any commit', async () => {
+			const { package_json_load } = vi.mocked(await import('#lib/package_json.ts'));
+			package_json_load.mockReset();
+			package_json_load.mockResolvedValue(to_package_json(VERSION_BEFORE));
+			git_ops.git_pull.mockImplementationOnce(async () => {
+				package_json_load.mockResolvedValue(to_package_json(VERSION_AFTER));
+			});
+			const mock_spawn = await get_mock_spawn();
+
+			const error = await Promise.resolve(
+				publish_task.run(create_mock_publish_task_context({ pull: true, 'no-pull': false }))
+			).catch((e: unknown) => e);
+
+			assert(error instanceof TaskError, 'expected no version change to throw a TaskError');
+			assert.include(error.message, 'are there any changes?');
+			assert.notInclude(to_steps(mock_spawn.calls), 'git commit');
+		});
+
+		test('resumes an untagged release commit the checkout brings', async () => {
+			const { package_json_load } = vi.mocked(await import('#lib/package_json.ts'));
+			package_json_load.mockReset();
+			package_json_load.mockResolvedValue(to_package_json(VERSION_BEFORE));
+			git_ops.git_checkout.mockImplementationOnce(async () => {
+				package_json_load.mockResolvedValue(to_package_json(VERSION_AFTER));
+				return null;
+			});
+			git_ops.git_head_subject.mockResolvedValue(`publish v${VERSION_AFTER}`);
+			await stub_no_changesets();
+			const mock_spawn = await get_mock_spawn();
+
+			await publish_task.run(create_mock_publish_task_context());
+
+			const steps = to_steps(mock_spawn.calls);
+			assert.notInclude(steps, 'changeset version');
+			assert.include(steps, 'changeset publish');
+		});
+
+		const LOCAL_CHANGESET = 'node_modules/.bin/changeset';
+
+		test.each([
+			['adds', true, LOCAL_CHANGESET],
+			['removes', false, 'changeset']
+		])(
+			"runs the project's Changesets, or else the one on `PATH`, where the install %s one",
+			async (_label, installed, expected) => {
+				const mock_spawn = await get_mock_spawn();
+				let has_local = !installed;
+				mock_spawn.available = (name) =>
+					name === LOCAL_CHANGESET ? has_local : name === 'changeset' || name === 'git';
+				const ctx = create_mock_publish_task_context();
+				vi.mocked(ctx.invoke_task).mockImplementation(async (name) => {
+					if (name === 'sync') has_local = installed;
+				});
+
+				await publish_task.run(ctx);
+
+				assert.deepEqual(
+					to_steps(mock_spawn.calls).filter((step) => step.includes('changeset')),
+					[`${expected} version`, `${expected} publish`]
+				);
+			}
+		);
+
+		test('accepts Changesets that only the install brings', async () => {
+			const mock_spawn = await get_mock_spawn();
+			let has_local = false;
+			mock_spawn.available = (name) => name === 'git' || (name === LOCAL_CHANGESET && has_local);
+			const ctx = create_mock_publish_task_context();
+			vi.mocked(ctx.invoke_task).mockImplementation(async (name) => {
+				if (name === 'sync') has_local = true;
+			});
+
+			await publish_task.run(ctx);
+
+			assert.include(to_steps(mock_spawn.calls), `${LOCAL_CHANGESET} publish`);
+		});
+
+		test('refuses with no Changesets, before the check and the bump', async () => {
+			(await get_mock_spawn()).available = (name) => name === 'git';
+			const ctx = create_mock_publish_task_context({ check: true, 'no-check': false });
+
+			const error = await Promise.resolve(publish_task.run(ctx)).catch((e: unknown) => e);
+
+			assert(error instanceof TaskError, 'expected no changeset command to throw a TaskError');
+			assert.include(error.message, 'changeset command not found');
+			assert.deepEqual(
+				vi.mocked(ctx.invoke_task).mock.calls.map(([name]) => name),
+				['sync']
+			);
+		});
+
+		test('checks for a library in the branch it checks out', async () => {
+			const { has_sveltekit_library } = vi.mocked(await import('#lib/sveltekit_helpers.ts'));
+			has_sveltekit_library.mockResolvedValue({ ok: false, message: 'not a library' });
+			git_ops.git_checkout.mockImplementationOnce(async () => {
+				has_sveltekit_library.mockResolvedValue({ ok: true });
+				return null;
+			});
+			const mock_spawn = await get_mock_spawn();
+
+			await publish_task.run(create_mock_publish_task_context());
+
+			assert.include(to_steps(mock_spawn.calls), 'changeset publish');
+		});
+
+		test('stages a changelog the bump created where the branch had none', async () => {
+			const mock_spawn = await get_mock_spawn();
+			const dir = mkdtempSync(join(tmpdir(), 'gro-publish-changelog-'));
+			try {
+				const changelog = join(dir, 'CHANGELOG.md');
+				writeFileSync(changelog, '# of the branch before the checkout\n');
+				git_ops.git_checkout.mockImplementationOnce(async () => {
+					rmSync(changelog);
+					return null;
+				});
+				const { result } = mock_spawn;
+				assert(typeof result === 'function');
+				mock_spawn.result = (call) => {
+					if (call.name === 'changeset' && call.args[0] === 'version') {
+						writeFileSync(changelog, '# changes\n');
+					}
+					return result(call);
+				};
+
+				await publish_task.run(create_mock_publish_task_context({ changelog }));
+
+				assert.include(
+					mock_spawn.calls.map(({ name, args }) => `${name} ${args.join(' ')}`),
+					`git add -- ${changelog}`
+				);
+			} finally {
+				rmSync(dir, { recursive: true });
+			}
+		});
+	});
+
 	test('resumes an untagged release commit, skipping the bump and the commit', async () => {
 		git_ops.git_head_subject.mockResolvedValue(`publish v${VERSION_BEFORE}`);
 		await stub_no_changesets();
@@ -528,10 +701,10 @@ describe('publish_task version bump', () => {
 	test('a resumed publish that fails again still says how to resume', async () => {
 		git_ops.git_head_subject.mockResolvedValue(`publish v${VERSION_BEFORE}`);
 		const mock_spawn = await get_mock_spawn();
-		mock_spawn.result = ({ name, args }) => ({
-			kind: 'exited',
-			code: name === 'changeset' && args[0] === 'publish' ? 1 : 0
-		});
+		mock_spawn.result = (call) =>
+			call.name === 'git'
+				? answer_git_call(call)
+				: { kind: 'exited', code: call.args[0] === 'publish' ? 1 : 0 };
 
 		const error = await Promise.resolve(publish_task.run(create_mock_publish_task_context())).catch(
 			(e: unknown) => e
@@ -539,6 +712,7 @@ describe('publish_task version bump', () => {
 
 		assert(error instanceof TaskError, 'expected a failed publish to throw a TaskError');
 		assert.include(error.message, 'run `gro publish` to resume');
+		assert.notInclude(to_steps(mock_spawn.calls), 'changeset version');
 	});
 
 	test('a release commit that has its tag is not resumed', async () => {
@@ -549,6 +723,75 @@ describe('publish_task version bump', () => {
 		await publish_task.run(create_mock_publish_task_context());
 
 		assert.include(to_steps(mock_spawn.calls), 'changeset version');
+	});
+
+	describe('a release another machine finished, whose tag the pull leaves on the remote', () => {
+		beforeEach(async () => {
+			const { package_json_load } = vi.mocked(await import('#lib/package_json.ts'));
+			package_json_load.mockReset();
+			package_json_load.mockResolvedValue(to_package_json(VERSION_BEFORE));
+			git_ops.git_pull.mockImplementation(async () => {
+				package_json_load.mockResolvedValue(to_package_json(VERSION_AFTER));
+				git_ops.git_head_subject.mockResolvedValue(`publish v${VERSION_AFTER}`);
+			});
+			git_ops.git_remote_tag_exists.mockResolvedValue(true);
+			await stub_no_changesets();
+		});
+
+		const PULL = { pull: true, 'no-pull': false } as const;
+
+		test.each([
+			['', {}],
+			[' with --dry', { dry: true }]
+		])('is refused as nothing to publish%s', async (_label, args) => {
+			const mock_spawn = await get_mock_spawn();
+
+			const error = await Promise.resolve(
+				publish_task.run(create_mock_publish_task_context({ ...PULL, ...args }))
+			).catch((e: unknown) => e);
+
+			assert(error instanceof TaskError, 'expected nothing to publish to throw a TaskError');
+			assert.include(error.message, 'no changesets to publish');
+			assert.notInclude(to_steps(mock_spawn.calls), 'changeset publish');
+			assert.deepEqual(git_ops.git_remote_tag_exists.mock.calls, [['origin', `v${VERSION_AFTER}`]]);
+		});
+
+		test('builds and stops with --optional', async () => {
+			const mock_spawn = await get_mock_spawn();
+			const ctx = create_mock_publish_task_context({
+				...PULL,
+				optional: true,
+				build: true,
+				'no-build': false
+			});
+
+			await publish_task.run(ctx);
+
+			assert.ok(vi.mocked(ctx.invoke_task).mock.calls.some(([name]) => name === 'build'));
+			const steps = to_steps(mock_spawn.calls);
+			assert.notInclude(steps, 'changeset publish');
+			assert.notInclude(steps, 'git push');
+		});
+	});
+
+	test('a remote that fails to say whether it has the tag fails the publish', async () => {
+		git_ops.git_head_subject.mockResolvedValue(`publish v${VERSION_BEFORE}`);
+		const mock_spawn = await get_mock_spawn();
+		mock_spawn.result = (call) =>
+			call.name === 'git' && call.args[0] !== 'ls-remote'
+				? answer_git_call(call)
+				: { kind: 'exited', code: call.name === 'git' ? 128 : 0 };
+
+		const error = await Promise.resolve(publish_task.run(create_mock_publish_task_context())).catch(
+			(e: unknown) => e
+		);
+
+		assert(error instanceof TaskError, 'expected an unreachable remote to throw a TaskError');
+		assert.include(error.message, `v${VERSION_BEFORE}`);
+		assert.include(error.message, 'code 128');
+		const steps = to_steps(mock_spawn.calls);
+		assert.notInclude(steps, 'changeset version');
+		assert.notInclude(steps, 'changeset publish');
 	});
 
 	test('a release commit of another version is not resumed', async () => {

@@ -122,7 +122,7 @@ gro # prints the builtins - a global Node gro defers to the project's installed 
 build      build the project
 changeset  call changeset with gro patterns
 check      check that everything is ready to commit
-clean      remove build files, and optionally prune git branches
+clean      remove build files, and optionally prune stale remote-tracking branches
 commit     commit every tracked change and push the current branch, setting its upstream
 deploy     deploy to a branch
 dev        start SvelteKit and other dev plugins
@@ -132,7 +132,7 @@ lint       run eslint
 publish    bump version, publish to the configured registry, and git push
 reinstall  refreshes package-lock.json with the latest and cleanest deps
 release    publish and deploy
-run        execute a file with the loader, like `node` but works for TypeScript
+run        execute a JS or TypeScript file with Gro's loader
 sync       optionally install packages, sync SvelteKit, update `package.json`, and run `gro gen`
 test       run tests with vitest
 typecheck  run svelte-check or tsc on the project without emitting any files

@@ -38,7 +38,10 @@ export const Args = s.object({
 		() => [SOURCE_DIRNAME]
 	),
 	root_dirs: s.with_default_fn(
-		meta(s.array(s.string), { description: 'root directories to resolve input paths against' }), // TODO `PathId` schema
+		meta(s.array(s.string), {
+			description:
+				'root directories to look for relative input paths in, except ones starting with `.`'
+		}), // TODO `PathId` schema
 		() => [cwd()]
 	),
 	check: s.with_default(
@@ -268,6 +271,16 @@ interface OutputLine {
 	is_error: boolean;
 }
 
+const to_error_text = (error: Error | null | undefined): string => {
+	// a genfile can throw anything
+	if (error === null || error === undefined) return `Unknown error: ${error}`;
+	return (
+		(is_task_error(error) || !error.stack ? null : append_error_causes(error.stack, error)) ||
+		error.message ||
+		'error'
+	);
+};
+
 const collect_output_lines = (
 	gen_results: GenResults,
 	analyzed_gen_results: Array<AnalyzedGenResult>,
@@ -292,14 +305,7 @@ const collect_output_lines = (
 				status: { symbol: '\u{1f7a9}', color: 'red', text: 'error' },
 				elapsed: print_ms(result.elapsed),
 				source: print_path(result.id, root),
-				target: st(
-					'red',
-					(is_task_error(result.error) || !result.error.stack
-						? null
-						: append_error_causes(result.error.stack, result.error)) ||
-						result.error.message ||
-						'error'
-				),
+				target: st('red', to_error_text(result.error)),
 				is_error: true
 			});
 		}

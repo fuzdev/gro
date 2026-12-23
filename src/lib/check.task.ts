@@ -71,7 +71,10 @@ export const Args = s.object({
 	),
 	lint: s.with_default(meta(s.boolean, { description: 'opt into linting' }), false),
 	build: s.with_default(meta(s.boolean, { description: 'dual of no-build' }), false),
-	'no-build': s.with_default(meta(s.boolean, { description: 'opt out of building' }), true),
+	'no-build': s.with_default(
+		meta(s.boolean, { description: 'opt out of building, the default without `--build`' }),
+		true
+	),
 	force_build: s.with_default(
 		meta(s.boolean, { description: 'force a fresh build, ignoring the cache' }),
 		false
