@@ -3,9 +3,8 @@
 import type { BuiltinTaskImports } from './task.ts';
 
 /**
- * Imports each of Gro's builtin tasks by name, a literal import of its module,
- * so loading this table imports no task module, and a builtin loads by a specifier
- * relative to this module wherever Gro is loaded from.
+ * Imports each of Gro's builtin tasks by name (`BuiltinTaskImports`).
+ * Loading this table imports no task module.
  */
 export const GRO_BUILTIN_TASK_IMPORTS: BuiltinTaskImports = Object.freeze({
 	build: () => import('./build.task.ts'),

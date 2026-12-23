@@ -2,7 +2,7 @@
  * Reads the args forwarded after a `--`, from the CLI args from the first `--` on
  * (`raw_rest_args`, see `to_raw_rest_args` in `task_args.ts`): sections that start with a tool's name
  * hold verbatim args for that tool, and sections that start with `gro` hold parsed args for a Gro task.
- * The scans never reparse or reserialize a tool's args.
+ * A tool's args are scanned, never reparsed or reserialized.
  *
  * @module
  */
@@ -61,13 +61,12 @@ export const to_forwarded_argv = (
 		?.slice(1) ?? [];
 
 /**
- * Gets the verbatim args of the first section after a `--`,
- * the section the CLI gives the task it invokes as its `implicit_rest_args`,
- * for a tool the task runs without the section naming it, like `gro test -- --watch` for vitest.
- * A first section starting with `gro` is a Gro task's, so it's none;
- * a task drops one starting with its own tool's name, an explicit section `to_forwarded_argv` reads.
+ * Gets the verbatim args of the first section after a `--`, which the CLI gives the task it invokes
+ * as its `implicit_rest_args`, for a tool the section doesn't name, like `gro test -- --watch` for Vitest.
+ * Empty when the first section starts with `gro`, as it's a Gro task's.
+ * A section naming the task's own tool is returned too, and `to_forwarded_argv` also reads it,
+ * so a task that reads both has to drop it from its `implicit_rest_args`.
  * @param raw_rest_args - the CLI args from the first `--` on
- * @returns the first section's args, empty when absent
  */
 export const to_implicit_rest_args = (raw_rest_args: ReadonlyArray<string>): Array<string> => {
 	if (!raw_rest_args.length) return [];
@@ -78,15 +77,14 @@ export const to_implicit_rest_args = (raw_rest_args: ReadonlyArray<string>): Arr
 };
 
 /**
- * Gets the sections of `raw_rest_args` that start with a flag, which no builtin reads:
- * a tool's section starts with the tool's name and a Gro task's with `gro`,
+ * Gets the sections of `raw_rest_args` that start with a flag and that the task doesn't read, in order.
+ * A tool's section starts with the tool's name and a Gro task's with `gro`,
  * so a flag-first section is read only as a task's first section, like `gro test -- --watch`.
  * Sections count by position, empty ones included, so in `-- -- --dry` the flag-first one is the second.
  * The CLI refuses these for a builtin rather than drop them,
  * since `gro publish -- --dry` would otherwise publish.
  * @param raw_rest_args - the CLI args from the first `--` on, from `to_raw_rest_args`
  * @param reads_first_section - whether the task reads its first section, its `implicit_rest_args`
- * @returns each flag-first section's args that the task doesn't read, in order
  */
 export const to_unread_flag_sections = (
 	raw_rest_args: ReadonlyArray<string>,
@@ -136,7 +134,8 @@ export const has_forwarded_flag = (
  * @param forwarded_argv - the verbatim forwarded args, from `to_forwarded_argv`
  * @param name - the long flag name without dashes
  * @param short - the one-character short flag name, if any
- * @returns the value, or `null` when the flag is absent or has no value
+ * @returns the value, `''` for `--name=`, and the next arg even when it's a flag, or `null` when the
+ * flag is absent or is the last arg
  */
 export const to_forwarded_flag_value = (
 	forwarded_argv: Array<string>,
@@ -175,15 +174,14 @@ export const to_forwarded_args = async (
 ): Promise<Args> => (await to_forwarded_args_by_command(raw_rest_args, fs_paths))[command] ?? {};
 
 /**
- * Merges `forwarded` args over `args`, moving each forwarded key after every key of `args`.
+ * Merges `forwarded` args over `args` into a new object, adding the forwarded keys last,
+ * where a spread keeps an overridden key at its original position.
  * `args_parse` resolves a `no-x` pair given both ways to the later key,
- * so a forwarded `--color` overrides a direct `-C` (an alias of `no-color`),
- * where a spread keeps the overridden key at its original position.
- * @param args - the direct args, if any, not mutated
+ * so a forwarded `--color` overrides a direct `-C` (an alias of `no-color`).
+ * @param args - the direct args, if any
  * @param forwarded - the args forwarded to this command, which win over `args`
  * @param schema - the task's `Args`, whose aliases match keys, so a forwarded `-n` replaces a direct
- * `--name`; without it keys match only by spelling, and `args_parse` prefers the direct `--name`
- * @returns a new object with the keys of `args` naming no arg `forwarded` gives, then `forwarded`'s keys
+ * `--name`. Without it keys match only by spelling, and `args_parse` prefers the direct `--name`
  */
 export const merge_forwarded_args = (
 	args: Args | undefined,

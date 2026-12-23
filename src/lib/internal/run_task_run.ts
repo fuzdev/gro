@@ -16,9 +16,9 @@ import { escape_controls } from '../escape_controls.ts';
 import { shell_quote } from './shell_quote.ts';
 
 /**
- * Runs `gro run`, the body `run.task.ts` imports when the task runs: for a task that invokes it,
- * and for a command that names no file to run, as the CLI becomes the script of one that does
- * (`node_run_script.ts`).
+ * Runs `gro run` for a task that invokes it, the script a child process.
+ * The CLI gets here only when it didn't become the script itself (`node_run_script.ts`),
+ * as when no file is named or none is at the path.
  */
 export const run_run_task = async ({ task_args }: TaskContext<Args>): Promise<void> => {
 	const { _, ...named_args } = task_args;

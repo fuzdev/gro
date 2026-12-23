@@ -65,9 +65,8 @@ import { shell_quote, shell_quote_args } from './internal/shell_quote.ts';
  */
 export interface GroHandles {
 	/**
-	 * The run's boundary, built from the fs host module with the working directory and `HOME`
-	 * its removals refuse,
-	 * which opens the task's path and the paths of the hints for a missing one.
+	 * The run's boundary, whose project is the root task paths are relative to.
+	 * It's built with the working directory and `HOME`, which its removals refuse.
 	 */
 	readonly fs_paths: FsRemovablePaths;
 	/**
@@ -93,17 +92,17 @@ export interface GroHandles {
 }
 
 /**
- * What one run hands every task it invokes, its handles and the values the run decided,
- * passed unchanged to nested tasks and never onto a task's context,
- * but for a builtin's `host`, cut from the handles by its grants,
- * a frozen copy of `raw_rest_args`, the platform's `gro`, and on a builtin's context the plan's
- * `vitest_module_cache` and `diffs_policy`.
+ * What one run hands every task it invokes: its handles and the values the run decided,
+ * passed unchanged to nested tasks.
+ *
+ * Of these a task's context gets only a frozen copy of `raw_rest_args`, the platform's `gro`,
+ * and the module graph and Svelte config the platform loads. A builtin that declares grants also gets its `host`,
+ * cut from the handles by them, and the plan's `vitest_module_cache` and `diffs_policy`.
  */
 export interface InvokeTaskDeps extends GroHandles {
 	/**
 	 * The CLI args from the first `--` on, from `to_raw_rest_args`.
-	 * The `gro` sections in them forward args to Gro tasks,
-	 * and a task reads them, and an outside tool's section, from its context.
+	 * The `gro` sections in them forward args to Gro tasks.
 	 */
 	readonly raw_rest_args: ReadonlyArray<string>;
 	/**
@@ -149,12 +148,10 @@ export interface GroPlatform {
  */
 export interface CommandPlan {
 	/**
-	 * Where `gro test` points Vitest's module cache, a directory no other tool's box writes
-	 * but by an `--allow-run-write=` that covers it, and Gro's own code only under a write flag
-	 * that does, which no Vitest reads by default, or `null` to turn the cache off:
-	 * always on the Node gro, whose Vitest runs unconfined,
-	 * and on gro where Vitest's box is wider than the grants table's
-	 * or the run made no `node_modules/.vite/vitest`.
+	 * Where `gro test` points Vitest's module cache, an absolute path, or `null` to turn the cache
+	 * off. Another tool or Gro's own code writes there only under a write flag that covers it.
+	 * It's always `null` on the Node gro, whose Vitest runs unconfined, and on gro when Vitest's box
+	 * is wider than the grants table's or the run made no `node_modules/.vite/vitest`.
 	 */
 	readonly vitest_module_cache: string | null;
 	/**
@@ -164,9 +161,8 @@ export interface CommandPlan {
 	 */
 	readonly listed_task: ListedTask | null;
 	/**
-	 * Whether the CLI diffs the project's policy file before `gro check` runs, unless
-	 * `--no-policy_diff`, which `check` reads so it says when no diff ran: gro does, natively,
-	 * and the Node gro never does.
+	 * Whether the CLI diffs the project's policy file before `gro check` runs. gro does, unless
+	 * `--no-policy_diff`, and the Node gro never does. `check` reads it to say when no diff ran.
 	 */
 	readonly diffs_policy: boolean;
 }
@@ -203,7 +199,7 @@ export interface ListedTask {
  */
 export interface InvokeTaskOptions {
 	/**
-	 * The Gro configuration, the invoking task's unless its `invoke_task` is given one.
+	 * The config the task runs with, the invoking task's unless its `invoke_task` is given one.
 	 */
 	config: GroConfig;
 	/**
@@ -224,11 +220,8 @@ export interface InvokeTaskOptions {
 	 */
 	parent_log?: Logger;
 	/**
-	 * The section this task reads as its own forwarded args without naming a tool,
-	 * like `gro test -- --watch`, its context's `implicit_rest_args`,
-	 * never passed on to the tasks it invokes unless its `invoke_task` is given one.
-	 * `invoke_cli` passes the CLI-invoked task its first section after `--`
-	 * (`to_implicit_rest_args`); absent, it's empty.
+	 * The forwarded section this task reads as its own, its context's `implicit_rest_args`.
+	 * It's empty when absent, and isn't passed on to the tasks this one invokes.
 	 */
 	implicit_rest_args?: ReadonlyArray<string>;
 }
@@ -244,10 +237,10 @@ export interface InvokeTaskOptions {
  * or its path relative to the project root, like `gro check -- gro task src/x.task.ts --a`.
  * Nothing is searched for: a bare name that's not a builtin is an error.
  *
- * @param deps - the run's handles and values, passed to the task's run and to nested tasks
- * @param task_name - a builtin name or a task path
- * @param args - the CLI args to pass to the task
- * @param options - the config and what the invoking task shares
+ * @param args - the task's args before validation. Args forwarded to the task override them
+ * @throws ReportedError when the task fails, already logged. Its `cause` is what `run_task` returned
+ *   as the error, or absent when the task never got that far: there's no such task, it doesn't load,
+ *   or its forwarded args are malformed or ask for its help
  */
 export const invoke_task = async (
 	deps: InvokeTaskDeps,
@@ -373,8 +366,8 @@ export type ResolveTaskResult =
 /**
  * Resolves a builtin name or a task path to the task module's id and display name,
  * with no search: a name is a builtin or an error, a path is a task file or an error.
- * @param fs_paths - stats the task file, and for a name that's no builtin, the file it hints
- * @param task_name - a builtin name or a task path, relative to the project of `fs_paths`
+ * @param fs_paths - stats the task file, and for an input that names no task, the files a reason hints
+ * @param task_name - a builtin name or a task path, absolute or relative to the project of `fs_paths`
  */
 export const resolve_task = async (
 	fs_paths: FsPaths,
@@ -425,9 +418,9 @@ export const resolve_task = async (
 };
 
 /**
- * Stats a path from outside, following symlinks, `info` `null` when nothing is there
- * or a file is where a directory would be, both meaning no task is at the path,
- * and any other fs failure the message for a reason, never thrown.
+ * Stats a path the user named, following symlinks. `info` is `null` when nothing is there or a file
+ * is where a directory would be, both meaning no task is at the path.
+ * Any other fs failure is returned as the message for a reason.
  */
 const stat_path = async (
 	fs_paths: FsPaths,
@@ -479,20 +472,18 @@ const to_no_builtin_reasons = async (
 
 /**
  * Invokes what the CLI's args name:
- * `gro` lists the builtins and usage, importing no task module;
- * `gro <name>` runs a builtin;
- * `gro task` lists the project's tasks under `src/`, importing each;
- * `gro task <dir>` lists the tasks under `dir`;
- * `gro task <path>` runs the task file at `path`.
+ *
+ * - `gro` lists the builtins and usage, importing no task module, and with `--version` or `-v`
+ *   prints the version instead
+ * - `gro <name>` runs a builtin
+ * - `gro task` lists the project's tasks under `src/`, importing each
+ * - `gro task <dir>` lists the tasks under `dir`
+ * - `gro task <path>` runs the task file at `path`
+ *
  * A path without `gro task` is an error with a hint, as listing is never a fallthrough.
- * A builtin's section after `--` that starts with a flag is refused, as no builtin reads one
- * but `test` its first (`to_unread_flag_sections`), so it would be dropped;
- * `gro run` is exempt: a `--` before its path ends Gro's flags (`to_task_args`),
- * and after its path every arg is the script's.
- * @param deps - the run's handles and values, passed to the task it invokes,
- * its `fs_paths` opening the paths the args name and its `platform` naming the running Gro
- * @param task_args - the parsed CLI args
- * @param config - the Gro configuration
+ * So is a builtin's section after `--` that starts with a flag and that it wouldn't read
+ * (`to_unread_flag_sections`). `gro run` is exempt, as every arg after its path is the script's.
+ * @throws ReportedError when what the args name fails or is refused, already logged
  */
 export const invoke_cli = async (
 	deps: InvokeTaskDeps,
@@ -501,7 +492,7 @@ export const invoke_cli = async (
 ): Promise<void> => {
 	const { fs_paths, raw_rest_args, import_module, platform } = deps;
 	const { task_name, task_path, args } = task_args;
-	// the CLI's own task reads the first section as its own, the tasks it invokes never do
+	// the CLI's own task reads the first section as its own
 	const implicit_rest_args = to_implicit_rest_args(raw_rest_args);
 
 	if (!task_name) {
@@ -530,9 +521,7 @@ export const invoke_cli = async (
 		throw new ReportedError();
 	}
 
-	// a builtin reads no flag-first section but `test`'s first, so one would be dropped,
-	// and `gro publish -- --dry` would publish; a project task by path owns its sections,
-	// and `gro run`'s args after its path are the script's, its usage printed without one
+	// a builtin reads no flag-first section but `test`'s first; a project task by path owns its sections
 	if (is_builtin_task_name(task_name) && task_name !== RUN_TASK_NAME) {
 		const reads_first_section = task_name === 'test';
 		const unread = to_unread_flag_sections(raw_rest_args, reads_first_section);

@@ -33,7 +33,7 @@ export const print_error_with_causes = (error: unknown): string => {
 			print_error(error as Error) + (causes === null ? '' : st('yellow', `\ncause: ${causes}`))
 		);
 	} catch {
-		// `undefined`, `null`, a symbol, or an object with no string form
+		// such as `undefined`, `null`, or a symbol
 		const text = error === null ? 'null' : format_error_detail(error);
 		return st('yellow', `Unknown error: ${text}`);
 	}

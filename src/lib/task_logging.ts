@@ -18,7 +18,6 @@ import { shell_quote } from './internal/shell_quote.ts';
 
 /**
  * Logs the tasks found in a directory with their summaries, and how to run them.
- * @param log - the logger
  * @param modules - the loaded tasks, named by their paths relative to the project root
  * @param dir_label - the directory searched, as displayed
  */
@@ -57,9 +56,7 @@ const to_task_row_segments = (rows: Array<[string, string]>): Array<string> => {
 /**
  * Logs Gro's builtin tasks with their summaries and the CLI's usage,
  * from the generated summaries, so it imports no task module.
- * gro prints a bare `gro`'s listing natively, the same text, from the summaries
- * in `src/builtin_grants.json`, which the verb's differential holds to this one's.
- * @param log - the logger
+ * gro prints the same text natively for a bare `gro` (`crates/gro_cli/src/listing.rs`).
  * @param cli_name - the name the CLI runs as, which the usage tells a user to type
  */
 export const log_builtin_tasks = (log: Logger, cli_name: string): void => {
@@ -75,11 +72,7 @@ export const log_builtin_tasks = (log: Logger, cli_name: string): void => {
 	log.info(logged.join('') + '\n');
 };
 
-/**
- * Logs each of `reasons` as an error, in red, the way failures are reported to the user.
- * @param log - the logger to report through
- * @param reasons - the messages, one logged per call
- */
+/** Logs each of `reasons` as its own error, in red, as failures are reported to the user. */
 export const log_error_reasons = (log: Logger, reasons: Array<string>): void => {
 	for (const reason of reasons) {
 		log.error(st('red', reason));
@@ -89,10 +82,10 @@ export const log_error_reasons = (log: Logger, reasons: Array<string>): void => 
 const ARGS_PROPERTY_NAME = '[...args]';
 
 /**
- * Logs a task's `--help`: its command, summary, and each arg of its `Args` schema
- * with the arg's type, default, and description.
- * @param log - the logger to print to
- * @param meta - the loaded task module
+ * Logs a task's `--help`: its command, summary, and the args of its `Args` schema,
+ * each with its type, default, and description. An arg with a `no-` dual shows only as the dual,
+ * so `gro build --help` lists `no-sync` and not `sync`.
+ * An `Args` that isn't an object schema logs an error and shows no args.
  */
 export const log_task_help = (log: Logger, meta: TaskModuleMeta): void => {
 	const {
@@ -168,9 +161,10 @@ const to_arg_properties = (
 	return properties;
 };
 
-// the default a field's help shows: a `with_default_fn`'s is made by calling its `make`,
-// as each parse that fills the key in does, found by walking the layers `get_schema_fields`
-// reads, whose first `optional` or default it is when `default_computed`
+/**
+ * The default a field's help shows. A `with_default_fn`'s is made by calling its `make`,
+ * as each parse that fills the key in does, found by walking the layers `get_schema_fields` reads.
+ */
 const to_field_default = (field: SchemaField): unknown => {
 	if (!field.default_computed) return field.default;
 	let layer: SchemaNode = field.schema;

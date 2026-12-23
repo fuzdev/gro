@@ -11,7 +11,8 @@ import { escape_controls } from './escape_controls.ts';
  */
 export interface CliTaskArgs {
 	/**
-	 * The first positional arg: a builtin name, `TASK_VERB`, or `''` for none.
+	 * The first positional arg, `''` for none. It's `TASK_VERB`, a builtin's name, or anything else
+	 * that was typed, as nothing here checks it.
 	 */
 	task_name: string;
 	/**
@@ -52,9 +53,10 @@ const to_task_path_index = (cli_args: ReadonlyArray<string>): number => {
 
 /**
  * The index in `cli_args` of the script path of `gro run [gro flags] [--] <path> ...rest`,
- * the first arg after `run` that doesn't start with `-`, or whatever arg follows a `--` before it,
- * which ends Gro's flags, so `gro run -- -a.js` runs `-a.js` and `gro run -- --` runs `--`;
- * a flag before the path never takes a value; `-1` when `cli_args` doesn't run a script.
+ * the first arg after `run` that doesn't start with `-`, so a flag before the path never takes a value.
+ * A `--` before it ends Gro's flags, and the path is whatever arg follows:
+ * `gro run -- -a.js` runs `-a.js` and `gro run -- --` runs `--`.
+ * `-1` when `cli_args` doesn't run a script.
  */
 const to_run_path_index = (cli_args: ReadonlyArray<string>): number => {
 	if (cli_args[0] !== RUN_TASK_NAME) return -1;
@@ -183,9 +185,6 @@ const GRANT_FLAGS_BARE: ReadonlySet<string> = new Set(['-A', '--allow-temp']);
  */
 const is_grant_flag_like = (arg: string): boolean => arg === '-A' || arg.startsWith('--allow-');
 
-/**
- * The CLI args with the grant flags split off.
- */
 export interface CliGrantFlags {
 	/**
 	 * The grant flags, as written, in order.
@@ -198,20 +197,16 @@ export interface CliGrantFlags {
 }
 
 /**
- * Splits the grant flags off the CLI args: the run of them right after the command word,
- * like `gro check --allow-run=git --allow-run-env='GIT_*' --watch` or `gro task --allow-read=. src/x.task.ts`,
- * the grammar of `gro run`, which enforces them.
- * A `--help` in the run is kept for the command, as `gro run` takes it among its flags,
- * so `gro run --help --allow-read=. x.ts` splits off the grant and asks for `run`'s help,
- * never handing the grant flag to the script.
- * Anything after the run is left in the CLI args, where `to_task_args` refuses a flag spelled
- * as one before the first `--`, and everything from that `--` is forwarded as written.
- * Only the flags' spelling is checked here, not the names or directories they list.
+ * Splits off the grant flags right after the command word,
+ * as in `gro check --allow-run=git --allow-run-env='GIT_*' --watch`
+ * or `gro task --allow-read=. src/x.task.ts`.
+ * A `--help` among them stays in `cli_args`, so `gro run --help --allow-read=. x.ts` asks for `run`'s help.
+ * A grant flag after any other arg stays too: `to_task_args` refuses one the command would read as its own.
+ * Only the flags' spelling is checked, not the names or directories they list.
  * @param cli_args - the args after the CLI's own path, the command word first
- * @throws TaskError for a grant flag before the command word, a flag in the run spelled
- *   `--allow-*` that's no grant flag, one that lists with no list or `--allow-temp` with a value,
- *   `gro run` given `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`,
- *   and `gro run` given `--allow-run-write` with no `--allow-run`
+ * @throws TaskError for a grant flag before the command word, for one right after it that's
+ *   misspelled, lacks its value, or has one it doesn't take, and for `gro run` when one needs
+ *   another that isn't given, like `--allow-run-write` without `--allow-run`
  */
 export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags => {
 	for (const arg of cli_args) {
@@ -297,12 +292,8 @@ export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags =
  * as its own arg: after a `gro task` path, among a builtin's own args, and before the script's path
  * of `gro run`, whose args after that path are the script's. So the `--allow-` prefix is reserved
  * for grant flags before the first `--`, and a task's own flag can't start with it.
- * When `gro run` is refused for a flag before its path, the path is the script its refusal's hint
- * names, as a flag's separate value may read as the path, like `3` in `gro run --max 3 x.ts`,
- * and with no such script everything before the first `--` is checked, as that hint puts it all after the path.
- * Everything from the first `--` is forwarded as written, and an arg is matched whole,
- * so a flag's own `=` value, like `--name=--allow-read=.`, is that flag's.
- * With no command word, a path or flag first, there's nothing to move the flag after.
+ * An arg is matched whole, so a flag's own `=` value, like `--name=--allow-read=.`, is that flag's.
+ * Nothing is refused with no command word, a path or flag first, as there's nothing to move the flag after.
  * @param cli_args - the CLI args with the run of grant flags after the command word split off
  * @param grant_flags - the grant flags split off, which the hint keeps first
  * @throws TaskError naming the first such arg and the command line with every grant flag right after
@@ -358,17 +349,18 @@ const assert_no_grant_flags_after_command = (
 };
 
 /**
- * Parses the task and its `args` from the CLI args, ignoring anything after any `--`.
- * `gro task <path>` consumes one more positional, the path, and refuses a flag before it.
- * `gro run [--help] [--] <path> ...rest` refuses any other flag before the path
- * and appends the path and `rest` verbatim to the positionals,
- * unparsed and including any `--`, so the script gets exactly what follows its path;
- * a `--` before the path ends Gro's flags, so the arg after it is the path whatever it is.
- * @throws TaskError when an arg spelled as a grant flag comes after the command word before any `--`,
- *   and for `gro run` before its path,
- *   when a flag replaces the positional args, like `--_` or `--no-_`,
- *   `gro run` has a flag other than `--help` before its path,
- *   or `gro task` has a flag before its path or one other than `--help` with none
+ * Parses the task and its `args` from the CLI args, ignoring everything from the first `--`,
+ * except for `gro run`.
+ *
+ * - `gro task <path>` takes one more positional, the path, and no flag before it.
+ *   With no path it takes only `--help` or `--no-help`.
+ * - `gro run [--help] [--] <path> ...rest` takes the same flags before the path. The path and `rest`
+ *   are the positionals, unparsed and with any `--`, so the script gets exactly what follows its path.
+ *   After a `--` the next arg is the path, whatever it is.
+ *
+ * `args._` is absent, not empty, with no positionals left, so a schema's default applies.
+ * @throws TaskError for a flag those forms don't take, an arg spelled as a grant flag where the
+ *   command would read it as its own, and a flag that replaces the positional args, like `--_`
  * @param cli_args - the args after the CLI's own path, the task name first, as in the `args` host module,
  *   with no grant flags, which `to_grant_flags` splits off
  * @param grant_flags - the grant flags split off, which a refusal's hint keeps
@@ -451,9 +443,10 @@ export interface CliRunScript {
 }
 
 /**
- * Reads the script `gro run [grant flags] [--] <path> ...rest` runs, or `null`
- * when `cli_args` run none: for another command, one that asks for `run`'s help,
- * and one `to_grant_flags` or `to_task_args` refuses, whose refusal is theirs to throw.
+ * Reads the script `gro run [grant flags] [--] <path> ...rest` runs, whether or not it exists.
+ * `null` when `cli_args` run none: for another command, one with no path, one with `--help`
+ * or `--no-help` before the path, and one `to_grant_flags` or `to_task_args` refuses,
+ * whose refusal is theirs to throw.
  * @param cli_args - the args after the CLI's own path, grant flags included
  */
 export const to_run_script = (cli_args: ReadonlyArray<string>): CliRunScript | null => {
@@ -470,7 +463,7 @@ export const to_run_script = (cli_args: ReadonlyArray<string>): CliRunScript | n
 };
 
 /**
- * Gets the array of raw string args starting with the first `--`, if any.
+ * The CLI args from the first `--` on, that `--` included, or empty without one.
  * `gro run <path> ...rest` has none, as everything after the path is the script's.
  * @param cli_args - the args after the CLI's own path, as in the `args` host module
  */

@@ -9,26 +9,22 @@
 
 import { is_error_class_named } from './internal/error_class.ts';
 
-/**
- * Options for a `TaskError`.
- */
 export interface TaskErrorOptions extends ErrorOptions {
 	/**
-	 * The code the CLI exits with when this error fails the task it invoked,
-	 * like `gro run`'s script's own, an integer from 1 to 255; absent or any other value means `1`.
+	 * The code the CLI exits with when this error fails the task it invoked, as `gro test` gives
+	 * Vitest's, or is thrown outside any task: an integer from 1 to 255.
+	 * Absent or any other value means `1`.
 	 */
 	exit_code?: number;
 }
 
 /**
- * This is used by tasks to signal a known failure.
- * It's useful for cleaning up logging because
- * we usually don't need their stack trace.
+ * A known failure, thrown to fail a task with a message for the user: Gro logs the message
+ * with no stack, where it logs an unexpected error's stack.
  */
 export class TaskError extends Error {
 	/**
-	 * The code the CLI exits with when this error fails the task it invoked,
-	 * an integer from 1 to 255; absent or any other value means `1`.
+	 * The code the CLI exits with (`TaskErrorOptions.exit_code`).
 	 */
 	readonly exit_code: number | undefined;
 
@@ -40,8 +36,7 @@ export class TaskError extends Error {
 
 /**
  * A failure its thrower has already reported, so Gro reports it no further and exits non-zero.
- * Throw one after logging the failure; `invoke_task` throws one, with the failure as its `cause`,
- * when the task it invoked fails.
+ * Throw one after logging the failure. `invoke_task` throws one when the task it invoked fails.
  */
 export class ReportedError extends Error {}
 

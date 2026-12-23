@@ -70,9 +70,11 @@ export const GRO_BUILTIN_TASK_SUMMARIES: Record<keyof GroBuiltinTasks, string> =
 
 const { create, freeze, keys } = Object;
 
-// a deep-frozen copy of `value`, each object null-prototype, so a property added to
-// `Object.prototype` widens no grant, a guardrail against accidental pollution,
-// not against a module built to defeat it
+/**
+ * A deep-frozen copy of `value`, each object null-prototype, so a property added to
+ * `Object.prototype` widens no grant. A guardrail against accidental pollution,
+ * not against a module built to defeat it.
+ */
 const to_frozen_record = <T>(value: T): T => {
 	if (value === null || typeof value !== 'object') return value;
 	if (Array.isArray(value)) return freeze(value.map(to_frozen_record)) as T;
@@ -84,9 +86,9 @@ const to_frozen_record = <T>(value: T): T => {
 };
 
 /**
- * The grants of each of Gro's builtin tasks by name, as data a runtime reads without importing
- * the task, `null` for a builtin that declares none and gets no `host`,
- * deep-frozen with null-prototype objects.
+ * The grants of each of Gro's builtin tasks by name, read without importing the task.
+ * `null` for a builtin that declares none and gets no `host`.
+ * Deep-frozen, with null-prototype objects.
  */
 export const GRO_BUILTIN_TASK_GRANTS: Record<keyof GroBuiltinTasks, BuiltinTaskGrants | null> =
 	to_frozen_record({
@@ -216,9 +218,9 @@ export const GRO_BUILTIN_TASK_GRANTS: Record<keyof GroBuiltinTasks, BuiltinTaskG
 	});
 
 /**
- * The grants of the CLI's own steps before any task, like loading the project's config,
- * as data a runtime reads without importing the CLI, deep-frozen with null-prototype objects:
- * the closure of every command holds them beside its builtins' grants.
+ * The grants of the CLI's own steps before any task, like loading the project's config.
+ * The closure of every command holds them beside its builtins' grants.
+ * Deep-frozen, with null-prototype objects.
  */
 export const GRO_CLI_GRANTS = to_frozen_record({
 	fs: { read: ['.'] },

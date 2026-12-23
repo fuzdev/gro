@@ -31,12 +31,14 @@ export interface TaskContext<TArgs = object> {
 	task_args: TArgs;
 	config: GroConfig;
 	/**
-	 * Resolved on first access, so tasks that don't touch it
-	 * never pay to read the SvelteKit config.
+	 * Loaded on first access, so tasks that don't touch it never pay to read the SvelteKit config.
+	 * It's a getter, so spreading the context loads it too. On gro it rejects and fails the run,
+	 * caught or not.
 	 */
 	svelte_config: Promise<ParsedSvelteConfig>;
 	/**
-	 * The project's module graph, loaded on first use.
+	 * The project's module graph, loaded on first use. On gro each query of it rejects and fails the
+	 * run, caught or not.
 	 */
 	graph: ModuleGraph;
 	log: Logger;
@@ -48,18 +50,14 @@ export interface TaskContext<TArgs = object> {
 	invoke_task: InvokeTask;
 	/**
 	 * The forwarded section the task reads as its own without naming a tool,
-	 * like `--watch` in `gro test -- --watch`, frozen:
-	 * for the task the CLI invoked, the CLI's first section after `--`, none when it starts with `gro`,
-	 * and for any other task what its caller passed, none by default.
-	 * The CLI refuses a builtin's flag-first section but `test`'s, so for any other builtin but `run`,
-	 * and the plugins of `gro dev` and `gro build`, a non-empty one starts with a word, like a tool's name.
-	 * Data about the command line, never inherited by the tasks this one invokes.
+	 * like `--watch` in `gro test -- --watch`, frozen.
+	 * The task the CLI invoked gets the first section after `--`, none when it starts with `gro`.
+	 * Any other task gets what its caller passed, none by default.
 	 */
 	implicit_rest_args: ReadonlyArray<string>;
 	/**
-	 * The CLI args from the first `--` on, frozen, the sections forwarded to the tools tasks run,
-	 * passed unchanged to the tasks this one invokes. Data about the command line, as `invoke_task`
-	 * was given it, none for `gro run`, whose args after its path are the script's.
+	 * The CLI args from the first `--` on, frozen: the sections forwarded to tools and to Gro tasks.
+	 * The tasks this one invokes get the same ones.
 	 */
 	raw_rest_args: ReadonlyArray<string>;
 }
@@ -71,6 +69,9 @@ export interface TaskContext<TArgs = object> {
  * Literal names and paths are checked against `TaskRegistry`
  * and args against the task's `Args` schema input.
  * A literal task path not in the registry, or a name widened to `string`, takes loose `Args`.
+ *
+ * Rejects with a `ReportedError` when the task fails, already logged. `invoke_task` says when it has
+ * a `cause`.
  */
 export type InvokeTask = <TName extends string>(
 	task_name: InvokeTaskName<TName>,
@@ -83,7 +84,8 @@ export type InvokeTask = <TName extends string>(
 export type TaskPathLiteral = `${string}.task.ts` | `${string}.task.js`;
 
 /**
- * A literal must be in `TaskRegistry` or be a task file path, a widened `string` passes through.
+ * The task names `InvokeTask` accepts: a literal in `TaskRegistry`, a literal task file path, or a
+ * widened `string`.
  */
 export type InvokeTaskName<TName extends string> = string extends TName
 	? TName
@@ -134,34 +136,22 @@ export interface InvokeTaskContextOptions {
 	implicit_rest_args?: ReadonlyArray<string>;
 }
 
-/**
- * The suffix of a TypeScript task file, which `gro task <path>` requires with `TASK_FILE_SUFFIX_JS`.
- */
 export const TASK_FILE_SUFFIX_TS = '.task.ts';
-/**
- * The suffix of a JS task file, which `gro task <path>` requires with `TASK_FILE_SUFFIX_TS`.
- */
 export const TASK_FILE_SUFFIX_JS = '.task.js';
-/**
- * Every task file suffix, the only files `gro task` runs and lists.
- */
+/** Every task file suffix. `gro task` runs and lists only files that end in one. */
 export const TASK_FILE_SUFFIXES = [TASK_FILE_SUFFIX_TS, TASK_FILE_SUFFIX_JS];
 
-/**
- * The CLI verb that runs or lists project tasks by path, `gro task [path]`.
- */
+/** The CLI verb that runs or lists project tasks by path, `gro task [path]`. */
 export const TASK_VERB = 'task';
 
-/**
- * Whether `path` ends in a task file suffix, `.task.ts` or `.task.js`.
- */
+/** Whether `path` ends in a task file suffix, `.task.ts` or `.task.js`. */
 export const is_task_path = (path: string): boolean =>
 	path.endsWith(TASK_FILE_SUFFIX_TS) || path.endsWith(TASK_FILE_SUFFIX_JS);
 
 /**
  * Whether a task input names a path rather than a builtin:
  * it contains a `/` or ends in a task file suffix.
- * Anything else is a builtin name, never looked up on the filesystem.
+ * Anything else is taken as a builtin name.
  */
 export const is_task_path_input = (input: string): boolean =>
 	input.includes('/') || is_task_path(input);
@@ -170,38 +160,32 @@ export const is_task_path_input = (input: string): boolean =>
  * Normalizes a task path to be relative to `project_root`,
  * the form tasks are displayed, keyed, and forwarded args by.
  * A relative `path` is relative to `project_root`, with or without a leading `./`.
- * @param path - a relative or absolute task path
- * @param project_root - the project root
+ * @param project_root - absolute, else it throws
  */
 export const to_task_path = (path: string, project_root: string): string =>
 	posix_relative(project_root, posix_resolve(project_root, path));
 
 /**
- * The command that runs the task `name`, a builtin name or a normalized task path,
- * which is also the key its forwarded args are given by, like `gro check -- gro task src/x.task.ts --a`.
+ * The command that runs the task `name`, a builtin name or a normalized task path.
+ * It's also the key its forwarded args are given by, like `gro task src/x.task.ts` for
+ * `gro check -- gro task src/x.task.ts --a`.
+ * A path isn't quoted, so to print the command for a user, quote the path with `shell_quote`.
  */
 export const to_task_command = (name: string): string =>
 	is_task_path_input(name) ? `gro ${TASK_VERB} ${name}` : `gro ${name}`;
 
-/**
- * Whether `name` is one of Gro's builtin tasks.
- */
 export const is_builtin_task_name = (name: string): name is keyof GroBuiltinTasks =>
 	hasOwn(GRO_BUILTIN_TASK_SUMMARIES, name);
 
 /**
- * Imports each of Gro's builtin tasks by name, a literal import of its module,
- * so a builtin loads by a specifier relative to Gro's own module wherever Gro is loaded from,
- * never by a path built from a module's URL.
- * Gro's is the generated `GRO_BUILTIN_TASK_IMPORTS`, which `invoke_task` imports.
+ * Imports each of Gro's builtin tasks by name. Each is a literal import, relative to the module
+ * that holds it, so a builtin loads wherever Gro is loaded from, with no path built from a URL.
+ * Gro's own is the generated `GRO_BUILTIN_TASK_IMPORTS`.
  */
 export type BuiltinTaskImports = {
 	readonly [TName in keyof GroBuiltinTasks]: () => Promise<GroBuiltinTasks[TName]>;
 };
 
-/**
- * A task file's module, which exports the `task`.
- */
 export interface TaskModule {
 	task: Task;
 }
@@ -211,7 +195,7 @@ export interface TaskModule {
  */
 export interface TaskModuleMeta {
 	/**
-	 * The task file's path, `null` for a builtin, which loads by name from `BuiltinTaskImports`.
+	 * The task file's absolute path, `null` for a builtin, which loads by name from `BuiltinTaskImports`.
 	 */
 	id: PathId | null;
 	/**
@@ -229,7 +213,6 @@ export type LoadTaskResult = Result<{ value: TaskModuleMeta }, { reason: string 
 /**
  * Imports the task module at `id`, displayed as `name`.
  * @param project_root - the absolute project root a failure names `id` relative to
- * @param import_module - loads the module
  */
 export const load_task = async (
 	id: PathId,
@@ -248,10 +231,7 @@ export const load_task = async (
 	};
 };
 
-/**
- * Imports the builtin task `name` from `builtin_tasks`.
- * @param builtin_tasks - imports each builtin by name
- */
+/** Imports the builtin task `name` from `builtin_tasks`. */
 export const load_builtin_task = async (
 	name: keyof GroBuiltinTasks,
 	builtin_tasks: BuiltinTaskImports
@@ -274,9 +254,6 @@ export const load_builtin_task = async (
 	return { ok: true, value: { id: null, name, mod } };
 };
 
-/**
- * Whether a module is a task module, exporting a `task` with a `run` function.
- * @param mod - the imported module
- */
+/** Whether a module is a task module, exporting a `task` with a `run` function. */
 export const validate_task_module = (mod: Record<string, any>): mod is TaskModule =>
 	!!mod.task && typeof mod.task.run === 'function';

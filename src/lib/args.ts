@@ -2,8 +2,7 @@
  * The args host module: the arguments after the script, as an import rather than a global.
  *
  * `args` is a frozen array read when this module loads, what a script given to `gro run`
- * receives and what a bare `node script.ts` receives. In the CLI's own process they're
- * the CLI's args, the task name included, since a task's parsed args are its context's `task_args`.
+ * receives and what a bare `node script.ts` receives.
  *
  * `args` is no handle but a real array, frozen, so its prototype is the unfrozen `Array.prototype`
  * and awaiting it adopts a polluted `then`.

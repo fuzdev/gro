@@ -76,13 +76,13 @@ export interface TaskRegistryEntry {
 
 /**
  * Finds the task files under `dir`, named by their paths relative to `root`,
- * the names `invoke_task` and `gro task` give them, in the order of `fs_search`.
- * @param fs_paths - searches `dir`
+ * the names `invoke_task` and `gro task` give them, sorted by path, segment by segment. Empty when
+ * nothing is at `dir`.
+ * @param fs_paths - its project is the default `root`
  * @param dir - the directory to search, absolute or relative to the project of `fs_paths`
  * @param search_filters - the filters each file and directory must pass, given paths relative to `root`,
  * or to `dir` for the paths outside `root`
- * @param root - the project root the names and filtered paths are relative to,
- * defaults to the project of `fs_paths`
+ * @param root - the absolute project root the names and filtered paths are relative to
  */
 export const task_registry_find = async (
 	fs_paths: FsPaths,
@@ -107,8 +107,8 @@ const render_key = (name: string): string =>
 	IDENTIFIER_MATCHER.test(name) ? name : JSON.stringify(name);
 
 /**
- * Renders the type-only imports of the task modules and their registry properties,
- * with import specifiers relative to `dir`, where the rendered file is written.
+ * Renders the type-only imports of the task modules and their registry properties.
+ * @param dir - where the rendered file is written, which the import specifiers are relative to
  */
 const render_entries = (
 	entries: Array<TaskRegistryEntry>,
@@ -137,7 +137,10 @@ const render_entries = (
 };
 
 /**
- * Renders the module augmentation of `ProjectTasks` written by `gen_task_registry`.
+ * Renders the module augmentation of `ProjectTasks` that `gen_task_registry` writes.
+ * @param entries - the project's tasks, rendered in this order
+ * @param output_dir - where the rendered module is written, which its imports are relative to
+ * @param origin_path - the genfile's path, named in the rendered module's header
  */
 export const task_registry_render_project = (
 	entries: Array<TaskRegistryEntry>,
@@ -159,21 +162,24 @@ export {}; // always a module, so the declaration augments rather than declares
 };
 
 /**
- * A builtin task with the summary `gro` lists it by,
- * its `task.grants`, `null` for a task that declares none, and the schema its args are parsed by.
+ * One of Gro's builtin tasks, with what its module declares.
  */
 export interface BuiltinTaskEntry extends TaskRegistryEntry {
+	/** The summary `gro` lists the task by, `''` for a task with none. */
 	summary: string;
+	/** The task's `grants`, `null` for one that declares none. */
 	grants: BuiltinTaskGrants | null;
+	/** The schema the task's args are parsed by. */
 	Args: AnySchema | undefined;
 }
 
 /**
- * Finds Gro's builtin tasks, the `*.task.ts` files directly in `src_lib`,
- * importing each to read its summary and grants.
+ * Finds Gro's builtin tasks, the `*.task.ts` files directly in `src_lib`, sorted by filename,
+ * importing each to read what it declares.
  * @param src_lib - Gro's `src/lib/`
  * @param import_module - loads each task module
  * @param root - Gro's root, which a task that fails to load is named relative to
+ * @throws TaskError when a task fails to load
  */
 export const task_registry_find_builtins = async (
 	src_lib: FsReadDir,
@@ -205,13 +211,11 @@ export const task_registry_find_builtins = async (
 };
 
 /**
- * Renders the `GroBuiltinTasks` interface for Gro's own tasks
- * and their summaries and grants, so listing them or reading what they need imports no task module,
- * and the grants of the CLI's own steps before any task as `GRO_CLI_GRANTS`, literal-typed,
- * the grants deep-frozen with null-prototype objects when the rendered module loads.
- * @param entries - Gro's builtin tasks
- * @param cli_grants - the grants of the CLI's own steps before any task, declared in the genfile
- * @param output_dir - where the rendered module is written
+ * Renders `gro_builtin_tasks.ts`: the `GroBuiltinTasks` interface, the tasks' summaries and grants,
+ * so listing them or reading what they need imports no task module, and `GRO_CLI_GRANTS`.
+ * @param entries - Gro's builtin tasks, rendered in this order
+ * @param cli_grants - rendered as `GRO_CLI_GRANTS`, with its literal types
+ * @param output_dir - where the rendered module is written, which its imports are relative to
  * @param origin_path - the genfile's path, named in the rendered module's header
  */
 export const task_registry_render_builtins = (
@@ -246,9 +250,11 @@ ${summaries}};
 
 const { create, freeze, keys } = Object;
 
-// a deep-frozen copy of \`value\`, each object null-prototype, so a property added to
-// \`Object.prototype\` widens no grant, a guardrail against accidental pollution,
-// not against a module built to defeat it
+/**
+ * A deep-frozen copy of \`value\`, each object null-prototype, so a property added to
+ * \`Object.prototype\` widens no grant. A guardrail against accidental pollution,
+ * not against a module built to defeat it.
+ */
 const to_frozen_record = <T>(value: T): T => {
 	if (value === null || typeof value !== 'object') return value;
 	if (Array.isArray(value)) return freeze(value.map(to_frozen_record)) as T;
@@ -260,27 +266,28 @@ const to_frozen_record = <T>(value: T): T => {
 };
 
 /**
- * The grants of each of Gro's builtin tasks by name, as data a runtime reads without importing
- * the task, \`null\` for a builtin that declares none and gets no \`host\`,
- * deep-frozen with null-prototype objects.
+ * The grants of each of Gro's builtin tasks by name, read without importing the task.
+ * \`null\` for a builtin that declares none and gets no \`host\`.
+ * Deep-frozen, with null-prototype objects.
  */
 export const GRO_BUILTIN_TASK_GRANTS: Record<keyof GroBuiltinTasks, BuiltinTaskGrants | null> =
 	to_frozen_record({
 ${grants}});
 
 /**
- * The grants of the CLI's own steps before any task, like loading the project's config,
- * as data a runtime reads without importing the CLI, deep-frozen with null-prototype objects:
- * the closure of every command holds them beside its builtins' grants.
+ * The grants of the CLI's own steps before any task, like loading the project's config.
+ * The closure of every command holds them beside its builtins' grants.
+ * Deep-frozen, with null-prototype objects.
  */
 export const GRO_CLI_GRANTS = to_frozen_record(${JSON.stringify(cli_grants)} as const);
 `;
 };
 
 /**
- * Renders the literal import of each of Gro's builtin tasks by name, `GRO_BUILTIN_TASK_IMPORTS`,
- * with import specifiers relative to `output_dir`, where the rendered file is written beside them,
- * so each builtin loads by a specifier relative to Gro's own module.
+ * Renders `gro_builtin_task_imports.ts`, which holds `GRO_BUILTIN_TASK_IMPORTS`.
+ * @param entries - Gro's builtin tasks, rendered in this order
+ * @param output_dir - where the rendered module is written, which its imports are relative to
+ * @param origin_path - the genfile's path, named in the rendered module's header
  */
 export const task_registry_render_builtin_imports = (
 	entries: Array<BuiltinTaskEntry>,
@@ -296,9 +303,8 @@ export const task_registry_render_builtin_imports = (
 import type { BuiltinTaskImports } from './task.ts';
 
 /**
- * Imports each of Gro's builtin tasks by name, a literal import of its module,
- * so loading this table imports no task module, and a builtin loads by a specifier
- * relative to this module wherever Gro is loaded from.
+ * Imports each of Gro's builtin tasks by name (\`BuiltinTaskImports\`).
+ * Loading this table imports no task module.
  */
 export const GRO_BUILTIN_TASK_IMPORTS: BuiltinTaskImports = Object.freeze({
 ${imports}});
@@ -309,11 +315,12 @@ ${imports}});
  * Creates the genfile config that types a project's tasks for `invoke_task`.
  * Export it as `gen` from a genfile like `src/gro_tasks.gen.ts`,
  * `export const gen = gen_task_registry(create_fs_paths(fs));`,
- * which writes `src/gro_tasks.ts` augmenting `ProjectTasks`
- * with every task file under `src/`, keyed by its path relative to the project root.
- * In `gro dev` it regenerates when a task file is added or changed;
- * `gro dev` ignores deletes, so run `gro gen` after removing a task.
- * @param fs_paths - searches the project's `src/`, its project the root the tasks are keyed relative to
+ * which writes `src/gro_tasks.ts` augmenting `ProjectTasks` with the task files under `src/`
+ * that pass the config's `search_filters`, keyed by their paths relative to the project root.
+ *
+ * In `gro dev` it regenerates when a task file is added or changed,
+ * but not when one is deleted, so run `gro gen` after removing a task.
+ * @param fs_paths - its project is the one searched
  */
 export const gen_task_registry = (fs_paths: FsPaths): GenConfig => ({
 	generate: async ({ config, origin_id, origin_path }) => {

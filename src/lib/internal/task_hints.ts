@@ -44,7 +44,6 @@ const to_task_file_candidates = (input: string): Array<string> =>
 /**
  * Finds the task file an input without a task suffix likely meant, like `src/x/update.task.ts`
  * for `src/x/update`, preferring `.ts`.
- * Only error messages and hints call it, so its stats never slow a run.
  * @param input - a task input for which `is_task_path` is false
  * @param fs_paths - stats the candidates, relative to its project or absolute
  * @returns the task file's path as `input` names it, or `null`
@@ -84,7 +83,6 @@ export const to_run_task_file_hint = (path: string): string =>
  * the task file it likely meant (`find_task_file_for_input`), which `gro task` runs,
  * and the directory, which it lists, or that nothing is at any of them,
  * each path in a command quoted for a shell (`shell_quote`) and each named alone escaped (`escape_controls`).
- * Only error messages call it, so its stats never slow a run.
  * @param input - a task input for which `is_task_path` is false
  * @param fs_paths - stats what's at `input`, relative to its project or absolute
  * @param listable - whether to name listing a directory, `false` for a forwarded section,

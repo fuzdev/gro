@@ -246,7 +246,7 @@ as `invoke_task`'s `implicit_rest_args` option, like a wrapper forwarding its ow
 ([args forwarding](#task-args-forwarding)), a tool's found by its name with `to_forwarded_argv`,
 as `gro lint` forwards `-- eslint ...` to ESLint.
 It's data about the command line, the same for every task the CLI's invocation runs,
-none for `gro run`, whose args after its path are the script's.
+none for `gro run <path>`, whose args after its path are the script's.
 
 ### a builtin's `host` and `grants`
 
@@ -496,7 +496,7 @@ export const gen = gen_task_registry(create_fs_paths(fs));
 ```
 
 `gro gen` then writes `src/gro_tasks.ts`, which augments the `ProjectTasks` interface
-with every task file under `src/`, keyed by its path relative to the project root
+with the task files under `src/` that pass the config's `search_filters`, keyed by their paths relative to the project root
 (`'src/lib/foo.task.ts'`), so `invoke_task('src/lib/foo.task.ts', ...)`
 and `invoke_task('./src/lib/foo.task.ts', ...)` check against that task's args.
 A literal task path missing from the registry accepts any args.
@@ -839,7 +839,7 @@ A `TaskError` that reaches the CLI outside any task, like a refusal of `gro.conf
 prints under `[gro]` with no stack, as the CLI's usage errors do.
 
 A failed task is reported once, where it fails:
-`invoke_task` logs the error and throws a `ReportedError` with the original error as its `cause`,
+`invoke_task` logs the error and throws a `ReportedError`, its `cause` the original error, or none when the task wasn't found, didn't load, or had its forwarded args refused,
 so an invoking task reports only that it failed.
 Any other error is logged with its stack: a host module's (`FsError`, `SpawnError`, `NetError`,
 `EnvError`, `StdioError`) as the task's own failure, like a missing file, and anything else as unexpected.

@@ -23,16 +23,16 @@ the listeners on the global `process`, and the exit's flush.
 
 */
 
-// how long an uncaught error's exit waits on a reader that isn't reading
+/** How long an uncaught error's exit waits on a reader that isn't reading. */
 const FLUSH_TIMEOUT_MS = 5_000;
 
 // TODO: libuv clears `O_NONBLOCK` on the host's own stdio when it starts a child inheriting it,
 // so after one a write past a pipe's buffer blocks in the kernel, where this timer can't reach
 
 /**
- * Resolves once what's been written so far has been accepted,
+ * Waits for what's been written so far to be accepted,
  * as `exit` drops writes still queued for a slow reader on a pipe,
- * or after `FLUSH_TIMEOUT_MS`, so a reader that never reads can't hold the exit.
+ * and at most `FLUSH_TIMEOUT_MS`, so a reader that never reads can't hold the exit.
  */
 const flush_output = async (): Promise<void> => {
 	await Promise.race([

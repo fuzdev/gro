@@ -1,20 +1,12 @@
 /**
  * The Gro CLI's body, which a root of the CLI calls with what it opened:
- * the Node gro's entry, `invoke.ts`, and `binary_main`, the body of gro's CLI root,
- * made for the entry gro generates for a command.
+ * the Node gro's entry, `invoke.ts`, and `binary_main`, the body of gro's CLI root.
  *
- * It splits off the grant flags, warning that they confine nothing, which is Node's case alone,
- * since on gro the pre-pass splits them off before any JS runs and the root hands them over,
- * then parses the CLI args, loads the project's config, and invokes what the args name,
- * the CLI's primary concept, a task; to learn more about them, see `src/docs/task.md`.
- * It imports no host module itself and reads nothing of the process itself:
- * the root opens the handles, reads the log level, and picks the project loader and the platform,
- * and before anything logs `gro_main` configures fuz_util's `Logger` and `st` once from them,
- * colored when both output streams' `colors` are, at the root's level,
- * for every logger the run makes, a task's own included.
+ * `gro_main` parses the CLI args, loads the project's config, and invokes the task the args name
+ * (`src/docs/task.md`). It imports no host module and reads nothing of the process itself:
+ * the root opens the handles, reads the log level, and picks the project loader and the platform.
  * The root reports what `gro_main` throws with `log_cli_error`,
- * taking the exit code from `to_exit_code`:
- * `invoke.ts` exits with it, and `binary_main` sets it, so the run ends on its own.
+ * and takes the exit code from `to_exit_code`.
  *
  * @module
  */
@@ -37,11 +29,8 @@ import { print_error_with_causes } from './internal/error_report.ts';
 import { escape_controls } from './escape_controls.ts';
 
 /**
- * What a root of the CLI hands `gro_main`, everything it reaches: the run's handles,
- * its stderr taking the warning for grant flags that confine nothing, and the values it read.
- * It mixes data, `args`, with capabilities on purpose: both are what one root opened for one
- * run, the args being that run's input rather than a handle, and a root builds the whole
- * set together, so splitting them would add a parameter and separate nothing.
+ * What a root of the CLI hands `gro_main`, everything it reaches:
+ * the run's handles and the values the root read.
  */
 export interface GroMainDeps extends GroHandles {
 	/**
@@ -50,19 +39,12 @@ export interface GroMainDeps extends GroHandles {
 	readonly args: ReadonlyArray<string>;
 	/**
 	 * The grant flags the root's runtime split off `args` and enforces natively, as written,
-	 * in order, which `gro_main` only names, putting them back right after the command word
-	 * in a refusal's hint; `null` on a runtime that enforces none, the Node gro,
-	 * whose `args` still hold them, so `gro_main` splits them off and warns they confine nothing.
+	 * in order. `gro_main` only names them, in a refusal's hint.
+	 * `null` on the Node gro, which enforces none: its `args` still hold them,
+	 * so `gro_main` splits them off and warns on `stderr` that they confine nothing.
 	 */
 	readonly grant_flags: ReadonlyArray<string> | null;
-	/**
-	 * Creates the module graph, loads the Svelte config, and names the running Gro.
-	 */
 	readonly platform: GroPlatform;
-	/**
-	 * What the run decided for its command: Vitest's module cache, whether the policy file
-	 * was diffed, and the listed task the command runs.
-	 */
 	readonly plan: CommandPlan;
 	/**
 	 * `PUBLIC_LOG_LEVEL` as the root read it, the level of every logger the run makes,
@@ -73,9 +55,12 @@ export interface GroMainDeps extends GroHandles {
 
 /**
  * Runs the Gro CLI on `deps.args`.
- * @throws `ReportedError` - for a failure already reported, like a usage error or a failed task
- * @throws for a failure not yet reported, like one loading the config, which the root reports
- * with `log_cli_error`
+ *
+ * It first configures fuz_util's `Logger` and `st` for every logger the run makes, a task's own
+ * included: at `deps.log_level`, and colored when both output streams' `colors` are.
+ * @throws ReportedError for a failure already reported, like a usage error or a failed task
+ * @throws Error for a failure not yet reported, like one loading the config,
+ * for the root to report with `log_cli_error`
  */
 export const gro_main = async (deps: GroMainDeps): Promise<void> => {
 	const { fs_paths, import_module, env, spawn, stdout, stderr, platform, plan } = deps;
@@ -139,8 +124,9 @@ export const gro_main = async (deps: GroMainDeps): Promise<void> => {
 const LOG_LEVELS: ReadonlyArray<LogLevel> = ['off', 'error', 'warn', 'info', 'debug'];
 
 /**
- * `PUBLIC_LOG_LEVEL`'s value as a `LogLevel`, unset or empty leaving fuz_util's default.
- * @throws `TaskError` for any other value, before the config or any task loads
+ * `PUBLIC_LOG_LEVEL`'s value as a `LogLevel`, `undefined` for unset or empty,
+ * which leaves fuz_util's default.
+ * @throws TaskError for a value that isn't a level
  */
 const to_cli_log_level = (value: string | undefined): LogLevel | undefined => {
 	if (!value) return undefined;
@@ -151,9 +137,8 @@ const to_cli_log_level = (value: string | undefined): LogLevel | undefined => {
 };
 
 /**
- * The warning, once per run, for grant flags given to a Gro that doesn't enforce them,
- * written to the run's stderr, not through a logger, so no log level hides it.
- * @param grant_flags - the flags, as written
+ * The warning for grant flags given to a Gro that doesn't enforce them.
+ * Write it straight to stderr, not through a logger, so no log level hides it.
  */
 export const to_grant_flags_unenforced_message = (grant_flags: ReadonlyArray<string>): string =>
 	`grant flags have no effect on the Node gro, which confines nothing: ` +
@@ -162,14 +147,11 @@ export const to_grant_flags_unenforced_message = (grant_flags: ReadonlyArray<str
 /**
  * Logs an error `gro_main` threw, or another the root caught, the way the CLI reports it:
  * a `TaskError`'s message with no stack under `gro`, as the CLI's usage errors print,
- * like a config refusal, nothing for a `ReportedError`, already reported,
- * and anything else with its stack and causes.
- * @param error - what was thrown, any value
+ * nothing for a `ReportedError`, and anything else with its stack and causes.
  * @param label - the logger's label for an error other than a `TaskError`, like its origin
  */
 export const log_cli_error = (error: unknown, label: string): void => {
 	if (is_task_error(error)) {
-		// a known failure, so its message with no stack
 		new Logger('gro').error(st('red', error.message));
 	} else if (!is_reported_error(error)) {
 		new Logger(label).error(print_error_with_causes(error));

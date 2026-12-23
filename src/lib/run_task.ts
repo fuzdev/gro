@@ -35,16 +35,19 @@ import { GRO_BUILTIN_TASK_SUMMARIES } from './gro_builtin_tasks.ts';
 const { freeze, hasOwn, keys } = Object;
 
 /**
- * A task's run: its return value as `output`, or why it failed, with the error.
+ * What came of a task's run.
  */
 export type RunTaskResult =
 	| {
 			ok: true;
+			/** What the task returned, `null` when it logged its help instead of running. */
 			output: unknown;
 	  }
 	| {
 			ok: false;
+			/** The failure as reported to the user, with no stack. */
 			reason: string;
+			/** What the task threw, which may be any value, or a `TaskError` when the run was refused. */
 			error: Error;
 	  };
 
@@ -54,20 +57,18 @@ export type RunTaskResult =
  */
 export interface RunTaskOptions {
 	/**
-	 * The `invoke_task` the task's own `invoke_task` calls,
-	 * passing it the run's deps and this task's `config`, `graph`, `timings`, and `log`.
+	 * What the task's own `invoke_task` calls, with the run's deps, this task's `graph`, `timings`,
+	 * and `log`, and its `config` unless it's given another.
 	 */
 	invoke_task: typeof base_invoke_task;
 	config: GroConfig;
 	/**
-	 * The section the task reads as its own forwarded args without naming a tool,
-	 * its context's own frozen copy, never passed to the tasks it invokes
-	 * unless its `invoke_task` is given one.
+	 * Copied to the context's `implicit_rest_args`, frozen.
 	 */
 	implicit_rest_args: ReadonlyArray<string>;
 	/**
-	 * The task's grants when it's a builtin that declares them, cutting the run's handles into its `host`,
-	 * and `null` for a project task, whose context has no `host`.
+	 * The task's grants when it's a builtin that declares them, which cut the run's handles
+	 * into its `host`. `null` for any other task, whose context has no `host`.
 	 */
 	grants: BuiltinTaskGrants | null;
 	graph: ModuleGraph;
@@ -78,15 +79,12 @@ export interface RunTaskOptions {
 /**
  * Validates `unparsed_args` against the task's `Args` and runs the task,
  * or logs its help for `--help`.
- * A failure, invalid args or a thrown error, is returned, not thrown,
- * so the invoking `invoke_task` reports it once.
- * The task's context never holds `deps`: the tasks it invokes get them,
- * its context the platform's `gro`, a frozen copy of `raw_rest_args`,
- * and for a builtin its `host`, the handles cut by its `grants`.
- * @param deps - the run's handles and values, passed to the tasks the task invokes
- * @param task_meta - the loaded task module
+ * A failure is returned, not thrown, so the invoking `invoke_task` reports it once:
+ * invalid args, an error the task throws, or a task that declares `grants` run by path,
+ * which would get no `host`.
+ * @param deps - passed to the tasks the task invokes, and never put on its context,
+ *   which gets only what `InvokeTaskDeps` names
  * @param unparsed_args - the args before validation, forwarded args already merged
- * @param options - what the task's context is built from
  */
 export const run_task = async (
 	deps: InvokeTaskDeps,
@@ -251,7 +249,7 @@ const to_flag_value_hint = (issue: SchemaIssue, unparsed_args: Args, Args: AnySc
 	return `; a flag takes the arg after it as its value, so put ${flag} after the task's other args`;
 };
 
-// an error from a host module, from any copy of Gro, which a broken install doesn't explain
+/** Whether `error` is a host module's, from any copy of Gro. */
 const is_host_module_error = (error: unknown): boolean =>
 	is_fs_error(error) ||
 	is_spawn_error(error) ||
