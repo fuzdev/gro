@@ -1,53 +1,14 @@
 /**
  * The net host module: the network as an import rather than a global.
  *
- * `net.fetch` is an own frozen closure, so `const {fetch} = net` works and it can be handed
- * to anything that takes an injected `fetch`. There's no bare `fetch` export: the only way
- * to the network is through a handle, and `net.narrow({hosts})` makes a narrower one to hand down.
+ * There's no bare `fetch` export: the only way to the network is through a handle. The root `net`
+ * reaches every host, and `net.narrow({hosts})` makes a narrower handle to hand down.
  *
- * A host is `hostname`, any port, or `hostname:port`, normalized through `URL`, one trailing
- * dot dropped, so a grant is compared as a request's URL will be sent. Redirects are the
- * escape a host check has to close, so a handle follows them itself: a `Location` is
- * checked before anything is sent to it, and a refused host rejects with `not_granted` and
- * no request sent. A caller's `redirect: 'manual'` or `'error'` passes through unchanged.
- *
- * Handles and their prototypes are frozen, null-prototype, and constructing one takes a key
- * only this module holds. A handle's hosts live in private fields, so `narrow` called on any other
- * object throws `TypeError` and `fetch`, a closure, ignores its receiver.
- *
- * This is the Node implementation, which runs on the Node gro. Its gaps against the
- * runtime's builtin, which it documents rather than the API weakening to match:
- *
- * - The hostname is checked, not the address it connects to, so a granted name resolving to a
- *   private range, or rebinding between requests, isn't refused.
- * - The globals stay: any module can call the global `fetch` or import `node:http`,
- *   so a handle holds only code that uses it, a guardrail against mistakes, not a boundary.
- * - The root handle allows every host, where the runtime's holds only the accepted ones.
- * - Following relies on Node exposing a `manual` response's status and `Location`,
- *   where the Fetch standard filters them behind an `opaqueredirect`.
- * - The dispatcher every send names delegates to undici's versioned global dispatcher, read
- *   each send, so a proxy from `setGlobalDispatcher` keeps working, and so can a dispatcher
- *   a module installs there to reroute every send. A missing one rejects rather than send past it.
- * - Beside native follow, following differs in five ways:
- *   a response after a cross-origin hop has `type` `basic`, not `cors`, nor is a `no-cors`
- *   one opaque, as each hop is its own request;
- *   a `Request` with a stream body is buffered and replayed, as its body's source isn't
- *   observable, buffering whether or not a redirect comes, so a large upload streams through
- *   `init`, where a stream is refused as native follow refuses one;
- *   a request with `integrity` that's redirected rejects unless every hop's body matches,
- *   as the integrity check runs on each hop rather than only the last;
- *   a non-HTTP(S) `Location` is `not_granted` rather than a `TypeError`;
- *   and a redirect's own `Referrer-Policy` isn't applied to the next hop.
- * - Intrinsics stay pollutable. `fetch`, `Request`, `Response`, `Headers`, `URL`, and `Object`'s
- *   functions are copied at load, so a `fetch` replaced before this module loads is the one
- *   called, but code that patches their prototypes after this module loads runs inside these ops,
- *   and a `Response` is a real one, so awaiting it adopts a polluted `then`.
- * - `Object.prototype` stays reachable. undici's init dictionary reads a key the init doesn't own
- *   through it, and undici's `Client` and `net.connect` read their connection options through it,
- *   so a polluted `Object.prototype` can change the connection, including its destination, through
- *   options like `socketPath` and `lookup`. That is part of this module being advisory, and no list
- *   of polluted keys could be complete. Every send names `redirect` and the dispatcher,
- *   so an ordinary option or a `Request` can't reroute or follow.
+ * This is the Node implementation. Here a handle is a guardrail against mistakes, not a boundary:
+ * any module can call the global `fetch` or import `node:http`, and the hostname is checked, not the
+ * address it resolves to. The rest is in `src/docs/host_modules.md` §net, which has how a redirect is
+ * followed, §net's invariants, and §The Node implementation's gaps, which has how that differs from
+ * native `fetch`.
  *
  * @module
  */
@@ -71,7 +32,7 @@ const { versions } = globalThis.process;
 const { isArray } = Array;
 const { defineProperty, freeze, setPrototypeOf } = Object;
 
-// the key only this module holds, so a handle's `constructor` can't make another handle
+/** The key only this module holds, so a handle's `constructor` can't make another handle. */
 const HANDLE_KEY = Symbol('net handle');
 
 const check_handle_key = (key: symbol): void => {
@@ -86,12 +47,15 @@ type Allowed = Readonly<Record<string, true | undefined>>;
 
 const MAX_REDIRECTS = 20;
 
-// the global key this Node's built-in `fetch` reads, one per undici major
+/** The global key this Node's built-in `fetch` reads its dispatcher from, renamed in undici 8. */
 const GLOBAL_DISPATCHER = Symbol.for(
 	`undici.globalDispatcher.${Number(versions.undici!.split('.')[0]) >= 8 ? 2 : 1}`
 );
 
-// the dispatcher every send names, replacing any `dispatcher` an init or `Request` carried
+/**
+ * The dispatcher every send names, replacing any `dispatcher` an init or `Request` carried. It reads
+ * undici's global one on each send, so a proxy from `setGlobalDispatcher` keeps working.
+ */
 const HOST_DISPATCHER = freeze(
 	create_record({
 		dispatch: (options: unknown, handler: unknown): boolean => {
@@ -106,26 +70,21 @@ const HOST_DISPATCHER = freeze(
 	})
 );
 
-// removed from a request that changes origin
+/** Removed from a request that changes origin. */
 const CROSS_ORIGIN_HEADERS = ['authorization', 'cookie', 'proxy-authorization'];
 
-// removed from a request that loses its body
+/** Removed from a request that loses its body. */
 const BODY_HEADERS = ['content-encoding', 'content-language', 'content-location', 'content-type'];
 
-/**
- * The options of `narrow`.
- */
 export interface NetNarrowOptions {
 	/**
-	 * The hosts the new handle reaches, each `hostname` (any port) or `hostname:port`.
-	 * An empty list reaches nothing.
+	 * The hosts the new handle reaches, each `hostname` (any port) or `hostname:port`, normalized as
+	 * `URL` does (case, IDNA, IP forms) with one trailing dot dropped. An empty list reaches nothing.
 	 */
 	hosts: ReadonlyArray<string>;
 }
 
-/**
- * The network, reached through a handle bound to its hosts.
- */
+/** The network, reached through a handle bound to its hosts. */
 export interface Net {
 	/**
 	 * `fetch`, bound to this handle's hosts: an own frozen closure, so it destructures and
@@ -133,6 +92,10 @@ export interface Net {
 	 * Redirects are followed by this handle, each `Location` checked before anything
 	 * is sent to it. A caller's `redirect: 'manual'` or `'error'` passes through unchanged,
 	 * so a `manual` caller sees the response and decides.
+	 *
+	 * When redirects are followed, a `Request` with a stream body is buffered whole, even if no
+	 * redirect comes. To stream a large upload, give the stream as `init.body`, which any redirect but a 303
+	 * rejects.
 	 * @throws `NetError` - `not_granted`, a host outside this handle's set, or a scheme
 	 * other than `http:` and `https:`, on the first request or a redirect
 	 * @throws `TypeError` - a network failure, a `Location` that's invalid or holds credentials,
@@ -142,7 +105,8 @@ export interface Net {
 	/**
 	 * A handle limited to `hosts`, as `env.narrow` limits names. It can only shrink:
 	 * a narrower one holds `hostname:port` beneath a `hostname` it's allowed, never the reverse.
-	 * @throws `TypeError` - for a host that isn't exact: `*`, a scheme, a path, or a value `URL` refuses
+	 * @throws `TypeError` - for a value that isn't a host in one of its two forms, such as one with a
+	 * `*`, a scheme, a path, or userinfo
 	 * @throws `NetError` - `not_granted`, a host this handle doesn't allow
 	 */
 	narrow(options: NetNarrowOptions): Net;
@@ -188,7 +152,8 @@ const parse_host = (value: unknown): { hostname: string; key: string } => {
 };
 
 /**
- * Whether `url` is http(s) and its host is allowed, else `not_granted`.
+ * Checks that `url` is http(s) and its host is allowed.
+ * @throws `NetError` - `not_granted`
  */
 const check_url = (allowed: Allowed | null, url: URL): void => {
 	const { protocol, port } = url;
@@ -319,6 +284,10 @@ const read_replay = (replay: Request, signal: AbortSignal): Promise<ArrayBuffer>
 			.finally(() => dispose_abort_listener(listener));
 	});
 
+/**
+ * Sends `first` and follows its redirects itself, as they're the escape a host check has to close:
+ * native follow would send to a `Location` before anything could check it.
+ */
 const follow_redirects = async (
 	allowed: Allowed | null,
 	first: Request,
