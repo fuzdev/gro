@@ -16,6 +16,14 @@ read those rather than expecting them here: [the docs' index](src/docs/README.md
 [the builtin tasks](src/docs/tasks.md), [host modules](src/docs/host_modules.md),
 [the resolver](src/docs/resolver.md), and [the runtime](src/docs/runtime.md).
 
+**The gate** is `cargo xtask check` ([Rust workspace](#rust-workspace)). Its last
+step is `npm run check`, which doesn't check `crates/`, whose tests run the
+`src/lib` the binary embeds. Both use the checkout's own build, `./dist/gro.js`,
+so run `npm run bootstrap` first, and again after an edit under `src/lib`. Use
+`./dist/gro.js` for `gen` and Gro's other tasks here too: a `gro` on `PATH` may
+be the binary with another commit's Gro embedded. Neither check runs ESLint or
+`gro build`, and CI runs both, so run `./dist/gro.js lint` too.
+
 ## Rules an edit under `src/lib` can break
 
 Tasks and the CLI:
@@ -66,7 +74,9 @@ Loading and the rest:
   `.js` never maps to `.ts`. The Node loader and the runtime's resolver share the rule.
 - The Node loader does everything that needs the Svelte config on a worker
   thread, so it imports neither Vite nor `svelte/compiler` in the thread it runs
-  in. The config is read only through the `sveltekit()` plugin in `vite.config.ts`.
+  in. The config is read only by resolving the project's Vite config
+  (`svelte_config.ts`), from the options of its SvelteKit or Svelte plugin, never
+  from `svelte.config.js`.
 - In `git.ts`, what may prompt runs with `run` (or `out` with `stdin: 'inherit'`
   when its output is needed), a caller's ref name passes `assert_git_ref_name`,
   and an origin goes after `--end-of-options`, except in `git_pull`, which
@@ -79,19 +89,13 @@ Loading and the rest:
 
 ## File conventions
 
-- Task files: `*.task.ts`, run by path (`gro task` lists those under `src/`)
+- Task files: `*.task.ts` or `*.task.js`, run by path (`gro task` lists those under `src/`)
 - Gen files: `*.gen.*` anywhere in `src/` (pattern: `.gen.` substring of the file name)
-- Test files: `*.test.ts` anywhere (run by Vitest)
+- Test files: `*.test.ts` under `src/` (run by Vitest)
 - Config: `gro.config.ts` at project root
-- Vite config: `vite.config.*` at project root - the Svelte config is read through it
-
-Exclusions (configurable via `search_filters`, which test paths relative to
-the project root, or outside it to the searched directory, so a project or a
-searched directory under `~/.cache/` still searches):
-
-- Dot-prefixed directories (`.git`, `.svelte-kit`, `.gro`)
-- `node_modules/`
-- Build directories: `build/`, `dist/`
+- Searches for tasks, genfiles, and files to format skip, at any depth, files and
+  directories whose name begins with `.` or is `node_modules`, `build`, or `dist`
+  (configurable via [`search_filters`](src/docs/config.md#search_filters))
 
 ## Rust workspace
 
@@ -117,14 +121,10 @@ proves each tree is its published crate plus its patch, and
 `cargo xtask vendor-patch <name>` regenerates a patch.
 
 **V8 archive, fetch first.** Every cargo build links the prebuilt V8 static
-library at the path `.cargo/config.toml` sets as `RUSTY_V8_ARCHIVE`, so the
-`v8` build script never downloads one. The script checks that file against
-the SHA-256 `.cargo/config.toml` pins as `RUSTY_V8_ARCHIVE_SHA256` before it
-copies it, failing the build on a mismatch, and reruns only when either value
-changes. On a fresh checkout run `cargo xtask fetch-v8` (or any xtask that
-builds) before plain cargo, which fails on the missing file; `fetch-v8` fetches
-the archive and verifies the same pin
-(`crates/xtask/src/v8_archive.rs`).
+library that `.cargo/config.toml` names and pins by SHA-256
+(`crates/xtask/src/v8_archive.rs`). On a fresh checkout run
+`cargo xtask fetch-v8` (or any xtask that builds) before plain cargo, which
+fails on the missing file.
 `.cargo/config.toml` also links with `-z pack-relative-relocs` and
 `--icf=safe`; `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` in the environment
 replaces its flags and drops both.

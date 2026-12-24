@@ -44,7 +44,7 @@ no-sync            boolean            false                   opt out of syncing
 ```
 
 [`gro test`](../lib/test.task.ts) runs all `*.test.ts`
-files in your project by default using the pattern `".test."`.
+files under your project's `src/` by default, using the pattern `".test."`.
 So to add a new test, create a new file:
 
 ```ts

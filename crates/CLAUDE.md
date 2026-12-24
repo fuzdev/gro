@@ -130,7 +130,8 @@ break without noticing, each with the file that owns it.
   types hold it (`engine.rs`): `run_generated` and `run_file` take the
   `RunEngine` only a `RunConfined` makes, and `eval` the `EvalEngine` only an
   `EvalConfined` makes, so a command of Gro's never runs outside the box.
-- One thread until the box. The order of the steps is written once for eval, in
+- One thread at each step up to the box: a thread run on the way is joined
+  before the next step. The order of the steps is written once for eval, in
   `confine_eval`'s doc (`gro_cli/src/eval.rs`), and once for a run, in
   `gro_cli/src/start.rs`'s and `confine/run.rs`'s module docs. Every fallback
   comes before the first change to the process.
@@ -257,7 +258,8 @@ Most suites' module docs have what they hold and what they need. What a plain
   the sentence of `src/docs/` that states it, so an edit to that sentence
   moves the row.
 - `node oracle.js --write` regenerates the `expected.json` beside it, under
-  Node (`tests/fixtures/host`, `tests/fixtures/verb_differential`).
+  Node (`host`, `verb_differential`, and `clean_differential` in `gro_cli`'s
+  `tests/fixtures/`, and `resolution` in `gro_runtime`'s).
 - A test that closes descriptors, clears the environment, caps memory, enters
   a namespace, drops capabilities, or signals runs in a child process, with no
   libtest harness.
@@ -311,11 +313,12 @@ A/Bs run each of them (gro's root `CLAUDE.md`), building the release `fgro` at
 the base revision in a clone, on that revision's own locked packages, so an A/B
 across a lock bump counts the bumped peers' code against the head
 (`crates/xtask/src/bench/base.rs`). Of those three, only the verb's suite runs
-a command of Gro's, so only it reaches the pre-pass, the closure, the box's
-start, and the embed's load. Its `workspace`, `genfiles`, and `genfiles_gen` rows start a
+a command of Gro's, so only it reaches the pre-pass, the closure, and the
+embed's load; the baseline's `gro run` rows start in the run's box too. The verb
+suite's `workspace`, `genfiles`, and `genfiles_gen` rows start a
 program (`git`, for `--workspace`), pricing a program's box and its launch, and
 the two `genfiles` rows alone walk an unpinned package's JS (svelte's server
-entry) and load genfiles.
+entry), of which `genfiles_gen` alone loads genfiles.
 To profile by hand (`perf record`, `perf report`, `perf annotate`), build with
 `cargo xtask build --profiling` (gro's root `CLAUDE.md`), which makes
 `<target>/gro_snapshot/profiling/fgro`.
