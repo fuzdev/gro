@@ -38,6 +38,7 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | the policy file's `tasks`, the project tasks `gro task <path>` runs on gro, each with the builtins it may invoke | built | [authority](authority.md#its-tasks) |
 | the policy diff in `gro check`, failing on a need the file could accept | built | [authority](authority.md#in-gro-check) |
 | a command that writes a package's entry, and a task's grants inferred from its graph | designed | [authority](authority.md#the-policy-file), [runtime](runtime.md#gros-workflow-on-the-runtime) |
+| a task's and a script's own grants in the policy file, and this machine's acceptance of what reaches past the project's box | designed | [authority](authority.md#secure-by-default) |
 | the deny overlays, checks of the runtime's own `fs` over `.env*`, credential files, and writes under `.git` and `node_modules` | designed | [authority](authority.md#secure-by-default) |
 | the access manifest, a record of what a run reached | designed | [glossary](glossary.md#access-manifest) |
 

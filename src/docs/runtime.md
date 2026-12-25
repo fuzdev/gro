@@ -109,8 +109,9 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   and a command of Gro's writes its own write roots (built);
   on `gro run` a write, an env variable, a program, or a read outside the project takes a flag for that run ([run](run.md#usage)),
   and a host module a dependency imports takes an entry in the policy file.
-  As designed, declared write roots and public env names need no acceptance, and the network, processes, reads outside the project, and private env names wait for it;
-  `.env*`, credential files, and writes under `.git` or `node_modules` are designed to stay denied short of `-A`, by the runtime's own `fs`, which no tool meets
+  As designed, a task's or a script's entry in the policy file declares its writes in the project, its programs, and the public env names it reads, accepted in review,
+  and what reaches past the project's box, like a read outside the project, a private env name, or the network, also waits for this machine's acceptance;
+  `.env*`, credential files, and writes under `.git` or `node_modules` are designed to be denied by default by the runtime's own `fs`, which no tool meets
   (the box a command of Gro's runs in refuses those writes at the kernel, and leaves `.env*` readable).
 - **Three run kinds.** Hermetic (no network or spawn, clock and randomness fixed or denied, every read recorded, replays),
   confined (bounded by grants, the default), and unconfined (`-A` and the named phases that push and use credentials).
@@ -139,7 +140,7 @@ The runtime prioritizes, in order:
 2. web-standards conformance, to the WinterTC minimum common API less its one member that carries authority,
    `fetch`, which is an import here (`net.fetch`) because security comes first;
    graded by its WPT subset, with the harness supplying `fetch` from `net`
-3. developer control and ergonomics, with no prompts, nothing to declare for code that only reads its project's files and writes its declared write roots,
+3. developer control and ergonomics, with no prompts, nothing to declare for code that only reads its project's files,
    and a way to widen beside every default (`-A`, a blanket net grant, the JIT flag for eval),
    since a boundary that's painful gets bypassed
 4. speed, startup first, since short-lived invocations dominate an agent-driven loop,

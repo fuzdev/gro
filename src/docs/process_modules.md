@@ -23,42 +23,44 @@ if (args.includes('--fail')) set_exit_code(1);
 The running process is these modules, one per kind of authority, each exporting a binding of its name:
 
 | module               | exports                 | what it carries          | grant on gro |
-| -------------------- | ----------------------- | ------------------------ | --------------- |
-| `env.ts`             | `env`                   | the environment, secrets | `env`           |
-| `args.ts`            | `args`                  | the run's inputs         | `args`          |
-| `exit.ts`            | `exit`, `set_exit_code` | control over the run     | `exit`          |
-| `stdin.ts`           | `stdin`                 | a channel in             | `stdin`         |
-| `stdout.ts`          | `stdout`                | a channel out            | `stdout`        |
-| `stderr.ts`          | `stderr`                | a channel out            | `stderr`        |
-| `cwd.ts`             | `cwd`                   | an observation           | none            |
-| `pid.ts`             | `pid`                   | an observation           | none            |
-| `runtime_version.ts` | `runtime_version`       | an observation           | none            |
+| -------------------- | ----------------------- | ------------------------ | ------------ |
+| `env.ts`             | `env`                   | the environment, secrets | `env`        |
+| `args.ts`            | `args`                  | the run's inputs         | `args`       |
+| `exit.ts`            | `exit`, `set_exit_code` | control over the run     | `exit`       |
+| `stdin.ts`           | `stdin`                 | a channel in             | `stdin`      |
+| `stdout.ts`          | `stdout`                | a channel out            | `stdout`     |
+| `stderr.ts`          | `stderr`                | a channel out            | `stderr`     |
+| `cwd.ts`             | `cwd`                   | an observation           | none         |
+| `pid.ts`             | `pid`                   | an observation           | none         |
+| `runtime_version.ts` | `runtime_version`       | an observation           | none         |
 
 The grants are the design; [the modules](host_modules.md#the-modules) marks which of these are on gro.
 
 Each is its own import, so a module's use of the process shows in its imports, as for `fs` and `spawn`:
-one that writes progress imports `stdout` without holding `stdin` or the environment,
-and on gro, where there's no `process` global, each is its own grant,
-so a package can be accepted for one without the others.
+one that writes progress imports `stdout` without holding `stdin` or the environment.
+On gro, where there's no `process` global, each is its own grant, so a package can be accepted for one without the others.
 No module gathers them, since the loader checks a grant per module when the graph links.
-The observations need no grant on gro: each is a value that reaches nothing, and what a package learns from one is little
-(the directory the run was started in, where its own `import.meta.url` is already its absolute path, the process's id, and the runtime's version),
-so the project's modules and a package's import them alike.
-They differ on what a reproducible run can allow (`cwd` can be virtualized, `pid` differs every run,
-`runtime_version` keys a cache), so each stays a module of its own, and an import of one is a static fact of the graph
-that a hermetic run is designed to act on when it links: virtualize `cwd`, keep `runtime_version`, refuse `pid`.
+
+The observations need no grant: each is a value that reaches nothing, and what a package learns from one is little
+(the directory the run was started in, where its own `import.meta.url` is already its absolute path, the process's id, and the runtime's version).
+They stay three modules because they differ on what a reproducible run can allow, and an import of one is a static fact of the graph.
+A hermetic run is designed to act on it when the graph links: virtualize `cwd`, keep `runtime_version`, which keys a cache, and refuse `pid`, which differs every run.
 None of that is built: under `gro run` each is the real value.
 
+Each module's TSDoc has its contract.
+
+## env and args
+
 - `env` is an `Env`. `get(name)` returns the value or `undefined` when it's unset,
-  and own names only, so `toString` is unset. `get_all()` returns a frozen null-prototype record of the variables,
+  and own names only, so `toString` is unset.
+  `get_all()` returns a frozen null-prototype record of the variables,
   which is what a library edge takes, as `load_env` takes a plain record.
-  `narrow(names)` is a handle limited to `names`, and it only shrinks.
-  A name outside a narrowed set throws `not_granted`, never `undefined`,
-  so a denied name can't be read as an unset one, in the same spirit as fs's "a permission error is never read as a missing file".
-  A name in the set that's unset reads as `undefined`.
-- Names given to `narrow` are exact and case-sensitive, never a glob, and a `*` is a `TypeError`:
-  a holder of a narrowed handle sees the names it was given, and review can read them from the call.
-  `spawn.narrow` refuses a `pass_env` glob for the same reason.
+- `narrow(names)` is a handle limited to `names`, and it only shrinks.
+  - A name outside a narrowed set throws `not_granted`, never `undefined`,
+    so a denied name can't be read as an unset one. A name in the set that's unset reads as `undefined`.
+  - Names are exact and case-sensitive, never a glob, and a `*` is a `TypeError`:
+    a holder of a narrowed handle sees the names it was given, and review can read them from the call.
+    `spawn.narrow` refuses a `pass_env` glob for the same reason.
 - An `Env` is read-only and a snapshot taken when the module loads, the runtime's fixed environment.
   A write to the global's `process.env` afterward changes nothing here, as on gro, where there's no such write.
   Spawned children keep reading the live environment when a `SpawnProgram` is made, since that's when the module reads it,
@@ -69,80 +71,95 @@ None of that is built: under `gro run` each is the real value.
   In the CLI's own process they're the CLI's arguments, the task name included;
   a task reads its parsed args from its context's `task_args`, since a nested `invoke_task` shares this process.
   With `node -e` the first argument is the first, and a script read from stdin as `-` keeps its arguments too.
-- `cwd()` is the working directory when the module loaded, checked as for `fs.project`,
-  so importing the module throws in a removed directory or one whose path isn't UTF-8.
-  On gro it's the directory gro was started in, its real path with any symlink resolved, and in one whose path isn't UTF-8 the import succeeds and `cwd()` throws when called
-  (gro doesn't start in a removed one).
+
+## exit and set_exit_code
+
 - `exit(code?)` exits, and without a `code` uses what `set_exit_code` set, else `0`.
   `set_exit_code(code)` sets the code the process exits with when it ends on its own.
-  A code is an integer from 0 to 255, anything else a `TypeError`, checked with no value of the caller's run,
+- A code is an integer from 0 to 255, anything else a `TypeError`, checked with no value of the caller's run,
   so a thenable or a `Symbol.toPrimitive` isn't called.
-  `exit` runs the spawn module's child cleanup, like any exit Node runs,
+- `exit` runs the spawn module's child cleanup, like any exit Node runs,
   and it drops writes not yet accepted, so await a write before exiting:
   the CLI's entry awaits an empty write to `stdout` and `stderr` before it exits on an uncaught error.
+
+## The streams
+
 - `stdin` is an `AsyncIterable<Uint8Array>`, read once, each chunk a plain `Uint8Array` copy,
   a second iteration a `TypeError`. Leaving a loop early stops reading, so a child inheriting stdin gets what the read hadn't taken,
   and the process can exit with stdin still open.
 - `stdout` and `stderr` take `write(data)`, a string as UTF-8 or a `Uint8Array`,
   resolving once it's accepted, so awaiting each write paces a writer against its reader, and writes not awaited queue in memory.
-  A broken pipe, a task piped to `head`, resolves `false` instead of throwing, and so does every later write of data.
-  An empty write sends no bytes and resolves once the writes before it are accepted, so awaiting one flushes,
-  but it's still a write of no bytes to the descriptor, answered as the descriptor answers it:
-  `true` on a pipe whose reader has gone, `false` on such a socket (Node's own `'pipe'` stdio is a socket pair), the first one included,
-  and a rejection on a full disk or a descriptor open only for reading.
-  Data that's neither a well-formed string nor bytes is a `TypeError`.
-  Any other write failure, like a full disk, rejects with `StdioError` of kind `io_error`.
-  Their type is `ProcessOutput`, declared in `stdout.ts`; `stdin`'s is `ProcessInput`.
+  - A broken pipe, a task piped to `head`, resolves `false` instead of throwing, and so does every later write of data.
+  - An empty write sends no bytes and resolves once the writes before it are accepted, so awaiting one flushes.
+    It's still a write of no bytes to the descriptor, answered as the descriptor answers it:
+    `true` on a pipe whose reader has gone, `false` on such a socket (Node's own `'pipe'` stdio is a socket pair), the first one included,
+    and a rejection on a full disk or a descriptor open only for reading.
+  - Data that's neither a well-formed string nor bytes is a `TypeError`.
+    Any other write failure, like a full disk, rejects with `StdioError` of kind `io_error`.
 - Each stream has `is_terminal`, read from its descriptor without creating the stream,
   and `colors`, whether output to it is colored, by the rule gro's console decides by ([run](run.md#the-console)).
   A root hands it to whatever colors its output, which then needs no grant of the color variables.
-  On Node it's gro's rule, its variables read once, on the first read of `colors`, and the descriptor asked on each read,
-  and Node's own console and `styleText` decide by rules of their own (`CI`, `TMUX`, `TERM`'s color depth, never `CLAUDECODE`),
+  On Node it's the same rule, its variables read once, on the first read of `colors`, and the descriptor asked on each read.
+  Node's own console and `styleText` decide by rules of their own (`CI`, `TMUX`, `TERM`'s color depth, never `CLAUDECODE`),
   so what `console.log` colors on Node can differ from `colors`.
+- The type of `stdout` and `stderr` is `ProcessOutput`, declared in `stdout.ts`; `stdin`'s is `ProcessInput`.
+
+## The observations
+
+- `cwd()` is the working directory when the module loaded, checked as for `fs.project`,
+  so importing the module throws in a removed directory or one whose path isn't UTF-8.
+  On gro it's the directory gro was started in, its real path with any symlink resolved, and in one whose path isn't UTF-8 the import succeeds and `cwd()` throws when called
+  (gro doesn't start in a removed one).
 - `pid` is for display and for naming what only this process writes, like a temporary or lock file;
   nothing in the host modules takes a pid, so holding one reaches no process.
-  `runtime_version` is opaque, like `node/v24.14.0`, for display and for keying a cache by the runtime that made it, compared for equality only.
-- `env`'s errors are `EnvError` (kind `not_granted`, its `target` the variable), matched by `is_env_error(error, kind?)`
-  in `@fuzdev/gro/env_error.ts`; the streams' are `StdioError` (kind `io_error`, its `target` the stream),
-  matched by `is_stdio_error(error, kind?)` in `@fuzdev/gro/stdio_error.ts`.
-  Both error modules are apart from the host modules, so matching an error grants nothing;
-  on gro each is a builtin module that grants nothing.
-  `args`, `exit`, and the observations throw only `TypeError`.
+- `runtime_version` is opaque, like `node/v24.14.0`, for display and for keying a cache by the runtime that made it, compared for equality only.
 
-Each module's TSDoc has its contract.
+## Errors
+
+- `env`'s errors are `EnvError` (kind `not_granted`, its `target` the variable), matched by `is_env_error(error, kind?)`
+  in `@fuzdev/gro/env_error.ts`.
+- The streams' are `StdioError` (kind `io_error`, its `target` the stream), matched by `is_stdio_error(error, kind?)` in `@fuzdev/gro/stdio_error.ts`.
+- Both error modules are apart from the host modules, so matching an error grants nothing; on gro each is a builtin module that grants nothing.
+- `args`, `exit`, and the observations throw only `TypeError`.
 
 ## On gro
 
 On gro, the process modules [the table](host_modules.md#the-modules) marks built are builtin modules, each exporting what its Node module does:
-`@fuzdev/gro/args.ts`, whose `args` is a frozen array of strings, the script's arguments, every one after the file `gro run` was given, as written,
-or, under `gro <command>`, the command line without its grant flags;
-`@fuzdev/gro/exit.ts`, whose `exit` ends the run and whose `set_exit_code` sets the code a run that ends on its own exits with ([below](#exit));
-`@fuzdev/gro/env.ts`, whose `env` reads the variables `--allow-env=` grants ([below](#env));
-`@fuzdev/gro/stdout.ts` and `@fuzdev/gro/stderr.ts`, whose handles write the process's standard output and error ([below](#stdout-and-stderr));
-`@fuzdev/gro/cwd.ts`, whose `cwd` is a frozen function returning the directory gro was started in;
-`@fuzdev/gro/pid.ts`, whose `pid` is gro's process id;
-and `@fuzdev/gro/runtime_version.ts`, whose `runtime_version` is `gro/<version>+<commit>`, where Node's is `node/<version>`.
-`@fuzdev/gro/env_error.ts`, the env module's errors, and `@fuzdev/gro/stdio_error.ts`, the streams', are too ([error classes](host_modules.md#error-classes-on-gro)).
 
-`args` needs the `args` grant, `exit` the `exit` grant, and `stdout` and `stderr` their own, each of which `gro run` gives the project's own modules, and the import is checked when the graph links,
-for a static import and `import()` alike: a module of an installed or linked package is refused each,
-naming the package, unless the project's [policy file](authority.md#the-policy-file) accepts it for the package,
-or under `-A`, which grants every module of the run each builtin module ([run](run.md#the-grant-flags)).
-So a dependency accepted nothing can't end the run on its own, though one the project hands `exit` to can call it, as with any handle.
-`env` needs the `env` grant, which `--allow-env=` gives the project's own modules for the variables it names, `gro <command>` for its closure's too,
-and `-A` every module for every variable; a package is refused it otherwise, and the policy file can't accept it for one ([env on gro](#env)).
-The `stdout` and `stderr` grants bound raw writes to the streams, not what reaches the terminal, since the console isn't gated ([stdout and stderr on gro](#stdout-and-stderr)).
-`gro eval` imports no builtin module, the grant-free ones included ([eval](eval.md)),
-and an `import()` in code compiled from a string is refused, whatever it names ([run](run.md#code-compiled-from-a-string)).
-`stdin` isn't on gro yet, refused as [the modules](host_modules.md#the-modules) says.
-`@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, which Gro has none of, are refused in either spelling too,
-the message naming the modules to import instead ([resolver](resolver.md#reserved-specifiers)),
-so neither loads from an installed copy of the npm package.
+- `args.ts`: `args` is a frozen array of strings, the script's arguments, every one after the file `gro run` was given, as written,
+  or, under `gro <command>`, the command line without its grant flags.
+- `exit.ts`: `exit` ends the run, and `set_exit_code` sets the code a run that ends on its own exits with ([below](#exit)).
+- `env.ts`: `env` reads the variables `--allow-env=` grants ([below](#env)).
+- `stdout.ts` and `stderr.ts`: the handles write the process's standard output and error ([below](#stdout-and-stderr)).
+- `cwd.ts`: `cwd` is a frozen function returning the directory gro was started in.
+- `pid.ts`: `pid` is gro's process id.
+- `runtime_version.ts`: `runtime_version` is `gro/<version>+<commit>`, where Node's is `node/<version>`.
+- `env_error.ts` and `stdio_error.ts`: the env module's errors and the streams' ([error classes](host_modules.md#error-classes-on-gro)).
+
+What each needs:
+
+- **`args`, `exit`, `stdout`, and `stderr`** each need the grant of their name, which `gro run` gives the project's own modules.
+  The import is checked when the graph links, for a static import and `import()` alike:
+  a module of an installed or linked package is refused each, naming the package,
+  unless the project's [policy file](authority.md#the-policy-file) accepts it for the package,
+  or under `-A`, which grants every module of the run each builtin module ([run](run.md#the-grant-flags)).
+  So a dependency accepted nothing can't end the run on its own, though one the project hands `exit` to can call it, as with any handle.
+- **`env`** needs the `env` grant, which `--allow-env=` gives the project's own modules for the variables it names, `gro <command>` for its closure's too,
+  and `-A` every module for every variable. A package is refused it otherwise, and the policy file can't accept it for one.
+- The `stdout` and `stderr` grants bound raw writes to the streams, not what reaches the terminal, since the console isn't gated ([below](#stdout-and-stderr)).
+
+What isn't there:
+
+- `stdin` isn't on gro yet, refused as [the modules](host_modules.md#the-modules) says.
+- `gro eval` imports no builtin module, the grant-free ones included ([eval](eval.md)),
+  and an `import()` in code compiled from a string is refused, whatever it names ([run](run.md#code-compiled-from-a-string)).
+- `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, which Gro has none of, are refused in either spelling too,
+  the message naming the modules to import instead ([resolver](resolver.md#reserved-specifiers)),
+  so neither loads from an installed copy of the npm package.
 
 [Case by case](#case-by-case) has what `runtime_version` names,
 and each module's cases on gro, under [exit](#exit), [stdout and stderr](#stdout-and-stderr), and [env](#env).
-[How a builtin module is made](host_modules.md#how-a-builtin-module-is-made) has its types and `default` export, and how its values are held to the Node module's,
-and [error classes on gro](host_modules.md#error-classes-on-gro) the error modules.
+[How a builtin module is made](host_modules.md#how-a-builtin-module-is-made) has its types and `default` export, and how its values are held to the Node module's.
 
 ## Invariants
 

@@ -73,7 +73,7 @@ Gro supports Vitest 5, the range `^5` of its `vitest` peer dependency.
 In a SvelteKit project `gro test` runs `svelte-kit sync` before Vitest, as `gro typecheck` does,
 and `gro check` turns that off with `--no-sync` once its typecheck has synced.
 SvelteKit's plugin in Vitest then finds the tsconfig and types it generates in `node_modules/$app` current,
-so Vitest writes nothing in `node_modules/$app`, which on gro no tool's box but `svelte-kit`'s writes, short of an `--allow-run-write=` that covers it ([box](box.md#what-a-commands-box-admits)).
+so Vitest writes nothing in `node_modules/$app`, which on gro no tool's box but `svelte-kit`'s writes, short of an `--allow-run-write=` that covers it ([box](box.md#tool-directories)).
 `gro test --no-sync` skips the sync, so on gro Vitest is refused where it would have to write `$app`:
 on a tree never synced, or whose tsconfig there is stale, the tests fail to start,
 and where only the route types there are stale, Vitest prints one EACCES line and the tests run.
@@ -87,7 +87,7 @@ so code a test wrote into the cache runs in the next Vitest run that reads it.
 
 On gro, `gro test` and `gro check` keep the cache in `node_modules/.vite/vitest/boxed-module-cache`.
 No other tool's box writes there unless an `--allow-run-write=` covers it, and Gro's own code does only under a write flag that covers it, like `--allow-write=.`,
-or in a task the policy file lists with `test` and `gen` or `format` ([box](box.md#what-a-commands-box-admits)).
+or in a task the policy file lists with `test` and `gen` or `format` ([box](box.md#tool-directories)).
 `gro test` and `gro check` turn the cache off instead, with `--fsModuleCache=false`, as the Node gro always does, when
 
 - `--allow-read=`, `--allow-run-in=`, or `--allow-run-write=vitest:` widens Vitest's box

@@ -147,6 +147,11 @@
 					]
 				},
 				{
+					"what": "a task's and a script's own grants in the policy file, and this machine's acceptance of what reaches past the project's box",
+					"state": "designed",
+					"docs": ["authority.md#secure-by-default"]
+				},
+				{
 					"what": "the deny overlays, checks of the runtime's own `fs` over `.env*`, credential files, and writes under `.git` and `node_modules`",
 					"state": "designed",
 					"docs": [

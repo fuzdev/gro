@@ -374,7 +374,7 @@ const PROMISES: &[Promise] = &[
                   a rustup proxy, the toolchains",
         stated: Stated::Said(&[said(
             "box.md",
-            "for a command that may start a program, the system's programs, each pinned \
+            "For a command that may start a program, the system's programs, each pinned \
              program's file (`node`'s among them), each program's own temporary directory, where \
              test suites run scripts they write, the project's `node_modules`, and the linked \
              packages, each on its real tree, for a native binary a tool may run, like esbuild's \

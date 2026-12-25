@@ -15,213 +15,238 @@ const out = await fs.open_dir(`${fs.project.path}/out`); // on gro, the director
 await out.write('notes.json', JSON.stringify({text}));
 ```
 
+## Handles
+
 - `fs.project` is the project directory, an `FsDir`
   (on gro, the entry's [project root](glossary.md#project-root); on Node the working directory, [a gap](#the-node-implementations-gaps)).
   `fs.open_dir(absolute_path)` opens another,
   and `fs.temp_dir()` makes a fresh one removed on `await using`.
-- `fs.real_path(absolute_path)` returns a path's real path, every symlink followed wherever it leads.
-  It has `open_dir`'s reach, any absolute path, so it's on the root and not a handle:
-  beneath a handle a real path is the handle's `path` and the confined walk.
-  A missing path or a dangling symlink is `not_found`, a path through a file `not_a_directory`,
-  and a symlink loop `io_error`, as is a real path that isn't UTF-8.
-  A relative path is a `TypeError`, as for `open_dir`.
-- Paths beneath a handle are relative and `/`-separated, resolved as `openat2` with `RESOLVE_BENEATH` does.
-  An absolute path or `..` above the handle fails with `outside_root`,
-  and so does an absolute symlink, or a relative one whose target climbs above the handle,
-  even when either would land back inside.
-- A path's own `..` segments resolve lexically, before symlinks, so `link/..` is the handle's directory.
-  The runtime's native op is to normalize them the same way before calling the kernel, a requirement on its wrapper,
-  since the kernel would resolve them physically.
-- A trailing `/` means a directory, as in the kernel: `stat('a.txt/')` is `not_a_directory`,
-  an op that makes a file, `write('new.txt/')`, `open_write`'s but with `create: false`, or `copy`'s without `recursive`,
-  is `is_a_directory` whatever the name holds, once the way to it resolves and before a final symlink is followed,
-  as the kernel's creating `open` is, an atomic `write` once the handle's directory is found,
-  a recursive `copy` to `link/` follows the link whatever its source, a dangling symlink included,
-  and `remove('link/')` and `rename('link/', …)` refuse a symlink
-  with `not_a_directory` rather than act on what it points at.
-  A symlink whose target passes through a file (`a.txt/`, `a.txt/..`) is `not_a_directory` too.
-- `remove` and `rename` act on a final symlink itself, never on what it points at,
-  so a recursive `remove` of a link to a directory takes away the link and leaves the directory whole,
-  and `rename` moves a link, or replaces one at its destination as it would a file, leaving each target as it was.
-- `remove` and `rename` refuse the handle's own directory (`''`, `'.'`) with `io_error`;
-  its parent's handle removes it.
-- `dir.dir(path)` narrows to a subdirectory and `dir.readonly()` drops the write ops,
-  at runtime as well as in the types: handles come only from `fs` and other handles,
-  and they and their prototypes are frozen, so no holder reaches past its handle through `constructor`
-  or patches the ops another holder calls.
+- `dir.dir(path)` narrows to a subdirectory and `dir.readonly()` drops the write ops, at runtime as well as in the types.
+  Handles come only from `fs` and other handles, and they and their prototypes are frozen,
+  so no holder reaches past its handle through `constructor` or patches the ops another holder calls.
   Every op reads its handle's state from private fields, never `path`,
   so an op called on any other object (`proto.remove.call({path: '/'}, …)`) throws `TypeError`.
-- `dir.path` is the absolute real path, for display and a spawned process's cwd.
-  It carries no authority.
+- `dir.path` is the absolute real path, for display and a spawned process's cwd. It carries no authority.
 - A handle is bound to its directory's path, not its inode, on both runtimes,
   but on gro a root's handles stay with it when the root, or a directory above it, is moved.
   When the directory is moved or replaced, the handle follows the path,
   refused when the path now resolves elsewhere (`outside_root`) or nowhere (`not_found`):
   a symlink in its place, or in a directory's place on the way to it, is `outside_root` whether it loops, dangles, or leads out,
   and a file in its place is `not_a_directory`, an op on `''` never acting on the file.
-- Errors are `FsError`, typed by `kind` (`not_found`, `already_exists`, `permission_denied`,
-  `not_a_directory`, `is_a_directory`, `not_empty`, `outside_root`, `not_granted`, `no_space`, `io_error`).
-  `no_space` is a filesystem with no space left (`ENOSPC`), so a caller can tell a full disk from another failure;
-  a quota reached (`EDQUOT`) is `io_error`.
-  `not_granted` is a reach outside what the run granted, refused at the call whether or not anything is there,
-  so it reveals nothing outside the grants; only the runtime's builtin module throws it, since the Node module checks no grant.
-  What a handle may do still tells what it reaches: a handle that only writes learns, from how its writes end,
-  whether a name beneath it exists (`create_new`'s `'exists'`, `mkdir`'s `already_exists`, a `remove` or `rename` of nothing),
-  what kind it is (`is_a_directory`, `not_a_directory`, a trailing `/`, a symlink out as `outside_root`, a FIFO or device as `io_error`),
-  whether a directory holds anything (`not_empty`), whether the process may change an entry (`permission_denied`),
-  where another filesystem or mount begins (a `rename`'s `io_error`), and, by the rule a `remove` or `rename` keeps on gro ([fs on gro](#on-gro)),
-  which directories beneath it are the run's.
-  Match one with `is_fs_error(error, kind?)`, which also recognizes one from another copy of Gro;
-  `is_own_fs_error` is internal, the brand check Gro's own fs ops classify with, exported only because the class's brand lives in that module.
-  Both live in `@fuzdev/gro/fs_error.ts`, apart from the host module,
-  so code that only makes or matches an error imports no capability.
-  It's part of the host-module surface: on gro it's a builtin module that grants nothing,
-  so the builtin module and every importer share one `FsError` class.
-  An error's `path` is the absolute path the op was asked for, or for `outside_root` the path as given
+- `fs.real_path(absolute_path)` returns a path's real path, every symlink followed wherever it leads.
+  It has `open_dir`'s reach, any absolute path, so it's on the root and not a handle:
+  beneath a handle a real path is the handle's `path` and the confined walk.
+  A missing path or a dangling symlink is `not_found`, a path through a file `not_a_directory`,
+  and a symlink loop `io_error`, as is a real path that isn't UTF-8.
+  A relative path is a `TypeError`, as for `open_dir`.
+
+## Paths
+
+- Paths beneath a handle are relative and `/`-separated, resolved as `openat2` with `RESOLVE_BENEATH` does.
+  An absolute path or `..` above the handle fails with `outside_root`,
+  and so does an absolute symlink, or a relative one whose target climbs above the handle,
+  even when either would land back inside.
+- A path's own `..` segments resolve lexically, before symlinks, so `link/..` is the handle's directory.
+  The runtime normalizes them the same way before it calls the kernel, which would resolve them physically.
+- A trailing `/` means a directory, as in the kernel:
+  - `stat('a.txt/')` is `not_a_directory`, and so is a symlink whose target passes through a file (`a.txt/`, `a.txt/..`).
+  - An op that makes a file, `write('new.txt/')`, `open_write`'s but with `create: false`, or `copy`'s without `recursive`,
+    is `is_a_directory` whatever the name holds, once the way to it resolves and before a final symlink is followed,
+    as the kernel's creating `open` is; an atomic `write` once the handle's directory is found.
+  - A recursive `copy` to `link/` follows the link whatever its source, a dangling symlink included.
+  - `remove('link/')` and `rename('link/', …)` refuse a symlink with `not_a_directory` rather than act on what it points at.
+- `remove` and `rename` act on a final symlink itself, never on what it points at,
+  so a recursive `remove` of a link to a directory takes away the link and leaves the directory whole,
+  and `rename` moves a link, or replaces one at its destination as it would a file, leaving each target as it was.
+- `remove` and `rename` refuse the handle's own directory (`''`, `'.'`) with `io_error`;
+  its parent's handle removes it.
+
+## Errors
+
+- Errors are `FsError`, typed by `kind`: `not_found`, `already_exists`, `permission_denied`,
+  `not_a_directory`, `is_a_directory`, `not_empty`, `outside_root`, `not_granted`, `no_space`, `io_error`.
+  - `no_space` is a filesystem with no space left (`ENOSPC`), so a caller can tell a full disk from another failure;
+    a quota reached (`EDQUOT`) is `io_error`.
+  - `not_granted` is a reach outside what the run granted, refused at the call whether or not anything is there,
+    so it reveals nothing outside the grants. Only the runtime's builtin module throws it, since the Node module checks no grant.
+- An error's `path` is the absolute path the op was asked for, or for `outside_root` the path as given
   (and for a `not_granted` from `fs.temp_dir` the prefix),
   never a path a symlink led to.
 - Each op's one expected failure returns a value instead of throwing:
-  `stat` returns `null`, `exists` returns `false`, `read_if_exists` and `read_text_if_exists`
-  return `null`, `remove({missing_ok})` and `mkdir({exists_ok})` return,
-  and `write({create_new: true})` and `symlink` return `'exists'`, `create_new` for any entry, a symlink that dangles, loops, or leads out included, never followed.
+  - `stat` returns `null`, `exists` returns `false`, `read_if_exists` and `read_text_if_exists` return `null`,
+    and `remove({missing_ok})` and `mkdir({exists_ok})` return;
+  - `write({create_new: true})` and `symlink` return `'exists'`, `create_new` for any entry, a symlink that dangles, loops, or leads out included, never followed.
+
   Any other failure still throws, so a permission error is never read as a missing file,
   and a path through a file (`f.txt/x`) is `not_a_directory`, not missing, sync and async alike.
+- Match an `FsError` with `is_fs_error(error, kind?)`, which also recognizes one from another copy of Gro.
+  It and `FsError` live in `@fuzdev/gro/fs_error.ts`, apart from the host module,
+  so code that only makes or matches an error imports no capability.
+  On gro that's a builtin module that grants nothing, so the builtin `fs` and every importer share one `FsError` class.
+  `is_own_fs_error` is internal, the brand check Gro's own fs ops classify with, exported only because the class's brand lives in that module.
+- What a handle may do still tells what it reaches. A handle that only writes learns, from how its writes end:
+  - whether a name beneath it exists (`create_new`'s `'exists'`, `mkdir`'s `already_exists`, a `remove` or `rename` of nothing);
+  - what kind it is (`is_a_directory`, `not_a_directory`, a trailing `/`, a symlink out as `outside_root`, a FIFO or device as `io_error`);
+  - whether a directory holds anything (`not_empty`), and whether the process may change an entry (`permission_denied`);
+  - where another filesystem or mount begins (a `rename`'s `io_error`);
+  - on gro, by the rule a `remove` or `rename` keeps ([below](#remove-rename-and-copy)), which directories beneath it are the run's.
+
+## Reading and listing
+
+- `stat`'s record holds `kind`, `size`, `mtime_ms`, `mode`, and `nlink`, the entry's count of hard links,
+  so a check can refuse a file another name could change.
 - `stat_sync`, `exists_sync`, and `read_text_sync` are the sync ops, for hot build paths.
 - `list` yields a directory's entries sorted by name, comparing the names' UTF-8 bytes
   (code point order, never a locale's, and not JS's default sort, which compares UTF-16 code units and puts an astral name before U+E000 to U+FFFF),
   so a listing is in one order on every filesystem and both runtimes.
   It reads the whole directory before yielding the first entry, holding every name in memory.
   A name that isn't UTF-8 fails the listing with `io_error` before any entry, so where it would sort never shows.
+
+## Links, times, and modes
+
 - A symlink's target is data, and following it is what's confined.
-  `dir.symlink(path, target)` stores any target verbatim, relative, absolute, or dangling, never resolving it,
-  and `dir.read_link(path)` returns one as stored, never following the link, so reading it reaches nothing.
   A handle follows a link, its own or anyone's, only when the target is relative and stays beneath it.
-  `symlink` takes the path first, like every handle op, and returns `'created'`,
+- `dir.symlink(path, target)` stores any target verbatim, relative, absolute, or dangling, never resolving it.
+  It takes the path first, like every handle op, and returns `'created'`,
   or `'exists'` for any entry already at the path, a dangling link included, left untouched.
   The kernel's `EEXIST` decides, so of two racing calls one creates and the other gets `'exists'`.
   A path ending in `/`, `/.`, or `/..` and a target that's empty, holds a NUL byte, or isn't well-formed Unicode are a `TypeError`,
   but a path that resolves to the handle's own directory (`''`, `'.'`, `'d/..'`) is an existing entry, so `'exists'`, while that directory is there; once it's gone or replaced, `symlink` fails as the handle's other ops do.
-  `read_link` of an entry that isn't a link is `io_error`, as is a target that isn't UTF-8.
+- `dir.read_link(path)` returns a target as stored, never following the link, so reading it reaches nothing.
+  An entry that isn't a link is `io_error`, as is a target that isn't UTF-8.
 - `dir.set_times(path, {mtime_ms, atime_ms?}, {follow?})` sets the times in milliseconds, as `stat`'s `mtime_ms`,
   `atime_ms` defaulting to `mtime_ms`, and "now" is the caller's `Date.now()`.
   A time is a finite number from `0` to `8.64e15`, else a `TypeError`, and the filesystem may clamp a time beyond its own range.
   On the Node implementation an integer can come back from `stat` a fraction of a microsecond off in some spans, and more past 2242 ([below](#the-node-implementations-gaps)).
   It follows a final symlink, confined, unless `follow` is `false`, which sets the link's own times.
-  The run's box allows both, inside the mode and time gap it states ([box](box.md#what-a-commands-box-admits));
+  The run's box allows both, inside the mode and time gap it states ([box](box.md#seccomp));
   refusing `follow: false` there is [designed](#designed).
 - `dir.set_mode(path, mode)` sets the permission bits, an integer from `0` to `0o777`, else a `TypeError`:
   absolute, never symbolic or a string, and never a setuid, setgid, or sticky bit.
   It follows a final symlink, confined, since Linux has no mode for a link.
   `write`'s and `mkdir`'s `mode` take the same bits, an integer from `0` to `0o7777` masked to `0o777`, before the umask applies;
   `mkdir`'s goes to each directory it makes, `recursive` included, and one already there keeps its own.
-- `stat`'s record holds `kind`, `size`, `mtime_ms`, `mode`, and `nlink`, the entry's count of hard links,
-  so a check can refuse a file another name could change.
-- `dir.sync()` flushes the handle's own directory to storage (`fsync`), so the entries made, renamed, or removed in it outlast a crash,
-  as after a temp file is renamed into place; a directory beneath syncs through the handle `dir()` makes on it.
-  It changes no entry, and the kernel syncs a directory only through a read open of it, so it takes the handle's read, never its write.
+
+## Open files and syncing
+
 - `dir.open_read(path, {follow?})` opens a regular file to read, an `FsReadFile`,
-  and `dir.open_write(path, {create?, append?, mode?, follow?})` one to write, an `FsWriteFile`,
-  each holding the file opened, wherever its names go, until `close()` or `await using` closes it.
+  and `dir.open_write(path, {create?, append?, mode?, follow?})` one to write, an `FsWriteFile`.
+  Each holds the file opened, wherever its names go, until `close()` or `await using` closes it.
   An open is judged as the whole-file op it stands for, `open_read` as a read of its path and `open_write` as a write,
   and a file's methods then judge nothing: the open file is what they reach.
-  A read file has `read(buffer)`, one read of the kernel's into a `Uint8Array`, resolving with how many bytes it read, `0` at the end,
-  `read_all({max_bytes?})`, the rest of the file within `max_bytes`, `2 ** 31 - 1` by default, and `stat()`;
-  a written file has `write(data)`, all of a string as UTF-8 or a `Uint8Array`'s bytes,
-  `sync()`, which flushes what was written to storage, and `stat()`.
-  `open_write` makes the file when missing, `create: false` opens only one there and `create: 'new'` only makes one, `already_exists` for any entry there;
-  it empties the file as it opens unless `append`, which lands each write at its end.
+- A read file has `read(buffer)`, one read of the kernel's into a `Uint8Array`, resolving with how many bytes it read, `0` at the end;
+  `read_all({max_bytes?})`, the rest of the file within `max_bytes`, `2 ** 31 - 1` by default; and `stat()`.
+  A read into a view of a detached, shared, or resizable buffer is a `TypeError`.
+- A written file has `write(data)`, all of a string as UTF-8 or a `Uint8Array`'s bytes;
+  `sync()`, which flushes what was written to storage; and `stat()`.
+- `open_write` makes the file when missing, `create: false` opens only one there and `create: 'new'` only makes one, `already_exists` for any entry there.
+  It empties the file as it opens unless `append`, which lands each write at its end.
   `follow: false` refuses a final symlink with `io_error`, and `create: 'new'` never follows one.
-  `stat()` reads the file opened, so a check on the descriptor and the read after it are of one file:
+- `stat()` reads the file opened, so a check on the descriptor and the read after it are of one file:
   `open_read(path, {follow: false})`, then `stat()` for its `kind`, `mode`, `size`, and `nlink`, then `read_all({max_bytes})` reads a secret
   no name swapped in between can stand in for.
-  A failure `close` reports rejects with `FsError` on Node and is dropped on the runtime.
-  Calls on one file run in the order they're made, awaited or not, `close()` after the ones before it.
+- Calls on one file run in the order they're made, awaited or not, `close()` after the ones before it.
   A file closed is closed once, and every method but `close` called after is `io_error`;
   one collected open is closed then, a backstop, never a way to rely on.
-  A read into a view of a detached, shared, or resizable buffer is a `TypeError`.
-  A file renamed into place outlasts a crash once its directory is synced too: `file.sync()`, `close()`, `dir.rename(...)`, `dir.sync()`.
+  A failure `close` reports rejects with `FsError` on Node and is dropped on the runtime.
+- `dir.sync()` flushes the handle's own directory to storage (`fsync`), so the entries made, renamed, or removed in it outlast a crash;
+  a directory beneath syncs through the handle `dir()` makes on it.
+  It changes no entry, and the kernel syncs a directory only through a read open of it, so it takes the handle's read, never its write.
+  So a file renamed into place outlasts a crash once its directory is synced too: `file.sync()`, `close()`, `dir.rename(...)`, `dir.sync()`.
 
 The module's TSDoc has each op's contract.
 
 ## On gro
 
-On gro, `@fuzdev/gro/fs.ts` is a builtin module with the Node module's members, each of the same `length`, its records and functions frozen.
-It needs the `fs` grant, which `gro run` and `gro <command>` give the project's own modules, `-A` every module,
-a package the [policy file](authority.md#the-policy-files-rules) accepts `fs` a namespace of its own reaching only the directories its entry names, where the run reaches them,
-and its roots are the directories the run's flags grant ([run](run.md#the-grant-flags)), and under `gro <command>` its closure's too,
-with, where the project's `node_modules` is a symlink the run's box follows to another checkout's, a read-only root there, under the link's own path,
-so a read through it isn't refused as a symlink leaving the project ([box](box.md#what-a-commands-box-admits)).
-Every member is built.
+On gro, `@fuzdev/gro/fs.ts` is a builtin module with the Node module's members, every one built, each of the same `length`, its records and functions frozen.
 How each part is built is in the module docs of `crates/gro_runtime/src/host/fs.rs` and its children.
 
+It needs the `fs` grant, which `gro run` and `gro <command>` give the project's own modules, and `-A` every module.
+A package the [policy file](authority.md#the-policy-files-rules) accepts `fs` gets a namespace of its own, reaching only the directories its entry names, where the run reaches them.
+
+### Roots
+
 - The run's roots are the directories it reads or writes, opened the first time the run imports `fs`:
-  the entry's [project root](glossary.md#project-root), read with no flag, so `fs.project` is that directory, never the working directory,
-  but for an entry in no project (no `package.json` at or above it, short of a world-writable directory, but [type markers](glossary.md#type-marker)), whose root is its own directory, read and written only as a flag naming it grants
-  (`--allow-read=.` from it), a refusal there hinting that flag;
-  each directory `--allow-read=` and `--allow-write=` grant; and under `-A`, `/`, read and written.
-  Each directory `fs.temp_dir` makes, with `--allow-temp` or `-A`, joins them as the run goes.
+  - the entry's [project root](glossary.md#project-root), read with no flag, so `fs.project` is that directory, never the working directory;
+  - each directory `--allow-read=` and `--allow-write=` grant ([run](run.md#the-grant-flags)), and under `gro <command>` its closure's too;
+  - each directory `fs.temp_dir` makes, with `--allow-temp` or `-A`, joining as the run goes;
+  - where the project's `node_modules` is a symlink the run's box follows to another checkout's, a read-only root there, under the link's own path,
+    so a read through it isn't refused as a symlink leaving the project ([box](box.md#a-linked-node_modules));
+  - under `-A`, `/`, read and written.
+- An entry in no project (no `package.json` at or above it, short of a world-writable directory, but [type markers](glossary.md#type-marker)) has its own directory as its root,
+  read and written only as a flag naming it grants (`--allow-read=.` from it), a refusal there hinting that flag.
 - A flag's directory is the one its path named as the run started:
   one replaced at its real path or gone from it by the first import fails every op through it with `io_error`, its cause saying which,
   and a flag's symlink pointed elsewhere since still names the directory it named.
 - Each root reads and writes what its flags grant, joined with what every root holding its directory does,
-  so a directory written inside the project is read too, a directory only written is read by no read op (though `fs.open_dir`, `dir()`, and a handle's `path` still tell what's there,
-  and, a handle's `path` being its real path, where a directory symlink in it leads),
-  and the paths that name one real directory are one root, its grants joined.
+  so a directory written inside the project is read too, and the paths that name one real directory are one root, its grants joined.
+  A directory only written is read by no read op, though `fs.open_dir`, `dir()`, and a handle's `path` still tell what's there,
+  and, a handle's `path` being its real path, where a directory symlink in it leads.
+
+### Scopes
+
 - A handle carries a scope, whether it reads and whether it writes, and what an op may do is never read from the run's roots.
   `fs.open_dir` and `fs.project` give a handle its root's scope, `dir()` keeps its receiver's (an `FsReadDir`'s writing nothing),
-  and `readonly()` drops the write; nothing widens a scope, so `fs.project.dir('out')` writes nothing even when `out` is granted:
+  and `readonly()` drops the write. Nothing widens a scope, so `fs.project.dir('out')` writes nothing even when `out` is granted:
   a program writes a granted directory through a handle `fs.open_dir` makes on it.
-  A package's handles take the scope its accepted directories have there instead, and act as the package wherever they go;
+- A package's handles take the scope its accepted directories have there instead, and act as the package wherever they go;
   its `dir()` on a handle above every one of them reaches none outside them ([the policy file](authority.md#the-policy-files-rules)).
-  A read op (`stat`, `exists`, the reads, `read_link`, `list`, and `sync`, whose kernel call opens the directory to read) through a handle that doesn't read is `not_granted`, after its path is checked and before anything is looked up,
-  and so is a write op through one that doesn't write, after its paths are checked, and a built one's other arguments.
+- A read op (`stat`, `exists`, the reads, `read_link`, `list`, and `sync`, whose kernel call opens the directory to read) through a handle that doesn't read is `not_granted`, after its path is checked and before anything is looked up.
+  So is a write op through one that doesn't write, after its paths are checked, and a built one's other arguments; `set_times`, `set_mode`, and `symlink` each write.
   A `copy` reads its `from`, so a handle that doesn't read is refused it naming `from`, before the write is judged.
-  `set_times`, `set_mode`, and `symlink` each write.
-  `dir()` and `readonly()` work on any handle, so a handle that only writes still narrows to a subdirectory.
-- `fs.open_dir` and `fs.real_path` take an absolute path inside a root, `fs.real_path` only a root that reads, its `..` resolved as Node's `realpath` resolves it:
-  after the symlink before it, so `link/..` is the parent of `link`'s target, and `missing/..` and `a.txt/..` fail as they do on Node,
-  and a path that climbs above a root and back in reaches what Node's does.
-  One outside every root is `not_granted`, also when nothing is there, and so is one through an absolute symlink,
-  even to a path inside its root, or a relative one whose target climbs above its root, even back into it, both of which Node follows.
-  A relative target that stays within the root is followed, and the target opened by its own path is reached when a root holds it;
-  a grant of the target's directory alone never lets the path through the link, since a root holds a path by its text, not by where a link leads.
-  A directory granted inside another refuses nothing the other reached.
-  The symlinks before each `..` are counted apart, so a path with more than Linux's 40 across its `..`s resolves where Node's is a loop (`io_error`).
-  A root is matched by its real path and by each path it was granted as (but one holding a `..`),
-  so `--allow-read=$HOME/.claude` holds the paths beneath it under a symlinked home directory;
-  the project's root is matched by its real path only, unless a flag names it too, so a path that reaches it through a symlink outside it is `not_granted` where Node opens it.
-  A root at `/`, `-A`'s or a flag's naming `/`, resolves an absolute symlink and a `..` at `/` as the kernel does, so `fs.real_path` and `fs.open_dir` reach what Node's do.
+- `dir()` and `readonly()` work on any handle, so a handle that only writes still narrows to a subdirectory.
+
+### open_dir and real_path
+
+- `fs.open_dir` and `fs.real_path` take an absolute path inside a root, `fs.real_path` only a root that reads.
+  One outside every root is `not_granted`, also when nothing is there.
   A `not_granted` is listed and fails the run, caught or not, as `env`'s does ([run](run.md#a-refusal-fails-the-run) has the hints it prints).
+- **A `..`** resolves as Node's `realpath` resolves it, after the symlink before it:
+  `link/..` is the parent of `link`'s target, `missing/..` and `a.txt/..` fail as they do on Node,
+  and a path that climbs above a root and back in reaches what Node's does.
+  The symlinks before each `..` are counted apart, so a path with more than Linux's 40 across its `..`s resolves where Node's is a loop (`io_error`).
+- **A symlink** is followed when its target is relative and stays within the root.
+  An absolute one is `not_granted`, even to a path inside its root, and so is a relative one whose target climbs above its root, even back into it, both of which Node follows.
+  The target opened by its own path is reached when a root holds it;
+  a grant of the target's directory alone never lets the path through the link, since a root holds a path by its text, not by where a link leads.
+- **A root is matched** by its real path and by each path it was granted as (but one holding a `..`),
+  so `--allow-read=$HOME/.claude` holds the paths beneath it under a symlinked home directory.
+  The project's root is matched by its real path only, unless a flag names it too, so a path that reaches it through a symlink outside it is `not_granted` where Node opens it.
+  A directory granted inside another refuses nothing the other reached.
+- A root at `/`, `-A`'s or a flag's naming `/`, resolves an absolute symlink and a `..` at `/` as the kernel does, so `fs.real_path` and `fs.open_dir` reach what Node's do.
+
+### remove, rename, and copy
+
+- A `remove` or a `rename` never removes or moves a root's directory, the project's included, or a directory holding one,
+  whatever the run grants, `-A` included: it's `io_error`, its cause saying so, before anything is removed or moved, where Node does it.
+  A rename's destination is held so too, since a rename over an empty directory replaces it.
+  An end is judged by its real path, so no spelling, a symlink on the way among them, reaches around the rule.
+- A `rename` that would move an entry where the deepest root holding the destination grants what the source's doesn't is `io_error` too, where Node moves it:
+  with `--allow-write=/o --allow-read=/o/r`, a handle on `/o` writes but doesn't read, and moving `secret.txt` to `r/secret.txt` would let the run read it.
+  A move to where the grants allow less, or the same, is a move.
+- Both rules are judged before the kernel acts, so a `rename` of nothing that breaks one is this `io_error` too, where Node's is `not_found`.
+- A `copy` needs neither rule. It never removes or replaces a directory, so a root's stays where it is.
+  And it's a read and a write through one handle, which must do both:
+  a handle on `/o` that writes but doesn't read is refused its read of `secret.txt`,
+  and a handle that reads and writes can always copy by a `read` and a `write`.
+
+### Errors, timing, and what isn't held
+
 - An op's error has the Node module's `kind` and `path` and the message `kind: path`.
   Its `cause`, when the OS said something, is an `Error` with the OS's words, which differ from Node's.
 - An async op makes its calls inline and returns a promise already settled.
   So `Promise.all` over many ops gets no parallelism, a slow filesystem blocks timers and other work for the op's length,
   and a loop of awaited ops runs on microtasks alone, never returning to the event loop, so a timer waits for the whole loop.
-- A `remove` or a `rename` never removes or moves a root's directory, the project's included, or a directory holding one,
-  whatever the run grants, `-A` included: it's `io_error`, its cause saying so, before anything is removed or moved, where Node does it.
-  A rename's destination is held so too, since a rename over an empty directory replaces it.
-  An end is judged by its real path, so no spelling, a symlink on the way among them, reaches around the rule,
-  and before the kernel acts, so a `rename` of nothing over a root's directory is this `io_error` too, where Node's is `not_found`.
-- A `rename` that would move an entry where the deepest root holding the destination grants what the source's doesn't is `io_error` too, where Node moves it:
-  with `--allow-write=/o --allow-read=/o/r`, a handle on `/o` writes but doesn't read, and moving `secret.txt` to `r/secret.txt` would let the run read it.
-  A move to where the grants allow less, or the same, is a move, and such a `rename` of nothing is `io_error` too, where Node's is `not_found`.
-- A `copy` takes neither half of the rule `remove` and `rename` keep.
-  It never removes or replaces a directory, so a root's stays where it is.
-  And it is a read and a write through one handle, which must do both:
-  the case the scope-gain rule exists for, a handle on `/o` that writes but doesn't read copying `secret.txt` to `r/secret.txt`, is refused its read of `from`,
-  and a handle that reads and writes can always copy by a `read` and a `write`.
 - `fs` keeps no [deny overlays](glossary.md#deny-overlays) ([designed](#designed)),
   so a program can read the project's `.env` files and any file inside a directory the run reads,
   and write under `.git` and `node_modules` inside a directory it writes.
-  In a run of `gro <command>` or a `gro run` in its box the run's box refuses such a write to the project's own `.git` and `node_modules` at the kernel, outside the command's [tool directories](glossary.md#tool-directory) and what a grant flag names,
+  In a run of `gro <command>` or a `gro run` in its box, the box refuses such a write to the project's own `.git` and `node_modules` at the kernel, outside the command's [tool directories](glossary.md#tool-directory) and what a grant flag names,
   as an `FsError` of kind `permission_denied` whose cause names where the box lets the command write and what stays read-only
   ([box](box.md#when-a-command-hits-a-wall)), and leaves the `.env` files readable.
 - A kernel below Linux 5.6, which lacks `openat2`, fails every op alike with a plain `Error`.
 
-[Case by case](#case-by-case) has the rest of `fs` on gro, case by case:
-what `fs.real_path` returns, `stat`, the reads and what they resolve with, a listing, an option given through a getter or a proxy,
-`write` and `write` with `atomic`, a recursive `mkdir` and `remove`, the order and errors of `rename` and `copy`, and `copy`'s modes and `recursive`,
-`set_times`, `set_mode`, and `symlink`, and `fs.temp_dir`'s directory.
+[Case by case](#case-by-case) has the rest, op by op: the reads and what they resolve with, a listing, options given through a getter or a proxy,
+`write` with `atomic`, the order and errors of `rename` and `copy`, `copy`'s modes and `recursive`, and `fs.temp_dir`'s directory.
 
 ## Search
 
@@ -410,7 +435,7 @@ The runtime's, op by op.
   as the run starts, as the roots' rule already refuses the project's directory. The read grant on `$HOME`
   that an `FsRemovablePaths`' guard takes on gro goes only once its boundary stops resolving `$HOME` itself.
 - Bound `set_times` and `chmod` in the run's box. Landlock gates neither at any ABI, and the box allows both
-  ([box](box.md#what-a-commands-box-admits)), so code that escapes V8 can retime and rechmod any file it can open, every read root included.
+  ([box](box.md#seccomp)), so code that escapes V8 can retime and rechmod any file it can open, every read root included.
   The descriptor forms (`utimensat(fd, NULL, …)` and `fchmod(fd)`) are ones seccomp could pin, but the built ops pass a path through `/proc/self/fd`,
   since `fchmod` can't reach a file whose mode denies its owner an open. Bounding them to the write roots would take a broker outside the box.
 - Refuse `set_times` with `follow: false` in the run's box with `permission_denied`, unless a broker outside the box does it.

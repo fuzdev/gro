@@ -53,7 +53,7 @@ Grant flags go right after the command word, before any other arg, and widen the
 - **A package linked into `node_modules` from outside the project**, like a sibling checkout, refuses the run, exit 2,
   until this machine trusts that directory, with `gro trust` in the project's root ([box](box.md#machine-trust)).
 - **A `node_modules` that's a symlink to another checkout's**, as a worktree makes, is followed, with a `note:` line
-  that gives the command again with the flags that let each tool write its directories there ([box](box.md#what-a-commands-box-admits)).
+  that gives the command again with the flags that let each tool write its directories there ([box](box.md#a-linked-node_modules)).
 - **A genfile that makes a new top-level entry** is refused, since the box holds a rule for each entry the project had as the run started.
   Make the entry before the run.
 - **A config or genfile that imports a Node built-in** fails to load, since gro has no Node compat:

@@ -108,11 +108,11 @@ A flag grants it for that run only, recorded nowhere.
 ## deny overlays
 
 Refusals in the runtime's own `fs`, which no tool's file access passes through, inside a directory a run may otherwise read or write:
-reads of `.env*` and credential files, and writes under `.git` and `node_modules`, short of `-A`,
+reads of `.env*` and credential files, and writes under `.git` and `node_modules`, denied by default,
 and, `-A` included, reads of any process's environment, memory, and command line.
 Designed ([authority](authority.md#secure-by-default)); until they land, `fs` on gro reads every file beneath a [root](#root) that reads, `.env` included,
 and writes every file beneath one that writes.
-Under a command of Gro's the [box](#box) already refuses most of those writes, but leaves `.env*` readable ([box](box.md#what-a-commands-box-admits)).
+Under a command of Gro's the [box](#box) already refuses most of those writes, but leaves `.env*` readable ([box](box.md#writes-on-the-project)).
 
 ## determinism modes
 
@@ -147,7 +147,7 @@ Narrower ways to widen sit beside each default, like a blanket net grant and the
 
 A directory a run grants for `spawn.program_in` and `find_in`, beneath which they find a program to run: on gro, one `gro run --allow-run-in=` names, opened as the run starts and held to the directory it named then ([spawn](spawn.md#on-gro)).
 One may also be a [write root](#write-root), as a build's output directory is, so a run granted both runs what it writes there, and each is declared and reviewed as narrowly.
-In a run of `gro <command>` or `gro run` the run's box reads and executes beneath each one the grant flags name ([box](box.md#what-a-commands-box-admits)).
+In a run of `gro <command>` or `gro run` the run's box reads and executes beneath each one the grant flags name ([box](box.md#the-grant-flags)).
 
 ## fallback
 
@@ -424,7 +424,7 @@ but for Gro's own package, whose specifiers resolve in [Gro's library](#gros-lib
 A directory in the project a tool writes on its own, like `.svelte-kit` or Vitest's `node_modules/.vite/vitest`,
 which the run's [box](#box) makes a [write root](#write-root) of each tool whose grant in the grants table names it,
 and of Gro's own code where its `fs` scope covers the project, as under `gen` and `sync`;
-what a tool leaves there is code a later command may run ([box](box.md#what-a-commands-box-admits)).
+what a tool leaves there is code a later command may run ([box](box.md#tool-directories)).
 
 ## trust store
 
@@ -447,7 +447,7 @@ every grant at its widest, with no global added and native code still out of pro
 
 A directory a run may write.
 As designed, a project's are declared and accepted like any [grant](#grant) (`dist/`, `build/`, `.gro/`).
-In a run of `gro <command>` or `gro run` the run's [box](#box) sets them ([box](box.md#what-a-commands-box-admits));
+In a run of `gro <command>` or `gro run` the run's [box](#box) sets them ([box](box.md#writes-on-the-project));
 on `gro run` the realm's are each directory `--allow-write=` names, or `/` under `-A`, and each directory `fs.temp_dir` makes under `--allow-temp`, read and written, until it's disposed of;
 the box holds a flag naming the run's root to the root's top-level entries as the run started, but `.git`, `node_modules`, the other dot-entries, symlinks, hard-linked files, and the policy file ([box](box.md#gro-run)).
 A read root is the same for reads. On gro, each read or write root is one of the `fs` module's [roots](#root).

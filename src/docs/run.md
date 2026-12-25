@@ -242,97 +242,151 @@ So an `import()` of a name built at run time or of a module no string literal na
 
 ### The grant flags
 
-These flags widen a run's grants, for that run only:
+These flags widen a run's grants, for that run only.
+Each but `--allow-temp` and `-A` takes a list after `=` (`--allow-run-write` after its program's `:`), separated by commas, and is repeatable, its lists joined.
+One of these given bare, an empty list, an empty item (`--allow-env=A,`), and an item holding a NUL byte are usage errors.
+`~` isn't expanded, and most shells leave it as written after a flag's `=`, where a directory named `~` would be `./~`:
+a path or a program's name that is `~` or starts with `~/` is a usage error too.
+Name the home directory in a path as `$HOME`, like `--allow-read=$HOME/data`, and grant a program under it by its directory, like `--allow-run-in=$HOME/bin`.
 
-- `--allow-env=A,B` grants `@fuzdev/gro/env.ts` to the project's modules, its root handle reading exactly those variables.
-  It's repeatable, the names of every one joined, and each name is exact and case-sensitive,
-  held to the rule the module's `narrow` holds a name to: not empty, no NUL byte, no `=`, and no `*`, which names no glob.
-  A bare `--allow-env`, an empty list, an empty name (`--allow-env=A,`), and a name breaking the rule are usage errors,
-  a bare one never Deno's grant of every name.
-  `gro` reads the granted variables once, as the run starts, before any of the run's code, and never again;
-  a value that isn't UTF-8 is read with U+FFFD in place of each invalid sequence, as Node reads one.
-- `--allow-read=a,/b` grants `@fuzdev/gro/fs.ts` reading these directories, and `--allow-write=a,/b` writing them,
-  beside the project's root, which `fs` reads with neither (but an entry's in no project, above) and writes only when a directory holding it is written.
-  Each is repeatable, its directories one set, a path relative to the working directory or absolute,
-  and each must be a directory when the run starts, under `-A` too:
+#### --allow-env
+
+`--allow-env=A,B` grants `@fuzdev/gro/env.ts` to the project's modules, its root handle reading exactly those variables.
+
+- Each name is exact and case-sensitive, held to the rule the module's `narrow` holds a name to:
+  not empty, no NUL byte, no `=`, and no `*`, which names no glob. A name breaking it is a usage error.
+- A bare `--allow-env` is never Deno's grant of every name.
+- `gro` reads the granted variables once, as the run starts, before any of the run's code, and never again.
+  A value that isn't UTF-8 is read with U+FFFD in place of each invalid sequence, as Node reads one.
+
+#### --allow-read and --allow-write
+
+`--allow-read=a,/b` grants `@fuzdev/gro/fs.ts` reading these directories, and `--allow-write=a,/b` writing them,
+beside the project's root, which `fs` reads with neither (but [an entry's in no project](#an-entry-in-no-project)) and writes only when a directory holding it is written.
+
+- **A path** is relative to the working directory or absolute, and one holding a comma can't be listed.
+  Each must be a directory when the run starts, under `-A` too:
   a path missing, a file, or one gro can't look at is a usage error naming it as resolved, before anything runs.
-  One whose real path isn't its text resolved against the working directory, `.` and `..` read by their text, as a path through a symlink, is noted on stderr before the program runs:
+- **A path through a symlink**, one whose real path isn't its text resolved against the working directory with `.` and `..` read by their text, is noted on stderr before the program runs:
   `note: --allow-read=<as typed> grants <real path>`, both escaped, since a path copied from a refusal is the program's text and can lead elsewhere through a symlink.
-  Every symlink is noted, a symlinked home's included; the working directory is read as its real path, so a relative path through no symlink notes nothing. `-A` notes nothing.
-  `fs` opens each, by the real path it had as the run started, when the run first imports `fs`, and every op through one moved or replaced before then fails ([fs](fs.md#on-gro)).
-  A bare flag, an empty list, an empty path (`--allow-read=a,`), a NUL byte, and a path that is `~` or starts with `~/` are usage errors too, and a path holding a comma can't be listed.
-  Gro doesn't expand `~`, and most shells leave it as written after a flag's `=`, where a directory named `~` would be `./~`, so name the home directory as `$HOME`, like `--allow-read=$HOME/data`.
-  Write doesn't imply read: a directory only written is read by no read op, though `fs.open_dir`, `dir()`, and a write can still tell whether something is there,
+  Every symlink is noted, a symlinked home's included.
+  The working directory is read as its real path, so a relative path through no symlink notes nothing, and `-A` notes nothing.
+- `fs` opens each, by the real path it had as the run started, when the run first imports `fs`,
+  and every op through one moved or replaced before then fails ([fs](fs.md#on-gro)).
+- **Write doesn't imply read.** A directory only written is read by no read op, though `fs.open_dir`, `dir()`, and a write can still tell whether something is there,
   and a handle's `path`, its real path, where a directory symlink in it leads.
-  A directory written inside one read is read too, and a handle reads and writes as the directory it was opened on, never more,
-  so a program writes a granted directory through a handle `fs.open_dir` makes on it, never through `fs.project` or a handle made from it,
-  unless the granted directory is the project's root, as with `--allow-write=.`, when `fs.project` and the handles made from it write the project (one holding the root, like `--allow-write=..` from it, is refused in the run's box, exit 2)
-  ([fs](fs.md#on-gro) has how a handle carries its scope).
-- `--allow-temp` grants `@fuzdev/gro/fs.ts`'s `temp_dir` making fresh directories under the OS's temporary directory,
-  each a root the run reads and writes, added as the run goes, and nothing else of the temporary directory, which it neither reads nor writes.
-  In the run's box each is made in the run's private directory there (`$TMPDIR/gro-<pid>-<start>/`), which `TMPDIR` names to the run,
-  and one never disposed of stays until a later run that makes its own private directory sweeps it.
-  It takes no value: `--allow-temp=` with anything after it is a usage error, its value never echoed.
-  `gro` reads the temporary directory as Node's `os.tmpdir()` names it, the first of `TMPDIR`, `TMP`, and `TEMP` set and not empty, else `/tmp`,
-  once as the run starts and only for a run that grants it, so a run that doesn't learns nothing of where it is,
-  and holds it to its real path then, so a symlink a run makes on its way is refused, never followed
+  A directory written inside one read is read too.
+- **Write through a handle opened there.** A handle reads and writes as the directory it was opened on, never more,
+  so a program writes a granted directory through a handle `fs.open_dir` makes on it, never through `fs.project` or a handle made from it ([fs](fs.md#scopes)).
+  The exception is a grant of the project's root itself, `--allow-write=.`, when `fs.project` and the handles made from it write the project.
+  One holding the root, like `--allow-write=..` from it, is refused in the run's box, exit 2.
+
+#### --allow-temp
+
+`--allow-temp` grants `fs.temp_dir` making fresh directories under the OS's temporary directory,
+each a root the run reads and writes, added as the run goes, and nothing else of the temporary directory, which the run neither reads nor writes.
+
+- In the run's box each is made in the run's private directory there (`$TMPDIR/gro-<pid>-<start>/`), which `TMPDIR` names to the run,
+  and one never disposed of stays until a later run that makes its own private directory sweeps it
   ([fs](fs.md#case-by-case) has the directory's lifecycle).
-- `--allow-run=git,./bin/tool` grants `@fuzdev/gro/spawn.ts` to the project's modules, its root handle making programs of exactly those names.
-  It's repeatable, the names of every one joined, and each is exact, as a program asks for it:
-  a bare name is found on `PATH`, absolute entries only and never a `node_modules/.bin`, and a name holding `/` beneath the project's root.
-  An empty list, an empty name, a NUL byte, a `*`, a name that is `~` or starts with `~/`, an absolute name, and one holding `/` that climbs above the project's root by `..` are usage errors, and so is a bare `--allow-run`;
-  a program under the home directory runs from an exec root, like `--allow-run-in=$HOME/bin`, through `spawn.program_in`.
-  `gro` reads what a child may be given for a run that grants a program, once, as the run starts (`PATH`, `HOME`, `TMPDIR`, `TERM`, `NO_COLOR`, `FORCE_COLOR`, what `--allow-run-env=` names, and what `git`, `cargo`, and a rustup program may each be passed with no flag),
-  and pins each name then, once the entry has resolved and before any module evaluates, to the file it finds and that file's real path ([spawn](spawn.md#on-gro)),
-  a script at a `node_modules/.bin` name with the `node` it runs under, read from its `#!` line, which must name `node` through `/usr/bin/env`;
-  a name that finds nothing is no error, and `find` returns `null` for it.
-  Each program runs in a kernel box of its own inside the run's ([box](box.md#gro-run)), writing only a temporary directory of its own and what `--allow-run-write=` names for it,
-  and reading what the run's box reads, git's home config among it only when `--allow-run=` names `git`, and cargo's files only when it names `cargo`, and rustup's only when a program it names is rustup's, like a rustup `cargo`,
-  but an entry in no project's own directory, its working directory among it, which a program reads only as a flag names it (`--allow-read=.` from there).
-  Any other program installed under the home directory reads its own files only as a flag names them.
-  `cargo` needs only its writes named, `--allow-run=cargo --allow-run-write=cargo:target`, rustup's `cargo` too: the box reads its config files, its registry and git checkouts, and rustup's toolchains,
-  never its `credentials.toml`, and runs the build scripts and tests it builds ([box](box.md#what-git-cargo-and-rustup-read), [a box for each tool](box.md#a-box-for-each-tool)).
-  The directories must exist as the run starts, and the registry is read only, so a dependency must be unpacked there already;
+- It takes no value: `--allow-temp=` with anything after it is a usage error, its value never echoed.
+- `gro` reads the temporary directory as Node's `os.tmpdir()` names it, the first of `TMPDIR`, `TMP`, and `TEMP` set and not empty, else `/tmp`,
+  once as the run starts and only for a run that grants it, so a run that doesn't learns nothing of where it is.
+  `gro` holds that directory to the real path it had then, so a symlink a run makes on its way is refused, never followed.
+
+#### --allow-run
+
+`--allow-run=git,./bin/tool` grants `@fuzdev/gro/spawn.ts` to the project's modules, its root handle making programs of exactly those names.
+
+- **A name** is exact, as a program asks for it:
+  a bare one is found on `PATH`, absolute entries only and never a `node_modules/.bin`, and one holding `/` beneath the project's root.
+  A `*`, an absolute name, and one holding `/` that climbs above the project's root by `..` are usage errors.
+  A program under the home directory runs from an exec root, like `--allow-run-in=$HOME/bin`, through `spawn.program_in`.
+- **Each name is pinned** as the run starts, once the entry has resolved and before any module evaluates, to the file it finds and that file's real path ([spawn](spawn.md#pins)),
+  a script at a `node_modules/.bin` name with the `node` it runs under, read from its `#!` line, which must name `node` through `/usr/bin/env`.
+  A name that finds nothing is no error, and `find` returns `null` for it.
+- **What a child may be given** is read then too, once, and only for a run that grants a program:
+  `PATH`, `HOME`, `TMPDIR`, `TERM`, `NO_COLOR`, `FORCE_COLOR`, what `--allow-run-env=` names,
+  and what `git`, `cargo`, and a rustup program may each be passed with no flag.
+- **Each program runs in a kernel box of its own** inside the run's ([box](box.md#gro-run)):
+  - it writes only a temporary directory of its own and what `--allow-run-write=` names for it;
+  - it reads what the run's box reads, except that an entry in no project's own directory, the program's working directory included, is read only as a flag names it (`--allow-read=.` from there);
+  - git's home config is read only when `--allow-run=` names `git`, cargo's files only when it names `cargo`,
+    and rustup's only when a program it names is rustup's, like a rustup `cargo`;
+  - any other program installed under the home directory reads its own files only as a flag names them.
+- **A granted program reaches what its box holds**, since most can be made to run code by their arguments or environment, a shell, git, and cargo among them,
+  and the root's `env` values set any variable for a program. Hand library code a narrowed root, which refuses `env` values.
+
+`cargo` needs only its writes named, `--allow-run=cargo --allow-run-write=cargo:target`, rustup's `cargo` too:
+
+- The box reads its config files, its registry and git checkouts, and rustup's toolchains, never its `credentials.toml`,
+  and runs the build scripts and tests it builds ([box](box.md#what-git-cargo-and-rustup-read), [a box for each tool](box.md#a-box-for-each-tool)).
+- The directories must exist as the run starts, and the registry is read only, so a dependency must be unpacked there already.
   `Cargo.lock` must be there and current too, since a flag naming `target` alone doesn't let cargo write it.
-  A build directory cargo's config puts outside the project (`build.build-dir`, `build.target-dir`) is a write too, and cargo fails naming it until `--allow-run-write=cargo:` does;
-  one other projects share, named whole, lets this project's build scripts write what their builds run.
-  To keep `build.build-dir`'s files in the project instead, set `CARGO_BUILD_BUILD_DIR` in the `env` the script passes cargo to the target directory the flag already names,
-  like `spawn.program('cargo', {env: {CARGO_BUILD_BUILD_DIR: 'target'}})`, relative to cargo's working directory; that build reuses nothing from the directory outside.
-  Most programs can be made to run code by their arguments or environment, a shell, git, and cargo among them, so a granted program reaches what its box holds,
-  and the root's `env` values set any variable for a program; hand library code a narrowed root, which refuses `env` values.
-- `--allow-run-in=target,../tools` grants `@fuzdev/gro/spawn.ts` to the project's modules with these directories as exec roots, listed as `--allow-read=` lists its own:
-  `spawn.program_in(dir, name)` and `find_in` find a program beneath an fs handle's directory that lies beneath one, and refuse any other directory `not_granted`.
-  Each is checked to be a directory as the run starts, then opened by its real path, beside the pins, and held to the directory it named then,
-  so one replaced between is refused ([spawn](spawn.md#on-gro)). A bare `--allow-run-in` is a usage error.
-  An exec root that is also a directory `--allow-write=` grants runs what the run writes there, so a run granted both can write a program and run it;
-  a program found beneath one runs in a box of its own, as `--allow-run=`'s do.
-- `--allow-run-env=A,CARGO_*` lets the programs `--allow-run=` grants, and those found beneath what `--allow-run-in=` grants, be passed these variables, when a program's `pass_env` names them:
-  each an exact name, or a `PREFIX_*` glob, which covers every name it starts and lets `pass_env` name a glob within it.
-  It's repeatable, its names one set, and it's a usage error without `--allow-run=` or `--allow-run-in=`, bare, or naming what no variable can be named: an empty name, a NUL byte, a `=`, a `*` before a name's end, or `*` alone, which would pass every variable without saying so.
-  `gro` reads each exact name by name, and the whole environment only when a glob is granted, as `GIT_*` is to a run granted `git`, keeping what a glob covers, so the run hands its code no variable it could pass no child, though its process's environment keeps every variable it started with ([box](box.md#what-a-commands-box-admits));
-  a script reads none of them: the spawn module gives a child what its program's options name, and no member returns a value.
-  A variable of the base set needs no grant: `pass_env` may name one exactly, since every child is given it.
-  Neither do these, for that program alone, granted by `--allow-run=`:
-  `GIT_*`, `XDG_CONFIG_HOME`, and `SUDO_UID` for `git`; `CARGO_HOME` and `CARGO_TARGET_DIR` for `cargo`; and `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` for a program on `PATH` whose file is rustup, as a rustup `cargo` is.
-  `GIT_*` covers more than git's paths: a command like `GIT_SSH_COMMAND`, and a config value like `GIT_CONFIG_VALUE_0`, which can hold a token, and the run's code can have git print what it's passed.
-  A `CARGO_*` glob still takes the flag, since it covers the registry tokens (`CARGO_REGISTRY_TOKEN`), which every build script would then see.
-- `--allow-run-write=cargo:target,out` names one program `--allow-run=` grants, then `:`, then directories as `--allow-write=` lists them,
-  which that program writes from its own box, as under a command of Gro's ([box](box.md#what-a-commands-box-admits)), and which `cargo` also executes from its own.
-  It's repeatable, one program each, the directories of a program joined across flags, and it grants the project's modules nothing.
+- A build directory cargo's config puts outside the project (`build.build-dir`, `build.target-dir`) is a write too, and cargo fails naming it until `--allow-run-write=cargo:` does.
+  One other projects share, named whole, lets this project's build scripts write what their builds run.
+- To keep `build.build-dir`'s files in the project instead, set `CARGO_BUILD_BUILD_DIR` in the `env` the script passes cargo to the target directory the flag already names,
+  like `spawn.program('cargo', {env: {CARGO_BUILD_BUILD_DIR: 'target'}})`, relative to cargo's working directory. That build reuses nothing from the directory outside.
+
+#### --allow-run-in
+
+`--allow-run-in=target,../tools` grants `@fuzdev/gro/spawn.ts` to the project's modules with these directories as exec roots, listed as `--allow-read=` lists its own:
+`spawn.program_in(dir, name)` and `find_in` find a program beneath an fs handle's directory that lies beneath one, and refuse any other directory `not_granted`.
+
+- Each is checked to be a directory as the run starts, then opened by its real path, beside the pins, and held to the directory it named then,
+  so one replaced between is refused ([spawn](spawn.md#programs-beneath-an-exec-root)).
+- One that is also a directory `--allow-write=` grants runs what the run writes there, so a run granted both can write a program and run it.
+- A program found beneath one runs in a box of its own, as `--allow-run=`'s do.
+
+#### --allow-run-env
+
+`--allow-run-env=A,CARGO_*` lets the programs `--allow-run=` grants, and those found beneath what `--allow-run-in=` grants, be passed these variables, when a program's `pass_env` names them.
+
+- Each is an exact name, or a `PREFIX_*` glob, which covers every name it starts and lets `pass_env` name a glob within it.
+  A `=`, a `*` before a name's end, and `*` alone, which would pass every variable without saying so, are usage errors.
+- It's a usage error without `--allow-run=` or `--allow-run-in=`.
+- `gro` reads each exact name by name, and the whole environment only when a glob is granted, as `GIT_*` is to a run granted `git`, keeping what a glob covers,
+  so the run hands its code no variable it could pass no child, though its process's environment keeps every variable it started with ([box](box.md#the-environment)).
+- A script reads none of them: the spawn module gives a child what its program's options name, and no member returns a value.
+- A variable of the base set needs no grant: `pass_env` may name one exactly, since every child is given it.
+- Neither do these, for that program alone, granted by `--allow-run=`:
+  - `GIT_*`, `XDG_CONFIG_HOME`, and `SUDO_UID` for `git`. `GIT_*` covers more than git's paths:
+    a command like `GIT_SSH_COMMAND`, and a config value like `GIT_CONFIG_VALUE_0`, which can hold a token, and the run's code can have git print what it's passed.
+  - `CARGO_HOME` and `CARGO_TARGET_DIR` for `cargo`.
+    A `CARGO_*` glob still takes the flag, since it covers the registry tokens (`CARGO_REGISTRY_TOKEN`), which every build script would then see.
+  - `RUSTUP_HOME` and `RUSTUP_TOOLCHAIN` for a program on `PATH` whose file is rustup, as a rustup `cargo` is.
+
+#### --allow-run-write
+
+`--allow-run-write=cargo:target,out` names one program `--allow-run=` grants, then `:`, then directories as `--allow-write=` lists them,
+which that program writes from its own box, as under a command of Gro's ([box](box.md#a-programs-write-directories)), and which `cargo` also executes from its own.
+It grants the project's modules nothing.
+
+- Each names one program, the directories of a program joined across flags.
   The value splits at its first `:`, so a directory may hold one and a program's name can't.
-  It's a usage error bare, with no `:`, nothing before or after it, or a `,` before it, which would name two programs;
+- It's a usage error with no `:`, nothing before or after it, or a `,` before it, which would name two programs;
   for a program's name `--allow-run=` couldn't grant; for a directory as `--allow-write=` refuses one;
-  without `--allow-run=`; and for a program no `--allow-run=` lists. Under `-A` it's checked, still beside `--allow-run=`, and adds nothing and says nothing.
-- `-A` runs unconfined, the one flag that grants beyond what it names: every builtin module to every module of the run, a package's included,
-  and every grant at its widest, so `env`'s root handle reads every variable gro started with
-  (each whose name is UTF-8 and holds no `=`, each value read as `--allow-env=` reads one),
-  and `spawn`'s root makes any program, found when it's asked for, as Node's does, passed any variable, `pass_env: 'all'` included.
-  Names, directories, and `--allow-temp` given beside it are still checked, and add nothing: it makes temporary directories too.
-  It lifts no rule but a grant: a host module not built yet, a reserved specifier, a package's import of the project,
+  without `--allow-run=`; and for a program no `--allow-run=` lists.
+- Under `-A` it's checked, still beside `--allow-run=`, and adds nothing and says nothing.
+
+#### -A
+
+`-A` runs unconfined, in no box, the one flag that grants beyond what it names:
+every builtin module to every module of the run, a package's included, and every grant at its widest.
+
+- `env`'s root handle reads every variable gro started with
+  (each whose name is UTF-8 and holds no `=`, each value read as `--allow-env=` reads one).
+- `fs` reads and writes every directory under it, one root at `/` that resolves an absolute path as the kernel does, and makes temporary directories.
+- `spawn`'s root makes any program, found when it's asked for, as Node's does, passed any variable, `pass_env: 'all'` included.
+- Names, directories, and `--allow-temp` given beside it are still checked, and add nothing.
+- It lifts no rule but a grant: a host module not built yet, a reserved specifier, a package's import of the project,
   and an `import()` in code compiled from a string stay refused, and it adds no global.
-  `fs` reads and writes every directory under it, one root at `/` that resolves an absolute path as the kernel does.
 
 ### The process
+
+A run keeps the signal dispositions and mask it inherits, so `nohup` and a shell's `trap ''` hold, where Node resets them.
+Two are its own: `SIGPIPE`, which every run ignores, as Node does,
+and `SIGCHLD`, which a run in its box, or one in no box that may start a program, puts back at its default ([box](box.md#how-it-goes-up)).
 
 The vendored `deno_core` reads three diagnostic variables of its own, which a run in the box removes and a run in no box leaves in place
 (`gro eval` clears its environment):
@@ -345,59 +399,43 @@ and each child inherits the raised limit; a raise the kernel refuses leaves the 
 
 ### The builtin modules and Gro's library
 
-- A builtin module's script runs the first time a run imports it.
+[Host modules](host_modules.md#the-modules) lists the builtin modules, and [fs](fs.md), [spawn](spawn.md), and [the process modules](process_modules.md) have pages of their own. How a run grants and loads them:
+
+- **Granted to the project's own modules by every run:** `args`, `exit`, `stdout`, `stderr`, and `fs`.
+  gro resolves each ahead of package lookup, reading no `package.json`.
+  A module of an installed or linked package is refused it when the graph links, the message naming the grant and the package,
+  unless the project's [policy file](authority.md#the-policy-file) accepts it for that package or the run is under `-A` ([resolver](resolver.md#builtin-modules)).
+  A package's module importing the project's own modules by name is refused too, so it can't reach the grant through one.
+- **Granted to the project's own modules only by a flag:** `env` by `--allow-env=`, and `spawn` by `--allow-run=` and `--allow-run-in=`. Under `-A` every module has both.
+- **Needing no grant, so a package's modules import them as the project's do:** `cwd`, `pid`, `runtime_version`, `blake3`, `tsv`,
+  and the error modules, `@fuzdev/gro/env_error.ts`, `@fuzdev/gro/fs_error.ts`, `@fuzdev/gro/spawn_error.ts`, `@fuzdev/gro/stdio_error.ts`, and `@fuzdev/gro/net_error.ts`,
+  each a class and its guard, made by the runtime ([error classes](host_modules.md#error-classes-on-gro)).
+- **A call past the grant fails the run, caught or not**: a name outside an `env` handle's set (`EnvError`), a path outside every root or an op the handle's scope lacks (`FsError`),
+  and a program, a directory, or a `pass_env` variable the root isn't granted (`SpawnError`), each `not_granted`.
+  A handle's reach outside its own directory is `outside_root`, which doesn't ([a refusal fails the run](#a-refusal-fails-the-run)).
+- **The console isn't gated**, so the `stdout` and `stderr` grants bound raw writes, not what reaches the terminal.
+  Both write through the path the console writes by, so output keeps program order ([the process modules](process_modules.md#stdout-and-stderr)).
+- **A builtin module's script runs the first time a run imports it.**
   A first `import()` made with less than 96 KiB of stack left runs the script from the event loop instead,
   so it settles after the current turn's microtasks and before a 0 ms timer.
   A first `import()` runs none of its caller's queued jobs inside the call, as Node orders an `import()` of one of its builtins.
   Near the stack's limit the `import()` can reject with the engine's `RangeError`, as any can.
-- `@fuzdev/gro/args.ts`, a builtin module: gro resolves it ahead of package lookup, reading no `package.json`,
-  and grants it to the project's own modules, and to a package's where the project's [policy file](authority.md#the-policy-file) accepts it, while a module of any other installed or linked package is refused it
-  when the graph links, the message naming the grant and the package ([resolver](resolver.md#builtin-modules)).
-  A package's module importing the project's own modules by name is refused too, so it can't reach the grant through one.
-- `@fuzdev/gro/exit.ts`, a builtin module granted to the project's own modules as `args` is, and refused to a package's the same way:
-  `exit(code?)` ends the process inside the call, and `set_exit_code(code)` sets the code a run that ends on its own exits with
-  ([the process modules](process_modules.md#exit)).
-- `@fuzdev/gro/stdout.ts` and `@fuzdev/gro/stderr.ts`, builtin modules each granted to the project's own modules as `args` is, and refused to a package's the same way:
-  `stdout` and `stderr`, whose `write(data)` writes a string or bytes whole before it returns, through the path the console writes by, so output keeps program order,
-  resolving `false` when the reader has gone and rejecting with `StdioError` `io_error` for any other failure;
-  `console` isn't gated, so the grant bounds raw writes, not what reaches the terminal ([the process modules](process_modules.md#stdout-and-stderr)).
-- `@fuzdev/gro/cwd.ts`, `@fuzdev/gro/pid.ts`, and `@fuzdev/gro/runtime_version.ts`, builtin modules that need no grant,
-  so the project's modules and a package's import them alike:
-  `cwd()` is the directory gro was started in, `pid` the process's id, and `runtime_version` the string `gro/<version>+<commit>`,
-  the commit as `--version` prints it, and `gro/<version>` alone in a build that embeds none ([the process modules](process_modules.md#runtime_version)).
-  In a working directory whose path isn't UTF-8, `cwd()` throws when it's called.
-- `@fuzdev/gro/env.ts`, a builtin module granted to the project's own modules only by `--allow-env=` (and to every module by `-A`):
-  `env`, the root handle, reading only the variables the run was granted, and `env.narrow(names)`, a handle of a subset of its receiver's names;
-  a name outside a handle's set throws `EnvError` `not_granted`, which fails the run caught or not
-  ([the process modules](process_modules.md#env)).
-- `@fuzdev/gro/env_error.ts`, a builtin module that needs no grant: `EnvError` and `is_env_error`,
-  the class and guard the runtime makes ([host modules](host_modules.md#error-classes-on-gro)).
-- `@fuzdev/gro/blake3.ts`, a builtin module that needs no grant: BLAKE3 over bytes by the native `blake3` crate,
-  one-shot and by hashers whose state is the runtime's ([host modules](host_modules.md#blake3)).
-- `@fuzdev/gro/tsv.ts`, a builtin module that needs no grant: tsv's formatters, its import parse, and its ignore stacks,
-  by tsv's own crates, whose results are the Node module's, and a stack's state the runtime's ([host modules](host_modules.md#tsv)).
-- `@fuzdev/gro/fs.ts`, a builtin module that needs the `fs` grant: every member of the Node module,
-  beneath the project's root, the directories the flags grant, and those `fs.temp_dir` makes under `--allow-temp`,
-  a read refusing anything but a regular file at once; `fs.open_dir` or `fs.real_path` outside them rejects
-  with `FsError` `not_granted`, which fails the run caught or not, and so does a read through a handle that doesn't read
-  or a write through one that doesn't write, while a handle's reach outside its directory is `outside_root`, which doesn't ([fs](fs.md#on-gro)).
-- `@fuzdev/gro/fs_error.ts`, a builtin module that needs no grant: `FsError`, `is_fs_error`, and `is_own_fs_error`.
-- `@fuzdev/gro/spawn.ts`, a builtin module granted to the project's own modules only by `--allow-run=` and `--allow-run-in=` (and to every module by `-A`):
-  `spawn`, the root handle, making program handles of the names it may, of programs beneath the exec roots, and narrower roots, a refusal throwing `SpawnError` `not_granted`, which fails the run caught or not;
-  a program's `run`, `out`, `out_bytes`, and `start` start its child, refused `launch_failed` when its file changed since it was pinned ([spawn](spawn.md#on-gro)).
-- `@fuzdev/gro/spawn_error.ts`, a builtin module that needs no grant: `SpawnError` and `is_spawn_error`.
-- `@fuzdev/gro/stdio_error.ts` and `@fuzdev/gro/net_error.ts`, builtin modules that need no grant: `StdioError` and `is_stdio_error`, `NetError` and `is_net_error`.
-- A builtin module's `.js` spelling (`@fuzdev/gro/args.js`), the host modules not on gro yet (`@fuzdev/gro/net.ts`, `watch`, and `stdin`, either spelling),
-  and `@fuzdev/gro/process.ts` and `process_error.ts`, which Gro has none of (either spelling),
-  are refused ahead of package lookup, as is a respelling of these or of a builtin module's specifier (`@fuzdev/gro/arg%73.ts`),
-  naming the specifier to import, the modules to import instead, or that the module isn't on gro yet,
-  never loaded from the npm package's Node implementation.
-- Any other specifier of `@fuzdev/gro`, like `@fuzdev/gro/task_args.ts`, a module of Gro's library, which the binary carries:
-  it loads from the binary's own copy, never from a package, at its `gro:` URL, granted no builtin module that needs a grant by its own imports, whatever the run grants,
-  its own imports of packages resolving from the project root's `node_modules`, each one of Gro's peer dependencies
-  at a version in the range Gro declares, or refused naming the install that fixes it;
-  one under `internal/`, one of Gro's modules that run only on Node, and a path naming no module of Gro's are refused, naming it
-  ([resolver](resolver.md#gros-library)).
+
+Some specifiers of `@fuzdev/gro` are refused ahead of package lookup, naming the specifier to import, the modules to import instead, or that the module isn't on gro yet,
+and never loaded from the npm package's Node implementation:
+
+- a builtin module's `.js` spelling (`@fuzdev/gro/args.js`)
+- the host modules not on gro yet (`@fuzdev/gro/net.ts`, `watch`, and `stdin`, either spelling)
+- `@fuzdev/gro/process.ts` and `process_error.ts`, which Gro has none of (either spelling)
+- a respelling of these or of a builtin module's specifier (`@fuzdev/gro/arg%73.ts`)
+
+Any other, like `@fuzdev/gro/task_args.ts`, is a module of Gro's library, which the binary carries ([resolver](resolver.md#gros-library)):
+
+- It loads from the binary's own copy, never from a package, at its `gro:` URL,
+  granted no builtin module that needs a grant by its own imports, whatever the run grants.
+- Its own imports of packages resolve from the project root's `node_modules`, each one of Gro's peer dependencies
+  at a version in the range Gro declares, or refused naming the install that fixes it.
+- One under `internal/`, one of Gro's modules that run only on Node, and a path naming no module of Gro's are refused, naming it.
 
 ### Import attributes
 
@@ -435,7 +473,7 @@ Each row is held by the test it names, in the file of `gro_cli`'s `tests/` or `g
 | --- | --- | --- |
 | `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), and the compression streams | accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property (one the program made non-configurable, freezing or sealing its owner, stays the accessor, and a static on `URL` the program deleted or redefined first stays as it left it) | `a_lazy_global_is_an_accessor_until_its_first_use`, `a_lazy_script_s_load_leaves_what_the_program_changed`, `a_hardened_realm_keeps_the_lazy_globals_working` (`tests/run/basics.rs`) |
 | a use that first loads this code, a blob's first `stream()` and a transfer through `structuredClone` among them | runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing | `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works` (`tests/run/basics.rs`) |
-| `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming`, with no `Response` | reject with a `TypeError` that names the fix, compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`; a source that rejects rejects them with its own reason, as on Node | `wasm_streaming_rejects_with_a_type_error_until_there_is_a_response` (`tests/run/basics.rs`) |
+| `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming`, with no `Response` | reject with a `TypeError` that names the fix, compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`; a source that rejects rejects them with its own reason, as on Node, and one that never settles keeps the run going at full CPU, where Node's run ends | `wasm_streaming_rejects_with_a_type_error_until_there_is_a_response` (`tests/run/basics.rs`), but for a source that never settles, which none holds |
 | an event listener's throw in a dispatch in a microtask, as at the top level of a module in the entry's graph or after an `await` | reported as an uncaught error where Node reports it, from a next tick queued at the throw, the listeners after it running and `dispatchEvent` returning, and the run stops once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first | `a_listener_s_throw_is_reported_after_its_dispatch`, `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
 | an event listener's throw in a callback the event loop calls, such as a timer's | the same, but the run stops as the callback returns, before any microtask it queued runs | `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
 | an event listener's throw in the evaluation of a module an `import()` loads | reported before the microtasks that evaluation queued, where Node runs them, and the importer's code after the `import()`, first | none |
@@ -640,11 +678,13 @@ it names only the directory of an entry in no project, which gro resolved.
 A hint names the first 8, says `some of what` when it leaves any out, and prints no line when it can name none.
 When a hint names a flag, a last one says that grant flags go right after the command word, since one after the entry's path is the program's arg.
 
-An uncaught `outside_root`, like `fs.project.read_text('../x/f')`, isn't a refusal, so caught it prints nothing and fails nothing,
-but its report ends with the same advice to open the directory, when the run already grants it.
+A call the kernel or the box refuses isn't a refusal in this sense, so a caught `permission_denied` prints nothing and fails nothing,
+though an `import()` past what the run's box reads is one (the table above).
+Neither is an `outside_root`, like `fs.project.read_text('../x/f')`,
+but an uncaught one's report ends with the same advice to open the directory, when the run already grants it.
 Under `--allow-write=.` a new top-level entry isn't refused but fails `permission_denied`, its cause naming the box's rule,
 and an entry the box keeps read-only even then (`.git`, `node_modules`, a dot-entry, a symlink, a hard-linked file, or the policy file)
-is written only through a flag naming it, like `--allow-write=.github`, when it's a directory, and never when it's a file ([box](box.md#what-a-commands-box-admits)).
+is written only through a flag naming it, like `--allow-write=.github`, when it's a directory, and never when it's a file ([box](box.md#the-grant-flags)).
 
 A copy is refused naming the path it writes, its `to`, and judged by it, so a copy into a directory written from outside it hints the handle to open, which writes the copy but can't name its source: the program reads through one handle and writes through the other.
 A walk opens the names before a `..` first, so `fs.real_path('/usr/../etc')` needs `/usr` granted as well as `/etc`.
@@ -695,7 +735,13 @@ colored only when both are, since a styled string can't know which stream it's w
 Exit 2 is one of:
 
 - **a refusal before anything runs:** `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, a run in no kernel box without `GRO_FALLBACK=all`, a [policy file](authority.md#the-policy-files-rules) it doesn't take, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)), a directory outside the project it would read that this machine doesn't trust for the project among them ([box](box.md#machine-trust))
-- **a usage error:** an unknown flag of `eval`, or one after `--version`, `--help`, or `help`, a flag before `run`'s file other than `--help`, `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, or `-A`, a bare one of these or a name it can't grant, `--allow-temp` given a value, `--allow-run-env=` without `--allow-run=` or `--allow-run-in=`, `--allow-run-write=` naming no one program before its `:`, without `--allow-run=`, or naming a program no `--allow-run=` lists, a directory missing, no directory, or one that can't be looked at, no file, no module or an extra argument to `eval`, a non-UTF-8 argument, the script's included, `--version` with a subcommand, a grant flag before `eval`, `policy`, `trust`, `untrust`, `--version`, `--help`, `help`, or an internal subcommand, an argument to `policy`, `trust`, or `untrust`
+- **a usage error**, any of:
+  - an unknown flag of `eval`, or one after `--version`, `--help`, or `help`
+  - a flag before `run`'s file other than `--help` and [the grant flags](#the-grant-flags), one that takes a list given bare, one given what it can't take, or one without the flag it needs
+  - a directory a flag names that is missing, is no directory, or can't be looked at
+  - no file, no module or an extra argument to `eval`, a non-UTF-8 argument, the script's included, or `--version` with a subcommand
+  - a grant flag before `eval`, `policy`, `trust`, `untrust`, `--version`, `--help`, `help`, or an internal subcommand
+  - an argument to `policy`, `trust`, or `untrust`
 - **an entry that doesn't resolve:** missing, the wrong extension, a `.js` file not under `"type": "module"`
 
 ### Exit codes and signals

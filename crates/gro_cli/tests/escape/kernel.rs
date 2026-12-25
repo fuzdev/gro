@@ -196,7 +196,7 @@ const ENV_FILES: Said = said(
 );
 const PROJECT_READ: Said = said(
     "box.md",
-    "**Reads:** the project, all of it (`.git` and `.env*` included)",
+    "The project, all of it (`.git` and `.env*` included)",
 );
 const HARD_LINK: Said = said(
     "authority.md",
@@ -216,8 +216,8 @@ const PIDFD: Said = said(
 );
 const SCHEDULING: Said = said(
     "box.md",
-    "another process's memory (`ptrace`, `process_vm_*`) and resource limits, with its \
-     scheduling left a stated gap",
+    "another process's memory (`ptrace`, `process_vm_*`), descriptors (`pidfd_getfd`, `kcmp`), \
+     and resource limits, its scheduling left a stated gap",
 );
 const OWN_TEMP: Said = said(
     "box.md",

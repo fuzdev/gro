@@ -550,7 +550,7 @@ fn documented_tool_dirs() -> BTreeMap<String, BTreeSet<String>> {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/docs/box.md"),
     )
     .unwrap();
-    let start = doc.find("- **Tool directories:**").unwrap();
+    let start = doc.find("#### Tool directories").unwrap();
     let mut tools: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let rows = doc[start..]
         .lines()

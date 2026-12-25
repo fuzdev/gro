@@ -28,7 +28,7 @@ a symlink inside a granted hierarchy that points outside it is refused, since th
 What Landlock can't do shapes the rest of the design:
 
 - **It only adds.** There's no deny rule, so `.git` or `node_modules` can't be carved out of a granted project root.
-  The alternative is to grant the writable subtrees one by one, which is what the run's box does ([below](#what-a-commands-box-admits)).
+  The alternative is to grant the writable subtrees one by one, which is what the run's box does ([below](#writes-on-the-project)).
 - **Metadata stays readable everywhere**: `stat`, a symlink's target, and so whether a path exists,
   and an inotify watch, which tells the names of entries made, changed, and removed in any directory the user can reach, one the box can't list among them.
 - **A hard link is the file.** One made outside the box (a dependency's install script, an unconfined phase) inside a granted hierarchy
@@ -104,13 +104,13 @@ A command's box in short: the project is read-only to every process in the run b
 and outside it little under the home directory is readable ([what a command's box admits](#what-a-commands-box-admits) lists what is).
 Gro's own code, which the project's config and genfiles run beside, writes the project's top-level entries only under `gen`, `format`, `sync`, and a task the policy file lists with `gen` or `format`, or under any command given a write flag naming the project root, like `--allow-write=.`,
 never `.git`, `node_modules`, another dot-entry, or the [policy file](authority.md#the-policy-file) (though a write flag naming one of those directories itself is honored),
-but for the tool directories the command's tools write, which it writes too where its `fs` scope covers the project ([tool directories](#what-a-commands-box-admits)).
+but for the tool directories the command's tools write, which it writes too where its `fs` scope covers the project ([tool directories](#tool-directories)).
 Each tool writes only its own tool directories, its own temporary directory, and what `--allow-run-write=` names for it.
 The network is the run's own loopback (or no internet socket at all where user namespaces are restricted), and the grant flags widen the rest.
 
 [What a command's box admits](#what-a-commands-box-admits) has the plan the rules come from and each rule in turn:
 the reads, the writes on the project, the tool directories, the run's temp directory, what executes, the system files, the grant flags, `--allow-run-write=`,
-a `node_modules` that's a symlink, the network, the seccomp denylist, `/proc`, the resource limits, and the environment.
+a `node_modules` that's a symlink, the network, the seccomp denylist, `/proc`, the core limit, and the environment.
 `/proc` is readable whole, so boxed code sees the command line and status of every process the user can see,
 while the environment, memory, and working directory of a process outside the box stay refused.
 A secret kept in an environment variable reaches the tools a command passes its whole environment, svelte-kit, vitest, eslint, svelte-check, and tsc ([task](task.md#a-command-on-gro)).
@@ -139,7 +139,7 @@ A run that fails after a tool it started did ends with a `note:` line naming the
 
 The box is a [boundary](glossary.md#boundary), the kernel's, against the project's code and tests, the tools and their children, and an engine exploit,
 and opening each rule and tool directory with every symlink refused is part of it, against a link planted by an earlier run.
-What defeats it: a write into a write root that a later unconfined command runs, the mode and time gap, which Landlock doesn't check and the seccomp denylist leaves open ([what a command's box admits](#what-a-commands-box-admits)), a hard link made outside the run,
+What defeats it: a write into a write root that a later unconfined command runs, the mode and time gap, which Landlock doesn't check and the seccomp denylist leaves open ([seccomp](#seccomp)), a hard link made outside the run,
 a secret the rules let it read, like `.env*` in the project or in a package linked into it,
 a `.git`, a `node_modules`, or a nested project's `gro.policy.json` inside an included directory, which Landlock can't carve out, what the run prints, and a kernel bug.
 Every `note:` line and refusal message it prints is a [review signal](glossary.md#review-signal) the run's code can also print.
@@ -158,7 +158,7 @@ What it leaves: a write into a write root that another tool then executes, the t
 (`.svelte-kit/generated/dev` holds the modules a dev server loads),
 and under `gen`, `format`, or `sync` any included entry the next unconfined command runs, like `src`, `package.json`, or `vite.config.ts`,
 which is why a check-mode command writes none of them;
-and under `gen` or `sync` a tool directory Gro's own code writes, like `node_modules/$app` ([tool directories](#what-a-commands-box-admits)).
+and under `gen` or `sync` a tool directory Gro's own code writes, like `node_modules/$app` ([tool directories](#tool-directories)).
 An [exec root](glossary.md#exec-root) that is also a write root accepts the same case for the run's own programs, so each is declared and reviewed as narrowly.
 A directory cargo writes is one for cargo's box, and what it builds there is run again by the next `cargo run` or `cargo test` outside the box.
 Each tool runs in a box of its own and writes only its own tool directories, but a tool directory two tools write is each one's,
@@ -195,7 +195,7 @@ and a cache over it trusts the run that wrote each entry, which no check of the 
 
 `gro eval` caps its heap, its process memory, its module and envelope sizes, and its wall-clock time ([eval](eval.md#the-engine)), and can't fork ([eval](eval.md#the-box)).
 Its timeout is cooperative: V8 is asked to stop, and a long builtin call finishes first.
-A command of Gro's and `gro run` lower their `core` hard limit to 0 in the box ([what a command's box admits](#what-a-commands-box-admits)) and cap nothing else,
+A command of Gro's and `gro run` lower their `core` hard limit to 0 in the box ([the core limit](#the-core-limit)) and cap nothing else,
 and availability is outside the grant model:
 a confined run can spend CPU, memory, and file descriptors, and fill its writable roots.
 Caps on a run's heap, time, and output are [designed](#designed).
@@ -212,178 +212,229 @@ or beneath a directory the run holds open, with every symlink on the path refuse
 A rule whose path is absent is skipped and recorded when it's optional, like a device a system lacks, and refuses the run when it's required;
 anything else that keeps a rule from opening, like a symlink on its path, refuses the run either way.
 
-- **Reads:** the project, all of it (`.git` and `.env*` included), and the packages linked into it from outside, each whole by its real path ([link closure](glossary.md#link-closure)), which the project's own links choose, committed ones included,
-  each only once this machine trusts it for the project ([below](#machine-trust)),
-  the system files below, and `/proc`, as its own item below says.
-  A command that may start a program also reads each program it pins, by its real file (for a `node_modules/.bin` script, the `node` it runs under),
-  and what git reads outside the project, and what cargo and rustup read there, cargo's for a run granted `cargo` by that name and rustup's for one with a program on `PATH` whose file is rustup's ([below](#what-git-cargo-and-rustup-read)).
+#### Reads
 
-  Nothing else under the home directory is readable but the programs the run pins (`node`'s file among them, where a version manager like fnm or nvm installed it there),
-  what a grant flag names, the project's own trees wherever they sit (the project, its linked packages, a linked `node_modules`),
-  and the run's temp directory where `TMPDIR` puts it there.
-- **Writes on the project:** a command whose closure writes the project, like `gen`, `format`, `sync`, or a task listed with either of the first two, gets a rule per top-level entry, never the project root.
-  Each existing directory and regular file gets one, except `.git`, `node_modules`, every other dot-entry (`.env*`, `.github`, and `.gro` among them),
-  every symlink (an `AGENTS.md` that links `CLAUDE.md` stays read-only), a regular file with more than one link, a FIFO, socket, or device,
-  and the project's policy file, `gro.policy.json`, found by its device and inode rather than its name, so no process in the run writes the file the policy was as the run started.
-  A rule holds the file its entry was as the run started, not the name, so a top-level file the run may write that a process outside the run renames onto `gro.policy.json` is written under that name, and the next run accepts and lists what the run wrote there.
-  Renaming the project's top-level entries takes a process [outside the model](authority.md#outside-the-model).
-  A top-level entry the command would make, like a genfile's new output beside `src`, has no rule, so it's refused.
-  A check-mode command, like a plain `check`, `gen --check`, or `format --check`, gets no write on the project from its grants,
-  and neither do `test`, `typecheck`, and `lint`.
-- **Tool directories:** the directories the project's tools write on their own,
-  each a write root of the tools whose grant in the grants table names it (their `write`),
-  when the command's closure grants such a tool and the project declares a dependency that calls for it:
+The project, all of it (`.git` and `.env*` included), and the packages linked into it from outside, each whole by its real path ([link closure](glossary.md#link-closure)), which the project's own links choose, committed ones included,
+each only once this machine trusts it for the project ([below](#machine-trust)),
+the system files below, and `/proc` ([below](#proc)).
+A command that may start a program also reads each program it pins, by its real file (for a `node_modules/.bin` script, the `node` it runs under),
+and what git reads outside the project, and what cargo and rustup read there, cargo's for a run granted `cargo` by that name and rustup's for one with a program on `PATH` whose file is rustup's ([below](#what-git-cargo-and-rustup-read)).
 
-  | directory                   | what it holds                                                  | the tools that write it            | called for by      |
-  | --------------------------- | -------------------------------------------------------------- | ---------------------------------- | ------------------ |
-  | `.svelte-kit`               | all of what `svelte-kit sync` writes, which `vite build` reads | `svelte-kit`                       | `@sveltejs/kit`    |
-  | `.svelte-kit/generated/dev` | the modules SvelteKit generates for a dev server               | svelte-check, Vitest               | `@sveltejs/kit`    |
-  | `.svelte-kit/types`         | the route types                                                | Vitest                             | `@sveltejs/kit`    |
-  | `node_modules/$app`         | the tsconfig and types SvelteKit generates                     | `svelte-kit`                       | `@sveltejs/kit`    |
-  | `node_modules/.vite-temp`   | the bundled config Vite's config loader writes                 | `svelte-kit`, svelte-check, Vitest | `vite` or `vitest` |
-  | `node_modules/.vite/vitest` | Vitest's own cache, and its module cache                       | Vitest                             | `vitest`           |
+Nothing else under the home directory is readable but the programs the run pins (`node`'s file among them, where a version manager like fnm or nvm installed it there),
+what a grant flag names, the project's own trees wherever they sit (the project, its linked packages, a linked `node_modules`),
+and the run's temp directory where `TMPDIR` puts it there.
 
-  No tool's box but `svelte-kit`'s writes `node_modules/$app`, short of an `--allow-run-write=` that covers it, because a later typecheck, `dev`, `build`, and the editor trust what's there,
-  and a file planted beside the generated ones, like a `package.json` whose `exports` redirect `$app/tsconfig`, survives every sync;
-  `gro test` syncs first ([test](test.md#sveltekits-files-synced-first)), so Vitest finds nothing there to write.
-  No tool writes `node_modules/.vite` beside Vitest's cache, where a later `dev` loads its optimized dependencies,
-  nor fuz_css's `.fuz/cache`, whose entries a later `dev` or `build` trusts, though Vitest's dev server writes it as it scans the project:
-  fuz_css skips a refused cache write quietly.
-  Vitest's default module cache, `node_modules/.vitest-cache`, is no tool's:
-  on gro, where Vitest's box is the grants table's alone, Vitest keeps its module cache in its own directory, where no Vitest reads it by default ([test](test.md#vitests-module-cache)),
-  and code a test writes there runs in later `test` and `check` runs, in Vitest's box.
+#### Writes on the project
 
-  No tool makes a symlink or FIFO in a tool directory, even its own, or moves or links an entry in from another directory,
-  which could bring a symlink from its own temporary directory or a directory `--allow-run-write=` names.
-  The same holds, for Gro's own code and every tool, in a directory `--allow-write=` or `--allow-run-write=` names
-  that is a tool directory (made or not) or a linked `node_modules`'s target, or that lies in or holds one.
-  Every other directory either flag names keeps those rights, like `src` for `eslint --fix` or a snapshot directory for `test -u`.
-  Otherwise a later unconfined tool that rewrites its files there by name, as SvelteKit's `vite dev` rewrites its generated files,
-  would follow a planted link out of the project or block reading a FIFO.
+A command whose closure writes the project, like `gen`, `format`, `sync`, or a task listed with either of the first two, gets a rule per top-level entry, never the project root.
+Each existing directory and regular file gets one, except `.git`, `node_modules`, every other dot-entry (`.env*`, `.github`, and `.gro` among them),
+every symlink (an `AGENTS.md` that links `CLAUDE.md` stays read-only), a regular file with more than one link, a FIFO, socket, or device,
+and the project's policy file, `gro.policy.json`, found by its device and inode rather than its name, so no process in the run writes the file the policy was as the run started.
+A rule holds the file its entry was as the run started, not the name, so a top-level file the run may write that a process outside the run renames onto `gro.policy.json` is written under that name, and the next run accepts and lists what the run wrote there.
+Renaming the project's top-level entries takes a process [outside the model](authority.md#outside-the-model).
+A top-level entry the command would make, like a genfile's new output beside `src`, has no rule, so it's refused.
+A check-mode command, like a plain `check`, `gen --check`, or `format --check`, gets no write on the project from its grants,
+and neither do `test`, `typecheck`, and `lint`.
 
-  Each tool directory is made as a real directory where it's absent before the box, every directory on its path opened with symlinks refused,
-  and one already there as a symlink or anything but a directory refuses the run, exit 2, so a link planted by an earlier run can't send it elsewhere;
-  one that can't be made fails the run, exit 1.
-  So a plain `check` writes the tool directories and nothing else in the project, and `format --check`, which starts no tool, writes nothing at all.
-  A step the command line turns off takes its tool out of the closure, so `check --no-test` grants no Vitest, and with it none of the directories only Vitest writes.
+#### Tool directories
 
-  Gro's own code writes a command's tool directories too, where its `fs` scope covers the project,
-  since the run's box holds a rule on each for the tools' own boxes to nest in:
-  under `gen` and `sync`, and under any command that may start such a tool given `--allow-write=.`, like `check --allow-write=.`.
-  A task the policy file lists with `gen` or `format` writes the tool directories of the builtins it invokes the same way,
-  so one listed with `gen` and `test` writes Vitest's too, `node_modules/.vite/vitest` among them.
-  It writes them plain, as the tools do: no symlink, FIFO, or moved-in entry.
-  `gen --check` and `check`, `test`, `typecheck`, and `lint` write none of them from Gro's own code without a write flag that covers one, and neither does `format`, whose closure starts no tool, nor a `gro run` in its box, which has no tool directories.
-  So the project's config or a genfile, or a package that either of them hands `fs.project`, can plant a file in `node_modules/$app`, which survives every sync:
-  a `package.json` there that redirects `$app/tsconfig` to a file turning type checking off hides a type error from every later `typecheck` and `check`, though the genfile that wrote it is gone,
-  and no diff shows it where git ignores `node_modules`.
-  Removing `node_modules/$app` and syncing again clears it.
-  A write-deny overlay that would refuse Gro's own code that write is [designed](#designed).
-- **The run's temp directory:** a directory private to the run, made in the OS's temporary directory before the box
-  for a command that may start a program or that `--allow-temp` grants, which it may read, write, and execute in.
-  `TMPDIR` names it for the run, and so do `TMP` and `TEMP` where the process had them set,
+The directories the project's tools write on their own,
+each a write root of the tools whose grant in the grants table names it (their `write`),
+when the command's closure grants such a tool and the project declares a dependency that calls for it:
+
+| directory                   | what it holds                                                  | the tools that write it            | called for by      |
+| --------------------------- | -------------------------------------------------------------- | ---------------------------------- | ------------------ |
+| `.svelte-kit`               | all of what `svelte-kit sync` writes, which `vite build` reads | `svelte-kit`                       | `@sveltejs/kit`    |
+| `.svelte-kit/generated/dev` | the modules SvelteKit generates for a dev server               | svelte-check, Vitest               | `@sveltejs/kit`    |
+| `.svelte-kit/types`         | the route types                                                | Vitest                             | `@sveltejs/kit`    |
+| `node_modules/$app`         | the tsconfig and types SvelteKit generates                     | `svelte-kit`                       | `@sveltejs/kit`    |
+| `node_modules/.vite-temp`   | the bundled config Vite's config loader writes                 | `svelte-kit`, svelte-check, Vitest | `vite` or `vitest` |
+| `node_modules/.vite/vitest` | Vitest's own cache, and its module cache                       | Vitest                             | `vitest`           |
+
+No tool's box but `svelte-kit`'s writes `node_modules/$app`, short of an `--allow-run-write=` that covers it, because a later typecheck, `dev`, `build`, and the editor trust what's there,
+and a file planted beside the generated ones, like a `package.json` whose `exports` redirect `$app/tsconfig`, survives every sync;
+`gro test` syncs first ([test](test.md#sveltekits-files-synced-first)), so Vitest finds nothing there to write.
+No tool writes `node_modules/.vite` beside Vitest's cache, where a later `dev` loads its optimized dependencies,
+nor fuz_css's `.fuz/cache`, whose entries a later `dev` or `build` trusts, though Vitest's dev server writes it as it scans the project:
+fuz_css skips a refused cache write quietly.
+Vitest's default module cache, `node_modules/.vitest-cache`, is no tool's:
+on gro, where Vitest's box is the grants table's alone, Vitest keeps its module cache in its own directory, where no Vitest reads it by default ([test](test.md#vitests-module-cache)),
+and code a test writes there runs in later `test` and `check` runs, in Vitest's box.
+
+No tool makes a symlink or FIFO in a tool directory, even its own, or moves or links an entry in from another directory,
+which could bring a symlink from its own temporary directory or a directory `--allow-run-write=` names.
+The same holds, for Gro's own code and every tool, in a directory `--allow-write=` or `--allow-run-write=` names
+that is a tool directory (made or not) or a linked `node_modules`'s target, or that lies in or holds one.
+Every other directory either flag names keeps those rights, like `src` for `eslint --fix` or a snapshot directory for `test -u`.
+Otherwise a later unconfined tool that rewrites its files there by name, as SvelteKit's `vite dev` rewrites its generated files,
+would follow a planted link out of the project or block reading a FIFO.
+
+Each tool directory is made as a real directory where it's absent before the box, every directory on its path opened with symlinks refused,
+and one already there as a symlink or anything but a directory refuses the run, exit 2, so a link planted by an earlier run can't send it elsewhere;
+one that can't be made fails the run, exit 1.
+So a plain `check` writes the tool directories and nothing else in the project, and `format --check`, which starts no tool, writes nothing at all.
+A step the command line turns off takes its tool out of the closure, so `check --no-test` grants no Vitest, and with it none of the directories only Vitest writes.
+
+Gro's own code writes a command's tool directories too, where its `fs` scope covers the project,
+since the run's box holds a rule on each for the tools' own boxes to nest in:
+under `gen` and `sync`, and under any command that may start such a tool given `--allow-write=.`, like `check --allow-write=.`.
+A task the policy file lists with `gen` or `format` writes the tool directories of the builtins it invokes the same way,
+so one listed with `gen` and `test` writes Vitest's too, `node_modules/.vite/vitest` among them.
+It writes them plain, as the tools do: no symlink, FIFO, or moved-in entry.
+`gen --check` and `check`, `test`, `typecheck`, and `lint` write none of them from Gro's own code without a write flag that covers one, and neither does `format`, whose closure starts no tool, nor a `gro run` in its box, which has no tool directories.
+So the project's config or a genfile, or a package that either of them hands `fs.project`, can plant a file in `node_modules/$app`, which survives every sync:
+a `package.json` there that redirects `$app/tsconfig` to a file turning type checking off hides a type error from every later `typecheck` and `check`, though the genfile that wrote it is gone,
+and no diff shows it where git ignores `node_modules`.
+Removing `node_modules/$app` and syncing again clears it.
+A write-deny overlay that would refuse Gro's own code that write is [designed](#designed).
+
+#### The run's temp directory
+
+A directory private to the run, made in the OS's temporary directory before the box
+for a command that may start a program or that `--allow-temp` grants, which it may read, write, and execute in.
+A run with none keeps the variables below as they were.
+
+- `TMPDIR` names it for the run, and so do `TMP` and `TEMP` where the process had them set,
   and `XDG_DATA_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` name directories inside it.
-  Each program the run starts gets a directory of its own inside it, which its `TMPDIR`, its `TMP` and `TEMP` where its environment has them, and its XDG variables name,
+- Each program the run starts gets a directory of its own inside it, which its `TMPDIR`, its `TMP` and `TEMP` where its environment has them, and its XDG variables name,
   over whatever its environment asked for, and no program reads the run's or another program's,
   so a tool that keeps state under those (Vitest keeps a token there, and won't start without one) gets a fresh, private place,
   and nothing under the home directory is read or written for it, so a tool that caches there or in its own directory starts cold every run.
-  A file Gro's own code makes in the run's temp directory, like one `fs.temp_dir` makes, is unreadable to every tool.
-  A run with no private directory keeps those variables as they were.
-  An OS temporary directory inside the project, by its path or by its identity (a bind mount counts), refuses such a run, exit 2, before anything is made,
-  since the run's tools would write an entry there that later commands read; the refusal names the variable that set it, or says it's the default.
-  For a command that may start a program, a rule a program's box takes holding the OS temporary directory, like `--allow-read=/tmp`, `--allow-run-in=/tmp`, `--allow-read=/`, or `--allow-run-write=vitest:/tmp` (never `--allow-write=`, whose directories no program's box takes),
-  refuses it too, exit 2, before anything is made, since through that rule each program could read the whole of the run's temp directory, the others' temporary directories in it included;
-  the refusal names the flag or rule, and says to narrow the flag or to point the variable that set it elsewhere.
-  The run holds its directory by a lock, and a later start removes one no running process holds, never following a link inside it
+- A file Gro's own code makes in the run's temp directory, like one `fs.temp_dir` makes, is unreadable to every tool.
+- An OS temporary directory inside the project, by its path or by its identity (a bind mount counts), refuses such a run, exit 2, before anything is made,
+  since the run's tools would write an entry there that later commands read. The refusal names the variable that set it, or says it's the default.
+- For a command that may start a program, a rule a program's box takes holding the OS temporary directory, like `--allow-read=/tmp`, `--allow-run-in=/tmp`, `--allow-read=/`, or `--allow-run-write=vitest:/tmp` (never `--allow-write=`, whose directories no program's box takes),
+  refuses it too, exit 2, before anything is made, since through that rule each program could read the whole of the run's temp directory, the others' temporary directories in it included.
+  The refusal names the flag or rule, and says to narrow the flag or to point the variable that set it elsewhere.
+- The run holds its directory by a lock, and a later start removes one no running process holds, never following a link inside it
   and never inside the project, which keeps leftovers from piling up and is no wall.
-- **Execute:** for a command that may start a program, the system's programs, each pinned program's file (`node`'s among them),
-  each program's own temporary directory, where test suites run scripts they write, the project's `node_modules`, and the linked packages, each on its real tree,
-  for a native binary a tool may run, like esbuild's under Vite, beside the directories `--allow-run-in=` names.
-  A granted `cargo` alone also executes the directories `--allow-run-write=cargo:` names, where its build scripts and test binaries are, and a rustup `cargo` or `rustc` alone rustup's `toolchains`.
-  The rest of the project isn't executable, so a script there run by its path fails with `EACCES`, and a tool runs one only through its interpreter (`node scripts/x.js`).
-  The right bounds `execve` alone: a native library loads from anywhere the box reads.
-  A pinned `.bin` script runs as `node`'s argument, by the script's real path, so it needs no rule of its own and nothing runs `/usr/bin/env`.
-- **System files:** `/usr` read and executed and `/etc` read, `/bin`, `/sbin`, `/lib`, `/lib32`, and `/lib64` only where they're real directories rather than links into `/usr`,
-  and the devices `/dev/null` (read and written), `/dev/zero`, `/dev/urandom`, and `/dev/random`.
-  The binary carries the set as data. No rule names the binary's own file.
-- **The grant flags** widen the box as they widen the realm, `--allow-run-write=` the box alone:
-  `--allow-read=` reads a directory by its real path, `--allow-write=` reads and writes one (opened beneath `/` by its real path, with every symlink refused),
-  `--allow-run-in=` reads and executes one, `--allow-run=` pins a program whose file is read and executed, and `--allow-temp` grants the run's temp directory.
-  - A write flag naming the project root, by any spelling, adds the same rule per top-level entry a write on the project gets,
-    and lets Gro's own code write the tool directories of a command that may start their tools, as above.
-    One naming an entry the box leaves out, like `--allow-write=.git`, is honored, the command line's own choice.
-    One naming a directory that holds the project root, like `--allow-write=..`, is refused, exit 2,
-    since a rule there would cover `.git` and every entry the box leaves out, and Landlock can't carve them back out.
-  - A directory any of these flags lists that lies inside the project, by its text (relative or absolute) or through a link to the project,
-    is refused, exit 2, when it leads out of the project through a symlink, like `--allow-read=src` with a committed `src -> ~`,
-    naming the real path to type instead, so a flag typed as documented never grants what a link in the tree points at.
-    One through a symlink that stays inside is noted, as `gro run` notes every one ([run](run.md#the-grant-flags)).
-    One that lands in a dot-entry or `node_modules` the path doesn't name, like `src/fixtures -> ../.git`, is refused, exit 2, naming that entry's path to type instead,
-    as is a path typed outside the project through a link of your own into such an entry,
-    so an entry the box leaves out is written only when a flag names it.
-- **`--allow-run-write=<program>:<dirs>`** reads and writes directories for one program the command starts,
-  named as the tool is called, like `vitest`, or as `--allow-run=` names it, or by its name in the run, like `node_modules/.bin/vitest`,
-  each opened as a write flag's is, a rule of its own, and the root the same per-entry set.
-  - Only the program it names writes there, and Gro's own code gains nothing:
-    `--allow-read=`, `--allow-run=`, and `--allow-run-in=` widen every program's box, `--allow-write=` none of them,
-    so a tool's own write, like a test updating its snapshots or `eslint --fix`, takes `--allow-run-write=`.
-  - A name the command may start no program by is refused, exit 2, naming those it may start,
-    and so is a plain name both the project's own tool and an `--allow-run=` grant have, the project's own then named by `node_modules/.bin/<name>`.
-  - Where gro's own code writes the whole project, as under `gen`, `format`, or `sync`, or with `--allow-write=.`,
-    a program's directory under a dot-entry or `node_modules` is refused, exit 2, unless `--allow-write=` names it too,
-    since the box alone keeps gro's code out of those.
-  - A directory holding the project root is refused too, exit 2, and for a command that may start a program one holding the OS temporary directory.
-- **A `node_modules` that's a symlink**, as agent worktrees and scratch copies make, is followed only to another checkout's:
-  a directory named `node_modules` outside the project, neither inside it nor holding it.
-  It's read there on its real path (and executed, for a command that may start a program), and one `note:` line names where it leads.
-  Gro's own code reads through it too, as a read-only root of the run's `fs` on the same resolution the box follows,
-  so a read the box allows there isn't refused as a symlink leaving the project.
-  A package there resolves its imports within that `node_modules`, and the resolver reads nothing of the checkout holding it, its `package.json` included ([resolver](resolver.md#departures-from-node)).
-  No tool directory is made there, since that checkout's own unconfined commands run what a tool writes there.
-  A tool writes there only what `--allow-run-write=` names for it, by the path it leads to; `--allow-write=` naming it lets only Gro's own code write there;
-  both write plain (no symlink, FIFO, or moved-in entry).
-  A tool that needs a directory there fails without the flag, and the `note:` line names the tools that write there, if any,
-  then, for the rest of the command's tools, says that the checkout's own commands run what they write and gives the whole command again with the flags that let each write its directories there, each quoted for a shell,
-  after the command's own grant flags and before its args, so a paste can't put one where the command reads it as an arg.
-  Under `gro check` in a worktree linking a SvelteKit project's `node_modules` at `<target>`, that is
-  `gro check '--allow-run-write=svelte-check:<target>/.vite-temp' '--allow-run-write=svelte-kit:<target>/$app,<target>/.vite-temp' '--allow-run-write=vitest:<target>/.vite-temp,<target>/.vite/vitest'`,
-  naming only the directories the project's dependencies call for, and `<target>` itself for a tool one of whose directories isn't a directory there yet (a symlink counts as none), which lets that tool write all of that `node_modules`.
-  A `<target>` with no `package.json` beside it, so no checkout's, like a global npm prefix's `lib/node_modules`,
-  and one a shell or the flag would read otherwise (a quote, a backslash, a comma, anything but printable ASCII) get the flag's shape alone.
-  A link to any other directory, like `~/.ssh` or `.git`, is refused, exit 2.
-  Another checkout's `node_modules` is read only once this machine trusts it for the project, except a linked worktree's own main checkout's, which needs no trust ([below](#machine-trust)).
-- **Network:** the run's own namespace, whose only interface is its loopback,
-  or where user namespaces are restricted the host's network with every internet socket refused ([namespaces](#namespaces)).
-  So a test that connects to a service outside the run, like a database on the host, fails, its connection refused or its network unreachable.
-- **seccomp:** a denylist that classifies every call number, refusing by family with its reason:
-  unix sockets but a stream or sequenced-packet pair connected to itself, which a child's pipes use,
-  and every socket family but IPv4 and IPv6, whose TCP and UDP reach only the namespace, and in the host's network none at all,
-  so listing the network interfaces, which the C library asks netlink for, fails with `EPERM` (Node's `os.networkInterfaces()` throws);
-  new namespaces of any kind, and mounts; the keyrings, System V IPC, and POSIX message queues;
-  changing a file's owner, group, or extended attributes, with mode and time changes and attribute flags set by `ioctl` or `file_setattr` left a stated gap;
-  injecting terminal input (`TIOCSTI`, `TIOCLINUX`); another process's memory (`ptrace`, `process_vm_*`) and resource limits, with its scheduling left a stated gap; another process's descriptors (`pidfd_getfd`, `kcmp`); setting an execution-domain flag (`personality`); as defense in depth, the kernel's wider surface (BPF, performance counters, `io_uring`, loading a kernel or module, opening a file by handle), the calls no command in the box was seen to make (like Linux asynchronous I/O, NUMA memory placement, and fanotify), and the machine's administration;
-  and every number above the table's, so a call a newer kernel adds is refused until it's classified.
-  The table allows the uprobe trampoline's `uretprobe` and `uprobe`, which a kernel may run without consulting any filter, and each fails with an error or ends the process with `SIGILL` when code in the box makes it anywhere but where the kernel makes it itself.
-- **`/proc`:** readable, whole and read-only, so Node's process APIs (like `process.memoryUsage()`) behave as they do on Node.
-  A rule can't name `/proc/self` for a child, since the handle names whichever process opened it, so the choice is all of `/proc` or none.
-  Boxed code sees the command line and status of every process your user can see, as any unconfined `dev` does, and gets a handle from `pidfd_open` on one outside the box, which can't signal it,
-  but the environment, memory, and working directory of a process outside the box stay refused, by Landlock's restriction on tracing a process outside its domain.
-  The run marks itself not dumpable before its box goes up, so no program in the box reads the run's own environment or memory either,
-  and attaching to the run (`perf -p`, `gdb -p`) is refused, while starting the binary under `perf` or `gdb` works.
-  The programs it starts are dumpable, but each runs in a box of its own, so no tool reads another's environment, memory, or working directory,
-  while each still sees the others' command line and status.
-- **Resource limits:** the `core` hard limit, the only one lowered, set to 0 before the box,
-  which every program the run starts inherits, so a crash writes no memory or environment to disk,
-  a guardrail against that accident and not a wall, since deliberate code writes what it holds into a write root;
-  a process changes only its own limits, the denylist refusing a limit set on another.
-- **The environment:** the run changes the temp and XDG variables as above,
-  and removes the vendored `deno_core`'s diagnostic variables, `DENO_STARTUP_PHASES`, `DENO_LOG_LAZY_LOAD`, and `DENO_SNAPSHOT_IMPORT_GRAPH`,
-  for itself and its tools ([run](run.md#the-process)).
-  Every other variable it started with stays in its own environment, a `gro run`'s too, where an engine exploit reads it ([above](#what-it-holds-and-what-it-leaves));
-  only `gro eval` clears its environment ([eval](eval.md#before-the-box-goes-up)).
-  Each program it starts gets a cleared environment with the base set and what it's passed ([spawn](spawn.md)),
-  which for svelte-kit, vitest, eslint, svelte-check, and tsc is all of the run's, for the rest of the builtins' programs the variables their grant names, like git's under `check`,
-  and for a program a flag grants what its `pass_env` names within what `--allow-run-env=` and the program's own defaults allow ([run](run.md#the-grant-flags)).
+
+#### Execute
+
+For a command that may start a program, the system's programs, each pinned program's file (`node`'s among them),
+each program's own temporary directory, where test suites run scripts they write, the project's `node_modules`, and the linked packages, each on its real tree,
+for a native binary a tool may run, like esbuild's under Vite, beside the directories `--allow-run-in=` names.
+A granted `cargo` alone also executes the directories `--allow-run-write=cargo:` names, where its build scripts and test binaries are, and a rustup `cargo` or `rustc` alone rustup's `toolchains`.
+The rest of the project isn't executable, so a script there run by its path fails with `EACCES`, and a tool runs one only through its interpreter (`node scripts/x.js`).
+The right bounds `execve` alone: a native library loads from anywhere the box reads.
+A pinned `.bin` script runs as `node`'s argument, by the script's real path, so it needs no rule of its own and nothing runs `/usr/bin/env`.
+
+#### System files
+
+`/usr` read and executed and `/etc` read, `/bin`, `/sbin`, `/lib`, `/lib32`, and `/lib64` only where they're real directories rather than links into `/usr`,
+and the devices `/dev/null` (read and written), `/dev/zero`, `/dev/urandom`, and `/dev/random`.
+The binary carries the set as data. No rule names the binary's own file.
+
+#### The grant flags
+
+The grant flags widen the box as they widen the realm, `--allow-run-write=` the box alone:
+`--allow-read=` reads a directory by its real path, `--allow-write=` reads and writes one (opened beneath `/` by its real path, with every symlink refused),
+`--allow-run-in=` reads and executes one, `--allow-run=` pins a program whose file is read and executed, and `--allow-temp` grants the run's temp directory.
+- A write flag naming the project root, by any spelling, adds the same rule per top-level entry a write on the project gets,
+  and lets Gro's own code write the tool directories of a command that may start their tools, as above.
+  One naming an entry the box leaves out, like `--allow-write=.git`, is honored, the command line's own choice.
+  One naming a directory that holds the project root, like `--allow-write=..`, is refused, exit 2,
+  since a rule there would cover `.git` and every entry the box leaves out, and Landlock can't carve them back out.
+- A directory any of these flags lists that lies inside the project, by its text (relative or absolute) or through a link to the project,
+  is refused, exit 2, when it leads out of the project through a symlink, like `--allow-read=src` with a committed `src -> ~`,
+  naming the real path to type instead, so a flag typed as documented never grants what a link in the tree points at.
+  One through a symlink that stays inside is noted, as `gro run` notes every one ([run](run.md#the-grant-flags)).
+  One that lands in a dot-entry or `node_modules` the path doesn't name, like `src/fixtures -> ../.git`, is refused, exit 2, naming that entry's path to type instead,
+  as is a path typed outside the project through a link of your own into such an entry,
+  so an entry the box leaves out is written only when a flag names it.
+
+#### A program's write directories
+
+`--allow-run-write=<program>:<dirs>` reads and writes directories for one program the command starts,
+named as the tool is called, like `vitest`, or as `--allow-run=` names it, or by its name in the run, like `node_modules/.bin/vitest`,
+each opened as a write flag's is, a rule of its own, and the root the same per-entry set.
+- Only the program it names writes there, and Gro's own code gains nothing:
+  `--allow-read=`, `--allow-run=`, and `--allow-run-in=` widen every program's box, `--allow-write=` none of them,
+  so a tool's own write, like a test updating its snapshots or `eslint --fix`, takes `--allow-run-write=`.
+- A name the command may start no program by is refused, exit 2, naming those it may start,
+  and so is a plain name both the project's own tool and an `--allow-run=` grant have, the project's own then named by `node_modules/.bin/<name>`.
+- Where gro's own code writes the whole project, as under `gen`, `format`, or `sync`, or with `--allow-write=.`,
+  a program's directory under a dot-entry or `node_modules` is refused, exit 2, unless `--allow-write=` names it too,
+  since the box alone keeps gro's code out of those.
+- A directory holding the project root is refused too, exit 2, and for a command that may start a program one holding the OS temporary directory.
+
+#### A linked node_modules
+
+A `node_modules` that's a symlink, as agent worktrees and scratch copies make, is followed only to another checkout's:
+a directory named `node_modules` outside the project, neither inside it nor holding it.
+It's read there on its real path (and executed, for a command that may start a program), and one `note:` line names where it leads.
+Gro's own code reads through it too, as a read-only root of the run's `fs` on the same resolution the box follows,
+so a read the box allows there isn't refused as a symlink leaving the project.
+A package there resolves its imports within that `node_modules`, and the resolver reads nothing of the checkout holding it, its `package.json` included ([resolver](resolver.md#departures-from-node)).
+No tool directory is made there, since that checkout's own unconfined commands run what a tool writes there.
+A tool writes there only what `--allow-run-write=` names for it, by the path it leads to; `--allow-write=` naming it lets only Gro's own code write there;
+both write plain (no symlink, FIFO, or moved-in entry).
+A tool that needs a directory there fails without the flag, and the `note:` line names the tools that write there, if any,
+then, for the rest of the command's tools, says that the checkout's own commands run what they write and gives the whole command again with the flags that let each write its directories there, each quoted for a shell,
+after the command's own grant flags and before its args, so a paste can't put one where the command reads it as an arg.
+Under `gro check` in a worktree linking a SvelteKit project's `node_modules` at `<target>`, that is
+`gro check '--allow-run-write=svelte-check:<target>/.vite-temp' '--allow-run-write=svelte-kit:<target>/$app,<target>/.vite-temp' '--allow-run-write=vitest:<target>/.vite-temp,<target>/.vite/vitest'`,
+naming only the directories the project's dependencies call for, and `<target>` itself for a tool one of whose directories isn't a directory there yet (a symlink counts as none), which lets that tool write all of that `node_modules`.
+A `<target>` with no `package.json` beside it, so no checkout's, like a global npm prefix's `lib/node_modules`,
+and one a shell or the flag would read otherwise (a quote, a backslash, a comma, anything but printable ASCII) get the flag's shape alone.
+A link to any other directory, like `~/.ssh` or `.git`, is refused, exit 2.
+Another checkout's `node_modules` is read only once this machine trusts it for the project, except a linked worktree's own main checkout's, which needs no trust ([below](#machine-trust)).
+
+#### Network
+
+The run's own namespace, whose only interface is its loopback,
+or where user namespaces are restricted the host's network with every internet socket refused ([namespaces](#namespaces)).
+So a test that connects to a service outside the run, like a database on the host, fails, its connection refused or its network unreachable.
+
+#### seccomp
+
+A denylist classifies every call number, and refuses by family:
+
+- **Sockets:** unix sockets but a stream or sequenced-packet pair connected to itself, which a child's pipes use,
+  and every socket family but IPv4 and IPv6, whose TCP and UDP reach only the namespace, and in the host's network none at all.
+  So listing the network interfaces, which the C library asks netlink for, fails with `EPERM` (Node's `os.networkInterfaces()` throws).
+- **Namespaces and shared kernel objects:** new namespaces of any kind, and mounts; the keyrings, System V IPC, and POSIX message queues.
+- **Files:** changing a file's owner, group, or extended attributes. Mode and time changes, and attribute flags set by `ioctl` or `file_setattr`, are left a stated gap.
+- **The terminal:** injecting input (`TIOCSTI`, `TIOCLINUX`).
+- **Other processes:** another process's memory (`ptrace`, `process_vm_*`), descriptors (`pidfd_getfd`, `kcmp`), and resource limits, its scheduling left a stated gap.
+- **The process's own execution domain:** setting a flag of it (`personality`).
+- **The kernel's wider surface**, as defense in depth: BPF, performance counters, `io_uring`, loading a kernel or module, opening a file by handle,
+  the calls no command in the box was seen to make (like Linux asynchronous I/O, NUMA memory placement, and fanotify), and the machine's administration.
+- **Every number above the table's**, so a call a newer kernel adds is refused until it's classified.
+
+The table allows the uprobe trampoline's `uretprobe` and `uprobe`, which a kernel may run without consulting any filter,
+and each fails with an error or ends the process with `SIGILL` when code in the box makes it anywhere but where the kernel makes it itself.
+
+#### /proc
+
+Readable, whole and read-only, so Node's process APIs (like `process.memoryUsage()`) behave as they do on Node.
+A rule can't name `/proc/self` for a child, since the handle names whichever process opened it, so the choice is all of `/proc` or none.
+Boxed code sees the command line and status of every process your user can see, as any unconfined `dev` does, and gets a handle from `pidfd_open` on one outside the box, which can't signal it,
+but the environment, memory, and working directory of a process outside the box stay refused, by Landlock's restriction on tracing a process outside its domain.
+The run marks itself not dumpable before its box goes up, so no program in the box reads the run's own environment or memory either,
+and attaching to the run (`perf -p`, `gdb -p`) is refused, while starting the binary under `perf` or `gdb` works.
+The programs it starts are dumpable, but each runs in a box of its own, so no tool reads another's environment, memory, or working directory,
+while each still sees the others' command line and status.
+
+#### The core limit
+
+The run sets its `core` hard limit to 0 before the box, the only limit it lowers, and every program it starts inherits it,
+so a crash writes no memory or environment to disk.
+It's a guardrail against that accident and not a wall, since deliberate code writes what it holds into a write root.
+A process changes only its own limits, the denylist refusing a limit set on another.
+
+#### The environment
+
+The run changes the temp and XDG variables as above,
+and removes the vendored `deno_core`'s diagnostic variables, `DENO_STARTUP_PHASES`, `DENO_LOG_LAZY_LOAD`, and `DENO_SNAPSHOT_IMPORT_GRAPH`,
+for itself and its tools ([run](run.md#the-process)).
+Every other variable it started with stays in its own environment, a `gro run`'s too, where an engine exploit reads it ([above](#what-it-holds-and-what-it-leaves));
+only `gro eval` clears its environment ([eval](eval.md#before-the-box-goes-up)).
+Each program it starts gets a cleared environment with the base set and what it's passed ([spawn](spawn.md)),
+which for svelte-kit, vitest, eslint, svelte-check, and tsc is all of the run's, for the rest of the builtins' programs the variables their grant names, like git's under `check`,
+and for a program a flag grants what its `pass_env` names within what `--allow-run-env=` and the program's own defaults allow ([run](run.md#the-grant-flags)).
+
+#### Where the realm and the box differ
 
 The realm and the box are derived from the same run, and the box's plan feeds the realm one root back, the linked `node_modules` above.
 The realm's roots are directories, and its write on the project is the project root;
@@ -459,50 +510,62 @@ Both exit 0 for what they trusted or dropped and for nothing to do, 2 for no sto
 `trust` exits 2 too for no project there, a `node_modules` link the box refuses, a store inside the project or a directory its runs read, a directory holding the home directory or whose path isn't UTF-8, and a filesystem with no file handle.
 
 The [trust store](glossary.md#trust-store) is one file, `trust.json`, in `$XDG_STATE_HOME/gro` where that is an absolute path, else in `~/.local/state/gro`, the home directory as `HOME` names it.
-Each project's entry is keyed by its root's real path and its root directory's file handle, which changes when the directory is removed and made again,
-so a project cloned again at its path, or moved, is asked again, and each trusted directory is matched by its real path exactly:
-a directory the closure gains later is refused alone, one it loses is passed over.
-A linked worktree whose `node_modules` links its own main checkout's, its backlinks checked as git's directories are, needs no trust for it, though the packages linked there do.
-A directory holding the home directory is never trusted, and with no store, or no file handle for the project's directory, a run reading one is refused, naming why.
-The store is read only for a run whose box reads such a directory, with the policy file's care (no symlink at its name, no other link, the user's own and no one else's to write, at most 4 MiB),
-and written under a lock by a fresh file renamed over it.
-A directory holding the home directory is refused first, since the default store lies beneath it.
-A run is refused, exit 2, where a rule of its box that writes holds the store's directory or lies in it (`--allow-write=$HOME/.local/state`, `--allow-run-write=` naming it, or the project's own tool directories and entries), or the store lies in the project or a directory it reads;
-that check is taken only where the box has a rule that writes beyond its private directory and `/dev/null`, or a directory outside to trust, so a plain `gro run` pays nothing for it, and a store lying in such a run's project isn't flagged.
 
-What defeats it: whoever trusts; a command run outside the box writing the store (an install, `dev`, `-A`, the Node gro, a shell or an editor), which holds for every project;
-and a project made again at its path on a filesystem whose file handles don't change when a directory is made again.
-Runs in no box (`-A`, a fallback) skip it, since they read what they're granted anyway, and an entry in no project's box reads no linked directory, so it has none to trust;
-`gro eval`'s box doesn't take it: eval imports no host module that reads, and its loader loads only what a linked package's `exports` name,
-so a linked directory no one trusted is still read by an exploit of eval's engine, and by an `exports` pattern that reaches a JSON file in it.
+- **A project's entry** is keyed by its root's real path and its root directory's file handle, which changes when the directory is removed and made again,
+  so a project cloned again at its path, or moved, is asked again.
+- **Each trusted directory** is matched by its real path exactly: a directory the closure gains later is refused alone, one it loses is passed over.
+- **A linked worktree** whose `node_modules` links its own main checkout's, its backlinks checked as git's directories are, needs no trust for it, though the packages linked there do.
+- **A directory holding the home directory** is never trusted, and is refused first, since the default store lies beneath it.
+- **With no store**, or no file handle for the project's directory, a run reading a directory that needs trust is refused, naming why.
+- The store is read only for a run whose box reads such a directory, with the policy file's care (no symlink at its name, no other link, the user's own and no one else's to write, at most 4 MiB),
+  and written under a lock by a fresh file renamed over it.
+- A run is refused, exit 2, where a rule of its box that writes holds the store's directory or lies in it (`--allow-write=$HOME/.local/state`, `--allow-run-write=` naming it, or the project's own tool directories and entries), or the store lies in the project or a directory it reads.
+  That check is taken only where the box has a rule that writes beyond its private directory and `/dev/null`, or a directory outside to trust,
+  so a plain `gro run` pays nothing for it, and a store lying in such a run's project isn't flagged.
+
+What defeats it:
+
+- whoever trusts
+- a command run outside the box writing the store (an install, `dev`, `-A`, the Node gro, a shell or an editor), which holds for every project
+- a project made again at its path on a filesystem whose file handles don't change when a directory is made again
+
+What skips it:
+
+- runs in no box (`-A`, a fallback), since they read what they're granted anyway, and an entry in no project, whose box reads no linked directory
+- `gro eval`'s box: eval imports no host module that reads, and its loader loads only what a linked package's `exports` name,
+  so a linked directory no one trusted is still read by an exploit of eval's engine, and by an `exports` pattern that reaches a JSON file in it
 
 ### `gro run`
 
 `gro run` starts in the same box, its rules derived from its grant flags and its entry rather than a closure.
-Its root is the entry's project root, the directory of the first project's `package.json` at or above the entry ([resolver](resolver.md)),
-or, for an entry in no project, its own directory, of which the box reads only what a flag names:
-the run reads the entry's import graph before the box goes up, each module an import names by a string literal, static or `import()`, but a JSON module, which it never reads, with the `package.json` files resolving it (the type markers above it among them),
-reading nothing outside that directory but those type markers and what `--allow-read=` names, so no package a project nested there links from elsewhere, whose refusal names `--allow-read=` for its directory as the fix,
-and its loader serves those bytes by each file's identity, never reading the directory again;
-a module outside that graph, an `import()` of a name built at run time, a JSON module, or a file that appeared since, loads only from a directory `--allow-read=` names.
-The flags widen it as a command's grant flags do: a write flag naming the root gets the root's top-level entries as the run started, but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file,
-so `--allow-write=.` writes neither `.git` nor a new top-level entry, and one holding the root is refused;
-a relative flag path through a symlink is noted, never refused, the command line being the person's ([run](run.md#the-grant-flags)).
-Its linked packages, and where a symlinked `node_modules` leads, need this machine's trust as a command's do ([above](#machine-trust)).
-A run that may start a program gets the pinned files, `node_modules`, and its private directory, with git's home config and the project's git directories outside the root only when `--allow-run=` names `git`, what cargo reads outside the project only when it names `cargo`, and what rustup reads outside it only when a program it names is rustup's ([above](#what-git-cargo-and-rustup-read));
-each program runs in a box of its own ([below](#a-box-for-each-tool)), writing what `--allow-run-write=` names for it.
-A program reads an entry in no project's directory, its working directory among it, only as `--allow-read=` or `--allow-run-in=` names it (`--allow-read=.` from there), or all of it as `--allow-run-write=` names it for that program;
-a `node_modules` there, or the one it links to, gets no rule of its own, since the run reads such an entry's modules, a project nested in its directory and that project's packages included, before the box goes up, and only beneath that directory or one `--allow-read=` names.
-`--allow-temp` gets the private directory too, where `fs.temp_dir` makes its directories.
+Its root is the entry's project root, the directory of the first project's `package.json` at or above the entry ([resolver](resolver.md)).
 
-It goes up as a command's does ([below](#how-it-goes-up)), its entry resolved first on the main thread and its pins made beneath the root,
+- **The flags** widen it as a command's grant flags do. A write flag naming the root gets the root's top-level entries as the run started, but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file,
+  so `--allow-write=.` writes neither `.git` nor a new top-level entry, and one holding the root is refused.
+  A relative flag path through a symlink is noted, never refused, the command line being the person's ([run](run.md#the-grant-flags)).
+- **Linked packages**, and where a symlinked `node_modules` leads, need this machine's trust as a command's do ([above](#machine-trust)).
+- **A run that may start a program** gets the pinned files, `node_modules`, and its private directory,
+  with git's home config and the project's git directories outside the root only when `--allow-run=` names `git`, what cargo reads outside the project only when it names `cargo`, and what rustup reads outside it only when a program it names is rustup's ([above](#what-git-cargo-and-rustup-read)).
+  Each program runs in a box of its own ([below](#a-box-for-each-tool)), writing what `--allow-run-write=` names for it.
+- **`--allow-temp`** gets the private directory too, where `fs.temp_dir` makes its directories.
+
+An entry in no project has its own directory as its root, of which the box reads only what a flag names:
+
+- The run reads the entry's import graph before the box goes up, each module an import names by a string literal, static or `import()`, but a JSON module, which it never reads, with the `package.json` files resolving it (the type markers above it among them).
+  It reads nothing outside that directory but those type markers and what `--allow-read=` names, so no package a project nested there links from elsewhere, whose refusal names `--allow-read=` for its directory as the fix.
+- Its loader serves those bytes by each file's identity, never reading the directory again.
+  A module outside that graph, an `import()` of a name built at run time, a JSON module, or a file that appeared since, loads only from a directory `--allow-read=` names.
+- A program reads that directory, its working directory among it, only as `--allow-read=` or `--allow-run-in=` names it (`--allow-read=.` from there), or all of it as `--allow-run-write=` names it for that program.
+  A `node_modules` there, or the one it links to, gets no rule of its own, since the run reads such an entry's modules, a project nested in its directory and that project's packages included, before the box goes up, and only beneath that directory or one `--allow-read=` names.
+- An entry in the OS's temporary directory itself has its private directory made in its own root, which no project holds, so `gro run --allow-temp /tmp/x.ts` runs,
+  and so does a run there that may start a program, whose programs read nothing of that directory.
+  A flag that gives a program that directory is refused there, since the program would read the others' temporary directories through it.
+
+`gro run`'s box goes up as a command's does ([below](#how-it-goes-up)), its entry resolved first on the main thread and its pins made beneath the root,
 then an entry in no project's import graph read, on a thread joined before the box.
 A root that is or holds the home directory, found by a `package.json` or a `node_modules` at or above the entry, is refused before anything changes, exit 2.
 Where the box can't go up, the kernel below the floor or a build with no snapshot, it's refused, exit 2, or under `GRO_FALLBACK=all` runs in no box after a `note:` line saying so;
 `-A` runs in no box, unconfined, and says nothing.
-An entry in no project in the OS's temporary directory itself has its private directory made in its own root, which no project holds, so `gro run --allow-temp /tmp/x.ts` runs,
-and so does a run there that may start a program, whose programs read nothing of that directory;
-a flag that gives a program that directory is refused there, since the program would read the others' temporary directories through it.
 
 What it leaves, beside what a command's box leaves ([above](#what-it-holds-and-what-it-leaves)):
 an exploit of the engine under an entry in no project reads the modules of the import graph the run read before the box, which the process holds in memory, and nothing else of that directory but what a flag names.
@@ -625,7 +688,7 @@ The cause names tool and flag directories: it leaves out the directories `--allo
 and names the top-level entries only where gro's code writes the project, and the policy file as read-only only there, where the project has one.
 The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
 and the programs the command may start; it never names what `--allow-write=` names.
-What it says the tools may run is the [Execute](#what-a-commands-box-admits) rules the box installed: `node_modules` (or a linked package), their temporary directories, and the directories `--allow-run-in=` names, each only where the box has one.
+What it says the tools may run is the [Execute](#execute) rules the box installed: `node_modules` (or a linked package), their temporary directories, and the directories `--allow-run-in=` names, each only where the box has one.
 In the host's network the note's clause reads "reach no network", and it names no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`;
 a lookup of a host name still fails with `EAI_AGAIN` there, which the note names.
 Both are review signals, which the run's code can print as well.
@@ -653,46 +716,59 @@ An atomic `write` makes its fresh file beside the one it replaces, so it replace
 No flag gives the policy file one: a flag names a directory, and one naming the root leaves the file out.
 Nothing widens the network past the run's own loopback.
 What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.
+
 ### A box for each tool
 
-Each program the run starts runs in a box of its own, nested in the run's (`gro_runtime`'s `confine/program.rs`),
-built at the program's first launch and kept for every launch after, one box for each name the run grants a program by and one for each program found beneath an exec root,
-and installed at every launch of a command of Gro's or of `gro run`; `gro run -A` launches in none.
-A box that can't be built fails each launch of its program, `launch_failed`, as the first did.
-Landlock restricts the thread that installs its rules, so a launch given a program's box starts the program from a short-lived thread that first restricts itself with that box
-and then spawns it, and the program inherits the narrower box (`host/spawn/launch.rs`); nothing re-executes the binary.
-Each program's box gives it a temporary directory of its own, named by the program's place among the run's programs, never by its name.
-A program of the grants table writes the tool directories its grant's `write` names, of those the run made, with no symlink, FIFO, or moved-in entry.
-Any other program, like one a flag grants, writes only its own temporary directory, and so does one of the table whose grant names none: tsc, ESLint, and git
-([above](#what-a-commands-box-admits) has the tools that name some).
-No command's closure grants npm: installing is never a grant inside a run, so a command that installs, like `sync --install` or `check --install`, runs on the Node gro,
+Each program the run starts runs in a box of its own, nested in the run's, at every launch of a command of Gro's or of `gro run`; a `gro run` in no box (`-A`, or under `GRO_FALLBACK=all` where the box can't go up) launches in none.
+
+**How it's made** (`gro_runtime`'s `confine/program.rs` and `host/spawn/launch.rs`):
+
+- A program's box is built at its first launch and kept for every launch after, one for each name the run grants a program by and one for each program found beneath an exec root.
+  A box that can't be built fails each launch of its program, `launch_failed`, as the first did.
+- Landlock restricts the thread that installs its rules, so a launch starts the program from a short-lived thread that first restricts itself with that box
+  and then spawns it, and the program inherits the narrower box. Nothing re-executes the binary.
+
+**What it writes:**
+
+- Each has a temporary directory of its own, named by the program's place among the run's programs, never by its name.
+- A program of the grants table writes the tool directories its grant's `write` names, of those the run made, with no symlink, FIFO, or moved-in entry ([tool directories](#tool-directories)).
+  Any other program, like one a flag grants, writes only its own temporary directory, and so does one of the table whose grant names none: tsc, ESLint, and git.
+- Each also writes what `--allow-run-write=` names for it, and nothing another program's flag names.
+- No program's box takes anything `--allow-write=` names, not even its read; a tool that must read what Gro's code wrote outside the project takes `--allow-read=`.
+
+**No command's closure grants npm.** Installing is never a grant inside a run, so a command that installs, like `sync --install` or `check --install`, runs on the Node gro,
 and a boxed `gro sync` refuses npm to its config and genfiles unless a flag grants it, as a flag would any program.
-Each program also writes what `--allow-run-write=` names for it, and nothing another program's flag names.
-What a program needs from outside the project, whatever run starts it, is a row of gro's program needs, for git, cargo, and rustup:
+
+**What a program needs from outside the project**, whatever run starts it, is a row of gro's program needs, for git, cargo, and rustup:
 the variables it may be passed with no flag ([run](run.md#the-grant-flags)), what the run's box then reads, which every program's box reads with it ([above](#what-git-cargo-and-rustup-read)), and what its own box alone executes.
-Cargo's box executes what cargo writes, so a `build.rs`, a proc macro, or a test reads what cargo's box reads, the project, the registry, and a token in a config file among it,
-and writes what cargo writes; no other program's box executes those directories, nor does Gro's own code find a program in them without `--allow-run-in=`.
-Rustup's toolchains are executed by the boxes of rustup's programs alone.
-Each row is a [boundary](glossary.md#boundary), the kernel's rules with gro's native checks on what its own realm reads and starts.
-No program's box takes anything `--allow-write=` names, not even its read; a tool that must read what Gro's code wrote outside the project takes `--allow-read=`.
-The nested boxes also keep a tool from signalling Gro or another tool and from reading another's environment, memory, or working directory through `/proc`.
-So a test or an ESLint plugin can't plant in what `vite build` runs, `.svelte-kit/generated/build`,
+
+- Cargo's box executes what cargo writes, so a `build.rs`, a proc macro, or a test reads what cargo's box reads, the project, the registry, and a token in a config file among it,
+  and writes what cargo writes. No other program's box executes those directories, nor does Gro's own code find a program in them without `--allow-run-in=`.
+- Rustup's toolchains are executed by the boxes of rustup's programs alone.
+- Each row is a [boundary](glossary.md#boundary), the kernel's rules with gro's native checks on what its own realm reads and starts.
+
+**What it stops.** A test or an ESLint plugin can't plant in what `vite build` runs, `.svelte-kit/generated/build`,
 in the optimized dependencies a later `dev` loads from `node_modules/.vite`, in the tsconfig and types `node_modules/$app` hands every later checker,
 or in fuz_css's `.fuz/cache`, and no tool leaves a symlink in a tool directory or a linked `node_modules` for a later one to write through.
-It leaves the project's own config, which runs in every tool and which `dev` runs unconfined,
-and a write into a tool's own directory that a dev server already running picks up, like a test's into `.svelte-kit/generated/dev`,
-or that a later run of the same tool executes, like a test's into Vitest's module cache.
-A tool still reads what the others write in the project, sees their command line, status, and descriptor numbers in `/proc`,
-gets a handle from `pidfd_open` on another or on the run, one that can't signal, and can take the terminal's foreground.
+The nested boxes also keep a tool from signalling Gro or another tool and from reading another's environment, memory, or working directory through `/proc`.
+
+**What it leaves:**
+
+- the project's own config, which runs in every tool and which `dev` runs unconfined
+- a write into a tool's own directory that a dev server already running picks up, like a test's into `.svelte-kit/generated/dev`,
+  or that a later run of the same tool executes, like a test's into Vitest's module cache
+- a tool still reads what the others write in the project, sees their command line, status, and descriptor numbers in `/proc`,
+  gets a handle from `pidfd_open` on another or on the run, one that can't signal, and can take the terminal's foreground
+- what a flag names for a tool, written by everything that tool runs, its config, plugins, and tests, and code in the run can start it with arguments of its own
+
 A child that sets `PR_SET_PDEATHSIG` while the short-lived thread that started it still runs is killed when that thread ends,
 and a signal sent to that thread alone as it ends is lost.
-What a flag names for a tool is written by everything that tool runs, its config, plugins, and tests, and code in the run can start it with arguments of its own.
 
 ## Designed
 
 What the box doesn't have yet, and what's undecided. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
 
-A write-deny overlay that would refuse Gro's own code a write into `node_modules/$app` ([tool directories](#what-a-commands-box-admits)) is designed, not built; the project's Vite config, which `svelte-kit` runs, would still make it.
+A write-deny overlay that would refuse Gro's own code a write into `node_modules/$app` ([tool directories](#tool-directories)) is designed, not built; the project's Vite config, which `svelte-kit` runs, would still make it.
 
 Designed for [the terminal](#the-terminal):
 
@@ -720,7 +796,7 @@ The network for a run granted hosts is [open](#open).
   If a measurement shows one worth it for a project's code, the route is a writer outside the box compiling from source itself.
   Whether runs under `-A` get a cache is undecided, and none is built.
 - **Secrets in the project.** The run's box reads the whole project, so `.env*` and any credential kept in the tree stay readable to every process in it;
-  the read-deny overlay is designed, not scheduled, and as a check of the runtime's own `fs` it would refuse them to Gro's own code and the project's beside it, never to a tool, which opens a file itself ([authority](authority.md#what-the-first-release-is-for)).
+  the read-deny overlay is designed, not part of the first release, and as a check of the runtime's own `fs` it would refuse them to Gro's own code and the project's beside it, never to a tool, which opens a file itself ([authority](authority.md#what-the-first-release-is-for)).
 - **Browser tests.** Chromium's sandboxes need a setuid helper or a user namespace, neither of which works inside the box,
   so how a browser-driven test runs under a task (a named grant that spawns it outside the box, or an unconfined phase) is open.
 - **Hard links** in the read-deny overlay: refusing a confined read of any file with more than one link closes the gap

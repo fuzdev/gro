@@ -7,7 +7,7 @@
 > Built today are the omissions (no runtime namespace, no Node compat, no remote imports, no authority globals), the link-time grant check by origin,
 > the grant flags [run](run.md#usage) lists, the policy file for what [it accepts so far](#the-policy-file), with `gro policy` and `gro check`'s diff of it,
 > and the kernel [box](box.md) under `gro eval`, every `gro run` but `-A`, and every command of Gro's that gro runs, where the box can go up.
-> Not built are `net`, `watch`, and `stdin`, a package's `env` and `spawn`, the command that accepts a package, the deny overlays, the seal, and lockdown,
+> Not built are `net`, `watch`, and `stdin`, a package's `env` and `spawn`, a task's or a script's own grants, this machine's acceptance of anything but linked directories, the command that accepts a package, the deny overlays, the seal, and lockdown,
 > each marked where this doc states it.
 
 These terms carry this doc, and the [glossary](glossary.md) defines them and the others:
@@ -48,13 +48,15 @@ Widening is a visible act, reviewed like a lockfile change.
 As designed, a run gets:
 
 - **without asking:** what project code reaches through the host modules it imports,
-  scoped to reads under the project root, writes to declared write roots,
-  and the public env names it declares
-- **only after it's accepted in review:** the network, by named hosts
-  (a blanket grant exists, accepted the same way and shown as the widest class),
-  spawning processes, reads outside the project, private env names,
-  and any host module a dependency imports
-- **never short of `-A`:** `.env*` files except through the host's env reader,
+  scoped to reads under the project root
+- **once the committed policy file accepts it, in review:** writes in the project but to what the box leaves out, the programs it starts,
+  the public env names it declares (`HOME`, `LANG`, `TERM`, `TZ`, and `CI`), and any host module a dependency imports
+  (built for a package's `args`, `exit`, `stdout`, `stderr`, and `fs`)
+- **once this machine accepts it too**, since a cloned repo's file can't vouch for itself: reads and writes outside the project,
+  writes into `.git`, `node_modules`, or another top-level dot-entry, every other env name,
+  and the network, by named hosts (a blanket grant is designed too, accepted the same way and shown as the widest class).
+  One case is built: the directories outside the project its boxed runs read through links ([machine trust](box.md#machine-trust))
+- **denied by default inside what a run may reach:** `.env*` files except through the host's env reader,
   credential files (`~/.ssh`, `.git/config`), and writes under `.git` or `node_modules`,
   the [deny overlays](glossary.md#deny-overlays), checks of the runtime's own `fs` that no tool meets, designed for after the first release
   (its box leaves the project's `.env*` files and `.git/config` readable
@@ -62,7 +64,7 @@ As designed, a run gets:
 - **never, `-A` included:** reads of a process's environment, memory, and command line
   (`/proc/*/environ`, `/proc/*/mem`, `/proc/*/cmdline`), the always-on part of the read-deny overlay,
   a check of the runtime's own `fs` (designed); the kernel box a command of Gro's runs in lets its tools read every process's command line,
-  and refuses them the environment, memory, and working directory of any process outside their own box ([box](box.md#what-a-commands-box-admits))
+  and refuses them the environment, memory, and working directory of any process outside their own box ([box](box.md#proc))
 - **under `gro eval`:** the module files of its project and linked packages, read-only (the kernel admits those trees whole today, [eval](eval.md#the-box)), with no network, writes, env, or spawn,
   and the JIT off unless a flag turns it on
   (with the JIT off V8 has no `WebAssembly` at all, so a config that uses WASM needs the flag)
@@ -124,31 +126,37 @@ No package is known to need an entry yet: a package that takes its capabilities 
 
 A package holds only what's both accepted and granted to the run, so what `packages` accepts widens no run.
 An entry accepts a directory, not its contents, so a module written there before it's first imported holds what the package is accepted.
-The file is read once, before the box goes up and any JS runs, by `gro run` of an entry in a project, by every command of Gro's that runs on gro, and by `gro task <path>` to decide where it runs,
-while `gro run -A`, `gro eval`, an entry in no project, and the Node gro read none,
-and where it's read, a file that's there is a policy or gro refuses it, exit 2, before anything runs
-([the policy file's rules](#the-policy-files-rules) has each rule, which package an entry names and what a package's `fs` reaches among them).
-Its `tasks` decide where `gro task <path>` runs a listed task and with which builtins' grants, a boundary, while its refusal of an invoke the entry doesn't list is a guardrail ([its tasks](#its-tasks)),
-`gro policy` diffs and lists the file ([listing it](#listing-it)), and `gro check` on gro fails on a need an entry of the file could accept ([in `gro check`](#in-gro-check)).
 
-The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing a host module, and for nothing else.
-A package is never limited in what it's handed:
-a package that reexports a host module it's accepted hands it to every module that imports it, and a handle it passes along goes with it.
-Until the intrinsics are frozen a package accepted nothing can patch a shared prototype, or a global like `Promise`, and catch what an accepted package passes through it
-([threat model](#threat-model)).
-A package's `fs` view, the directories its entry names, is a [guardrail](glossary.md#guardrail) until the intrinsics are frozen:
-its checks are native and the package a handle acts as is data no JS holds,
-but a package that patches an intrinsic a project handle passes through catches the handle and acts as the project with it, a few lines of code,
-and so does a package handed a project handle, or importing an accepted package's reexport of its namespace.
-The run's box reads the whole project, so no boundary covers what the view keeps out.
-What `exit` and the streams do is the run's, so accepting them lets a package end the run and write what the terminal shows.
-The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff.
-No boxed run of its project writes its contents: the run's box gives it no rule, a [boundary](glossary.md#boundary), the kernel's, against every process in the run,
-and a file with a second name, which a run could write, is refused before anything runs.
-Only a process outside the run, which is [outside the model](#outside-the-model), can make a boxed run of the project write it, by renaming a top-level file the run may write onto the policy file's name, since the box holds each entry by the file it was as the run started, never by its name.
-A command gro leaves to the Node gro or runs in no box (`gro run -A`, or under `GRO_FALLBACK=all` a `gro run` where Landlock can't hold one), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources,
-and so does another project's boxed run granted a write on a directory holding it, an outer project's write command among them, which Landlock can't carve out.
-Its mode stays writable, as every file's is, which makes the next run refuse a file it can't read.
+- **Who reads it.** `gro run` of an entry in a project, every command of Gro's that runs on gro, and `gro task <path>` to decide where it runs,
+  each once, before the box goes up and any JS runs.
+  `gro run -A`, `gro eval`, an entry in no project, and the Node gro read none.
+- **Where it's read, a file that's there is a policy, or gro refuses it**, exit 2, before anything runs
+  ([the policy file's rules](#the-policy-files-rules) has each rule, which package an entry names and what a package's `fs` reaches among them).
+- **Its `tasks`** decide where `gro task <path>` runs a listed task and with which builtins' grants, a boundary, while its refusal of an invoke the entry doesn't list is a guardrail ([its tasks](#its-tasks)).
+- **What checks it.** `gro policy` diffs and lists the file ([listing it](#listing-it)), and `gro check` on gro fails on a need an entry of the file could accept ([in `gro check`](#in-gro-check)).
+
+What it bounds:
+
+- The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing a host module, and for nothing else.
+  A package is never limited in what it's handed:
+  a package that reexports a host module it's accepted hands it to every module that imports it, and a handle it passes along goes with it.
+  Until the intrinsics are frozen a package accepted nothing can patch a shared prototype, or a global like `Promise`, and catch what an accepted package passes through it
+  ([threat model](#threat-model)).
+- A package's `fs` view, the directories its entry names, is a [guardrail](glossary.md#guardrail) until the intrinsics are frozen.
+  Its checks are native and the package a handle acts as is data no JS holds,
+  but a package that patches an intrinsic a project handle passes through catches the handle and acts as the project with it, a few lines of code,
+  and so does a package handed a project handle, or importing an accepted package's reexport of its namespace.
+  The run's box reads the whole project, so no boundary covers what the view keeps out.
+- What `exit` and the streams do is the run's, so accepting them lets a package end the run and write what the terminal shows.
+
+What writes it. The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff.
+
+- No boxed run of its project writes its contents: the run's box gives it no rule, a [boundary](glossary.md#boundary), the kernel's, against every process in the run,
+  and a file with a second name, which a run could write, is refused before anything runs.
+  Only a process outside the run, which is [outside the model](#outside-the-model), can make a boxed run of the project write it, by renaming a top-level file the run may write onto the policy file's name, since the box holds each entry by the file it was as the run started, never by its name.
+- A command gro leaves to the Node gro or runs in no box (`gro run -A`, or under `GRO_FALLBACK=all` a `gro run` where Landlock can't hold one), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources.
+- So does another project's boxed run granted a write on a directory holding it, an outer project's write command among them, which Landlock can't carve out.
+- Its mode stays writable, as every file's is, which makes the next run refuse a file it can't read.
 
 ### Run kinds
 
@@ -187,7 +195,7 @@ The rest hold by default, where a policy entry or `-A` widens them and the diff 
 These are the read and write roots, the net hosts, the deny overlays (designed, checks of the runtime's own `fs`, which no tool meets, each widened but the always-on one on `/proc/*/environ`, `mem`, and `cmdline`, which nothing widens),
 the cleared environment with a small base set for children, the kernel rules, and whether a run stays hermetic.
 Native code stays out of the runtime's process, `-A` included: there's no FFI, and as designed it loads its library in a confined process of its own.
-A widening of the second kind is a diff accepted in review, and the first kind has nothing to widen.
+A widening of the second kind is a diff accepted in review, and as designed this machine's acceptance where it reaches past the project's box, and the first kind has nothing to widen.
 
 The exceptions are explicit and labeled.
 `-A` is the one flag that widens everything but the always-on deny overlay (designed), never a default; some grants are as strong (a child's whole environment) and are shown that way.
@@ -218,7 +226,7 @@ and freezing the intrinsics, adopted for confined runs, isn't built ([open quest
 Security-first runtimes earned a reputation for friction,
 with flags on every run, prompts mid-execution, and `-A` as the habit that follows.
 Gro is designed to have none of those (today `gro run` has no prompts and widens only by its one-run flags, which [run](run.md#usage) lists, and a package's reach by the [policy file](#the-policy-file)).
-A run in a project that only reads its project's files has no flags, and as designed one that writes its declared write roots has nothing to declare either,
+A run in a project that only reads its project's files has no flags, and as designed one that writes in its project, or starts a program, declares it once, in the policy file,
 and the one moment worth a human's attention, when the graph newly reaches the network,
 a process, or files outside the project, arrives as a diff with a copyable fix, never a prompt;
 a denial in the entry's static graph fires at link time, before any confined code has written to your terminal, and the fix is designed to be a fixed command that recomputes the diff itself
@@ -282,15 +290,17 @@ whoever accepts the policy file, and whoever trusts on the machine the directori
 
 Under `gro <cmd>` on gro (built, in the run's box), the invocation's grant set is the command's,
 the CLI's own grants, every builtin in the command's closure with its programs and variables, and the grant flags.
-Each builtin's `host` is cut from that set by the builtin's own grants, a guardrail against Gro's own mistakes.
-The project's code shares the realm: the config, the genfiles, and a task the policy file lists ([its tasks](#its-tasks)) run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds (an unlisted `gro task <path>` runs on the Node gro),
-and a package they import, granted nothing itself, can patch a shared prototype a builtin's handles pass through,
-so that code holds the command's whole set ([task](task.md#a-builtins-host-and-grants)).
-The Node tools a command spawns, until they leave the loop at the distant end of the [roadmap](runtime.md#roadmap),
-and git, which runs a command a repository's own config names (`core.fsmonitor`, on `status`, `ls-files`, and `diff`),
-are held by the box, by paths and the network rather than the grant set,
-so the native checks' finer claims describe `gro run` and a dependency's own graph,
-and `gro check` is confined only as finely as the box ([box](box.md#what-a-commands-box-admits)).
+
+- Each builtin's `host` is cut from that set by the builtin's own grants, a guardrail against Gro's own mistakes.
+- The project's code shares the realm. The config, the genfiles, and a task the policy file lists ([its tasks](#its-tasks)) run as the project's own modules, at its [origin](glossary.md#origin) by their paths,
+  imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds (an unlisted `gro task <path>` runs on the Node gro).
+  A package they import, granted nothing itself, can patch a shared prototype a builtin's handles pass through,
+  so that code holds the command's whole set ([task](task.md#a-builtins-host-and-grants)).
+- The Node tools a command spawns, until they leave the loop at the distant end of the [roadmap](runtime.md#roadmap),
+  and git, which runs a command a repository's own config names (`core.fsmonitor`, on `status`, `ls-files`, and `diff`),
+  are held by the box, by paths and the network rather than the grant set.
+  So the native checks' finer claims describe `gro run` and a dependency's own graph,
+  and `gro check` is confined only as finely as the box ([box](box.md#what-a-commands-box-admits)).
 
 Code that must be treated as hostile belongs in WASM or a separate process, not under a looser grant.
 WASM runs with V8's JIT on, so against an engine exploit what's designed to hold it is the box, not the engine,
@@ -316,7 +326,7 @@ The link check holds a package to what it obtains by import, and a package hande
 | the project's files, as code a later command runs | a check-mode command, `test`, `typecheck`, and `lint` write only their tools' tool directories (`format --check` none); a writing command, a task listed with one, or `--allow-write=.` every top-level entry but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file, and what any `--allow-write=` names, an entry the box leaves out included when the flag names it; a tool also what `--allow-run-write=` names for it | the project's modules write only where `--allow-write=` names, the box keeping a write on the root off the same entries; a program writes only where `--allow-run-write=` names | [checks](checks.md#what-a-command-reads-and-writes), [the time-shifted write](#the-time-shifted-write), [box](box.md#gro-run) |
 | your other files | unreadable but what a flag names, the directories this machine trusts, the programs the run pins, and what git reads there, a linked worktree's main checkout's `.git` among it, for a command that may start a program, and what cargo and rustup read there for a command granted them; unwritable but what a write flag names and the run's temp directory | the same, git's reads only for a run granted `git`, cargo's and rustup's only for their programs | [box](box.md#what-a-commands-box-admits) |
 | the network | the run's own loopback for a command that may start a program, where unprivileged user namespaces are allowed, and otherwise no internet socket at all | the same for a run that may start a program; the script reaches none, `net` being unbuilt | [box](box.md#namespaces) |
-| other processes | every process's command line and status read through `/proc`; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same, the script reading `/proc` only as `--allow-read=` names it | [box](box.md#what-a-commands-box-admits) |
+| other processes | every process's command line and status read through `/proc`; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same, the script reading `/proc` only as `--allow-read=` names it | [box](box.md#proc) |
 | the terminal | output written unescaped, to the terminal and to the logs that keep it, CI's public ones included; a child that inherits the terminal writes to it raw but can't inject input | the same | [box](box.md#the-terminal) |
 
 In either run's box a path's metadata stays readable everywhere, the mode and times of a file your user owns stay changeable, and its attribute flags where the box opens it,
@@ -350,7 +360,7 @@ so in the project a boxed `check` writes only its tools' own [tool directories](
 a boxed `gen --check` no more than that, and a boxed `format --check` nothing,
 and a test or genfile any of them runs can't rewrite a source, a workflow, or `package.json`.
 A command granted a write on the project, like `gen`, `format`, or `sync`, writes each top-level entry but `.git`, `node_modules`, the other dot-entries, and the policy file,
-and Gro's own code under it writes its tools' tool directories too ([box](box.md#what-a-commands-box-admits)),
+and Gro's own code under it writes its tools' tool directories too ([box](box.md#tool-directories)),
 and the command reaches as far as the next unconfined command that runs what it wrote.
 
 ### What the first release is for
@@ -361,19 +371,24 @@ for people and agents running code they haven't vetted.
 Every other command, like `dev`, `build`, and `clean`, keeps running on the Node gro, and so does `check --build`, which CI's workflows run,
 and install runs outside any run (built), so an asset one of those gives away isn't one the release protects.
 The help of one of those commands, like `gro build --help`, `gro check --build --help`, or `gro sync --install --help`, runs in the box under the CLI's row alone (built).
-When the project's installed Gro is a different version from gro's, its Node gro would run in gro's place,
-a fallback the project's own files decide, so a project could leave the box by pinning another version.
-Where the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, there's no box to start in,
-so the Node gro would run there too, and `gro run` would run in no box:
-the host decides that fallback, not the command line or the project.
-gro refuses each of these by default, exit 2, before anything runs, naming `GRO_FALLBACK=all`, and `gro run` in no box on a build with no snapshot too (built):
-read from the process's environment alone, never the project's files, the refusal is a [boundary](glossary.md#boundary) against a project pinning its way out
-and keeps a person or a sandbox from running unconfined because of the kernel it landed on,
-defeated only by setting `GRO_FALLBACK=all` or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
+
+Two things would otherwise put one of the check commands, or `gro run`, outside the box:
+
+- **The project.** When its installed Gro is a different version from gro's, its Node gro would run in gro's place,
+  a fallback the project's own files decide, so a project could leave the box by pinning another version.
+- **The host.** Where the kernel's Landlock is missing, off, or below its sixth ABI (Linux 6.12), or a seccomp filter refuses its calls, there's no box to start in,
+  so the Node gro would run there too, and `gro run` would run in no box.
+
+gro refuses each of these by default, exit 2, before anything runs, naming `GRO_FALLBACK=all`, and `gro run` in no box on a build with no snapshot too (built).
+Read from the process's environment alone, never the project's files, the refusal is a [boundary](glossary.md#boundary) against a project pinning its way out
+and keeps a person or a sandbox from running unconfined because of the kernel it landed on.
+It's defeated only by setting `GRO_FALLBACK=all` or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
 `GRO_FALLBACK=all` takes every fallback, running the Node gro, or `gro run` in no box, after a `note:` line saying why (built);
 `GRO_FALLBACK=command` spells the default, and any other value is refused.
+
 Whatever it says, a fallback the command line or the policy file decides, like `dev` or a project task the file doesn't list, runs the project's installed Gro from its `dist`, or in Gro's own checkout the checkout's own `dist`,
-which the project controls and which confines nothing, unless the project's files also decide one, another installed version, which is refused as above (the host never decides one for it: such a command falls back before the kernel is probed).
+which the project controls and which confines nothing.
+The one exception is a project whose files also decide a fallback, another installed version, which is refused as above; the host never decides one for it, since such a command falls back before the kernel is probed.
 Which tasks the policy file lists is the project's to say, so in a project that lists none `gro task <path>` runs each task on the Node gro, unconfined, the `note:` line its only sign,
 where it isn't refused for another installed version or for having no Node gro.
 The `note:` line a fallback prints is a [review signal](glossary.md#review-signal), which the project's author controls.
@@ -388,11 +403,18 @@ Inside the box the per-builtin grants are guardrails.
 [box](box.md#what-a-commands-box-admits) has the box's exact rules, and [a box for each tool](box.md#a-box-for-each-tool) each tool's.
 
 `gro run` makes the same claim for a script, on Linux with Landlock's sixth ABI and a snapshot build:
-every `gro run` but `-A` runs in the run's kernel box (built), which reads the entry's project root
-(for an entry in no project, none of its directory but what a flag names, its import graph read before the box goes up),
-the directories its flags name, and the system's, and nothing else under the home directory but the packages linked into the root from outside and a `node_modules` the root links to in another checkout, each once this machine trusts it for the project (a linked worktree's own main checkout's `node_modules` needs none) ([box](box.md#machine-trust)), the programs it pins, and, when it grants git, cargo, or a program of rustup's, what each reads there;
-it writes only what `--allow-write=` and `--allow-run-write=` name and its private directory, reaches no network but its own loopback when it may start a program, as a command does, and otherwise opens no internet socket at all,
-and each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
+every `gro run` but `-A` runs in the run's kernel box (built).
+
+- It reads the entry's project root (for an entry in no project, none of its directory but what a flag names, its import graph read before the box goes up),
+  the directories its flags name, and the system's.
+- Under the home directory it reads nothing else but:
+  - the packages linked into the root from outside and a `node_modules` the root links to in another checkout, each once this machine trusts it for the project
+    (a linked worktree's own main checkout's `node_modules` needs none) ([box](box.md#machine-trust))
+  - the programs it pins, and, when it grants git, cargo, or a program of rustup's, what each reads there
+- It writes only what `--allow-write=` and `--allow-run-write=` name and its private directory.
+- It reaches no network but its own loopback when it may start a program, as a command does, and otherwise opens no internet socket at all.
+- Each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
+
 Inside the box the run's native checks are boundaries against the run's own code; `gro run` on the Node gro confines nothing.
 [box](box.md#gro-run) has its rules.
 
@@ -437,8 +459,10 @@ What the release leaves, most with their rule in [box](box.md):
 - a process outside the run that can already rename or replace anything in the project, its root included, or what a grant flag names,
   since a flag's directory is held to the real path, identity, and nesting it had as the run started, the project's root to none
   ([fs](fs.md#on-gro)), and the box's rules to the files its top-level entries were as the run started,
-  so a top-level file the run may write renamed onto the policy file's name is written ([box](box.md#what-a-commands-box-admits)),
+  so a top-level file the run may write renamed onto the policy file's name is written ([box](box.md#writes-on-the-project)),
   and nothing more is claimed against such a process
+- another local user, like one who plants a module beside an entry in a world-writable directory, which loads as on Node and Deno
+  (no import resolves through a `package.json` or a `node_modules` there, [resolver](resolver.md#departures-from-node))
 - a second run cooperating with the first
 - install time, since `npm install` and its scripts run outside any run
 - `-A`, the Node gro run on its own (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), and the named unconfined phases (Gro's `publish`, `deploy`, `commit`, and `changeset`),
@@ -521,9 +545,7 @@ and a package's module imports them as the project's does (built on gro, [host m
 - **Its packages widen no run.** A package holds only what's both accepted and granted to the run, checked as its import links,
   so what `packages` accepts changes nothing else: not what the project's modules hold, not the box, not a program, and not which Gro a command runs on.
   `tasks` decides two of those for one command, `gro task <path>` of a task it lists: that gro runs it rather than the Node gro, and that its run holds the grants of the builtins its entry lists ([its tasks](#its-tasks)).
-  No boxed run of its project writes the file itself: the run's box leaves it out of the top-level entries it writes,
-  so a genfile under `gro gen` or a listed task can't change what the next run accepts or lists; the Node gro, a `gro run` in no box, an editor, or a shell still can, and so can another project's boxed run granted a write on a directory holding it.
-  It holds for every run in the project that reads it, whatever the entry.
+  What writes the file is [above](#the-policy-file): a genfile under `gro gen` or a listed task, boxed, can't change what the next run accepts or lists.
 - **An entry is one package**, the one at that name in the project root's own `node_modules`, by its real directory as the run starts,
   and what the directory's `package.json` names it decides nothing.
   A copy of the same name in another package's `node_modules` is another package, refused saying so,
@@ -551,13 +573,16 @@ and a package's module imports them as the project's does (built on gro, [host m
 - **It's read once**, before the box goes up and any JS runs, by `gro run` of an entry in a project (one inside `node_modules` included)
   and by every command of Gro's that runs on gro, the listing and a command's `--help` included, and by `gro task <path>` to decide where it runs, in the pre-pass.
   `gro run -A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
-- **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault:
-  a symlink, anything but a regular file, one with another name (a hard link) or a link count that reads 0, one over 1 MiB, one in a world-writable directory, JSON that isn't valid (a byte order mark before it included),
-  a key or a value it doesn't take, a key given twice, a file, a package's entry, an `fs`, or an `invokes` that accepts nothing, one whose package is the project or a directory holding it, two that name one package,
-  and an `fs` directory named twice or written where none of its entry's is read, a task key or `invokes` it doesn't take.
+- **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault, for any of:
+  - a symlink, anything but a regular file, one with another name (a hard link) or a link count that reads 0, one over 1 MiB, or one in a world-writable directory
+  - JSON that isn't valid (a byte order mark before it included), a key given twice, or a key or a value it doesn't take, a task key or `invokes` among them
+  - a file, a package's entry, an `fs`, or an `invokes` that accepts nothing
+  - an entry whose package is the project or a directory holding it, or two that name one package
+  - an `fs` directory named twice, or written where none of its entry's is read
+
   A command reading it is refused whatever the file lists, so a malformed file refuses `gro task <path>` of an unlisted task too, which the Node gro would otherwise run.
-  An entry whose directory's search for a project stops at a world-writable one is in no project, so its `gro run` reads no file there;
-  a command of Gro's in a world-writable directory, and `gro run` of an entry in its `node_modules`, are refused by one.
+- **A world-writable directory holds no policy.** An entry whose directory's search for a project stops at one is in no project, so its `gro run` reads no file there.
+  A command of Gro's that gro runs in one, `gro task <path>` there, and `gro run` of an entry in its `node_modules` are refused, exit 2, if a policy file is there.
 
 ### Its tasks
 

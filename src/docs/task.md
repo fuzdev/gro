@@ -133,7 +133,7 @@ One that gro runs itself, not one left to Node, also refuses
   A command left to Node passes it to the Node gro, and `gro run -A <file>`, gro's own run and not a command of Gro's, keeps it.
 - a write flag, or a directory `--allow-run-write=` names, naming a directory that holds the project root
 - a directory any directory flag lists inside the project that leads out of it through a symlink,
-  or through one into a dot-entry or `node_modules` it doesn't name ([box](box.md#what-a-commands-box-admits) has how the flags widen the box)
+  or through one into a dot-entry or `node_modules` it doesn't name ([box](box.md#the-grant-flags) has how the flags widen the box)
 - `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`,
   since it forwards only to the programs those flags grant, never to one the command's closure alone grants
 
@@ -408,6 +408,7 @@ The command exits as a run does, its code Gro's, `2` when its pre-pass refuses i
 The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
 since those resolve from the project's `node_modules` ([resolver](resolver.md#what-gros-library-imports)),
 so in a project that installed none every command that runs Gro's CLI fails, naming the fix.
+It needn't install `@fuzdev/gro` itself, whose embedded copy the binary runs, unless the command falls back to the Node gro.
 A name that's no builtin is refused by the pre-pass itself in a project that installs no Gro, and by Gro's CLI where the project installed gro's version and in Gro's own checkout.
 
 The command then runs Gro's CLI from an entry it generates at `gro:main`, at the project's [origin](glossary.md#origin),
@@ -896,7 +897,7 @@ normalizing only the differences here that each case names.
   or, where the project has neither, that it installs none,
   a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by resolving or importing a Node built-in and failing.
   An `import()` of one fails the run itself even when caught, listed as a refusal ([run](run.md#a-refusal-fails-the-run)), so a command of Gro's that caught and reported it prints its reason twice, as its own error and as the listed refusal, before the hint.
-- A `node_modules` that's a symlink to another checkout's `node_modules` is followed, with a `note:` line naming where it leads ([box](box.md#what-a-commands-box-admits)).
+- A `node_modules` that's a symlink to another checkout's `node_modules` is followed, with a `note:` line naming where it leads ([box](box.md#a-linked-node_modules)).
 - The box adds its own differences, each a cost of holding the tools where it holds them.
   A tool reaches no network but the run's own loopback (none at all where user namespaces are restricted), and reads, writes, and executes only where the box admits,
   so a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script or a working directory that is or holds the home directory, are refused before it goes up, exit 2,
