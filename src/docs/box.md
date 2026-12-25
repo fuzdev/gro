@@ -381,7 +381,7 @@ anything else that keeps a rule from opening, like a symlink on its path, refuse
   for itself and its tools ([run](run.md#the-process)).
   Every other variable it started with stays in its own environment, a `gro run`'s too, where an engine exploit reads it ([above](#what-it-holds-and-what-it-leaves));
   only `gro eval` clears its environment ([eval](eval.md#before-the-box-goes-up)).
-  Each program it starts gets a cleared environment with the base set and what it's passed ([spawn](host_modules.md#spawn)),
+  Each program it starts gets a cleared environment with the base set and what it's passed ([spawn](spawn.md)),
   which for svelte-kit, vitest, eslint, svelte-check, and tsc is all of the run's, for the rest of the builtins' programs the variables their grant names, like git's under `check`,
   and for a program a flag grants what its `pass_env` names within what `--allow-run-env=` and the program's own defaults allow ([run](run.md#the-grant-flags)).
 
@@ -597,7 +597,7 @@ or into one that grants more than where the entry is (a tool's temporary directo
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
 `EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, or a socket of a family the box refuses (netlink, which lists the network interfaces),
 and `ENOSYS` for a call family the box refuses.
-Gro's own code fails with a `permission_denied` `FsError`, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs, op by op](host_modules.md#fs-op-by-op)).
+Gro's own code fails with a `permission_denied` `FsError`, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs, case by case](fs.md#case-by-case)).
 
 The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
 

@@ -121,7 +121,7 @@ and `fixed` and `seeded` (a fixed clock and a seeded generator, designed for her
 [eval](eval.md#determinism) lists what `deny` refuses.
 The observation modules (`cwd`, `pid`, `runtime_version`) are on this axis, not the grants':
 they need no grant, are real under `gro run`, and are refused in `gro eval` with every builtin module;
-what a hermetic run does with each is designed, not built ([host modules](host_modules.md#the-process-modules)).
+what a hermetic run does with each is designed, not built ([the process modules](process_modules.md)).
 
 ## driver
 
@@ -145,7 +145,7 @@ Narrower ways to widen sit beside each default, like a blanket net grant and the
 
 ## exec root
 
-A directory a run grants for `spawn.program_in` and `find_in`, beneath which they find a program to run: on gro, one `gro run --allow-run-in=` names, opened as the run starts and held to the directory it named then ([host modules](host_modules.md#spawn-on-gro)).
+A directory a run grants for `spawn.program_in` and `find_in`, beneath which they find a program to run: on gro, one `gro run --allow-run-in=` names, opened as the run starts and held to the directory it named then ([spawn](spawn.md#on-gro)).
 One may also be a [write root](#write-root), as a build's output directory is, so a run granted both runs what it writes there, and each is declared and reviewed as narrowly.
 In a run of `gro <command>` or `gro run` the run's box reads and executes beneath each one the grant flags name ([box](box.md#what-a-commands-box-admits)).
 
@@ -222,7 +222,7 @@ so the docs never describe one as bounding deliberate code ([authority](authorit
 A capability as a value, like the `net` handle, a directory handle, or a spawn handle for one executable.
 Handles are [narrowed](#narrowing) and passed down like any other argument.
 On gro a directory handle carries a scope, whether it reads and whether it writes, its root's when made and never widened,
-and what an op through it may do is decided by that scope, never by the run's roots ([host modules](host_modules.md#fs-on-gro)).
+and what an op through it may do is decided by that scope, never by the run's roots ([fs](fs.md#on-gro)).
 
 ## handing
 
@@ -316,9 +316,9 @@ or enters another root nested in it, and `"exports"` targets and self-references
 
 In `spawn`, what a granted program's name resolves to, held for the run: the file found, its identity, and its real path.
 On gro a file replaced or rewritten since is never run, short of a change within the filesystem clock's tick;
-on Node a script rewritten in place runs as rewritten, and a native binary replaced at its path runs the new file ([the gaps](host_modules.md#the-node-implementations-gaps)).
+on Node a script rewritten in place runs as rewritten, and a native binary replaced at its path runs the new file ([the gaps](spawn.md#the-node-implementations-gaps)).
 gro pins each program a flag or the [command's closure](#commands-closure) grants as the run starts, before any module evaluates,
-and under `-A`, or on Node, when a handle is made of the name ([host modules](host_modules.md#spawn-on-gro)).
+and under `-A`, or on Node, when a handle is made of the name ([spawn](spawn.md#on-gro)).
 It isn't a release binary's hash pin, the hash a caller checks the binary's file against ([eval](eval.md#the-envelope)).
 
 ## policy file
@@ -390,7 +390,7 @@ never into `node_modules` below it or into another root nested in it.
 
 The `fs` host module's roots on gro are another table: the directories a run reads or writes ([read and write roots](#write-root)),
 each opened once and held by a descriptor, which every [handle](#handle) resolves beneath;
-the project root is the first, and a temporary directory `fs.temp_dir` makes joins as the run goes ([host modules](host_modules.md#fs-on-gro)).
+the project root is the first, and a temporary directory `fs.temp_dir` makes joins as the run goes ([fs](fs.md#on-gro)).
 
 ## run kinds
 

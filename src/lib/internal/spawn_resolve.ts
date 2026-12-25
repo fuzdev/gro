@@ -296,7 +296,7 @@ const to_refused_extension_error = (name: string, path: string): SpawnError =>
  * the segment before it. Indexed rather than iterated, so no array iterator, `push`, or `pop` is
  * called. Unlike fs's lexical step, which a walk of each component follows, nothing checks the
  * result again, and a segment a patched `split` returns is taken as it is, a gap
- * `src/docs/host_modules.md` lists.
+ * `src/docs/spawn.md` lists.
  * @param climb - what a `..` with nothing before it does: `'clamp'` stays at the start,
  * as `/..` is `/`, and `'refuse'` makes the result `null`
  * @returns the segments, or `null` for a refused climb

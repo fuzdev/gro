@@ -247,7 +247,7 @@ const PROMISES: &[Promise] = &[
             "crates/gro_runtime/src/host/fs/roots/tests.rs::a_rename_or_a_remove_beneath_a_handle_is_held_to_the_roots",
         ],
         leaves: Some(
-            "The exception, as `host_modules.md` states the roots' half: a root's directory is \
+            "The exception, as `fs.md` states the roots' half: a root's directory is \
              never removed or moved, and a `rename` never lands where the deepest root grants \
              what the source's doesn't; Landlock fails a move into a directory granting more \
              with `EXDEV`.",

@@ -34,7 +34,10 @@ The runtime's docs:
 - [run](run.md) - the reference for `gro run`: its grant flags, what loads, the globals, errors, and exit codes
 - [task](task.md#a-command-on-gro) - a command of Gro's on gro: its rules, what the project must install, its exit codes, the declared differences from the Node gro, and the commands left to it
 - [eval](eval.md) - the reference for `gro eval`: the engine and its limits, determinism, the protocol, the box, the driver, the serializer, the envelope, the graph, and exit codes
-- [host modules](host_modules.md) - the imports that reach the OS: `fs`, `spawn`, `net`, `watch`, and the process modules, how to hand them down, and the Node implementation's gaps
+- [host modules](host_modules.md) - the imports that reach the OS, how to hand them down, `net`, `watch`, `blake3`, and `tsv`, and the Node implementation's gaps
+- [fs](fs.md) - the filesystem module: directory handles, each op, and what confines it
+- [spawn](spawn.md) - the module that runs programs: handles, pins, and a child's environment and streams
+- [process modules](process_modules.md) - `env`, `args`, `exit`, the streams, and the observations
 - [resolver](resolver.md) - how module specifiers resolve, and the departures from Node
 - [typescript](typescript.md) - the type strip: erasable syntax only, and what's refused
 - [comparison](comparison.md) - against Node, Deno, and Bun, with the measured startup and size
@@ -167,7 +170,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   [host modules](host_modules.md#the-modules) marks built),
   each an explicit import.
   The running process is one module per kind of authority it carries,
-  so each is its own import and its own grant ([the process modules](host_modules.md#the-process-modules)).
+  so each is its own import and its own grant ([the process modules](process_modules.md)).
   No `node:*`, no `npm:`, no CommonJS, no N-API, and no `process` global.
   The break is what makes the security model enforceable.
   Node's API hands every module ambient authority (`process`, `require`, and `node:fs`

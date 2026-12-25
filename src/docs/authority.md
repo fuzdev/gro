@@ -15,7 +15,7 @@ These terms carry this doc, and the [glossary](glossary.md) defines them and the
 - **host modules** are the imports that reach the OS (fs, spawn, watch, net, and the process modules),
   each a visible edge in the graph ([host modules](host_modules.md)),
   the running process one module per kind of authority it carries, each its own grant
-  ([the process modules](host_modules.md#the-process-modules))
+  ([the process modules](process_modules.md))
 - **authority globals** are the web globals that would carry authority
   (the network, storage that outlives the run, a channel found by name, code outside the graph);
   Gro has none, since a global reaches every module in the graph:
@@ -436,7 +436,7 @@ What the release leaves, most with their rule in [box](box.md):
 
 - a process outside the run that can already rename or replace anything in the project, its root included, or what a grant flag names,
   since a flag's directory is held to the real path, identity, and nesting it had as the run started, the project's root to none
-  ([host modules](host_modules.md#fs-on-gro)), and the box's rules to the files its top-level entries were as the run started,
+  ([fs](fs.md#on-gro)), and the box's rules to the files its top-level entries were as the run started,
   so a top-level file the run may write renamed onto the policy file's name is written ([box](box.md#what-a-commands-box-admits)),
   and nothing more is claimed against such a process
 - a second run cooperating with the first
@@ -511,7 +511,7 @@ Clock and randomness stay globals for a different reason.
 and determinism is a property of the whole run,
 so they're set per run kind rather than granted.
 The working directory, the process's id, and the runtime's version are on that axis too, though they're imports
-(`cwd`, `pid`, and `runtime_version`, [host modules](host_modules.md#the-process-modules)): none reaches anything, so none takes a grant,
+(`cwd`, `pid`, and `runtime_version`, [the process modules](process_modules.md)): none reaches anything, so none takes a grant,
 and a package's module imports them as the project's does (built on gro, [host modules](host_modules.md#the-modules)), while an import of one is a fact of the graph a run kind can act on (designed).
 
 ## Case by case

@@ -5,8 +5,7 @@
  *
  * This is the Node implementation, and on gro the import is a builtin module with the same members.
  * Here any module can still call `process.exit` or set `process.exitCode`. The rest is in
- * `src/docs/host_modules.md` §The process modules, §The process modules' invariants, and §The Node
- * implementation's gaps.
+ * `src/docs/process_modules.md`.
  *
  * @module
  */

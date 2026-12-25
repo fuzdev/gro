@@ -33,8 +33,7 @@
  *
  * This is the Node implementation, and on gro the import is a builtin module with the same members.
  * Here confinement is a check, then an open, so a symlink swapped in between escapes: it's a
- * guardrail against mistakes, not a boundary. The rest is in `src/docs/host_modules.md` §fs and
- * §The Node implementation's gaps.
+ * guardrail against mistakes, not a boundary. The rest is in `src/docs/fs.md`.
  *
  * @module
  */
@@ -164,8 +163,8 @@ export interface FsStatOptions {
  * `0` to `8.64e15`, the latest a `Date` holds, else a `TypeError`.
  *
  * What `stat` reads back can differ. The filesystem may clamp a time beyond its own range, and on
- * Node an integer before 2242 can come back up to a microsecond off (`src/docs/host_modules.md`
- * §The Node implementation's gaps).
+ * Node an integer before 2242 can come back up to a microsecond off (`src/docs/fs.md` §The Node
+ * implementation's gaps).
  */
 export interface FsTimes {
 	mtime_ms: number;
@@ -483,7 +482,7 @@ export interface FsDir extends FsReadDir {
 	/**
 	 * Renames an entry, replacing what's at `to` as the OS does. A final symlink is moved or
 	 * replaced, not followed, and with a trailing `/` refused as `not_a_directory`. Which end an
-	 * error names is in `src/docs/host_modules.md` §fs, op by op.
+	 * error names is in `src/docs/fs.md` §Case by case.
 	 * @throws `FsError` - `not_found`; `is_a_directory` for a file renamed over a directory;
 	 * `not_a_directory` for a directory renamed over anything else; `not_empty`, or on some
 	 * filesystems `already_exists`, for a directory renamed over one that holds entries; and
@@ -496,8 +495,8 @@ export interface FsDir extends FsReadDir {
 	 * a file at `to` is written in place, and where a dangling symlink leads one is made. The files
 	 * it writes and the directories it copies get their source's permission bits, without setuid,
 	 * setgid, or sticky, but a directory already there keeps its own. Without `recursive`, a file
-	 * copied onto itself is left as it is. Which end an error names is in `src/docs/host_modules.md`
-	 * §fs, op by op.
+	 * copied onto itself is left as it is. Which end an error names is in `src/docs/fs.md` §Case by
+	 * case.
 	 * @throws `FsError` - `not_found`, for a missing parent of `to` too without `recursive`;
 	 * `is_a_directory` without `recursive` for a directory at either end; and `io_error` for a FIFO,
 	 * a socket, or a device at either end, never waited on, and with `recursive` for a file or a
@@ -607,7 +606,7 @@ const to_time_ms = (value: unknown, name: string): number => {
 
 /**
  * Half the step libuv truncates the seconds Node's `utimes` takes to, in milliseconds: a
- * microsecond below libuv 1.52, else a nanosecond (`src/docs/host_modules.md` §The Node
+ * microsecond below libuv 1.52, else a nanosecond (`src/docs/fs.md` §The Node
  * implementation's gaps).
  */
 const UTIMES_HALF_STEP_MS = ((): number => {

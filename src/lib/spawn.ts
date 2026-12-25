@@ -41,8 +41,7 @@
  *
  * This is the Node implementation, and on gro the import is a builtin module with the same members.
  * Here a narrowed `spawn` is a guardrail against mistakes, not a boundary, since any module can
- * import `node:child_process`. The rest is in `src/docs/host_modules.md` §spawn, §spawn's
- * invariants, and §The Node implementation's gaps.
+ * import `node:child_process`. The rest is in `src/docs/spawn.md`.
  *
  * @module
  */

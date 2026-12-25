@@ -12,8 +12,7 @@
  * This is the Node implementation, and on gro the import is a builtin module with the same members.
  * Here a narrowed `Env` is a guardrail against mistakes, not a boundary, since any module can read
  * `process.env`, and the root `env` allows every name, where on gro it holds only the granted ones.
- * The rest is in `src/docs/host_modules.md` §The process modules, §The process modules' invariants,
- * and §The Node implementation's gaps.
+ * The rest is in `src/docs/process_modules.md`.
  *
  * @module
  */

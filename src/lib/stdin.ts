@@ -2,8 +2,7 @@
  * The stdin host module: the running process's standard input, as an import rather than a global.
  *
  * This is the Node implementation. Here any module can still read `process.stdin`. The rest is in
- * `src/docs/host_modules.md` §The process modules, §The process modules' invariants, and §The Node
- * implementation's gaps.
+ * `src/docs/process_modules.md`.
  *
  * @module
  */

@@ -3,8 +3,8 @@
  * global, and `ProcessOutput`, the type it shares with the stderr host module.
  *
  * This is the Node implementation, and on gro the import is a builtin module with the same members.
- * Here any module can still write to `process.stdout`. The rest is in `src/docs/host_modules.md`
- * §The process modules, §The process modules' invariants, and §The Node implementation's gaps.
+ * Here any module can still write to `process.stdout`. The rest is in
+ * `src/docs/process_modules.md`.
  *
  * @module
  */
