@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use crate::support::{
     LAZY_STACK_CASES, WASM_STREAMING_REFUSAL, assert_swept, fgro_command, spawn,
-    web_crypto_expected, web_random_expected, without_unboxed_note, wrapped_fgro_command,
+    web_crypto_expected, web_random_expected, wrapped_fgro_command,
 };
 use crate::{
     REFUSALS_FAIL, fgro_with_env, fixtures, fixtures_frame_url, fixtures_url, run, run_in,
@@ -99,11 +99,7 @@ fn a_console_write_is_dropped_when_its_reader_left_and_throws_otherwise() {
             command.stdout(writer).stderr(Stdio::piped());
         }
         let output = command.output().unwrap();
-        let other = if stderr {
-            output.stdout
-        } else {
-            without_unboxed_note(output.stderr)
-        };
+        let other = if stderr { output.stdout } else { output.stderr };
         (output.status.code(), String::from_utf8(other).unwrap())
     };
     assert_eq!(closed(false), (Some(3), "err\nerr 2\n".to_owned()));
@@ -125,7 +121,7 @@ fn a_console_write_is_dropped_when_its_reader_left_and_throws_otherwise() {
     let output = command.output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     let dir = fixtures.frame_url();
-    let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
         stderr.starts_with(
             "error: Uncaught (in promise) Error: failed to write to stdout: No space left on \
@@ -164,7 +160,7 @@ fn output_to_a_file_is_whole_when_the_run_ends() {
         .stdin(Stdio::null())
         .stdout(std::fs::File::create(&path).unwrap());
     let output = command.output().unwrap();
-    let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert_eq!(stderr, "");
     let written = std::fs::read_to_string(&path).unwrap();
@@ -197,10 +193,7 @@ fn output_before_exit_is_whole() {
         .stdout(std::fs::File::create(&path).unwrap());
     let output = command.output().unwrap();
     assert_eq!(output.status.code(), Some(4));
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        "to stderr\n"
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "to stderr\n");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
     let run = run_in(&fixtures, "main.js");
     assert_eq!(run.code, 4);
@@ -773,15 +766,15 @@ fn a_throw_a_lazy_load_reaches_is_caught_as_thrown() {
     let run = run("lazy_hardened/uncaught.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
     let url = fixtures_frame_url();
-    let stderr = String::from_utf8(without_unboxed_note(run.stderr.into_bytes())).unwrap();
     assert!(
-        stderr.starts_with(&format!(
+        run.stderr.starts_with(&format!(
             "error: Uncaught (in promise) MyError: from the setter\n    at Object.set ({url}/lazy_hardened/uncaught.js:13:9)\n"
         )),
-        "{stderr}"
+        "{}",
+        run.stderr
     );
     let entry = format!("    at {url}/lazy_hardened/uncaught.js:16:1\n");
-    assert_eq!(stderr.matches(&entry).count(), 1, "{stderr}");
+    assert_eq!(run.stderr.matches(&entry).count(), 1, "{}", run.stderr);
 }
 
 /// A listener's throw while a web script's top level runs, from a setter on
@@ -794,13 +787,13 @@ fn a_listener_s_throw_inside_a_lazy_load_is_reported_after_it() {
     let run = run("lazy_hardened/listener_throw.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert_eq!(run.stdout, "returned\nfinally\nafter\n", "{}", run.stderr);
-    let stderr = String::from_utf8(without_unboxed_note(run.stderr.into_bytes())).unwrap();
     assert!(
-        stderr.starts_with(&format!(
+        run.stderr.starts_with(&format!(
             "error: Uncaught Error: from the listener\n    at EventTarget.<anonymous> ({}/lazy_hardened/listener_throw.js:7:8)\n",
             fixtures_frame_url()
         )),
-        "{stderr}"
+        "{}",
+        run.stderr
     );
 }
 
@@ -816,10 +809,10 @@ fn a_stop_inside_a_lazy_load_stays_a_stop() {
     let run = run("lazy_hardened/stopped.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert_eq!(run.stdout, "", "{}", run.stderr);
-    let stderr = String::from_utf8(without_unboxed_note(run.stderr.into_bytes())).unwrap();
     assert!(
-        stderr.starts_with("error: Uncaught Error: inner"),
-        "{stderr}"
+        run.stderr.starts_with("error: Uncaught Error: inner"),
+        "{}",
+        run.stderr
     );
 }
 
@@ -856,7 +849,7 @@ fn a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works() {
     for (case, later, _) in LAZY_STACK_CASES {
         let path = format!("lazy_stack/{case}");
         let output = fgro_with_env(&["run", &path], &[(report, "1")]);
-        let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{case}: {stderr}");
         let stdout = String::from_utf8(output.stdout).unwrap();
         let result: serde_json::Value = serde_json::from_str(&stdout).unwrap();

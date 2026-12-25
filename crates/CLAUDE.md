@@ -181,8 +181,9 @@ Most suites' module docs have what they hold and what they need. What a plain
   `cargo xtask build --verify`: most of `gro_cli`'s `eval/`, `verb*`, and
   `run_boxed.rs`, `start_refused.rs`, the escape suite's rows in the box, and
   single cases elsewhere, each naming the reason in its `ignore`. Under a plain
-  build `gro run` is refused but under `GRO_FALLBACK=all`, so a case that runs in
-  both takes the fallback (`support::take_build_fallback`).
+  build `gro run` is refused but under `GRO_FALLBACK=all`, or for a test under
+  `GRO_TEST_UNBOXED=1`, which only a plain build reads and which prints no note,
+  so a case that runs in both takes that (`support::take_unboxed`).
 - **Needs of the host**, by suite: Landlock ABI 6, unprivileged user and mount
   namespaces, `python3`, the checkout's `node_modules`, and a `node` on `PATH`
   that is no version manager's shim. A plain `cargo test` needs the first

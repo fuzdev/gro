@@ -7,9 +7,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::support::{
-    Scratch, fgro_command, require_modes_bind, spawn, take_build_fallback, without_unboxed_note,
-};
+use crate::support::{Scratch, fgro_command, require_modes_bind, spawn, take_unboxed};
 use crate::{HINT_GO, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_a_root_s_directory_is_neither_moved_nor_removed`] runs:
@@ -104,11 +102,7 @@ fn fs_a_root_s_directory_is_neither_moved_nor_removed() {
     command.env_clear().current_dir(&project.0);
     let output = spawn(command, b"");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        "",
-        "{stdout}"
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "", "{stdout}");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_str(&stdout).unwrap();
     let refused = serde_json::json!(["FsError", "io_error"]);
@@ -189,11 +183,7 @@ fn fs_a_root_s_directory_is_kept_under_a_run_granted_everything() {
     command.env_clear().current_dir(scratch.path("proj"));
     let output = spawn(command, b"");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        "",
-        "{stdout}"
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "", "{stdout}");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(
@@ -274,7 +264,7 @@ fn fs_a_write_s_paths_are_judged_by_the_handle_s_scope() {
         (
             output.status.code(),
             String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
         )
     };
     let p = project.0.display();
@@ -406,7 +396,7 @@ fn fs_a_copy_into_a_root_that_reads_is_refused_its_read() {
         (
             output.status.code(),
             String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
         ),
         (
             Some(1),
@@ -532,7 +522,7 @@ fn fs_handle_refuses_a_symlink_swapped_onto_its_path() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    take_build_fallback(&mut command);
+    take_unboxed(&mut command);
     let mut child = command.spawn().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
@@ -544,10 +534,7 @@ fn fs_handle_refuses_a_symlink_swapped_onto_its_path() {
     line.clear();
     stdout.read_line(&mut line).unwrap();
     let output = child.wait_with_output().unwrap();
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(
@@ -610,7 +597,7 @@ fn fs_real_path_refuses_a_root_moved_since_it_opened() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    take_build_fallback(&mut command);
+    take_unboxed(&mut command);
     let mut child = command.spawn().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
@@ -621,10 +608,7 @@ fn fs_real_path_refuses_a_root_moved_since_it_opened() {
     line.clear();
     stdout.read_line(&mut line).unwrap();
     let output = child.wait_with_output().unwrap();
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(
@@ -709,11 +693,7 @@ fn fs_a_failed_copy_or_rename_names_both_ends_in_its_cause() {
     let output = spawn(command, b"");
     o.set_mode("ro", 0o755);
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        "",
-        "{stdout}"
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "", "{stdout}");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_str(&stdout).unwrap();
     let (a, b, missing) = (o.path("a.txt"), o.path("ro/b.txt"), o.path("missing.txt"));

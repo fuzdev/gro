@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::support::{self, Scratch, fgro_command, spawn, without_unboxed_note};
+use crate::support::{self, Scratch, fgro_command, spawn};
 
 /// The script [`fs_a_temporary_directory_is_a_root_until_disposed_of`]
 /// runs: the scenario it names, given the temporary directory's real path,
@@ -110,7 +110,7 @@ fn fs_a_temporary_directory_is_a_root_until_disposed_of() {
         (
             output.status.code(),
             String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
         )
     };
     assert_eq!(
@@ -218,7 +218,7 @@ fn fs_a_failed_disposal_keeps_the_temporary_root() {
         (
             output.status.code(),
             String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
         ),
         (
             Some(0),
@@ -300,7 +300,7 @@ fn fs_a_temporary_directory_swapped_for_a_symlink_is_refused() {
         assert_eq!(
             (
                 output.status.code(),
-                String::from_utf8(without_unboxed_note(output.stderr)).unwrap()
+                String::from_utf8(output.stderr).unwrap()
             ),
             (Some(0), String::new()),
             "{name}"
@@ -495,7 +495,7 @@ fn fs_a_temporary_directory_missing_as_the_run_starts_is_made_later() {
     assert_eq!(
         (
             output.status.code(),
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap()
+            String::from_utf8(output.stderr).unwrap()
         ),
         (Some(0), String::new())
     );

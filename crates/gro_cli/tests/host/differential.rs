@@ -22,7 +22,6 @@ use serde_json::Value;
 use crate::fixtures;
 use crate::support::{
     Scratch, fgro_command, past_network_note, require_modes_bind, run_may_start_a_program, spawn,
-    without_unboxed_note,
 };
 
 /// A fixture file, parsed as JSON.
@@ -363,7 +362,7 @@ fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
             scratch.remove(&started_in);
         }
         drop(sockets);
-        let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
         let flags: Vec<&str> = case.flags.iter().map(String::as_str).collect();
         let stderr = if run_may_start_a_program(&flags) {
             past_network_note(&stderr)

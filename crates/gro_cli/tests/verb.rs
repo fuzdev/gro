@@ -350,12 +350,15 @@ fn gen_check_reads_home_and_no_other_variable() {
 
 /// A build with no snapshot refuses a command of Gro's that would run on
 /// gro, before anything runs: started from source, the runtime
-/// reads its JS from the build tree, which the run's box doesn't admit.
+/// reads its JS from the build tree, which the run's box doesn't admit. The
+/// tests' own way to run `gro run` in no box there doesn't change it.
 #[cfg(not(feature = "snapshot"))]
 #[test]
 fn a_plain_build_refuses_a_command_of_gro_s() {
     let project = linked_project("verb_plain", &[]);
-    let (code, stdout, stderr) = run(fgro_in(&project.0, &["format", "--check"]));
+    let mut command = fgro_in(&project.0, &["format", "--check"]);
+    command.env(support::GRO_TEST_UNBOXED, "1");
+    let (code, stdout, stderr) = run(command);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert_eq!(
         stderr,

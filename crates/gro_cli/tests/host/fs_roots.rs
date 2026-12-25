@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 use gro_runtime::BINARY_NAME;
 use serde_json::Value;
 
-use crate::support::{
-    Scratch, fgro_command, require_modes_bind, spawn, take_build_fallback, without_unboxed_note,
-};
+use crate::support::{Scratch, fgro_command, require_modes_bind, spawn, take_unboxed};
 use crate::{HINT_GO, HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_refuses_every_escape_and_forgery`] runs: each call's
@@ -121,7 +119,7 @@ fn fs_refuses_every_escape_and_forgery() {
     let output = spawn(command, b"");
     let _ = std::fs::remove_dir_all(&outside);
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
     let root = project.0.display().to_string();
     let out = outside.display().to_string();
     assert_eq!(
@@ -198,10 +196,7 @@ fn fs_project_is_the_entry_s_root_not_the_working_directory() {
     let mut command = fgro_command(&["run", "../main.js"]);
     command.env_clear().current_dir(project.0.join("sub"));
     let output = spawn(command, b"");
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         printed,
@@ -318,7 +313,7 @@ fn fs_roots_by_flag_scope_their_handles() {
     command.env_clear().current_dir(&project.0);
     let output = spawn(command, b"");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
     let written = (
         std::fs::read_to_string(Path::new(&w).join("x.txt")).ok(),
         Path::new(&w).join("y.txt").is_file(),
@@ -448,7 +443,7 @@ fn fs_flag_directories_are_checked_as_the_run_starts() {
         command.env_clear().current_dir(&project.0);
         let output = spawn(command, b"");
         assert_eq!(
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
             format!("error: {message}\n{help}\n"),
             "{args:?}"
         );
@@ -516,7 +511,7 @@ fn a_flag_directory_that_cant_be_looked_at_is_a_usage_error() {
     let help = format!("Run {BINARY_NAME} run --help for more information.");
     for ((args, output), flag) in outputs.into_iter().zip(["--allow-read", "--allow-write"]) {
         assert_eq!(
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
             format!(
                 "error: a {flag} directory can't be looked at: {p}/locked/inner \
                  (Permission denied (os error 13))\n{help}\n"
@@ -557,7 +552,7 @@ fn a_flag_directory_through_a_symlink_is_noted_as_the_run_starts() {
         command.env_clear().current_dir(&project.0);
         let output = spawn(command, b"");
         assert_eq!(output.status.code(), Some(0), "{args:?}");
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap()
+        String::from_utf8(output.stderr).unwrap()
     };
     assert_eq!(
         run(&[
@@ -655,7 +650,7 @@ fn fs_flag_roots_open_at_the_first_import() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    take_build_fallback(&mut command);
+    take_unboxed(&mut command);
     let mut child = command.spawn().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
@@ -672,7 +667,7 @@ fn fs_flag_roots_open_at_the_first_import() {
     stdout.read_line(&mut line).unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
         format!(
             "note: --allow-write={} grants {}\n",
             text(&l),
@@ -779,7 +774,7 @@ fn fs_a_flag_root_nests_as_the_run_started() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    take_build_fallback(&mut command);
+    take_unboxed(&mut command);
     let mut child = command.spawn().unwrap();
     let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
@@ -798,7 +793,7 @@ fn fs_a_flag_root_nests_as_the_run_started() {
     stdout.read_line(&mut line).unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
         format!(
             "note: --allow-write={} grants {}\n",
             text(&at("wl")),
@@ -876,11 +871,7 @@ fn fs_unconfined_reads_and_writes_everything() {
     let output = spawn(command, b"");
     let _ = std::fs::remove_dir_all(&outside);
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        "",
-        "{stdout}"
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "", "{stdout}");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(

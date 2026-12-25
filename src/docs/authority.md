@@ -383,6 +383,7 @@ gro refuses each of these by default, exit 2, before anything runs, naming `GRO_
 Read from the process's environment alone, never the project's files, the refusal is a [boundary](glossary.md#boundary) against a project pinning its way out
 and keeps a person or a sandbox from running unconfined because of the kernel it landed on.
 It's defeated only by setting `GRO_FALLBACK=all` or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
+A build with no snapshot, which is never released, also reads a variable its own tests set to run `gro run` in no box.
 `GRO_FALLBACK=all` takes every fallback, running the Node gro, or `gro run` in no box, after a `note:` line saying why (built);
 `GRO_FALLBACK=command` spells the default, and any other value is refused.
 

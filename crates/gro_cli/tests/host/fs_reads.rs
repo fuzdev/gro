@@ -10,9 +10,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::support::{
-    self, Scratch, fgro_command, require_modes_bind, spawn, without_unboxed_note,
-};
+use crate::support::{self, Scratch, fgro_command, require_modes_bind, spawn};
 
 /// The script [`fs_reads_refuse_a_fifo_at_once`] runs: each whole-file read
 /// of a FIFO no one writes to and of one a writer holds with bytes in it,
@@ -84,10 +82,7 @@ fn fs_reads_refuse_a_fifo_at_once() {
     let output = spawn(command, b"");
     assert!(started.elapsed() < Duration::from_secs(20));
     drop(held);
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
     let refused = |name: &str| {
@@ -181,10 +176,7 @@ fn fs_an_open_names_the_symlink_it_refuses() {
     let mut command = fgro_command(&["run", "--allow-write=w", "main.js"]);
     command.env_clear().current_dir(&project.0);
     let output = spawn(command, b"");
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     let refused = "a symlink, followed only with `follow: true`";
     let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(ended[0], serde_json::json!(["io_error", refused]));
@@ -333,7 +325,7 @@ fn fs_a_read_of_its_size_is_in_memory_once() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    support::take_build_fallback(&mut command);
+    support::take_unboxed(&mut command);
     let mut child = command.spawn().unwrap();
     let stdout = support::drain(child.stdout.take().unwrap());
     let stderr = support::drain(child.stderr.take().unwrap());
@@ -429,10 +421,7 @@ fn fs_list_fails_on_a_name_that_is_not_utf8() {
     let mut command = fgro_command(&["run", "main.js"]);
     command.env_clear().current_dir(&project.0);
     let output = spawn(command, b"");
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
     let root = project.0.to_str().unwrap();
@@ -527,7 +516,7 @@ fn fs_listings_hold_no_descriptor() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    support::take_build_fallback(&mut command);
+    support::take_unboxed(&mut command);
     let mut child = command.spawn().unwrap();
     let descriptors = |pid: u32| {
         std::fs::read_dir(format!("/proc/{pid}/fd"))
@@ -546,10 +535,7 @@ fn fs_listings_hold_no_descriptor() {
     let after = descriptors(child.id());
     std::fs::write(project.0.join("done"), "").unwrap();
     let output = child.wait_with_output().unwrap();
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(after, before, "descriptors before and after the listings");
 }
@@ -600,10 +586,7 @@ fn fs_write_refuses_a_view_of_a_detached_buffer() {
     let mut command = fgro_command(&["run", &format!("--allow-write={root}"), "main.js"]);
     command.env_clear().current_dir(&project.0);
     let output = spawn(command, b"");
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     assert_eq!(output.status.code(), Some(0));
     let refused = serde_json::json!([
         "rejected",
@@ -660,10 +643,7 @@ fn fs_stat_counts_hard_links() {
     let mut command = fgro_command(&["run", "main.js"]);
     command.env_clear().current_dir(&project.0);
     let output = spawn(command, b"");
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
@@ -738,10 +718,7 @@ fn fs_atomic_write_replaces_only_the_name() {
     std::fs::set_permissions(&wx, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(std::fs::read_to_string(wx.join("f")).unwrap(), "old");
     assert_eq!(std::fs::read_dir(&wx).unwrap().count(), 1);
-    assert_eq!(
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
-        ""
-    );
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     assert_eq!(output.status.code(), Some(0));
     let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
@@ -807,7 +784,7 @@ fn fs_copy_refuses_a_directory_mounted_at_its_own_copy() {
     command.current_dir(&project.0);
     let output = spawn(command, b"");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
     if !stdout.starts_with("mounted\n") {
         eprintln!("skipped: this case needs a bind mount in a private namespace ({stderr})");
         return;
@@ -886,7 +863,7 @@ fn fs_copy_refuses_a_tree_that_meets_itself_through_a_mount() {
         command.current_dir(&project.0);
         let output = spawn(command, b"");
         let stdout = String::from_utf8(output.stdout).unwrap();
-        let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
         let Some(found) = stdout.strip_prefix("mounted\n") else {
             eprintln!("skipped: this case needs mounts in a private namespace ({stderr})");
             return;

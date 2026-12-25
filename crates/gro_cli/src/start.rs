@@ -11,7 +11,8 @@
 //!    the runtime reads `deno_web`'s JS and makes Gro's library from the
 //!    build tree, which no rule of the box admits. A command of Gro's is
 //!    refused; `gro run` is refused unless `GRO_FALLBACK=all`, which runs
-//!    it in no box after a note saying so.
+//!    it in no box after a note saying so, or a test takes its own way in
+//!    (`GRO_TEST_UNBOXED`, which only such a build reads).
 //! 2. `-A` is refused, naming the project's Node gro, the unconfined
 //!    spelling: no box holds it. `gro run -A` never gets here: it runs
 //!    unconfined, in no box.
@@ -748,7 +749,9 @@ fn command_home_root(run: &RunStart, home: Option<&OsStr>) -> Option<CliError> {
 /// the floor execs the project's Node gro over its command line as written
 /// or is refused ([`floor_fallback`]), and on a build with no snapshot is
 /// refused; `gro run` is refused unless `GRO_FALLBACK=all`, which runs it in
-/// no box after a note saying so ([`unboxed_note`]), returning the exit code.
+/// no box after a note saying so ([`unboxed_note`]), or, on a build with no
+/// snapshot, a test asks for it (`GRO_TEST_UNBOXED`), with no note.
+/// Returns the exit code.
 fn unboxed(run: &RunStart, why: Unboxed, environment: &ProcessEnvironment) -> u8 {
     match (&run.front, why) {
         (FrontEnd::Command(_), Unboxed::NoSnapshot) => CliError::from(BoxStartError::NoSnapshot {
@@ -758,19 +761,53 @@ fn unboxed(run: &RunStart, why: Unboxed, environment: &ProcessEnvironment) -> u8
         (FrontEnd::Command(command), Unboxed::Floor(kernel)) => {
             below_floor(run, command, kernel, environment)
         }
+        #[cfg(not(feature = "snapshot"))]
+        (FrontEnd::File(entry), Unboxed::NoSnapshot) if asked_by_a_test(environment) => {
+            run_in_no_box(run, entry, None)
+        }
         (FrontEnd::File(_), why) if run.policy == FallbackPolicy::Command => {
             CliError::StrictUnboxed(why).report()
         }
         (FrontEnd::File(entry), why) => {
-            let packages = match policy_packages(&run.root, &run.policy_file, entry.is_unbounded())
-            {
-                Ok(packages) => packages,
-                Err(error) => return CliError::from(error).report(),
-            };
-            stderr_line(unboxed_note(why, grants_programs(&run.grant, &run.dirs)));
-            run_unboxed(run, (**entry).clone(), &packages)
+            let note = unboxed_note(why, grants_programs(&run.grant, &run.dirs));
+            run_in_no_box(run, entry, Some(note))
         }
     }
+}
+
+/// Runs `run`, `gro run`'s, its `entry` resolved, where its box can't go up:
+/// the packages the project's policy file accepts found, `note` printed if
+/// there's one, then the run in no box ([`run_unboxed`]), returning the exit
+/// code.
+fn run_in_no_box(run: &RunStart, entry: &FileEntry, note: Option<String>) -> u8 {
+    let packages = match policy_packages(&run.root, &run.policy_file, entry.is_unbounded()) {
+        Ok(packages) => packages,
+        Err(error) => return CliError::from(error).report(),
+    };
+    if let Some(note) = note {
+        stderr_line(note);
+    }
+    run_unboxed(run, entry.clone(), &packages)
+}
+
+/// The variable a test sets to `1` to run `gro run` in no box, with no note,
+/// on a build with no snapshot, which can't hold the box. Any other value is
+/// as unset.
+///
+/// Kind: a test's way in, not a policy for a user. Only a build with no
+/// snapshot reads it, so the binary that ships doesn't hold its name. It's
+/// read from the process's environment, never the project's files, and
+/// decides nothing else: not a command of Gro's, a kernel below the box's
+/// floor, or what `GRO_FALLBACK` names.
+#[cfg(not(feature = "snapshot"))]
+const GRO_TEST_UNBOXED: &str = "GRO_TEST_UNBOXED";
+
+/// Whether [`GRO_TEST_UNBOXED`] is `1` in `environment`.
+#[cfg(not(feature = "snapshot"))]
+fn asked_by_a_test(environment: &ProcessEnvironment) -> bool {
+    environment
+        .var(GRO_TEST_UNBOXED)
+        .is_some_and(|value| value == "1")
 }
 
 /// `run`, a command of Gro's, `command`, on a kernel below the box's floor,

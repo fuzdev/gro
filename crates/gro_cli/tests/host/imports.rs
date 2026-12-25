@@ -6,7 +6,7 @@
 use gro_runtime::resolver::BUILTINS;
 use serde_json::Value;
 
-use crate::support::{Scratch, fgro_command, past_network_note, spawn, without_unboxed_note};
+use crate::support::{Scratch, fgro_command, past_network_note, spawn};
 use crate::{GRANT_ENV, GRANT_RUN, fixtures};
 
 /// A project named `name` of the first-import fixtures
@@ -52,7 +52,7 @@ fn run_printing(project: &Scratch, entry: &str) -> Value {
     let mut command = fgro_command(&["run", GRANT_ENV, GRANT_RUN, entry]);
     command.env_clear().current_dir(&project.0);
     let output = spawn(command, b"");
-    let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
     let stderr = past_network_note(&stderr);
     let stdout = String::from_utf8(output.stdout).unwrap();
     // the status first: a run a signal ended has no code, and says so

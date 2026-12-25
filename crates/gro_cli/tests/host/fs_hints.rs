@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::support::{Scratch, fgro_command, spawn, without_unboxed_note};
+use crate::support::{Scratch, fgro_command, spawn};
 use crate::{HINT_GO, HINT_LINK, HINT_OPEN_DIR, HINT_READ, HINT_TOP_LEVEL, HINT_WRITE};
 
 /// The script [`fs_a_refused_move_of_a_root_hints_no_grant`] runs: the call
@@ -55,7 +55,7 @@ fn fs_a_refused_move_of_a_root_hints_no_grant() {
         let output = spawn(command, b"");
         assert_eq!(output.status.code(), Some(1), "{name}");
         assert_eq!(String::from_utf8(output.stdout).unwrap(), "not_granted\n");
-        String::from_utf8(without_unboxed_note(output.stderr)).unwrap()
+        String::from_utf8(output.stderr).unwrap()
     };
     // the line names the need as the hint does, or that there's none
     let refused = |path: &str, hint: Option<&str>| {
@@ -86,7 +86,7 @@ fn fs_a_refused_move_of_a_root_hints_no_grant() {
             (
                 output.status.code(),
                 String::from_utf8(output.stdout).unwrap(),
-                String::from_utf8(without_unboxed_note(output.stderr)).unwrap()
+                String::from_utf8(output.stderr).unwrap()
             ),
             (Some(0), "io_error\n".to_owned(), String::new()),
             "{name}"
@@ -164,7 +164,7 @@ fn fs_a_symlink_out_of_its_root_hints_the_link_or_its_target() {
         (
             output.status.code(),
             String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
         )
     };
     let read_d = format!("--allow-read={d}");
@@ -271,7 +271,7 @@ fn fs_hints_name_the_flag_and_no_path() {
         command.env_clear().current_dir(&project.0);
         let output = spawn(command, b"");
         assert_eq!(output.status.code(), Some(1), "{paths:?}");
-        let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
         stderr
             .lines()
             .filter(|line| line.starts_with("hint:"))
@@ -367,7 +367,7 @@ fn fs_a_scope_a_root_grants_hints_the_handle_to_open() {
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         (
             String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
         )
     };
     // each refusal by the kind of grant it needed, as its hint names it
@@ -523,7 +523,7 @@ fn fs_paths_opens_a_granted_directory_by_its_own_path() {
         (
             output.status.code(),
             String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
         )
     };
     assert_eq!(

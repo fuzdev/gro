@@ -9,7 +9,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use gro_runtime::resolver::BUILTINS;
 use serde_json::Value;
 
-use crate::support::{Scratch, fgro_command, past_network_note, spawn, without_unboxed_note};
+use crate::support::{Scratch, fgro_command, past_network_note, spawn};
 use crate::{GRANT_ENV, GRANT_RUN, fixtures};
 
 /// The exports whose value is the process's own, by builtin, which the
@@ -562,7 +562,7 @@ fn run_entry(project: &Scratch, entry: &str) -> (Option<i32>, Reports, String) {
             serde_json::from_str(line).unwrap_or_else(|error| panic!("{entry}: {error}: {line}"))
         })
         .collect();
-    let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
     (
         output.status.code(),
         Reports(reports),

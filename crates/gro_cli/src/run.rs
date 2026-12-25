@@ -310,7 +310,8 @@ impl ProjectReads for DiskProject<'_> {
 /// refused ([`home_root`]), the project's policy file read, refused when it
 /// doesn't take it, and the run started in the run's box
 /// ([`run_boxed`]), which where it can't go up is refused, or under
-/// `GRO_FALLBACK=all` runs in no box after a note saying so. Each prints its
+/// `GRO_FALLBACK=all` runs in no box after a note saying so (a build with no
+/// snapshot has a test's own way in too, in `start`). Each prints its
 /// failure if it failed, then the `import()`s and host functions' calls
 /// gro's rules refused, and returns the exit code ([`exit_code`]). A
 /// program that calls `exit` never gets here: [`exit_now`] ends the process

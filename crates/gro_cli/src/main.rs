@@ -104,7 +104,9 @@
 //!   Without it, `gro` evaluates the runtime's sources at startup, reading
 //!   the web extensions' JS from the build tree, embeds no library but
 //!   makes its copy from the build tree's `src/` the first time a run needs
-//!   it (`embed::load_embed`), with no code cache, and names Cargo's version
+//!   it (`embed::load_embed`), with no code cache, names Cargo's version,
+//!   and reads `GRO_TEST_UNBOXED`, a test's way to run `gro run` in no box
+//!   (`start`), which no build with the feature reads
 //! - `phases` writes a timestamp at each phase boundary to the file
 //!   `GRO_PHASES_FILE` names (`gro_runtime::phases`), for
 //!   `cargo xtask bench --phases`
@@ -112,7 +114,7 @@
 //!   command's box to turn off (`gro_runtime::prices`), for the bench's
 //!   prices suites
 //!
-//! Without its feature, no such variable is read.
+//! Without their features, `GRO_PHASES_FILE` and `GRO_PRICES_OFF` aren't read.
 //!
 //! Linux-only, as `gro_runtime` and `gro_sys` are: built for another OS the
 //! crate fails to compile.

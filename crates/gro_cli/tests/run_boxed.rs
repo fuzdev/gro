@@ -17,7 +17,7 @@
 //!
 //! `gro run` runs in its box only from a snapshot build, so these run from
 //! `cargo xtask build --verify` and are ignored in a plain `cargo test`, but
-//! for the plain build's own case and those decided before the box (an
+//! for the plain build's own cases and those decided before the box (an
 //! entry's own directory, a root holding the home directory), which run in
 //! both. They need Landlock ABI 6 and `python3`.
 
@@ -31,13 +31,13 @@ use std::process::{Command, Stdio};
 
 use gro_runtime::BINARY_NAME;
 use support::{
-    FILTER_ENOSYS, GRANT_FLAGS_GO, KillOnDrop, SYS_LANDLOCK_CREATE_RULESET, Scratch, fgro_command,
-    file_url, frame_url, own_filters, private_dirs, shell_word, spawn, unboxed_note,
+    FILTER_ENOSYS, GRANT_FLAGS_GO, GRO_TEST_UNBOXED, KillOnDrop, SYS_LANDLOCK_CREATE_RULESET,
+    Scratch, fgro_command, file_url, frame_url, own_filters, private_dirs, shell_word, spawn,
 };
 
 /// The variables the run and its box read, cleared so the harness's own
-/// don't leak in; `GRO_FALLBACK` is the build's
-/// (`support::take_build_fallback`).
+/// don't leak in; `GRO_FALLBACK` and `GRO_TEST_UNBOXED` are
+/// `support::take_unboxed`'s.
 const CLEARED: [&str; 8] = [
     "TMPDIR",
     "TMP",
@@ -1415,7 +1415,6 @@ fn only_a_run_that_may_start_a_program_takes_a_network_namespace() {
         assert!(status.success(), "{args:?}");
         let mut stderr = String::new();
         std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
-        let stderr = String::from_utf8(support::without_unboxed_note(stderr.into_bytes())).unwrap();
         if args.len() == 2 {
             assert_eq!(stderr, "", "{args:?}");
         } else {
@@ -1424,9 +1423,28 @@ fn only_a_run_that_may_start_a_program_takes_a_network_namespace() {
     }
 }
 
+/// `fgro` with `args` in `dir` as [`in_scratch`] sets it up, with the tests'
+/// own way to run a plain build in no box removed (`GRO_TEST_UNBOXED`), so
+/// what the build does for a user shows.
+fn as_a_user(scratch: &Scratch, dir: &Path, args: &[&str]) -> Command {
+    let mut command = in_scratch(scratch, dir, args);
+    command.env_remove(GRO_TEST_UNBOXED);
+    command
+}
+
+/// How a build with no snapshot refuses `gro run`, naming the variable that
+/// lets it run in no box.
+fn no_snapshot_refusal() -> String {
+    format!(
+        "error: {BINARY_NAME} run refuses to run in no kernel box, where only the runtime's own \
+         checks hold its grants, unless GRO_FALLBACK=all: this build has no startup snapshot \
+         (cargo xtask build makes one)\n"
+    )
+}
+
 /// A build with no snapshot runs `gro run` in no box under
-/// `GRO_FALLBACK=all`, after a note saying so, which the other cases'
-/// support strips; the strict mode refuses it, unset or
+/// `GRO_FALLBACK=all`, after a note saying so, its programs' clause where it
+/// may start one; the strict mode refuses it, unset or
 /// `GRO_FALLBACK=command`, naming the variable.
 #[test]
 #[cfg_attr(
@@ -1439,45 +1457,132 @@ fn a_build_with_no_snapshot_runs_in_no_box_saying_so() {
         &[("project/main.mjs", "console.log('ran');\n")],
     );
     let dir = scratch.0.join("project");
-    let output = in_scratch(&scratch, &dir, &["run", "main.mjs"])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), "ran\n");
-    let note = unboxed_note();
-    assert_eq!(
-        String::from_utf8(output.stderr).unwrap(),
-        format!("{note}\n")
+    let note = format!(
+        "note: {BINARY_NAME} run runs in no kernel box, since this build has no startup snapshot \
+         (cargo xtask build makes one), so only the runtime's own checks hold its grants"
     );
-    let output = in_scratch(&scratch, &dir, &["run", "--allow-run=true", "main.mjs"])
-        .output()
-        .unwrap();
-    assert_eq!(
-        String::from_utf8(output.stderr).unwrap(),
-        format!(
-            "{note}, and the programs it starts run in no box of their own, writing wherever you \
-             can\n"
-        )
+    let spawning = format!(
+        "{note}, and the programs it starts run in no box of their own, writing wherever you can"
     );
-    for policy in [None, Some("command")] {
-        let mut command = in_scratch(&scratch, &dir, &["run", "main.mjs"]);
-        match policy {
-            Some(policy) => command.env("GRO_FALLBACK", policy),
-            None => command.env_remove("GRO_FALLBACK"),
-        };
-        let output = command.output().unwrap();
-        assert_eq!(output.status.code(), Some(2), "{policy:?}");
-        assert_eq!(output.stdout, b"", "{policy:?}");
+    for (args, note) in [
+        (&["run", "main.mjs"][..], note),
+        (&["run", "--allow-run=true", "main.mjs"], spawning),
+    ] {
+        let mut command = as_a_user(&scratch, &dir, args);
+        command.env("GRO_FALLBACK", "all");
         assert_eq!(
-            String::from_utf8(output.stderr).unwrap(),
-            format!(
-                "error: {BINARY_NAME} run refuses to run in no kernel box, where only the \
-                 runtime's own checks hold its grants, unless GRO_FALLBACK=all: this build has no \
-                 startup snapshot (cargo xtask build makes one)\n"
-            ),
+            run(command),
+            (Some(0), "ran\n".to_owned(), format!("{note}\n")),
+            "{args:?}"
+        );
+    }
+    for policy in [None, Some("command")] {
+        let mut command = as_a_user(&scratch, &dir, &["run", "main.mjs"]);
+        command.envs(policy.map(|policy| ("GRO_FALLBACK", policy)));
+        assert_eq!(
+            run(command),
+            (Some(2), String::new(), no_snapshot_refusal()),
             "{policy:?}"
         );
     }
+}
+
+/// `GRO_TEST_UNBOXED=1`, the tests' own way in, runs a plain build's
+/// `gro run` in no box with no note, whether or not it may start a program,
+/// and any other value is as unset, so the run is refused. It changes
+/// nothing else: a `GRO_FALLBACK` naming no policy is still refused.
+#[test]
+#[cfg_attr(
+    feature = "snapshot",
+    ignore = "a plain build's own: the snapshot build doesn't read the variable"
+)]
+fn a_build_with_no_snapshot_runs_silently_in_no_box_for_a_test() {
+    let scratch = project(
+        "run_boxed_plain_test",
+        &[("project/main.mjs", "console.log('ran');\n")],
+    );
+    let dir = scratch.0.join("project");
+    for args in [
+        &["run", "main.mjs"][..],
+        &["run", "--allow-run=true", "main.mjs"],
+    ] {
+        let mut command = in_scratch(&scratch, &dir, args);
+        command.env(GRO_TEST_UNBOXED, "1");
+        assert_eq!(
+            run(command),
+            (Some(0), "ran\n".to_owned(), String::new()),
+            "{args:?}"
+        );
+    }
+    for value in ["", "0", "11", " 1", "true", "all"] {
+        let mut command = in_scratch(&scratch, &dir, &["run", "main.mjs"]);
+        command.env(GRO_TEST_UNBOXED, value);
+        assert_eq!(
+            run(command),
+            (Some(2), String::new(), no_snapshot_refusal()),
+            "{value:?}"
+        );
+    }
+    let mut command = in_scratch(&scratch, &dir, &["run", "main.mjs"]);
+    command
+        .env(GRO_TEST_UNBOXED, "1")
+        .env("GRO_FALLBACK", "Command");
+    assert_eq!(
+        run(command),
+        (
+            Some(2),
+            String::new(),
+            "error: GRO_FALLBACK is \"Command\", and it takes all or command\n".to_owned()
+        )
+    );
+}
+
+/// The snapshot build, the one that ships, doesn't read
+/// `GRO_TEST_UNBOXED`, the plain build's way in for a test: with it set a run
+/// goes up in its box, where a program it starts can't read the home
+/// directory, and below the kernel's floor is refused; and the binary
+/// doesn't hold its name.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_snapshot_build_has_no_way_in_for_a_test() {
+    let scratch = project(
+        "run_boxed_no_test_way_in",
+        &[(
+            "project/main.mjs",
+            "import {fs} from '@fuzdev/gro/fs.ts';
+import {spawn} from '@fuzdev/gro/spawn.ts';
+const cat = await spawn.program('cat').out([`${fs.project.path}/../home/secret.txt`]);
+console.log(cat.code, cat.stdout, cat.stderr.includes('Permission denied'));
+",
+        )],
+    );
+    let dir = scratch.0.join("project");
+    let args = ["run", "--allow-run=cat", "main.mjs"];
+    let mut command = in_scratch(&scratch, &dir, &args);
+    command.env(GRO_TEST_UNBOXED, "1");
+    let (code, stdout, stderr) = run(command);
+    assert_eq!((code, stdout.as_str()), (Some(0), "1  true\n"), "{stderr}");
+    let command = support::seccomp_refusing(SYS_LANDLOCK_CREATE_RULESET, FILTER_ENOSYS);
+    let mut command = support::wrapped_fgro_command(command, &args);
+    in_env(&mut command, &scratch, &dir);
+    command.env(GRO_TEST_UNBOXED, "1");
+    let (code, stdout, stderr) = run(command);
+    assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+    assert!(
+        stderr.contains("refuses to run in no kernel box"),
+        "{stderr}"
+    );
+    let binary = std::fs::read(support::FGRO).unwrap();
+    assert!(
+        !binary
+            .windows(GRO_TEST_UNBOXED.len())
+            .any(|bytes| bytes == GRO_TEST_UNBOXED.as_bytes()),
+        "{} holds the name {GRO_TEST_UNBOXED}",
+        support::FGRO
+    );
 }
 
 /// What a run refused, then why that fails it, as stderr ends.

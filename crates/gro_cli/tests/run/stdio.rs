@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use crate::support::{
     DEADLINE, FGRO, KillOnDrop, Scratch, drain, fgro_command, lines, spawn, wait_bounded,
-    without_unboxed_note, wrapped_fgro_command,
+    wrapped_fgro_command,
 };
 use crate::{REFUSALS_FAIL, run_in, run_with, temp_fixtures};
 
@@ -232,7 +232,7 @@ fn is_terminal_is_each_stream_s() {
             .current_dir(&fixtures.0);
         let output = spawn(script, b"");
         assert!(output.status.success(), "{output:?}");
-        String::from_utf8(without_unboxed_note(output.stdout)).unwrap()
+        String::from_utf8(output.stdout).unwrap()
     };
     assert_eq!(on_terminal(""), "[true,true]\r\n");
     assert_eq!(on_terminal("2>/dev/null"), "[true,false]\r\n");

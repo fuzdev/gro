@@ -3,9 +3,7 @@
 
 use serde_json::Value;
 
-use crate::support::{
-    Scratch, fgro_command, past_network_note, run_may_start_a_program, spawn, without_unboxed_note,
-};
+use crate::support::{Scratch, fgro_command, past_network_note, run_may_start_a_program, spawn};
 
 /// The entry of [`spawn_pins_each_granted_program_as_the_run_starts`]:
 /// rewrites `bin/tool` as text, makes `bin/late` a program, then asks for
@@ -53,7 +51,7 @@ fn spawn_pins_each_granted_program_as_the_run_starts() {
         let mut command = fgro_command(&args);
         command.env_clear().current_dir(&project.0);
         let output = spawn(command, b"");
-        let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
         if run_may_start_a_program(flags) {
             assert_eq!(past_network_note(&stderr), "", "{flags:?}");
         } else {
@@ -125,7 +123,7 @@ fn spawn_program_in_needs_an_exec_root() {
         command.env_clear().current_dir(&project.0);
         let output = spawn(command, b"");
         let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
-        let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
         let stderr = if run_may_start_a_program(flags) {
             past_network_note(&stderr)
         } else {
@@ -202,7 +200,7 @@ fn spawn_needs_its_grant_and_a_missing_grant_is_no_error() {
         "{stderr}"
     );
     let found = run(&["--allow-run=gro_no_such_program"]);
-    let stderr = String::from_utf8(without_unboxed_note(found.stderr)).unwrap();
+    let stderr = String::from_utf8(found.stderr).unwrap();
     assert_eq!(past_network_note(&stderr), "");
     assert_eq!(found.status.code(), Some(0));
     assert_eq!(String::from_utf8(found.stdout).unwrap(), "null\n");
@@ -263,7 +261,7 @@ fn a_narrowed_spawn_keeps_the_run_s_pins_and_forwarding() {
             "tool"
         ])
     );
-    let stderr = String::from_utf8(without_unboxed_note(output.stderr)).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(
         past_network_note(&stderr),
         "error: spawn refused: not_granted: tool\n\

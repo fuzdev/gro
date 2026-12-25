@@ -287,38 +287,49 @@ pub fn wrapped_fgro_command(mut wrapper: Command, args: &[&str]) -> Command {
     fgro_command_in(wrapper, args)
 }
 
-/// Adds `args` to `command`, clears every color variable, and takes the
-/// build's fallback ([`take_build_fallback`]).
+/// Adds `args` to `command`, clears every color variable, and takes a plain
+/// build's way to run ([`take_unboxed`]).
 fn fgro_command_in(mut command: Command, args: &[&str]) -> Command {
     for name in COLOR_VARS {
         command.env_remove(name);
     }
     command.args(args);
-    take_build_fallback(&mut command);
+    take_unboxed(&mut command);
     command
 }
 
 /// The variable naming which fallbacks gro takes.
 pub const GRO_FALLBACK: &str = "GRO_FALLBACK";
 
-/// Sets `GRO_FALLBACK` on `command` as the build's cases take it, unless the
-/// case sets or removes the variable itself, so the harness's own never
-/// leaks in: a plain build's `gro run` has no snapshot, so its box can't go
-/// up, a fallback refused by default, and a case there takes it,
-/// `GRO_FALLBACK=all`, running in no box after the note [`spawn`] strips
-/// ([`unboxed_note`]); a snapshot build's case runs in the box or is
-/// refused, never quietly in none, so the variable is removed, as it is for
-/// `gro run -A`, which reads none, so a case listing the environment lists
-/// only its own. [`spawn`] takes it again, after a case's `env_clear`; a
-/// case about the refusal removes the variable, after building its command.
-pub fn take_build_fallback(command: &mut Command) {
-    if command.get_envs().any(|(name, _)| name == GRO_FALLBACK) {
+/// The variable that, set to `1`, has `gro run` on a build with no snapshot
+/// run in no box and print no note (`gro_cli`'s `start.rs`), which only that
+/// build reads.
+pub const GRO_TEST_UNBOXED: &str = "GRO_TEST_UNBOXED";
+
+/// Sets [`GRO_TEST_UNBOXED`] on `command` for a plain build, whose `gro run`
+/// has no snapshot, so its box can't go up and it's otherwise refused. A
+/// snapshot build's case runs in the box or is refused, never quietly in
+/// none, so the variable is removed there, as it is for `gro run -A`, which
+/// reads none, so a case listing the environment lists only its own.
+/// [`GRO_FALLBACK`] is removed on every build.
+///
+/// The harness's own value of either never leaks in, and one the case sets or
+/// removes itself is left as it is. [`spawn`] takes this again, after a
+/// case's `env_clear`. A case about [`GRO_FALLBACK`], or about the refusal,
+/// removes [`GRO_TEST_UNBOXED`] after building its command.
+pub fn take_unboxed(command: &mut Command) {
+    let is_named =
+        |command: &Command, variable: &str| command.get_envs().any(|(name, _)| name == variable);
+    if !is_named(command, GRO_FALLBACK) {
+        command.env_remove(GRO_FALLBACK);
+    }
+    if is_named(command, GRO_TEST_UNBOXED) {
         return;
     }
     if cfg!(feature = "snapshot") || runs_unconfined(command) {
-        command.env_remove(GRO_FALLBACK);
+        command.env_remove(GRO_TEST_UNBOXED);
     } else {
-        command.env(GRO_FALLBACK, "all");
+        command.env(GRO_TEST_UNBOXED, "1");
     }
 }
 
@@ -403,7 +414,7 @@ pub fn take_trusted(command: &mut Command) {
     command.env("XDG_STATE_HOME", trusted_state());
 }
 
-/// Runs `command`, taking the build's fallback ([`take_build_fallback`]),
+/// Runs `command`, taking a plain build's way to run ([`take_unboxed`]),
 /// with `stdin` piped to it and stdout and stderr read on threads of their
 /// own while it runs, so output larger than a pipe's buffer can't block it,
 /// killing it at the [`DEADLINE`] or past [`MAX_RSS_KIB`] so a run that
@@ -428,7 +439,7 @@ pub fn spawn_to_file(command: Command, stdin: &[u8], stdout: File) -> Output {
 /// Runs `command` as [`spawn`] does, its stdout to `stdout`, read to the
 /// output's when piped.
 fn spawn_bounded(mut command: Command, stdin: &[u8], stdout: Stdio) -> (u32, Output) {
-    take_build_fallback(&mut command);
+    take_unboxed(&mut command);
     take_trusted(&mut command);
     let mut child = command
         .stdin(Stdio::piped())
@@ -468,20 +479,9 @@ fn spawn_bounded(mut command: Command, stdin: &[u8], stdout: Stdio) -> (u32, Out
     let output = Output {
         status,
         stdout: read_stdout(stdout),
-        stderr: without_unboxed_note(stderr.join().unwrap()),
+        stderr: stderr.join().unwrap(),
     };
     (child.id(), output)
-}
-
-/// The note a plain build's `gro run` prints first on stderr before it
-/// runs in no kernel box, its programs' clause aside, which `run_boxed.rs`
-/// holds it to.
-pub fn unboxed_note() -> String {
-    format!(
-        "note: {} run runs in no kernel box, since this build has no startup snapshot (cargo \
-         xtask build makes one), so only the runtime's own checks hold its grants",
-        gro_runtime::BINARY_NAME
-    )
 }
 
 /// Python defining `enter_namespace()`, which `unshare`s a user, a network,
@@ -594,34 +594,6 @@ pub fn past_network_note(stderr: &str) -> String {
         .collect()
 }
 
-/// `stderr`, for a build with no snapshot, without the first line that
-/// is [`unboxed_note`], with or without its programs' clause, ended by a
-/// line feed or, on a terminal, a carriage return and one, so a case reads
-/// what the run printed in either build; as it is for the snapshot build,
-/// which prints none.
-pub fn without_unboxed_note(stderr: Vec<u8>) -> Vec<u8> {
-    if cfg!(feature = "snapshot") {
-        return stderr;
-    }
-    let note = unboxed_note();
-    let spawning = format!(
-        "{note}, and the programs it starts run in no box of their own, writing wherever you can"
-    );
-    let mut start = 0;
-    for line in stderr.split_inclusive(|byte| *byte == b'\n') {
-        let end = start + line.len();
-        let bare = line.strip_suffix(b"\n").unwrap_or(line);
-        let bare = bare.strip_suffix(b"\r").unwrap_or(bare);
-        if bare == note.as_bytes() || bare == spawning.as_bytes() {
-            let mut kept = stderr[..start].to_vec();
-            kept.extend_from_slice(&stderr[end..]);
-            return kept;
-        }
-        start = end;
-    }
-    stderr
-}
-
 /// Waits for `child` to exit, no longer than the [`DEADLINE`]: past it the
 /// child is killed and the test fails, naming `what` it was waiting for.
 pub fn wait_bounded(what: &str, child: &mut Child) -> ExitStatus {
@@ -680,23 +652,15 @@ impl Drop for KillOnDrop {
 
 /// The lines `pipe` prints, each with its newline, read on a thread of its
 /// own, so a test waits for one with `recv_timeout` and a child that never
-/// prints can't hang it, a plain build's note left out
-/// ([`without_unboxed_note`]). The channel closes at the pipe's end.
+/// prints can't hang it. The channel closes at the pipe's end.
 pub fn lines(pipe: impl Read + Send + 'static) -> Receiver<String> {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(pipe);
-        let mut first = true;
         loop {
             let mut line = String::new();
             if !matches!(reader.read_line(&mut line), Ok(1..)) {
                 break;
-            }
-            // a plain build's note, which a run in its box doesn't print
-            if std::mem::take(&mut first)
-                && without_unboxed_note(line.clone().into_bytes()).is_empty()
-            {
-                continue;
             }
             // the test may have stopped waiting
             if send.send(line).is_err() {
@@ -707,13 +671,12 @@ pub fn lines(pipe: impl Read + Send + 'static) -> Receiver<String> {
     receive
 }
 
-/// Reads `pipe` to its end on a thread of its own, without a plain
-/// build's note ([`without_unboxed_note`]).
+/// Reads `pipe` to its end on a thread of its own.
 pub fn drain(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
         pipe.read_to_end(&mut bytes).unwrap();
-        without_unboxed_note(bytes)
+        bytes
     })
 }
 

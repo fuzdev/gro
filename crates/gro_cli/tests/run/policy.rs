@@ -58,13 +58,7 @@ fn project(name: &str, main: &str, policy: Option<&str>) -> Scratch {
 
 /// `run` in full: its code, its stdout, and its stderr.
 fn said(run: &Run) -> (i32, &str, &str) {
-    // the note a build with no snapshot prints isn't the policy's
-    let stderr = run
-        .stderr
-        .strip_prefix("note: ")
-        .and_then(|rest| rest.split_once('\n'))
-        .map_or(run.stderr.as_str(), |(_, rest)| rest);
-    (run.code, &run.stdout, stderr)
+    (run.code, &run.stdout, &run.stderr)
 }
 
 /// A main that imports each kind through `package`, printing what it got.
@@ -353,7 +347,16 @@ fn a_linked_layout_s_package_is_accepted() {
             command.current_dir(&project);
             run_command(command)
         };
-        assert_eq!(said(&run()), (0, "true\n", ""), "{name}");
+        // either build follows a linked `node_modules`, and a run in its box says so
+        let note = if cfg!(feature = "snapshot") && link == "app/node_modules" {
+            format!(
+                "note: node_modules is a symlink to {}, which the box follows to read\n",
+                fixtures.0.join("other/node_modules").display()
+            )
+        } else {
+            String::new()
+        };
+        assert_eq!(said(&run()), (0, "true\n", note.as_str()), "{name}");
         std::fs::remove_file(project.join(POLICY)).unwrap();
         let refused = run();
         assert_eq!(refused.code, 1, "{name}: {}", refused.stderr);
