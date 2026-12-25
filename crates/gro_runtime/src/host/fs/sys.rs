@@ -297,8 +297,8 @@ pub fn open_dir(
 pub(super) const DIR_MODE: u32 = 0o777;
 
 /// Writes `bytes` to the regular file at `rel` beneath the handle's
-/// directory, at `beneath` the root, a final symlink followed
-/// beneath: replacing what it held, or made with `mode` (less the
+/// directory, at `beneath` the root, a final symlink as `links` says:
+/// replacing what it held, or made with `mode` (less the
 /// process's umask) when missing; with [`Create::New`], only made, any
 /// entry there failing with `EEXIST`. Anything but a regular file is
 /// refused before a byte is written ([`OpenAs::Write`]), though a
@@ -311,6 +311,7 @@ pub fn write(
     bytes: Vec<u8>,
     create: Create,
     mode: u32,
+    links: Links,
 ) -> Result<(), OpError> {
     use std::io::Write as _;
 
@@ -319,7 +320,7 @@ pub fn write(
         append: false,
         mode,
     };
-    open_file(root, beneath, rel, how, Links::Beneath)?
+    open_file(root, beneath, rel, how, links)?
         .write_all(&bytes)
         .map_err(OpError::Target)
 }
@@ -822,8 +823,10 @@ fn source_refused(
 }
 
 /// Copies the entry at `from` beneath the handle's directory, at `beneath`
-/// the root, whose real path is `root_path`, to `to` beneath it, each a
-/// final symlink followed beneath: a regular file over what's at `to`,
+/// the root, whose real path is `root_path`, to `to` beneath it, a final
+/// symlink at `from` followed beneath and one at `to` followed only when
+/// `follow`, else refused with [`UNFOLLOWED_SYMLINK`], naming the
+/// destination: a regular file over what's at `to`,
 /// the same file left as it is ([`copy_file`]); or, with `recursive`, a
 /// directory and everything in it, its symlinks copied as links
 /// ([`copy_tree`]).
@@ -844,19 +847,26 @@ pub fn copy(
     from: String,
     to: String,
     recursive: bool,
+    follow: bool,
 ) -> Result<(), CopyError> {
     let handle = HandleDir::open(&root, &beneath).map_err(CopyError::Handle)?;
     let dir = handle.fd();
     let (from, to) = (Path::new(&from), Path::new(&to));
     let copied = if recursive {
-        copy_tree(&root, &root_path, dir, from, to)
+        copy_tree(&root, &root_path, dir, from, to, follow)
     } else {
         // nothing is made before the destination's open, so the way read
         // after its failure is the way it took; a `/` after `to` leaves its
         // final symlink to the open, as the Node module's confinement does
-        let follow = !is_slashed(to);
-        copy_file(dir, from, dir, to).map_err(|(call, error)| {
-            if call == CopyCall::Destination && way_failure(dir, to, follow).is_some() {
+        let end = if is_slashed(to) {
+            WayEnd::Parent
+        } else if follow {
+            WayEnd::Followed
+        } else {
+            WayEnd::Kept
+        };
+        copy_file(dir, from, dir, to, final_links(follow)).map_err(|(call, error)| {
+            if call == CopyCall::Destination && way_failure(dir, to, end).is_some() {
                 (CopyCall::Way, error)
             } else {
                 (call, error)
@@ -892,22 +902,52 @@ fn is_slashed(to: &Path) -> bool {
     to.as_os_str().as_bytes().ends_with(b"/")
 }
 
+/// How far [`way_failure`] reads the way to a copy's destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WayEnd {
+    /// To the entry, its final symlink followed.
+    Followed,
+    /// To the entry, a final symlink there kept, never followed.
+    Kept,
+    /// To its parent alone.
+    Parent,
+}
+
 /// What fails on the way to `to` beneath `dir`, as the Node module's
 /// confinement of a copy's destination meets it before anything is made:
-/// its names resolved, its final symlink followed when `follow`, else its
-/// parent's alone. Nothing there is no failure, since a copy makes it.
-fn way_failure(dir: BorrowedFd<'_>, to: &Path, follow: bool) -> Option<io::Error> {
-    let way = if follow {
-        to
-    } else {
-        to.parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
+/// its names resolved as far as `end` says. Nothing there is no failure,
+/// since a copy makes it.
+fn way_failure(dir: BorrowedFd<'_>, to: &Path, end: WayEnd) -> Option<io::Error> {
+    let (way, links) = match end {
+        WayEnd::Followed => (to, Links::Beneath),
+        WayEnd::Kept => (to, Links::NotFinal),
+        WayEnd::Parent => (
+            to.parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new(".")),
+            Links::Beneath,
+        ),
     };
-    match beneath::open(dir, way, OpenAs::Path, Links::Beneath) {
+    match beneath::open(dir, way, OpenAs::Path, links) {
         Err(error) if error.raw_os_error() != Some(libc::ENOENT) => Some(error),
         _ => None,
     }
+}
+
+/// How a copy's destination is opened: its final symlink followed beneath
+/// when `follow`, else refused.
+const fn final_links(follow: bool) -> Links {
+    if follow {
+        Links::Beneath
+    } else {
+        Links::NotFinal
+    }
+}
+
+/// A copy refused for the final symlink at its destination, which it
+/// wasn't asked to follow, a failure of the way there.
+fn unfollowed() -> Failed {
+    (CopyCall::Way, io::Error::other(UNFOLLOWED_SYMLINK))
 }
 
 /// The failure of a call at the source.
@@ -944,7 +984,8 @@ fn make_copied_dir(dir: BorrowedFd<'_>, path: &Path, mode: u32) -> Result<(), Fa
 }
 
 /// Copies the regular file at `from` beneath `from_dir` to `to` beneath
-/// `to_dir`, each a final symlink followed beneath: the destination opened
+/// `to_dir`, a final symlink at `from` followed beneath and one at `to` as
+/// `links` says, refused as [`unfollowed`]: the destination opened
 /// without emptying it, made with the source's permission bits when
 /// missing; nothing done when it's the source itself; else emptied, given
 /// the source's permission bits, and written. Anything but a regular file
@@ -955,6 +996,7 @@ fn copy_file(
     from: &Path,
     to_dir: BorrowedFd<'_>,
     to: &Path,
+    links: Links,
 ) -> Result<(), Failed> {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
@@ -962,8 +1004,20 @@ fn copy_file(
     let source = std::fs::File::from(source);
     let metadata = source.metadata().map_err(at_source)?;
     let mode = copied_mode(&metadata);
-    let destination = beneath::open(to_dir, to, OpenAs::Overwrite { mode }, Links::Beneath)
-        .map_err(at_destination)?;
+    let destination =
+        beneath::open(to_dir, to, OpenAs::Overwrite { mode }, links).map_err(|error| {
+            // a loop earlier on the path fails the same way, so the entry is read
+            let refused = links == Links::NotFinal
+                && is_symlink_refused(&error)
+                && Last::open(to_dir, to)
+                    .and_then(|last| last.stat())
+                    .is_ok_and(|stat| stat.kind == FileKind::Symlink);
+            if refused {
+                unfollowed()
+            } else {
+                at_destination(error)
+            }
+        })?;
     let destination = std::fs::File::from(destination);
     let found = destination.metadata().map_err(at_destination)?;
     if (found.dev(), found.ino()) == (metadata.dev(), metadata.ino()) {
@@ -997,8 +1051,10 @@ fn write_copy(
 }
 
 /// Copies what's at `from` beneath `dir` to `to` beneath it, as Node's
-/// `cp` does with `recursive` and `verbatimSymlinks`, each a final symlink
-/// followed beneath, a dangling one copied as the link: missing parents of
+/// `cp` does with `recursive` and `verbatimSymlinks`, but for a final
+/// symlink at `to`, followed only when `follow` or before a `/`, else
+/// refused as [`unfollowed`]; one at `from` is followed beneath, a dangling
+/// one copied as the link, over a symlink at `to`: missing parents of
 /// `to` made first, as a directory's are made; a file as [`copy_file`]
 /// copies one, but over a directory, refused; a directory into `to`,
 /// made, or merged into the directory there, but over anything else, onto
@@ -1011,6 +1067,7 @@ fn copy_tree(
     dir: BorrowedFd<'_>,
     from: &Path,
     to: &Path,
+    follow: bool,
 ) -> Result<(), Failed> {
     use std::os::unix::fs::MetadataExt as _;
 
@@ -1022,7 +1079,12 @@ fn copy_tree(
                 Ok(stat) if stat.kind == FileKind::Symlink => {
                     // the link is copied, never followed, so only a `/`
                     // after `to` follows its final symlink on the way
-                    if let Some(error) = way_failure(dir, to, is_slashed(to)) {
+                    let end = if is_slashed(to) {
+                        WayEnd::Followed
+                    } else {
+                        WayEnd::Parent
+                    };
+                    if let Some(error) = way_failure(dir, to, end) {
                         return Err((CopyCall::Way, error));
                     }
                     make_parents(dir, to)?;
@@ -1036,7 +1098,9 @@ fn copy_tree(
         Err(error) => return Err(at_source(error)),
     };
     let metadata = source.metadata().map_err(at_source)?;
-    let destination = match beneath::open(dir, to, OpenAs::Path, Links::Beneath) {
+    // a path-only open that doesn't follow a final symlink opens the link
+    let links = final_links(follow || is_slashed(to));
+    let destination = match beneath::open(dir, to, OpenAs::Path, links) {
         Ok(destination) => Some(std::fs::File::from(destination)),
         Err(error) if error.raw_os_error() == Some(libc::ENOENT) => None,
         // the first call to reach `to`, so its failure is the way's
@@ -1047,6 +1111,9 @@ fn copy_tree(
         .map(std::fs::File::metadata)
         .transpose()
         .map_err(at_destination)?;
+    if found.as_ref().is_some_and(std::fs::Metadata::is_symlink) {
+        return Err(unfollowed());
+    }
     if let Some(found) = &found
         && (found.dev(), found.ino()) == (metadata.dev(), metadata.ino())
     {
@@ -1057,7 +1124,7 @@ fn copy_tree(
             return Err(refused("a copy can't replace a directory with a file"));
         }
         make_parents(dir, to)?;
-        return copy_file(dir, from, dir, to);
+        return copy_file(dir, from, dir, to, links);
     }
     if !metadata.is_dir() {
         return Err(refused("a copy copies a file, a directory, or a symlink"));
@@ -1087,8 +1154,7 @@ fn copy_tree(
         make_copied_dir(dir, to, mode)?;
     }
     let source = beneath::open(dir, from, OpenAs::Directory, Links::Beneath).map_err(at_source)?;
-    let destination =
-        beneath::open(dir, to, OpenAs::Directory, Links::Beneath).map_err(at_destination)?;
+    let destination = beneath::open(dir, to, OpenAs::Directory, links).map_err(at_destination)?;
     copy_entries(source.into(), destination.into(), made)
 }
 

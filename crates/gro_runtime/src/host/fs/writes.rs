@@ -17,8 +17,8 @@
 //! nothing; the bytes are copied out of V8's heap before the call, which
 //! owns them, so a write's bytes are in memory twice while it runs. It
 //! opens its target beneath the handle without waiting, a final symlink
-//! followed beneath it, and refuses anything but a regular file by the
-//! opened descriptor before a byte is written ([`sys::write`]): a directory
+//! refused unless `follow`, which follows it beneath, and refuses anything
+//! but a regular file by the opened descriptor before a byte is written ([`sys::write`]): a directory
 //! is `is_a_directory`, and a FIFO or a device `io_error`, where the Node
 //! module's write would wait on a FIFO or write to a device. The file is
 //! emptied as it opens, before the write, so a write that fails can leave
@@ -26,8 +26,8 @@
 //! follows a final symlink, refusing one, nor empties the file: a fresh
 //! file beside it is renamed over it ([`sys::write_atomic`]).
 //!
-//! `copy` opens both ends the same way, each a final symlink followed
-//! beneath, and copies a regular file only, a FIFO or a device refused
+//! `copy` opens both ends the same way, a final symlink at `from` followed
+//! beneath and one at `to` only with `follow`, and copies a regular file only, a FIFO or a device refused
 //! `io_error` where Node's would wait or read one; with `recursive`, a tree
 //! is copied entry by entry, each beneath its own directory's descriptor,
 //! no symlink followed, and a symlink copied as the link ([`sys::copy`]).
@@ -69,7 +69,7 @@
 use std::time::Duration;
 
 use deno_core::{OpState, v8};
-use gro_sys::beneath::Create;
+use gro_sys::beneath::{Create, Links};
 
 use super::roots::{Held, MoveRefusal, RenameEnd};
 use super::{
@@ -122,7 +122,8 @@ impl Op<'_> {
 /// with `create_new`, only made, `'created'`, or `'exists'` when an entry
 /// was already there; with `atomic`, which `create_new` refuses as a
 /// `TypeError`, replaced whole by a fresh file renamed over it
-/// ([`sys::write_atomic`]).
+/// ([`sys::write_atomic`]). A final symlink is refused unless
+/// `options.follow`, which neither `create_new` nor `atomic` heeds.
 pub fn write<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
@@ -153,6 +154,7 @@ pub fn write<'s>(
             ));
         }
         let given = given_mode(scope, options, "write")?;
+        let follow = read_follow(scope, options, false)?;
         op.check_creating(Access::Write, &[&end], false, Some(&end))?;
         let (fd, dir, rel) = op.call(&end)?;
         if atomic {
@@ -166,7 +168,13 @@ pub fn write<'s>(
         } else {
             Create::IfMissing
         };
-        let written = sys::write(fd, dir, rel, bytes, create, mode);
+        // `O_EXCL` follows no symlink either way
+        let links = if follow || create_new {
+            Links::Beneath
+        } else {
+            Links::NotFinal
+        };
+        let written = sys::write(fd, dir, rel, bytes, create, mode, links);
         let answer = match written {
             Ok(()) if create_new => "created",
             Ok(()) => return Ok(v8::undefined(scope).into()),
@@ -588,10 +596,11 @@ fn link_target(
 }
 
 /// `copy(from, to, options?)` called on `receiver`: copies the entry at
-/// `from` to `to`, each a final symlink followed beneath the handle: a
-/// regular file over what's at `to`, the same file left as it is; or, with
-/// `recursive`, a directory and everything in it, its symlinks copied as
-/// links ([`sys::copy`]). It reads `from`, so it's refused `not_granted`
+/// `from` to `to`, a final symlink at `from` followed beneath the handle
+/// and one at `to` refused unless `options.follow`: a regular file over
+/// what's at `to`, the same file left as it is; or, with `recursive`, a
+/// directory and everything in it, its symlinks copied as links
+/// ([`sys::copy`]). It reads `from`, so it's refused `not_granted`
 /// naming `from` when the handle doesn't read, before the write is judged.
 /// A failure names `from` or `to`, never an entry inside, as the Node
 /// module names it, its cause naming both (`Op::failure_between`).
@@ -610,6 +619,7 @@ pub fn copy<'s>(
         let (source, destination) = op.paths(scope, from, Access::Read, to)?;
         written.push((destination.target.clone(), Resolve::Whole));
         let recursive = read_flag(scope, options, "recursive")?;
+        let follow = read_follow(scope, options, false)?;
         op.check(Access::Read, &[&source], false)?;
         op.check_creating(Access::Write, &[&destination], false, Some(&destination))?;
         let (fd, dir, source_rel) = op.call(&source)?;
@@ -620,6 +630,7 @@ pub fn copy<'s>(
             source_rel,
             destination.lexical.rel(),
             recursive,
+            follow,
         );
         copied.map_err(|error| match error {
             sys::CopyError::Handle(error) => {

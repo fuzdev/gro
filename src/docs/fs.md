@@ -53,7 +53,7 @@ await out.write('notes.json', JSON.stringify({text}));
   - An op that makes a file, `write('new.txt/')`, `open_write`'s but with `create: false`, or `copy`'s without `recursive`,
     is `is_a_directory` whatever the name holds, once the way to it resolves and before a final symlink is followed,
     as the kernel's creating `open` is; an atomic `write` once the handle's directory is found.
-  - A recursive `copy` to `link/` follows the link whatever its source, a dangling symlink included.
+  - A recursive `copy` to `link/` follows the link whatever its source or `follow`, a dangling symlink included.
   - `remove('link/')` and `rename('link/', …)` refuse a symlink with `not_a_directory` rather than act on what it points at.
 - `remove` and `rename` act on a final symlink itself, never on what it points at,
   so a recursive `remove` of a link to a directory takes away the link and leaves the directory whole,
@@ -86,7 +86,7 @@ await out.write('notes.json', JSON.stringify({text}));
   `is_own_fs_error` is internal, the brand check Gro's own fs ops classify with, exported only because the class's brand lives in that module.
 - What a handle may do still tells what it reaches. A handle that only writes learns, from how its writes end:
   - whether a name beneath it exists (`create_new`'s `'exists'`, `mkdir`'s `already_exists`, a `remove` or `rename` of nothing);
-  - what kind it is (`is_a_directory`, `not_a_directory`, a trailing `/`, a symlink out as `outside_root`, a FIFO or device as `io_error`);
+  - what kind it is (`is_a_directory`, `not_a_directory`, a trailing `/`, a symlink as `io_error`, or with `follow: true` one leading out as `outside_root`, a FIFO or device as `io_error`);
   - whether a directory holds anything (`not_empty`), and whether the process may change an entry (`permission_denied`);
   - where another filesystem or mount begins (a `rename`'s `io_error`);
   - on gro, by the rule a `remove` or `rename` keeps ([below](#remove-rename-and-copy)), which directories beneath it are the run's.
@@ -106,6 +106,10 @@ await out.write('notes.json', JSON.stringify({text}));
 
 - A symlink's target is data, and following it is what's confined.
   A handle follows a link, its own or anyone's, only when the target is relative and stays beneath it.
+- An op that writes a file's contents acts on the entry its path names: `write`, `open_write`, and `copy` at `to`
+  refuse a final symlink with `io_error` unless `follow: true`, so none replaces what a file its path doesn't name holds.
+  `create_new` and `atomic` never follow one, whatever `follow` says. A symlink earlier in the path is followed either way,
+  and so is the one a read names, or `copy`'s `from`. A dangling symlink that a recursive `copy` copies as the link replaces one at `to`.
 - `dir.symlink(path, target)` stores any target verbatim, relative, absolute, or dangling, never resolving it.
   It takes the path first, like every handle op, and returns `'created'`,
   or `'exists'` for any entry already at the path, a dangling link included, left untouched.
@@ -142,7 +146,7 @@ await out.write('notes.json', JSON.stringify({text}));
 - `open_write` makes the file when missing, `create: false` opens only one there and `create: 'new'` only makes one, `already_exists` for any entry there.
   It empties the file as it opens unless `append`, which lands each write at its end.
   It refuses a final symlink with `io_error` unless `follow: true`, so it never empties a file its path doesn't name,
-  and `create: 'new'` never follows one. A plain `write` and `copy` do follow one, and so does `open_read` unless `follow: false`.
+  and `create: 'new'` never follows one, as `write` and `copy` refuse one ([links](#links-times-and-modes)). `open_read` follows one unless `follow: false`.
 - `stat()` reads the file opened, so a check on the descriptor and the read after it are of one file:
   `open_read(path, {follow: false})`, then `stat()` for its `kind`, `mode`, `size`, and `nlink`, then `read_all({max_bytes})` reads a secret
   no name swapped in between can stand in for.
@@ -325,8 +329,9 @@ Beside [those every host module shares](host_modules.md#the-node-implementations
   so `syncBuiltinESMExports` can't rebind them.
 - A handle opened on `/proc` follows its magic links (`/proc/self/fd/1`, `/proc/self/root`),
   which the kernel resolves without a path the walk can check.
-- `open_read` and `open_write` confine the path, then open it, with `O_NOFOLLOW` where a final symlink isn't followed,
+- `open_read`, `open_write`, and `write` confine the path, then open it, with `O_NOFOLLOW` where a final symlink isn't followed,
   so a symlink swapped in on the way between escapes as any op's does; the file held from then on is the one opened.
+  A `copy` reads the entry at `to`, then opens it by its path, so a symlink swapped in at `to` between is written through.
   A file collected open is closed through a `FinalizationRegistry` holding Node's handle, so Node never closes one itself and warns.
   A `read` waits for the calls made before it, so its buffer can be detached first, a `TypeError`,
   where the runtime's has already filled it.
@@ -366,8 +371,8 @@ The runtime's, op by op.
   and so is a time of `set_times`' given so; `times` that isn't an object reads no time, a `TypeError` naming `mtime_ms`, where the Node module's message is the engine's.
 - `write` takes a string, written as UTF-8 with each lone surrogate a U+FFFD, or a `Uint8Array`, else a `TypeError`, as on Node.
   A view of a detached buffer is a `TypeError` too, and a view is copied when `write` is called, so a later change to its buffer doesn't reach the file.
-  It follows a final symlink beneath the handle, as on Node, a dangling one making its target,
-  and never waits on its target, refusing anything but a regular file:
+  With `follow: true` it follows a final symlink beneath the handle, as on Node, a dangling one making its target,
+  and it never waits on its target, refusing anything but a regular file:
   a directory is `is_a_directory`, as on Node, and a FIFO or a device is `io_error`, where the Node module waits on a FIFO's reader and writes to a device.
   The file is emptied as it opens, before the write, so a write that fails can leave it empty or short, as Node's `writeFile` can, but for one with `atomic`.
 - `write` with `atomic` replaces a file whole or not at all, the same on Node and on gro:
@@ -393,7 +398,7 @@ The runtime's, op by op.
   any other failure names the source, the kernel's refusal of the move at the destination included, but one opening the destination's directory, or reading its real path where the rule for a root's directory judges it, which names the destination.
   The cause of a failure the OS reports, `EXDEV`'s included, names both ends before the OS's words, `<from> -> <to>: …`, where Node's cause is `<from> -> <to>` with the OS's error as its own cause;
   a path leaving the handle is `outside_root` with its own cause, as on Node.
-- `copy` opens both ends beneath the handle, each a final symlink followed, and copies a regular file only, never waiting:
+- `copy` opens both ends beneath the handle, a final symlink at `from` followed and one at `to` only with `follow: true`, and copies a regular file only, never waiting:
   a FIFO, a socket, or a device at either end, or inside a tree, is `io_error`, on Node too, refused by its kind before it's opened.
   A file it makes or writes over takes its source's permission bits less the setuid, setgid, and sticky bits, as `write`'s mode does, on Node too, and a directory it makes takes them once its entries are in.
   Until then, and when the copy fails, on Node too, that directory has all its owner's bits, and none for anyone else that its source lacks.
@@ -405,11 +410,12 @@ The runtime's, op by op.
   One directory of the tree mounted at another's copy isn't refused, and its files can be overwritten.
   A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there, removed once the source's file is open, so a copy that then can't make the new one, as with no descriptor left, leaves nothing there;
   a dangling symlink at `from` is copied as the link, over a symlink at `to` too;
-  and a file copied with `recursive` to a dangling symlink makes the link's target, or is `not_found` when the target's parent is missing.
+  and a file copied with `recursive` and `follow: true` to a dangling symlink makes the link's target, or is `not_found` when the target's parent is missing.
   Its error names `from` or `to`, never an entry inside, as on Node: a missing entry or a non-directory, which could be either end's, names `to` when `from` is there, else `from`;
   any other failure on the way to `to`, a path leaving the handle, a loop, a name too long, or a directory it can't search, names `to`,
-  the way ending at `to`'s directory where the copy doesn't follow its final symlink, without `recursive` when a `/` follows `to` and for a dangling symlink at `from` when none does;
-  any other failure names `from`, a refusal at `to` included;
+  the way ending at `to`'s directory without `recursive` when a `/` follows `to` and for a dangling symlink at `from` when none does,
+  and at `to` itself, a symlink there kept, where the copy wasn't asked to follow one, which it then refuses, naming `to`;
+  any other failure names `from`, any other refusal at `to` included;
   its cause names both ends as a `rename`'s does.
 - `set_times` and `set_mode` act on the entry a final symlink leads to beneath the handle, opened as a path and changed through it, never by a path the kernel resolves again;
   `set_times` with `follow: false` acts on the link itself, in the run's box too, which allows it ([designed](#designed) has its refusal).

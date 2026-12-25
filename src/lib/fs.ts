@@ -69,7 +69,7 @@ import {
 	type LexicalPath,
 	type Root
 } from './internal/fs_confine.ts';
-import { copy_file, copy_tree } from './internal/fs_copy.ts';
+import { UnfollowedTarget, copy_file, copy_tree } from './internal/fs_copy.ts';
 import { register_fs_handle } from './internal/fs_handles.ts';
 import { compare_code_points } from './internal/code_points.ts';
 import { create_record, freeze_methods } from './internal/records.ts';
@@ -202,6 +202,14 @@ export interface FsWriteOptions {
 	 * @default 0o666
 	 */
 	mode?: number;
+	/**
+	 * Whether a final symlink is followed to its target, confined as any path is. Without it, one is
+	 * refused with `io_error`, so a write never replaces what a file its path doesn't name holds. A
+	 * symlink earlier in the path is followed either way. `create_new` and `atomic` never follow
+	 * one, whatever this says.
+	 * @default false
+	 */
+	follow?: boolean;
 }
 
 export interface FsMkdirOptions {
@@ -240,6 +248,15 @@ export interface FsCopyOptions {
 	 * filling has its owner's bits, and none for anyone else that its source lacks.
 	 */
 	recursive?: boolean;
+	/**
+	 * Whether a final symlink at `to` is followed to its target, confined as any path is. Without it,
+	 * one is refused with `io_error`, so a copy never writes over or into what `to` doesn't name. One
+	 * at `from` is followed either way, and so is one at a `to` with a trailing `/` under
+	 * `recursive`. A dangling symlink at `from`, copied as the link under `recursive`, replaces one
+	 * at `to` either way.
+	 * @default false
+	 */
+	follow?: boolean;
 }
 
 export interface FsOpenReadOptions {
@@ -434,13 +451,13 @@ export interface FsDir extends FsReadDir {
 	 * Writes a file, making it or replacing what it holds, a string as UTF-8. A write that fails can
 	 * leave the file empty or short, but for one with `atomic`.
 	 *
-	 * Without `create_new` or `atomic`, a final symlink is followed, and a dangling one's target
-	 * made. A FIFO or a device is then `io_error` on gro, and on Node it's written to, which for a
-	 * FIFO waits until something reads it.
+	 * A final symlink is refused unless `follow: true`, which follows it and makes a dangling one's
+	 * target. A FIFO or a device is `io_error` on gro, and on Node it's written to, which for a FIFO
+	 * waits until something reads it.
 	 * @returns with `create_new`, `'created'`, or `'exists'` when an entry was already there
 	 * @throws `TypeError` - for a view of a detached buffer, before the file is opened
 	 * @throws `FsError` - `not_found` when the parent directory is missing, `is_a_directory`,
-	 * `no_space`
+	 * `no_space`, and `io_error` for a final symlink unless `follow: true`
 	 */
 	write(
 		path: string,
@@ -493,8 +510,9 @@ export interface FsDir extends FsReadDir {
 	 */
 	rename(from: string, to: string): Promise<void>;
 	/**
-	 * Copies a file, or with `recursive` a directory tree. A final symlink at either end is followed:
-	 * a file at `to` is written in place, and where a dangling symlink leads one is made. The files
+	 * Copies a file, or with `recursive` a directory tree. A final symlink at `from` is followed. One
+	 * at `to` is refused with `io_error` unless `follow: true`, which writes its target in place, or
+	 * makes it where the link dangles. A file at `to` is written in place. The files
 	 * it writes and the directories it copies get their source's permission bits, without setuid,
 	 * setgid, or sticky, but a directory already there keeps its own. Without `recursive`, a file
 	 * copied onto itself is left as it is. Which end an error names is in `src/docs/fs.md` §Case by
@@ -811,14 +829,7 @@ const open_regular = async (
 	try {
 		handle = await open(target, flags | O_NONBLOCK | O_NOCTTY, mode);
 	} catch (error) {
-		// a loop swapped in earlier on the path fails the same way, so the entry is read
-		if (flags & O_NOFOLLOW && code_of(error) === 'ELOOP') {
-			const s = await lstat(target).catch(() => null);
-			if (s?.isSymbolicLink()) {
-				throw new FsError('io_error', lexical_path, { cause: new Error(UNFOLLOWED_SYMLINK) });
-			}
-		}
-		throw error;
+		throw flags & O_NOFOLLOW ? await to_unfollowed_error(error, target, lexical_path) : error;
 	}
 	try {
 		const s = await handle.stat();
@@ -846,6 +857,28 @@ const BESIDE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123
 const BESIDE_TRIES = 100;
 
 const UNFOLLOWED_SYMLINK = 'a symlink, followed only with `follow: true`';
+
+/** The flags of a `write` that follows no final symlink, `'w'` with `O_NOFOLLOW`. */
+const WRITE_UNFOLLOWED = O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW;
+
+/** The refusal of the final symlink at `lexical_path`, which an op didn't follow. */
+const to_unfollowed_symlink = (lexical_path: string): FsError =>
+	new FsError('io_error', lexical_path, { cause: new Error(UNFOLLOWED_SYMLINK) });
+
+/**
+ * The failure of an open of `target` with `O_NOFOLLOW`: the refusal of a final symlink when `error`
+ * is `ELOOP` and one is there, else `error`. A loop swapped in earlier on the path fails the same
+ * way, so the entry is read.
+ */
+const to_unfollowed_error = async (
+	error: unknown,
+	target: string,
+	lexical_path: string
+): Promise<unknown> => {
+	if (code_of(error) !== 'ELOOP') return error;
+	const s = await lstat(target).catch(() => null);
+	return s?.isSymbolicLink() ? to_unfollowed_symlink(lexical_path) : error;
+};
 const ATOMIC_SYMLINK =
 	"a symlink, which an atomic write neither follows nor replaces: write its target's path";
 const ATOMIC_NOT_REGULAR =
@@ -1374,6 +1407,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		}
 		const requested_mode = options?.mode;
 		const mode = requested_mode === undefined ? undefined : to_create_mode(requested_mode, 'write');
+		const follow_given = options?.follow ?? false;
 		if (options?.atomic) {
 			try {
 				await write_atomic(this.#root, path, lexical, bytes, mode);
@@ -1383,15 +1417,19 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 			return;
 		}
 		try {
-			// a final symlink isn't followed where the kernel's `open` won't follow it: with
-			// `create_new`, so any entry there is `'exists'`, and before a trailing `/`, which makes
-			// a creating open `EISDIR` whatever the name holds
-			const follow = !create_new && !lexical.dir;
-			const target = await confine(this.#root, path, lexical, follow);
-			await writeFile(to_op_path(target, lexical), bytes, {
-				flag: create_new ? 'wx' : 'w',
-				mode
-			});
+			// a final symlink is followed only when asked, and never where the kernel's `open` won't
+			// follow it: with `create_new`, so any entry there is `'exists'`, and before a trailing
+			// `/`, which makes a creating open `EISDIR` whatever the name holds
+			const follow = follow_given && !create_new && !lexical.dir;
+			const target = to_op_path(await confine(this.#root, path, lexical, follow), lexical);
+			const flag = create_new ? 'wx' : follow ? 'w' : WRITE_UNFOLLOWED;
+			try {
+				await writeFile(target, bytes, { flag, mode });
+			} catch (error) {
+				throw flag === WRITE_UNFOLLOWED
+					? await to_unfollowed_error(error, target, lexical.path)
+					: error;
+			}
 		} catch (error) {
 			if (create_new && code_of(error) === 'EEXIST') return 'exists';
 			throw to_fs_error(error, lexical.path);
@@ -1498,6 +1536,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		const from_lexical = to_lexical_path(this.#root, from);
 		const to_lexical = to_lexical_path(this.#root, to);
 		const recursive = !!options?.recursive;
+		const follow_given = options?.follow ?? false;
 		const source = await confine_end(this.#root, from, from_lexical, true);
 		const source_path = to_op_path(source, from_lexical);
 		// the source is read before the destination is confined, so a source that's refused is the
@@ -1526,13 +1565,27 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 			throw await to_two_path_error(error, this.#root, from, source, from_lexical, to_lexical);
 		}
 		let target: string;
+		let follow: boolean;
 		try {
-			// a dangling link is copied as the link, over a symlink at `to`, never through it, but
-			// a `/` after `to` follows a final symlink, as for any path a `/` follows; without
-			// `recursive`, the creating open of a name a `/` follows is `EISDIR` once the way to it
-			// resolves, before a final symlink is followed, as the kernel orders it
-			const follow = recursive ? found !== null || to_lexical.dir : !to_lexical.dir;
+			// a final symlink at `to` is followed only when asked. A dangling link is copied as the
+			// link, over a symlink at `to`, never through it, but a `/` after `to` follows a final
+			// symlink, as for any path a `/` follows; without `recursive`, the creating open of a
+			// name a `/` follows is `EISDIR` once the way to it resolves, before a final symlink is
+			// followed, as the kernel orders it
+			follow = recursive
+				? to_lexical.dir || (found !== null && follow_given)
+				: !to_lexical.dir && follow_given;
 			target = await confine(this.#root, to, to_lexical, follow);
+			// what a copy would write through, where a dangling link's copy replaces the link; any
+			// failure but nothing there is the way's, as following the entry would meet it. Without
+			// `recursive` the symlink is the open's to refuse, once the source is open, as on gro
+			if (!follow && !to_lexical.dir && found !== null) {
+				const there = await lstat(to_op_path(target, to_lexical)).catch((error: unknown) => {
+					if (code_of(error) === 'ENOENT') return null;
+					throw error;
+				});
+				if (recursive && there?.isSymbolicLink()) throw to_unfollowed_symlink(to_lexical.path);
+			}
 		} catch (error) {
 			throw await to_destination_error(error, this.#root, from, source, from_lexical, to_lexical);
 		}
@@ -1544,13 +1597,22 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 				// what's there, or `null` for nothing the `stat` finds, its failure left to the open
 				// of `copy_file`, as on gro, and nothing read for a name a `/` follows, whose creating
 				// open is `EISDIR` before a final symlink there is followed
-				const there = to_lexical.dir ? null : await stat(target_path).catch(() => null);
+				const kept_link = !follow && !to_lexical.dir;
+				const there = to_lexical.dir
+					? null
+					: await (kept_link ? lstat : stat)(target_path).catch(() => null);
 				if (there?.isDirectory()) {
 					throw to_refusal('EISDIR', `${target_path} is a directory, which a file can't replace`);
 				}
-				await copy_file(source_path, target_path, there);
+				await copy_file(
+					source_path,
+					target_path,
+					there?.isSymbolicLink() ? null : there,
+					kept_link
+				);
 			}
 		} catch (error) {
+			if (error instanceof UnfollowedTarget) throw to_unfollowed_symlink(to_lexical.path);
 			throw await to_two_path_error(error, this.#root, from, source, from_lexical, to_lexical);
 		}
 	}

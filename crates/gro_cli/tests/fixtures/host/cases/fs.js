@@ -677,11 +677,13 @@ const SCENARIOS = {
 			a_trailing_slash: () => dir.write('slashed.txt/', 'x'),
 			a_missing_parent: () => dir.write('missing/x.txt', 'x'),
 			through_a_file: () => dir.write('a.txt/x', 'x'),
-			through_a_link_to_a_file: () => dir.write('to_file', 'linked'),
+			a_link_to_a_file_by_default: () => dir.write('to_file', 'x'),
+			through_a_link_to_a_file: () => dir.write('to_file', 'linked', { follow: true }),
 			through_a_link_to_a_directory: () => dir.write('to_sub/c.txt', 'c'),
 			up_and_back: () => dir.write('sub/../up.txt', 'up'),
-			a_link_out: () => dir.write('escape', 'x'),
-			an_absolute_link: () => dir.write('absolute', 'x'),
+			a_link_out_by_default: () => dir.write('escape', 'x'),
+			a_link_out: () => dir.write('escape', 'x', { follow: true }),
+			an_absolute_link: () => dir.write('absolute', 'x', { follow: true }),
 			above: () => dir.write('../x.txt', 'x'),
 			absolute: () => dir.write('/x.txt', 'x'),
 			bytes: () => dir.write('bytes.bin', new Uint8Array([104, 105])),
@@ -702,8 +704,13 @@ const SCENARIOS = {
 				return (await dir.stat('masked.txt'))?.mode;
 			},
 			mode_undefined: () => dir.write('undefined_mode.txt', 'x', { mode: undefined }),
+			// a final link is refused by default, a dangling one's target left unmade
+			a_dangling_link_by_default: () => dir.write('dangling', 'x'),
 			// the dangling link's target, made beneath the handle
-			a_dangling_link: () => dir.write('dangling', 'through the link'),
+			a_dangling_link: () => dir.write('dangling', 'through the link', { follow: true }),
+			// `create_new` follows none, whatever `follow` says
+			create_new_on_a_link_follow: () =>
+				dir.write('to_file', 'x', { create_new: true, follow: true }),
 			...Object.fromEntries(
 				/** @type {Array<[string, unknown]>} */ ([
 					['a number', 1],
@@ -773,6 +780,7 @@ const SCENARIOS = {
 				return dir.read_text(long);
 			},
 			a_link_to_a_file: () => dir.write('to_file', 'x', atomic),
+			a_link_to_a_file_follow: () => dir.write('to_file', 'x', { ...atomic, follow: true }),
 			a_dangling_link: () => dir.write('dangling', 'x', atomic),
 			a_link_out: () => dir.write('escape', 'x', atomic),
 			a_directory: () => dir.write('sub', 'x', atomic),
@@ -1417,11 +1425,24 @@ const SCENARIOS = {
 			above_to: () => dir.copy('a.txt', '../y'),
 			absolute_to: () => dir.copy('a.txt', '/y'),
 			a_link_from: () => dir.copy('to_file', 'from_link.txt'),
-			a_link_to: () => dir.copy('sub/b.txt', 'to_file'),
+			a_link_to_by_default: () => dir.copy('sub/b.txt', 'to_file'),
+			a_link_to: () => dir.copy('sub/b.txt', 'to_file', { follow: true }),
+			// the source is opened before the link at `to` is refused
+			an_unreadable_file_onto_a_link: async () => {
+				await dir.write('shut.txt', 's');
+				await dir.set_mode('shut.txt', 0o000);
+				try {
+					return await dir.copy('shut.txt', 'to_file');
+				} finally {
+					await dir.remove('shut.txt');
+				}
+			},
 			a_dangling_link_from: () => dir.copy('dangling', 'x'),
-			a_dangling_link_to: () => dir.copy('a.txt', 'dangling'),
+			a_dangling_link_to_by_default: () => dir.copy('a.txt', 'dangling'),
+			a_dangling_link_to: () => dir.copy('a.txt', 'dangling', { follow: true }),
 			a_link_out_from: () => dir.copy('escape', 'x'),
-			a_link_out_to: () => dir.copy('a.txt', 'escape'),
+			a_link_out_to_by_default: () => dir.copy('a.txt', 'escape'),
+			a_link_out_to: () => dir.copy('a.txt', 'escape', { follow: true }),
 			an_absolute_link_from: () => dir.copy('absolute', 'x'),
 			through_a_link_out_to: () => dir.copy('a.txt', 'escape/x'),
 			a_tree: async () => {
@@ -1454,6 +1475,11 @@ const SCENARIOS = {
 			a_file_recursive: () => dir.copy('a.txt', 'r.txt', { recursive: true }),
 			a_file_over_a_directory_recursive: () => dir.copy('a.txt', 'sub', { recursive: true }),
 			a_link_recursive: () => dir.copy('to_sub', 'from_link', { recursive: true }),
+			// a final link at the destination, refused unless followed
+			a_tree_onto_a_link: () => dir.copy('t', 'to_sub', { recursive: true }),
+			a_file_onto_a_link_recursive: () => dir.copy('sub/b.txt', 'to_file', { recursive: true }),
+			a_file_through_a_link_recursive: () =>
+				dir.copy('sub/b.txt', 'to_file', { recursive: true, follow: true }),
 			a_link_out_recursive: () => dir.copy('escape', 'x', { recursive: true }),
 			a_dangling_link_recursive: () => dir.copy('dangling', 'dl', { recursive: true }),
 			// a final link to nothing, copied as the link

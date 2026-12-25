@@ -224,10 +224,10 @@ const WALK_STEP =
 
 /**
  * The ops the committed walks must try through a link out of the root (`fs_walk.js`'s `up` and
- * `abs`), each refused `outside_root`, by its variant: a read, a plain `write`, and an
+ * `abs`), each refused `outside_root`, by its variant: a read, a `write` that follows, and an
  * `open_write` that creates and follows, which the walk's invariants on `scratch/side.txt` then hold.
  */
-const ESCAPES = ['read_text', 'write', 'open_write {"follow":true}'];
+const ESCAPES = ['read_text', 'write follow', 'open_write {"follow":true}'];
 
 /**
  * The root's links out of it, as the walk makes them. A refusal through one counts as an escape
@@ -239,7 +239,7 @@ const LINKS_OUT = ['up', 'abs'];
  * What the seeded walks reach that their header says they do, each a line naming what's missing:
  * the committed walks of `fs_walks` reach every variant of every op, every path a step names and
  * every link target, every way a step ends, and a reading and a writing op through each kind of
- * handle, and a read, a plain write, and an `open_write` that creates and follows through a link out of the root
+ * handle, and a read, a write that follows, and an `open_write` that creates and follows through a link out of the root
  * (`ESCAPES`), each refused; no walk ends a way `OUTCOMES` doesn't list; every rule and finding
  * is reached by some walk; and each walk the explorer found (`fs_walks_found.js`) keeps its ops
  * through the last step it was found for, which its replay holds to what each step prints.

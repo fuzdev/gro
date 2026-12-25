@@ -333,7 +333,10 @@ describe('error paths', () => {
 		for (const error of [
 			await assert_fs_error_rejects(dir.read_text('file_slash'), 'not_a_directory'),
 			assert_fs_error_throws(() => dir.read_text_sync('file_slash'), 'not_a_directory'),
-			await assert_fs_error_rejects(dir.write('file_slash', 'x'), 'not_a_directory')
+			await assert_fs_error_rejects(
+				dir.write('file_slash', 'x', { follow: true }),
+				'not_a_directory'
+			)
 		]) {
 			assert.strictEqual(error.path, requested);
 			assert.ok(is_fs_error(error.cause, 'not_a_directory'));

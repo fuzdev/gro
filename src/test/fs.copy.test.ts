@@ -39,6 +39,60 @@ afterEach(() => {
 
 const at = (path: string): string => join(sandbox.root, path);
 
+const UNFOLLOWED = 'a symlink, followed only with `follow: true`';
+
+describe('a final symlink at `to`', () => {
+	beforeEach(() => {
+		writeFileSync(at('a.txt'), 'a');
+		writeFileSync(at('f.txt'), 'old');
+		symlinkSync('f.txt', at('link'));
+		mkdirSync(at('sub'));
+		symlinkSync('sub', at('to_sub'));
+		mkdirSync(at('tree'));
+		writeFileSync(at('tree/g.txt'), 'g');
+	});
+
+	test('is refused by default, naming `to`, and nothing is written', async () => {
+		for (const [from, to, options] of [
+			['a.txt', 'link', undefined],
+			['a.txt', 'link', { follow: false }],
+			['a.txt', 'link', { recursive: true }],
+			['tree', 'to_sub', { recursive: true }]
+		] as const) {
+			const error = await assert_fs_error_rejects(dir.copy(from, to, options), 'io_error');
+			assert.strictEqual(error.path, at(to));
+			assert.strictEqual((error.cause as Error).message, UNFOLLOWED);
+		}
+		assert.strictEqual(readFileSync(at('f.txt'), 'utf8'), 'old');
+		assert.deepEqual(readdirSync(at('sub')), []);
+	});
+
+	test('is followed with `follow: true`', async () => {
+		await dir.copy('a.txt', 'link', { follow: true });
+		assert.strictEqual(readFileSync(at('f.txt'), 'utf8'), 'a');
+		assert.strictEqual(readlinkSync(at('link')), 'f.txt');
+		await dir.copy('tree', 'to_sub', { recursive: true, follow: true });
+		assert.strictEqual(readFileSync(at('sub/g.txt'), 'utf8'), 'g');
+	});
+
+	test('is followed before a `/` under `recursive`, whatever `follow` says', async () => {
+		await dir.copy('tree', 'to_sub/', { recursive: true });
+		assert.strictEqual(readFileSync(at('sub/g.txt'), 'utf8'), 'g');
+	});
+
+	test('leading out is `io_error` by default and `outside_root` with `follow`', async () => {
+		symlinkSync(join(sandbox.outside, 'secret.txt'), at('out'));
+		await assert_fs_error_rejects(dir.copy('a.txt', 'out'), 'io_error');
+		await assert_fs_error_rejects(dir.copy('a.txt', 'out', { follow: true }), 'outside_root');
+		assert.strictEqual(readFileSync(join(sandbox.outside, 'secret.txt'), 'utf8'), 'secret');
+	});
+
+	test('a link at `from` is followed either way', async () => {
+		await dir.copy('link', 'b.txt');
+		assert.strictEqual(readFileSync(at('b.txt'), 'utf8'), 'old');
+	});
+});
+
 /**
  * Copies `from` to `to` as a tree, once the shell's `mount` ran in a private user and mount
  * namespace, then runs `after`, all in the directory `mount` left the shell in. Skips the test
@@ -92,17 +146,20 @@ describe('copy with recursive', () => {
 		assert.strictEqual(new TextDecoder().decode(await held.read_all()), 'new');
 	});
 
-	test('writes a file where a dangling symlink at `to` leads, as without recursive', async () => {
+	test('with `follow`, writes a file where a dangling symlink at `to` leads, as without recursive', async () => {
 		writeFileSync(at('a.txt'), 'a');
 		symlinkSync('made.txt', at('dangling'));
-		await dir.copy('a.txt', 'dangling', { recursive: true });
+		await assert_fs_error_rejects(dir.copy('a.txt', 'dangling', { recursive: true }), 'io_error');
+		assert.ok(!existsSync(at('made.txt')));
+		await dir.copy('a.txt', 'dangling', { recursive: true, follow: true });
 		assert.strictEqual(readlinkSync(at('dangling')), 'made.txt');
 		assert.strictEqual(readFileSync(at('made.txt'), 'utf8'), 'a');
 		// a directory is made at `to`, where the link is
 		mkdirSync(at('tree'));
 		symlinkSync('nowhere', at('dangling2'));
+		await assert_fs_error_rejects(dir.copy('tree', 'dangling2', { recursive: true }), 'io_error');
 		await assert_fs_error_rejects(
-			dir.copy('tree', 'dangling2', { recursive: true }),
+			dir.copy('tree', 'dangling2', { recursive: true, follow: true }),
 			'already_exists'
 		);
 		assert.strictEqual(readlinkSync(at('dangling2')), 'nowhere');

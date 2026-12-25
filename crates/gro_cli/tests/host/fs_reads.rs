@@ -140,8 +140,9 @@ fn fs_reads_refuse_a_fifo_at_once() {
 }
 
 /// The script [`fs_an_open_names_the_symlink_it_refuses`] runs: opens of a
-/// symlink that don't follow it, and one through a loop earlier on the
-/// path, how each was refused as a JSON line.
+/// symlink that don't follow it, one through a loop earlier on the path,
+/// and a write and copies onto the symlink, how each was refused as a JSON
+/// line.
 const FS_UNFOLLOWED: &str = "import { fs } from '@fuzdev/gro/fs.ts';
 const dir = await fs.open_dir(new URL('w', import.meta.url).pathname);
 const why = (call) => call().then(() => null, (error) => [error.kind, String(error.cause?.message)]);
@@ -149,12 +150,15 @@ console.log(JSON.stringify([
 \tawait why(() => dir.open_write('link')),
 \tawait why(() => dir.open_read('link', { follow: false })),
 \tawait why(() => dir.open_write('loop/x')),
+\tawait why(() => dir.write('link', 'x')),
+\tawait why(() => dir.copy('g.txt', 'link')),
+\tawait why(() => dir.copy('g.txt', 'link', { recursive: true })),
 ]));
 ";
 
 /// An open that doesn't follow a final symlink says so and what would,
-/// where the kernel's `ELOOP` reads as a loop; a loop earlier on the path
-/// is still the kernel's to name.
+/// where the kernel's `ELOOP` reads as a loop, and so do a write and a copy
+/// onto one; a loop earlier on the path is still the kernel's to name.
 #[test]
 fn fs_an_open_names_the_symlink_it_refuses() {
     let project = Scratch::new(
@@ -166,6 +170,7 @@ fn fs_an_open_names_the_symlink_it_refuses() {
             ),
             ("main.js", FS_UNFOLLOWED),
             ("w/f.txt", "kept"),
+            ("w/g.txt", "other"),
         ],
     );
     let link = |target, name| {
@@ -186,6 +191,13 @@ fn fs_an_open_names_the_symlink_it_refuses() {
     assert_eq!(ended[1], serde_json::json!(["io_error", refused]));
     assert_eq!(ended[2][0], "io_error");
     assert_ne!(ended[2][1], refused);
+    assert_eq!(ended[3], serde_json::json!(["io_error", refused]));
+    // a copy's cause names both ends first
+    for copied in [&ended[4], &ended[5]] {
+        assert_eq!(copied[0], "io_error");
+        let cause = copied[1].as_str().unwrap();
+        assert!(cause.ends_with(&format!("/w/link: {refused}")), "{cause}");
+    }
     assert_eq!(
         std::fs::read_to_string(project.0.join("w/f.txt")).unwrap(),
         "kept"

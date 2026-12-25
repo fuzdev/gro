@@ -23,7 +23,7 @@ export const FOUND = [
 			'h0 exists "d"',
 			'h0 list "ln_d/f"',
 			'h0 dir "a"',
-			'h0 copy "d/g" "abs"',
+			'h0 copy "d/g" "abs" follow',
 			'h0 read_text ".."',
 			'h0 symlink "dangle" "."',
 			'h0 symlink "d/f" "."',
@@ -283,7 +283,7 @@ export const FOUND = [
 			'h0 stat "d"',
 			'h0 stat "e"',
 			'h0 remove "b" missing_ok',
-			'h0 copy "e/h" "abs"'
+			'h0 copy "e/h" "abs" follow'
 		]
 	},
 	{
@@ -439,7 +439,7 @@ export const FOUND = [
 			'h0 list "d"',
 			'h0 remove "up/" recursive',
 			'h0 read_link "a"',
-			'h0 copy "d" "ln_f" recursive',
+			'h0 copy "d" "ln_f" follow recursive',
 			'h0 write "d" "hello" create_new',
 			'h0 dir "d/g"',
 			'h0 write "loop/" "hello"',
@@ -517,7 +517,7 @@ export const FOUND = [
 			'h0 copy "dangle" "ln_f"',
 			'h0 stat "e" nofollow',
 			'h0 read_link "dangle"',
-			'h0 copy "ln_f" "up"',
+			'h0 copy "ln_f" "up" follow',
 			'h0 set_times "ln_d/g"',
 			'h0 open_write "e" {"create":false}',
 			'h0 read_link "../side.txt"',
@@ -576,7 +576,7 @@ export const FOUND = [
 			'h0 mkdir "e" recursive',
 			'h0 symlink ".." ".."',
 			'h0 open_write "e" {"create":false} as f21',
-			'h0 write "ln_d" "x"',
+			'h0 write "ln_d" "x" follow',
 			'h0 open_write "" {"create":"new"}',
 			'h0 exists "b"',
 			'h0 write "d/f" "x" create_new',
@@ -639,7 +639,7 @@ export const FOUND = [
 			'h0 set_mode "e/h" 644',
 			'h0 sync',
 			'f4 close',
-			'h0 copy "ln_d/f" "loop" recursive'
+			'h0 copy "ln_d/f" "loop" follow recursive'
 		]
 	}
 ];

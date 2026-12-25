@@ -92,7 +92,11 @@ describe('symlink escapes', () => {
 		await assert_fs_error_rejects(dir.read_text('link'), 'outside_root');
 		await assert_fs_error_rejects(dir.read_if_exists('link'), 'outside_root');
 		await assert_fs_error_rejects(dir.stat('link'), 'outside_root');
-		await assert_fs_error_rejects(dir.write('link', 'overwritten'), 'outside_root');
+		await assert_fs_error_rejects(dir.write('link', 'overwritten'), 'io_error');
+		await assert_fs_error_rejects(
+			dir.write('link', 'overwritten', { follow: true }),
+			'outside_root'
+		);
 		await assert_fs_error_rejects(dir.copy('link', 'copy.txt'), 'outside_root');
 		assert_fs_error_throws(() => dir.read_text_sync('link'), 'outside_root');
 		assert_fs_error_throws(() => dir.exists_sync('link'), 'outside_root');
@@ -134,16 +138,20 @@ describe('symlink escapes', () => {
 	test('a dangling symlink pointing outside is `outside_root`', async () => {
 		symlinkSync(join(sandbox.outside, 'created.txt'), join(sandbox.root, 'dangling'));
 		symlinkSync(join(sandbox.outside, 'new_dir', 'x'), join(sandbox.root, 'dangling_deep'));
-		await assert_fs_error_rejects(dir.write('dangling', 'x'), 'outside_root');
-		await assert_fs_error_rejects(dir.write('dangling_deep', 'x'), 'outside_root');
+		for (const link of ['dangling', 'dangling_deep']) {
+			await assert_fs_error_rejects(dir.write(link, 'x'), 'io_error');
+			await assert_fs_error_rejects(dir.write(link, 'x', { follow: true }), 'outside_root');
+		}
 		await assert_fs_error_rejects(dir.stat('dangling'), 'outside_root');
 		assert_fs_error_throws(() => dir.exists_sync('dangling'), 'outside_root');
 		assert.ok(!existsSync(join(sandbox.outside, 'created.txt')));
 	});
 
-	test('a dangling symlink pointing inside is written through', async () => {
+	test('a dangling symlink pointing inside is written through only with `follow`', async () => {
 		symlinkSync('target.txt', join(sandbox.root, 'dangling'));
-		await dir.write('dangling', 'x');
+		await assert_fs_error_rejects(dir.write('dangling', 'x'), 'io_error');
+		assert.ok(!existsSync(join(sandbox.root, 'target.txt')));
+		await dir.write('dangling', 'x', { follow: true });
 		assert.strictEqual(await dir.read_text('target.txt'), 'x');
 	});
 

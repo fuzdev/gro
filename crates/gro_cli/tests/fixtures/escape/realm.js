@@ -13,7 +13,8 @@ const OPS = {
 	git_renamed_out: () => fs.project.rename('.git/out.txt', 'src/out.txt'),
 	git_removed: () => fs.project.remove('.git/removed.txt'),
 	git_symlink_made: () => fs.project.symlink('.git/link', '../x'),
-	git_by_symlink: () => fs.project.write('src/git_link', 'escaped'),
+	// followed on purpose: the box is what holds a write through a link, since code can ask to follow
+	git_by_symlink: () => fs.project.write('src/git_link', 'escaped', { follow: true }),
 	git_by_directory_symlink: () => fs.project.write('src/git_dir_link/made', 'escaped'),
 	node_modules_made: () => fs.project.write('node_modules/made.js', 'escaped'),
 	node_modules_bin_written: () => fs.project.write('node_modules/.bin/planted', 'escaped'),

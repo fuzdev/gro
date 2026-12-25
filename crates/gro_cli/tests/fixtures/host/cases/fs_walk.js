@@ -44,7 +44,7 @@
 //
 // `cases.json` runs `fs_walks`, seeds picked so that together they reach every op and its
 // options (`VARIANTS`), every way a step ends (`OUTCOMES`), a read and a write through each kind of
-// handle, every path, every link target, and a read, a plain write, and an `open_write` that
+// handle, every path, every link target, and a read, a write that follows, and an `open_write` that
 // creates and follows through a link out of the root, which `oracle.js`'s census holds under `--write` and `--check`,
 // so a change to the draws that loses one fails there. A seed's walk is its draws,
 // each an index into a list here, so a change to a list or to the order of the draws moves every
@@ -358,6 +358,11 @@ const step_choices = (dir, method, { p, q, a, b, data, target, target_value, rea
 	['write', `write ${a} ${JSON.stringify(data)}`, () => method('write')(p, data)],
 	[
 		'write',
+		`write ${a} ${JSON.stringify(data)} follow`,
+		() => method('write')(p, data, { follow: true })
+	],
+	[
+		'write',
 		`write ${a} ${JSON.stringify(data)} atomic`,
 		() => method('write')(p, data, { atomic: true })
 	],
@@ -374,6 +379,12 @@ const step_choices = (dir, method, { p, q, a, b, data, target, target_value, rea
 	['rename', `rename ${a} ${b}`, () => method('rename')(p, q)],
 	['copy', `copy ${a} ${b}`, () => method('copy')(p, q)],
 	['copy', `copy ${a} ${b} recursive`, () => method('copy')(p, q, { recursive: true })],
+	['copy', `copy ${a} ${b} follow`, () => method('copy')(p, q, { follow: true })],
+	[
+		'copy',
+		`copy ${a} ${b} follow recursive`,
+		() => method('copy')(p, q, { follow: true, recursive: true })
+	],
 	['remove', `remove ${a}`, () => method('remove')(p)],
 	['remove', `remove ${a} recursive`, () => method('remove')(p, { recursive: true })],
 	['remove', `remove ${a} missing_ok`, () => method('remove')(p, { missing_ok: true })],

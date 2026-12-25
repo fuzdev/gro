@@ -99,7 +99,7 @@ export const gen = async () => {
 \t\t['renamed_into_git', () => fs.project.rename('src/mv.txt', '.git/mv.txt')],
 \t\t['copied_into_git', () => fs.project.copy('src/m.txt', '.git/cp.txt')],
 \t\t['through_dir_link', () => fs.project.write('src/dlink/x', 'x')],
-\t\t['through_file_link', () => fs.project.write('src/flink', 'x')],
+\t\t['through_file_link', () => fs.project.write('src/flink', 'x', { follow: true })],
 \t\t['renamed_out_of_git', () => fs.project.rename('.git/out.txt', 'src/out.txt')],
 \t\t['removed_in_locked_dir', () => fs.project.remove('src/sub/l')],
 \t\t['removed_top_level', () => fs.project.remove('top.txt')],

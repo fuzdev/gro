@@ -225,7 +225,11 @@ describe('symlink', () => {
 		await dir.symlink('abs_in', join(sandbox.root, 'a.txt'));
 		assert.strictEqual(await dir.read_text('in'), 'a');
 		await assert_fs_error_rejects(dir.read_text('out'), 'outside_root');
-		await assert_fs_error_rejects(dir.write('out', 'overwritten'), 'outside_root');
+		await assert_fs_error_rejects(dir.write('out', 'overwritten'), 'io_error');
+		await assert_fs_error_rejects(
+			dir.write('out', 'overwritten', { follow: true }),
+			'outside_root'
+		);
 		await assert_fs_error_rejects(dir.read_text('abs_in'), 'outside_root');
 		assert.strictEqual(readFileSync(join(sandbox.outside, 'secret.txt'), 'utf8'), 'secret');
 	});
@@ -332,5 +336,49 @@ describe('the link ops on a borrowed receiver', () => {
 			}
 		}
 		assert.deepEqual(readdirSync(sandbox.outside).sort(), ['l', 'secret.txt']);
+	});
+});
+
+describe('write and a final symlink', () => {
+	const UNFOLLOWED = 'a symlink, followed only with `follow: true`';
+	const at = (path: string): string => join(sandbox.root, path);
+
+	beforeEach(() => {
+		writeFileSync(at('f.txt'), 'old');
+		symlinkSync('f.txt', at('link'));
+	});
+
+	test('is refused by default, and the file it points at keeps what it held', async () => {
+		for (const options of [undefined, {}, { follow: false }, { mode: 0o600 }]) {
+			const error = await assert_fs_error_rejects(dir.write('link', 'new', options), 'io_error');
+			assert.strictEqual(error.path, at('link'));
+			assert.strictEqual((error.cause as Error).message, UNFOLLOWED);
+		}
+		assert.strictEqual(readFileSync(at('f.txt'), 'utf8'), 'old');
+	});
+
+	test('is followed with `follow: true`, the link kept', async () => {
+		await dir.write('link', 'new', { follow: true });
+		assert.strictEqual(readFileSync(at('f.txt'), 'utf8'), 'new');
+		assert.strictEqual(readlinkSync(at('link')), 'f.txt');
+	});
+
+	test('`create_new` and `atomic` follow none, whatever `follow` says', async () => {
+		assert.strictEqual(
+			await dir.write('link', 'new', { create_new: true, follow: true }),
+			'exists'
+		);
+		await assert_fs_error_rejects(
+			dir.write('link', 'new', { atomic: true, follow: true }),
+			'io_error'
+		);
+		assert.strictEqual(readFileSync(at('f.txt'), 'utf8'), 'old');
+	});
+
+	test('a symlink earlier in the path is followed either way', async () => {
+		mkdirSync(at('sub'));
+		symlinkSync('sub', at('to_sub'));
+		await dir.write('to_sub/g.txt', 'g');
+		assert.strictEqual(readFileSync(at('sub/g.txt'), 'utf8'), 'g');
 	});
 });

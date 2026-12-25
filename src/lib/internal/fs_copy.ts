@@ -118,19 +118,27 @@ export const copy_tree = async (
 };
 
 /**
- * Copies the regular file at `source` to `target`, which holds `there`, each a final symlink
- * followed. A file at `target` is written in place, keeping its owner and group, or left as it is
- * when it's `source` itself. A FIFO, a socket, or a device there is refused before it's opened. A
- * directory there is the caller's to refuse, by its own kind. The twin of `copy_file` in
- * `crates/gro_runtime/src/host/fs/sys.rs`.
+ * A copy's destination is a symlink the copy wasn't to follow, which `fs.ts` reports naming the
+ * destination.
+ */
+export class UnfollowedTarget extends Error {}
+
+/**
+ * Copies the regular file at `source` to `target`, which holds `there`, a final symlink at
+ * `source` followed, and one at `target` too unless `kept_link`, which refuses one with
+ * `UnfollowedTarget` once `source` is open. A file at `target` is written in place, keeping its
+ * owner and group, or left as it is when it's `source` itself. A FIFO, a socket, or a device there
+ * is refused before it's opened. A directory there is the caller's to refuse, by its own kind.
+ * The twin of `copy_file` in `crates/gro_runtime/src/host/fs/sys.rs`.
  */
 export const copy_file = async (
 	source: string,
 	target: string | Buffer,
-	there: Stats | BigIntStats | null
+	there: Stats | BigIntStats | null,
+	kept_link = false
 ): Promise<void> => {
 	if (there !== null) assert_writes_over(there);
-	await copy_opened(source, target, false);
+	await copy_opened(source, target, false, false, kept_link);
 };
 
 const assert_writes_over = (there: Stats | BigIntStats): void => {
@@ -143,13 +151,15 @@ const COPY_STEP = 1024 * 1024;
 /**
  * Copies the regular file at `source` to `target`. With `fresh`, `target` is only made, any entry
  * there failing with `EEXIST`, and a symlink at `source` fails with `ELOOP`. With `replaces` too,
- * what's at `target` is removed first, once `source` is open.
+ * what's at `target` is removed first, once `source` is open. With `kept_link`, a symlink at
+ * `target` is refused with `UnfollowedTarget`.
  */
 const copy_opened = async (
 	source: string | Buffer,
 	target: string | Buffer,
 	fresh: boolean,
-	replaces = false
+	replaces = false,
+	kept_link = false
 ): Promise<void> => {
 	const from = await open(source, O_RDONLY | NO_WAIT | (fresh ? O_NOFOLLOW : 0));
 	await use_handle(from, async () => {
@@ -157,7 +167,16 @@ const copy_opened = async (
 		if (!found.isFile()) throw to_refusal(undefined, 'a copy reads a regular file only');
 		const mode = to_copied_mode(found);
 		if (replaces) await unlink(target);
-		const to = await open(target, O_WRONLY | O_CREAT | NO_WAIT | (fresh ? O_EXCL : 0), mode);
+		const flags =
+			O_WRONLY | O_CREAT | NO_WAIT | (fresh ? O_EXCL : 0) | (kept_link ? O_NOFOLLOW : 0);
+		const to = await open(target, flags, mode).catch(async (error: unknown) => {
+			// a loop swapped in earlier on the path fails the same way, so the entry is read
+			const refused =
+				kept_link &&
+				code_of(error) === 'ELOOP' &&
+				(await lstat(target).catch(() => null))?.isSymbolicLink();
+			throw refused ? new UnfollowedTarget() : error;
+		});
 		await use_handle(to, async () => {
 			if (!fresh) {
 				const there = await to.stat({ bigint: true });
