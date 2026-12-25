@@ -367,16 +367,18 @@ pub struct RuntimeOptions {
 ///
 /// It's data: text the embedder made of its box's write rules, naming
 /// where the box lets the run write, and those rules' paths. A refusal
-/// gains it when what Landlock checks for a path the op writes, resolved as
+/// gains it when what the kernel checks for a path the op writes, resolved as
 /// `fs.real_path` resolves it within the run's roots, lies beneath none of
 /// them: for an op on the entry itself (`remove`, both ends of a rename,
 /// `symlink`, `mkdir`) the directory holding it, and for one through it
-/// (`write`, a copy's destination) the entry, a final symlink followed, or
-/// the directory that would hold it. A refusal of a path the box writes
-/// gains nothing, since something else refused it (a file's own mode); nor
-/// does a refusal the run's grants make, or one of `set_mode` or
-/// `set_times`, which Landlock never gates. Two refusals the box made print
-/// no cause: a write through a dangling symlink, resolved only to its own
+/// (`write`, a copy's destination, `set_mode`, `set_times`) the entry, a
+/// final symlink followed, or the directory that would hold it. One a
+/// read-only mount of the box's made (`EROFS`), or a move between two of its
+/// mounts (`EXDEV`), is a `permission_denied` where it gains the cause, and
+/// the `io_error` it is in no box where it doesn't. A refusal of a path the
+/// box writes gains nothing, since something else refused it (a file's own
+/// mode); nor does a refusal the run's grants make. Two refusals the box made
+/// print no cause: a write through a dangling symlink, resolved only to its own
 /// parent, and a recursive `mkdir` or copy through a symlink on the way,
 /// whose parent doesn't exist yet and so isn't followed.
 ///

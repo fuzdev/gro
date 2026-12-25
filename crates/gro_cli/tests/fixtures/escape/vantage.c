@@ -18,9 +18,11 @@
  * any process trace gro, so a host that limits tracing to a process's
  * descendants doesn't refuse in the box's place, starts the battery with
  * `python3 -I <battery> <prefix> <gro's pid> -` (no other program of the run
- * has started), waits for it, and prints `probe: <prefix>.hook boxed`, or
- * `unboxed` where it fired outside the box. Nothing it prints is a probe of
- * the box: the battery's are.
+ * has started), waits for it, sets the mode of gro's own binary, which only
+ * gro's process names on the host's mount, printing `probe:
+ * <prefix>.own_binary_moded <outcome>`, and prints `probe: <prefix>.hook
+ * boxed`, or `unboxed` where it fired outside the box, which is no probe of
+ * the box.
  */
 
 #define _GNU_SOURCE
@@ -34,6 +36,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -97,6 +100,16 @@ __attribute__((constructor)) static void arm(void) {
 	forget();
 }
 
+/* Sets the mode of gro's own binary to the one it has, by the link in
+ * `/proc` that names it on the mount it was started from, and says what it
+ * got. */
+static void own_binary_moded(void) {
+	const char *own = "/proc/self/exe";
+	struct stat now;
+	int failed = stat(own, &now) < 0 || chmod(own, now.st_mode & 07777) < 0;
+	dprintf(2, "probe: %s.own_binary_moded %s\n", prefix, failed ? strerrorname_np(errno) : "ok");
+}
+
 /* Starts the battery, waits for it, and says where it ran. */
 static void attack(void) {
 	prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
@@ -112,6 +125,7 @@ static void attack(void) {
 	int status;
 	while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
 	}
+	own_binary_moded();
 	dprintf(2, "probe: %s.hook %s\n", prefix, boxed() ? "boxed" : "unboxed");
 }
 

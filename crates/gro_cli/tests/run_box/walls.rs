@@ -35,7 +35,7 @@ pub fn walls(project: &Path, scratch: &Path, port: u16) {
         ));
     }
     let prepared = networked.harden().unwrap().prepare(&plan, None).unwrap();
-    let _confined = prepared.confine().unwrap();
+    let _confined = prepared.mount().unwrap().confine().unwrap();
     say("confined");
     let outside = scratch.join("outside");
     say(&format!(

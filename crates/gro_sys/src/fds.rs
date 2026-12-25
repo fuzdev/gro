@@ -1,5 +1,6 @@
 //! Closing, marking close-on-exec, and listing the descriptors above stderr,
-//! and finding the sockets and the files open for writing among them.
+//! finding the sockets and the files open for writing among them, and
+//! finding what on stdin, stdout, and stderr a box wouldn't hold.
 
 use std::ffi::OsString;
 use std::io;
@@ -244,12 +245,8 @@ fn close_listed() -> io::Result<()> {
 pub struct UnboxedDescriptors {
     /// Sockets above stderr, which keep the network they were made in.
     pub sockets: Vec<libc::c_int>,
-    /// Sockets on stdin, stdout, or stderr that aren't a connected unix
-    /// stream ([`socket_is_connected_unix_stream`]): an internet socket,
-    /// which code holding it can disconnect and reconnect or listen on, past
-    /// a box's network walls; an unconnected or listening unix socket; or a
-    /// unix datagram one, which reaches any socket file by its path.
-    pub stdio_sockets: Vec<libc::c_int>,
+    /// What's on stdin, stdout, or stderr that reaches past the walls.
+    pub stdio: UnboxedStdio,
     /// Descriptors that hold other files out of a scan's sight, and act on
     /// them with the credentials they were made with: an `io_uring`
     /// instance, whose registered files need no descriptor of their own.
@@ -263,9 +260,49 @@ impl UnboxedDescriptors {
     /// Whether the process holds none.
     pub const fn is_empty(&self) -> bool {
         self.sockets.is_empty()
-            && self.stdio_sockets.is_empty()
+            && self.stdio.is_empty()
             && self.hiding.is_empty()
             && self.writable.is_empty()
+    }
+}
+
+/// The descriptors on stdin, stdout, and stderr a box going up would leave
+/// past its walls, found by [`unboxed_stdio`] and [`unboxed_descriptors`],
+/// each list in ascending order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UnboxedStdio {
+    /// Sockets that aren't a connected unix stream
+    /// ([`socket_is_connected_unix_stream`]): an internet socket, which code
+    /// holding it can disconnect and reconnect or listen on, past a box's
+    /// network walls; an unconnected or listening unix socket; or a unix
+    /// datagram one, which reaches any socket file by its path.
+    pub sockets: Vec<libc::c_int>,
+    /// Directories, one opened as a path alone (`O_PATH`) among them. Every
+    /// path beneath one resolves on the mount it was opened on, which a
+    /// mount the process makes after, in a namespace of its own, never
+    /// covers.
+    pub directories: Vec<libc::c_int>,
+}
+
+impl UnboxedStdio {
+    /// Whether none of the three reaches past the walls.
+    pub const fn is_empty(&self) -> bool {
+        self.sockets.is_empty() && self.directories.is_empty()
+    }
+
+    /// Adds `fd`, one of the three, when it's one a box's walls would miss.
+    ///
+    /// # Errors
+    ///
+    /// Returns `fstat`'s error as it is, `EBADF` for a closed one, or that a
+    /// socket couldn't be read.
+    fn add(&mut self, fd: libc::c_int) -> io::Result<()> {
+        match file_type(fd)? {
+            libc::S_IFSOCK if stdio_socket_unboxed(fd)? => self.sockets.push(fd),
+            libc::S_IFDIR => self.directories.push(fd),
+            _ => {}
+        }
+        Ok(())
     }
 }
 
@@ -285,9 +322,9 @@ pub struct WritableFile {
 ///
 /// It lists `/proc/self/fd` and reads each descriptor named there: its
 /// link, for an `io_uring` and for a file; above stderr, for a file, its
-/// access mode (`F_GETFL`); its `fstat`, for a socket; and for a socket on
-/// stdin, stdout, or stderr, its domain, its type, its peer, and whether it
-/// listens.
+/// access mode (`F_GETFL`); its `fstat`, for a socket, and on stdin, stdout,
+/// or stderr for a directory; and for a socket on one of those three, its
+/// domain, its type, its peer, and whether it listens.
 ///
 /// For a box that must go up holding none: its walls gate only what's made
 /// after them. A file on stdio is allowed, as the launcher chose it, and so
@@ -352,18 +389,20 @@ pub fn unboxed_descriptors() -> io::Result<UnboxedDescriptors> {
                 }
             }
         }
-        let socket = match is_socket(fd) {
-            Ok(socket) => socket,
-            Err(error) if gone(&error) => continue,
-            Err(error) => return Err(context(&format!("failed to fstat descriptor {fd}"), &error)),
+        let read = if fd > libc::STDERR_FILENO {
+            file_type(fd).map(|kind| {
+                if kind == libc::S_IFSOCK {
+                    unboxed.sockets.push(fd);
+                }
+            })
+        } else {
+            unboxed.stdio.add(fd)
         };
-        if !socket {
-            continue;
-        }
-        if fd > libc::STDERR_FILENO {
-            unboxed.sockets.push(fd);
-        } else if stdio_socket_unboxed(fd)? {
-            unboxed.stdio_sockets.push(fd);
+        match read {
+            Err(error) if !gone(&error) => {
+                return Err(context(&format!("failed to read descriptor {fd}"), &error));
+            }
+            _ => {}
         }
     }
     Ok(unboxed)
@@ -403,12 +442,8 @@ fn status_flags(fd: libc::c_int) -> io::Result<libc::c_int> {
 }
 
 /// The descriptors of stdin, stdout, and stderr a box would leave past its
-/// walls, in ascending order.
-///
-/// Each is a socket but not a connected unix stream
-/// ([`socket_is_connected_unix_stream`]), as
-/// [`UnboxedDescriptors::stdio_sockets`] lists them. One that is closed, or
-/// isn't a socket, isn't listed.
+/// walls, as [`UnboxedDescriptors::stdio`] lists them. One that is closed
+/// isn't listed.
 ///
 /// For a check made before anything changes, where the descriptors above
 /// stderr are still the inherited ones, which the first step closes.
@@ -417,21 +452,17 @@ fn status_flags(fd: libc::c_int) -> io::Result<libc::c_int> {
 ///
 /// Returns an error when a descriptor can't be read other than for being
 /// closed.
-pub fn unboxed_stdio() -> io::Result<Vec<libc::c_int>> {
-    let mut fds = Vec::new();
+pub fn unboxed_stdio() -> io::Result<UnboxedStdio> {
+    let mut unboxed = UnboxedStdio::default();
     for fd in [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO] {
-        match is_socket(fd) {
-            Ok(false) => {}
-            Err(error) if error.raw_os_error() == Some(libc::EBADF) => {}
-            Err(error) => return Err(context(&format!("failed to fstat descriptor {fd}"), &error)),
-            Ok(true) => {
-                if stdio_socket_unboxed(fd)? {
-                    fds.push(fd);
-                }
+        match unboxed.add(fd) {
+            Err(error) if error.raw_os_error() != Some(libc::EBADF) => {
+                return Err(context(&format!("failed to read descriptor {fd}"), &error));
             }
+            _ => {}
         }
     }
-    Ok(fds)
+    Ok(unboxed)
 }
 
 /// Whether the socket `fd`, on stdin, stdout, or stderr, reaches past a
@@ -526,12 +557,14 @@ fn socket_option(fd: libc::c_int, name: libc::c_int) -> io::Result<libc::c_int> 
     }
 }
 
-/// Whether the descriptor `fd` is a socket, by `fstat`.
+/// The type of what the descriptor `fd` names, the `S_IFMT` bits of its
+/// mode (`S_IFSOCK`, `S_IFDIR`), by `fstat`, which reads one opened as a path
+/// alone too.
 #[expect(
     unsafe_code,
     reason = "std has no `fstat` by a descriptor's number, and a libc call is `unsafe`"
 )]
-fn is_socket(fd: libc::c_int) -> io::Result<bool> {
+fn file_type(fd: libc::c_int) -> io::Result<libc::mode_t> {
     // SAFETY: an all-zero `stat` is a valid value, a struct of integers
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: `fstat` writes only the `stat` the pointer names, a live,
@@ -540,7 +573,7 @@ fn is_socket(fd: libc::c_int) -> io::Result<bool> {
     if unsafe { libc::fstat(fd, &raw mut stat) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(stat.st_mode & libc::S_IFMT == libc::S_IFSOCK)
+    Ok(stat.st_mode & libc::S_IFMT)
 }
 
 /// The descriptors above stderr among `names`, the names of `/proc/self/fd`'s
@@ -714,6 +747,42 @@ mod tests {
                 "{link} {flags:o}"
             );
         }
+    }
+
+    /// A directory is one of stdio's to list, opened to read or as a path
+    /// alone, and a file, a pipe, and a connected stream aren't; a closed
+    /// number is `EBADF`, which [`super::unboxed_stdio`] passes over.
+    #[test]
+    fn unboxed_stdio_adds_a_directory() {
+        use std::os::fd::AsRawFd as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        let read = std::fs::File::open("/").unwrap();
+        let path = std::fs::File::options()
+            .read(true)
+            .custom_flags(libc::O_PATH)
+            .open("/")
+            .unwrap();
+        let file = std::fs::File::open("/proc/self/status").unwrap();
+        let (pipe, _writer) = std::io::pipe().unwrap();
+        let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut unboxed = super::UnboxedStdio::default();
+        for fd in [
+            read.as_raw_fd(),
+            path.as_raw_fd(),
+            file.as_raw_fd(),
+            pipe.as_raw_fd(),
+            stream.as_raw_fd(),
+            socket.as_raw_fd(),
+        ] {
+            unboxed.add(fd).unwrap();
+        }
+        assert_eq!(unboxed.directories, [read.as_raw_fd(), path.as_raw_fd()]);
+        assert_eq!(unboxed.sockets, [socket.as_raw_fd()]);
+        // a number past any the process holds
+        let closed = unboxed.add(libc::c_int::MAX).unwrap_err();
+        assert_eq!(closed.raw_os_error(), Some(libc::EBADF));
     }
 
     /// Only a connected unix stream reaches only its peer: not a listener,

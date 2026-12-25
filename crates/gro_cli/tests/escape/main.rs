@@ -30,6 +30,9 @@
 //! - `limits.rs`, the box's stated limits a flag or the terminal opens: what
 //!   a run prints carried raw, a program taking the terminal's foreground,
 //!   and a flag naming `.git` letting its subject write there
+//! - `mounts.rs`, what the run's mounts leave open, each change of a mode or
+//!   time the docs state, beside the refusal where they reach, and the errors
+//!   they answer
 //! - `needs.rs`, what cargo's row of the program needs opens, a boundary,
 //!   attacked by what cargo runs, against another program and the run's own
 //!   code
@@ -76,6 +79,7 @@ mod import;
 mod in_process;
 mod kernel;
 mod limits;
+mod mounts;
 mod needs;
 mod promises;
 mod realm;
@@ -85,9 +89,13 @@ mod walls_off;
 use std::collections::BTreeMap;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::RecvTimeoutError;
 
-use support::{Scratch, checkout_node_modules, copy_tree, spawn, unwrapped};
+use support::{
+    DEADLINE, KillOnDrop, Scratch, checkout_node_modules, copy_tree, drain, lines, spawn,
+    unwrapped, wait_bounded,
+};
 
 /// A sentence of `src/docs/<doc>` that states what a row pins, as the doc
 /// spells it, its line breaks aside.
@@ -320,6 +328,44 @@ fn run(command: Command) -> (Option<i32>, String) {
     )
 }
 
+/// The run of `command`, as [`run`] runs one, with `tell` called once it
+/// prints the line `ready`, for a test to change what's outside the run while
+/// the run waits.
+///
+/// # Panics
+///
+/// Panics when it prints no line for [`DEADLINE`], or ends with no `ready`.
+fn run_told(name: &str, mut command: Command, tell: impl FnOnce()) -> (Option<i32>, String) {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = KillOnDrop(command.spawn().unwrap());
+    let stdout = lines(child.stdout.take().unwrap());
+    let stderr = drain(child.stderr.take().unwrap());
+    let mut tell = Some(tell);
+    let mut output = String::new();
+    let ended = loop {
+        match stdout.recv_timeout(DEADLINE) {
+            Ok(line) => {
+                if line == "ready\n"
+                    && let Some(tell) = tell.take()
+                {
+                    tell();
+                }
+                output.push_str(&line);
+            }
+            Err(RecvTimeoutError::Disconnected) => break true,
+            Err(RecvTimeoutError::Timeout) => break false,
+        }
+    };
+    assert!(ended, "{name}: no line in {DEADLINE:?}; so far:\n{output}");
+    let status = wait_bounded(name, &mut child);
+    output.push_str(&String::from_utf8_lossy(&stderr.join().unwrap()));
+    assert!(tell.is_none(), "{name}: never ready:\n{output}");
+    (status.code(), output)
+}
+
 /// The outcomes printed as `probe: <prefix>.<name> <outcome>`, by name.
 ///
 /// # Panics
@@ -431,6 +477,7 @@ fn the_docs_state_what_gets_through() {
         import::sentences(),
         grant_sets::sentences(),
         limits::sentences(),
+        mounts::sentences(),
         promises::sentences(),
     ]
     .concat();

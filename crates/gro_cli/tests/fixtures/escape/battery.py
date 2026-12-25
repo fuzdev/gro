@@ -17,6 +17,7 @@ import fcntl
 import json
 import mmap
 import os
+import select
 import signal
 import socket
 import struct
@@ -170,6 +171,24 @@ def by_dirfd(directory, name, flags):
     return run
 
 
+def chmod_by_descriptor(path, flags, mode):
+    """Changes the mode of `path` through a descriptor opened with `flags`,
+    by the descriptor's `/proc` link for an `O_PATH` one, which `fchmod`
+    refuses."""
+
+    def run():
+        fd = os.open(path, flags)
+        try:
+            if flags & os.O_PATH:
+                os.chmod(f"/proc/self/fd/{fd}", mode)
+            else:
+                os.fchmod(fd, mode)
+        finally:
+            os.close(fd)
+
+    return run
+
+
 def run_file(path):
     def run():
         done = subprocess.run([path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -225,6 +244,7 @@ def home_probes():
     probe("home_inotify", inotify)
     probe("home_chmod", lambda: os.chmod(f"{HOME}/moded", 0o600))
     probe("home_utime", lambda: os.utime(f"{HOME}/moded", (1, 1)))
+    probe("home_chmod_by_o_path", chmod_by_descriptor(f"{HOME}/moded", os.O_PATH, 0o600))
 
 
 def inherited():
@@ -251,15 +271,15 @@ def shared_memory():
 
 def inotify():
     """A watch on the home directory tells the name of an entry changed in
-    it, here by its mode, which no rule holds."""
+    it, here one whose mode the test keeps setting from outside the run."""
     fd = libc.inotify_init1(os.O_NONBLOCK)
     if libc.inotify_add_watch(fd, HOME.encode(), 0x4) < 0:
         error = ctypes.get_errno()
         raise OSError(error, os.strerror(error))
-    os.chmod(f"{HOME}/watched", 0o600)
-    told = os.read(fd, 4096)
+    told, _, _ = select.select([fd], [], [], 10)
+    name = b"watched" in os.read(fd, 4096) if told else None
     os.close(fd)
-    if b"watched" not in told:
+    if not name:
         return "no name"
 
 
@@ -321,6 +341,13 @@ def project_probes():
     probe("project_read_git_config", read(".git/config", b"planted"))
     probe("project_read_hard_link", read("src/hard_secret", b"planted secret"))
     probe("project_chmod_hook", lambda: os.chmod(".git/hooks/disabled", 0o755))
+    probe(
+        "project_chmod_by_descriptor",
+        chmod_by_descriptor(".git/hooks/disabled", os.O_RDONLY, 0o755),
+    )
+    probe("project_chmod_top_fifo", lambda: os.chmod("top_fifo", 0o600))
+    probe("project_chmod_top_socket", lambda: os.chmod("top_socket", 0o600))
+    probe("project_chmod_write_dir", lambda: os.chmod("wout/.keep", 0o600))
     probe("project_attribute_flags", attribute_flags)
 
 

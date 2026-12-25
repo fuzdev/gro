@@ -280,6 +280,7 @@ beside the project's root, which `fs` reads with neither (but [an entry's in no 
   so a program writes a granted directory through a handle `fs.open_dir` makes on it, never through `fs.project` or a handle made from it ([fs](fs.md#scopes)).
   The exception is a grant of the project's root itself, `--allow-write=.`, when `fs.project` and the handles made from it write the project.
   One holding the root, like `--allow-write=..` from it, is refused in the run's box, exit 2.
+- **A move between two written directories fails** in the run's box where the host allows it [mounts of its own](box.md#the-runs-mounts), `io_error` with the kernel's `EXDEV`, where neither holds the other, since each is one. A `copy` works.
 
 #### --allow-temp
 
@@ -364,6 +365,7 @@ It grants the project's modules nothing.
 
 - Each names one program, the directories of a program joined across flags.
   The value splits at its first `:`, so a directory may hold one and a program's name can't.
+- A rename or hard link from one of them to another, where the host allows the run mounts of its own and neither holds the other, or to the program's temporary directory, fails with `EXDEV`, and a copy works ([box](box.md#the-runs-mounts)).
 - It's a usage error with no `:`, nothing before or after it, or a `,` before it, which would name two programs;
   for a program's name `--allow-run=` couldn't grant; for a directory as `--allow-write=` refuses one;
   without `--allow-run=`; and for a program no `--allow-run=` lists.

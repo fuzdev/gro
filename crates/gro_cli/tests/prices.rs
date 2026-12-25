@@ -298,7 +298,8 @@ export const gen = async () => {
 };
 ";
 
-/// The probe, run in the box: a read of a file in the home directory, the
+/// The probe, run in the box: a read of a file in the home directory, a
+/// change of its mode, the
 /// network namespace it's in, and the seccomp filters it holds, a line
 /// each.
 #[cfg(feature = "prices")]
@@ -309,6 +310,11 @@ try:
     print("probe: home_secret ok", flush=True)
 except OSError as error:
     print("probe: home_secret", errno.errorcode.get(error.errno, error.errno), flush=True)
+try:
+    os.chmod(os.environ["HOME"] + "/secret.txt", 0o644)
+    print("probe: home_mode ok", flush=True)
+except OSError as error:
+    print("probe: home_mode", errno.errorcode.get(error.errno, error.errno), flush=True)
 print("probe: net", os.readlink("/proc/self/ns/net"), flush=True)
 for line in open("/proc/self/status").read().splitlines():
     if line.startswith("Seccomp_filters:"):
@@ -378,7 +384,8 @@ fn probed_box(off: &str) -> (std::collections::BTreeMap<String, String>, bool) {
 /// seen from inside the box by a program the command runs, every other
 /// step taken: `run_landlock` lets it read the home directory, `run_filter`
 /// leaves it only the filters its launcher holds, `run_namespace` leaves it
-/// in the host's network namespace, and `run_sweep` leaves a gone run's
+/// in the host's network namespace, and in its mounts, `run_mounts` lets it
+/// change the mode of a file there, and `run_sweep` leaves a gone run's
 /// private directory where it was.
 #[cfg(feature = "prices")]
 #[test]
@@ -400,6 +407,9 @@ fn a_priced_build_turns_off_each_step_of_a_command_s_box() {
     // by default too
     let namespaced = all["net"] != own_net;
     assert!(!kept, "{all:?}");
+    // the mounts take the namespaces the network does
+    let held = if namespaced { "EROFS" } else { "ok" };
+    assert_eq!(all["home_mode"], held, "{all:?}");
 
     let (landlock, kept) = probed_box("run_landlock");
     assert_eq!(landlock["home_secret"], "ok", "{landlock:?}");
@@ -411,9 +421,17 @@ fn a_priced_build_turns_off_each_step_of_a_command_s_box() {
     assert_eq!(filter["home_secret"], "EACCES", "{filter:?}");
     assert!(!kept, "{filter:?}");
 
+    let (mounts, kept) = probed_box("run_mounts");
+    assert_eq!(mounts["home_mode"], "ok", "{mounts:?}");
+    assert_eq!(mounts["home_secret"], "EACCES", "{mounts:?}");
+    assert_eq!(mounts["filters"], boxed_filters, "{mounts:?}");
+    assert_eq!(mounts["net"] != own_net, namespaced, "{mounts:?}");
+    assert!(!kept, "{mounts:?}");
+
     let (namespace, kept) = probed_box("run_namespace");
     assert_eq!(namespace["net"], own_net, "{namespace:?}");
     assert_eq!(namespace["home_secret"], "EACCES", "{namespace:?}");
+    assert_eq!(namespace["home_mode"], "ok", "{namespace:?}");
     assert_eq!(namespace["filters"], boxed_filters, "{namespace:?}");
     assert!(!kept, "{namespace:?}");
     if namespaced {

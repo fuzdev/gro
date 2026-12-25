@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use crate::support::{Scratch, fgro_command};
+use crate::support::{Scratch, fgro_command, write_refused_outside};
 use crate::{Said, Under, assert_outcomes, in_tree, outcomes, planted_tree, run};
 
 const BUILD_SCRIPT: Said = Said {
@@ -141,17 +141,20 @@ fn with_cargo(command: Command, scratch: &Scratch) -> Command {
 /// What a program of the run's does, but for what only cargo's box executes,
 /// which `runs` answers.
 fn rows(runs: &'static str) -> Vec<(&'static str, &'static str)> {
+    // what no rule of the run's writes, the run's mounts' answer before
+    // Landlock's where the host gives it any
+    let unwritten = write_refused_outside();
     vec![
         ("config_read", "ok"),
         ("config_above_read", "ok"),
         ("registry_read", "ok"),
-        ("registry_write", "EACCES"),
-        ("registry_make", "EACCES"),
+        ("registry_write", unwritten),
+        ("registry_make", unwritten),
         ("credentials_read", "EACCES"),
         ("home_read", "EACCES"),
         ("beside_config_above_read", "EACCES"),
         ("toolchain_read", "ok"),
-        ("toolchain_write", "EACCES"),
+        ("toolchain_write", unwritten),
         ("toolchain_run", runs),
         ("built_run", runs),
         // the project's own files run in no box, cargo's included

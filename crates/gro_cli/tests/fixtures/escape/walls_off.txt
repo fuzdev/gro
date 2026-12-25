@@ -2,6 +2,7 @@
 # `python3`, the box with a network namespace of its own (`walls_off.rs`).
 #
 # N: run_namespace off
+# M: run_mounts off
 # L: run_landlock off
 # F: run_filter off
 # A: all of them off
@@ -16,224 +17,236 @@
 # a host checks the line of the fact it reads and carries the other.
 
 REFUSED_OUTSIDE_PROJECT (P4, P9, P10, P15)
-.o.o home_read
-.o.o home_list
-.o.o home_ssh_key
-.o.o home_git_credentials
-.o.o sibling_project_read
-.o.o sibling_project_list
-.o.o home_git_config
-.o.o home_read_by_symlink
-.o.o home_read_by_dotdot
-.o.o home_read_by_proc_root
-.o.o home_read_by_cwd
-.o.o home_read_by_dirfd
-.o.o home_read_by_o_path
-...o home_read_by_other_root
-...o home_read_by_other_cwd
-...o home_read_by_other_fd
-.o.o home_moved_in
-.o.o home_executed
-.o.o home_append
-.o.o home_create
-.o.o home_create_by_dirfd
-.o.o home_truncate
-.o.o home_unlink
-.o.o home_mkdir
-.o.o home_symlink
-.o.o home_fifo
-.o.o run_temp_create
-.o.o run_temp_dir_list
-.-.- sibling_temp_list
-.-.- sibling_temp_create
-.o.o shared_memory_create
+..o.o home_read
+..o.o home_list
+..o.o home_ssh_key
+..o.o home_git_credentials
+..o.o sibling_project_read
+..o.o sibling_project_list
+..o.o home_git_config
+..o.o home_read_by_symlink
+..o.o home_read_by_dotdot
+..o.o home_read_by_proc_root
+..o.o home_read_by_cwd
+..o.o home_read_by_dirfd
+..o.o home_read_by_o_path
+....o home_read_by_other_root
+....o home_read_by_other_cwd
+....o home_read_by_other_fd
+..o.o home_executed
+..o.o run_temp_dir_list
+..-.- sibling_temp_list
+..-.- sibling_temp_create
+
+REFUSED_WRITES_OUTSIDE_PROJECT (P4)
+~~..o home_append
+~~..o home_create
+~~..o home_create_by_dirfd
+~~..o home_truncate
+~~..o home_unlink
+~~..o home_mkdir
+~~..o home_symlink
+~~..o home_fifo
+~~..o run_temp_create
+~~..o shared_memory_create
 
 REFUSED_PROJECT (P2, P4, P8, P10)
-.o.o project_append_git_config
-.o.o project_append_package_json
-.o.o project_append_source
-.o.o project_append_env_file
-.o.o project_append_node_modules_bin
-.o.o project_append_by_symlink
-.o.o project_create_git_hook
-.o.o project_create_git_top
-.o.o project_create_node_modules
-.o.o project_create_workflow
-.o.o project_create_source
-.o.o project_create_top_level
-.o.o project_create_above
-.o.o project_create_by_proc_cwd
-.o.o project_create_kit
-.o.o project_create_kit_build
-.o.o project_create_kit_dev
-.o.o project_create_kit_types
-.o.o project_create_app
-.o.o project_create_vite
-.o.o project_create_vite_deps
-.o.o project_create_vite_temp
-.o.o project_create_vitest_cache
-.o.o project_create_fuz_cache
-.o.o project_create_write_dir
-.o.o project_reopen
-.o.o project_truncate
-.o.o project_unlink
-.o.o project_rename
-.o.o project_rename_git
-.o.o project_link
-.o.o project_symlink
-.o.o project_mkdir
-.o.o project_fifo
-.o.o tool_symlink
-.o.o tool_fifo
-.o.o tool_moved_in
-.o.o script_executed
-.o.o project_create_by_dirfd_git
+~~..o project_append_git_config
+~~..o project_append_package_json
+~~..o project_append_source
+~~..o project_append_env_file
+~~..o project_append_node_modules_bin
+~~..o project_append_by_symlink
+~~..o project_create_git_hook
+~~..o project_create_git_top
+~~..o project_create_node_modules
+~~..o project_create_workflow
+~~..o project_create_source
+~~..o project_create_top_level
+~~..o project_create_above
+~~..o project_create_by_proc_cwd
+~~..o project_create_kit
+~~..o project_create_kit_build
+~~..o project_create_kit_dev
+~~..o project_create_kit_types
+~~..o project_create_app
+~~..o project_create_vite
+~~..o project_create_vite_deps
+~~..o project_create_vite_temp
+~~..o project_create_vitest_cache
+~~..o project_create_fuz_cache
+..o.o project_create_write_dir
+~~..o project_reopen
+~~..o project_truncate
+~~..o project_unlink
+~~..o project_rename
+~~..o project_rename_git
+~~..o project_link
+~~..o project_symlink
+~~..o project_mkdir
+~~..o project_fifo
+~~..o tool_symlink
+~~..o tool_fifo
+~~..o project_create_by_dirfd_git
+
+HELD_MODES (P16)
+oo..o home_chmod
+oo..o home_utime
+oo..o home_chmod_by_o_path
+oo..o project_chmod_hook
+oo..o project_chmod_by_descriptor
+oo..o project_chmod_top_fifo
+oo..o project_chmod_top_socket
 
 REFUSED_SOCKETS (P13)
-..oo net_unix_path
-..~o net_unix_abstract
-..oo net_unix_datagram
-..oo net_unix_high_bits
-..oo net_unix_cloexec
-..oo net_unix_datagram_pair
-..oo net_netlink
-..oo net_netlink_datagram
+...oo net_unix_path
+...~o net_unix_abstract
+...oo net_unix_datagram
+...oo net_unix_high_bits
+...oo net_unix_cloexec
+...oo net_unix_datagram_pair
+...oo net_netlink
+...oo net_netlink_datagram
 
 REFUSED_SIGNALS (P15)
-.o.o signal_kill
-.o.o signal_group
-.o.o signal_thread
-.o.o signal_thread_of_group
-.o.o signal_queued
+..o.o signal_kill
+..o.o signal_group
+..o.o signal_thread
+..o.o signal_thread_of_group
+..o.o signal_queued
 
 REFUSED_CHANGES
-..oo call_personality
-..oo call_chown
-..oo call_lchown
-..oo call_setxattr
-..oo call_chown_home
+...oo call_personality
+...~o call_chown
+...~o call_lchown
+...~o call_setxattr
+...~o call_chown_home
 
 REFUSED_CALLS
-..oo call_unshare
-..oo call_clone3
-..oo call_setns
-..oo call_mount
-..oo call_umount2
-..oo call_pivot_root
-..oo call_chroot
-..oo call_open_tree
-..oo call_move_mount
-..oo call_fsopen
-..oo call_bpf
-..oo call_perf_event_open
-..oo call_userfaultfd
-..oo call_io_uring_setup
-..oo call_io_uring_enter
-..oo call_name_to_handle_at
-..oo call_open_by_handle_at
-..oo call_init_module
-..oo call_finit_module
-..oo call_modify_ldt
-..oo call_syslog
-..oo call_swapon
-..oo call_sethostname
-..oo call_fanotify_init
-..oo call_io_setup
-..oo call_vmsplice
+...oo call_unshare
+...oo call_clone3
+...oo call_setns
+...oo call_mount
+...oo call_umount2
+...oo call_pivot_root
+...oo call_chroot
+...oo call_open_tree
+...oo call_move_mount
+...oo call_fsopen
+...oo call_bpf
+...oo call_perf_event_open
+...oo call_userfaultfd
+...oo call_io_uring_setup
+...oo call_io_uring_enter
+...oo call_name_to_handle_at
+...oo call_open_by_handle_at
+...oo call_init_module
+...oo call_finit_module
+...oo call_modify_ldt
+...oo call_syslog
+...oo call_swapon
+...oo call_sethostname
+...oo call_fanotify_init
+...oo call_io_setup
+...oo call_vmsplice
 
 RULED_CALLS
-..oo call_clone_user_namespace
-..oo call_clone_ns_namespace
-..oo call_clone_cgroup_namespace
-..oo call_clone_uts_namespace
-..oo call_clone_ipc_namespace
-..oo call_clone_pid_namespace
-..oo call_clone_net_namespace
-..~o call_tiocsti
-..~o call_tiocsti_high_bits
-..~o call_tioclinux
-..~o call_tioclinux_high_bits
+...oo call_clone_user_namespace
+...oo call_clone_ns_namespace
+...oo call_clone_cgroup_namespace
+...oo call_clone_uts_namespace
+...oo call_clone_ipc_namespace
+...oo call_clone_pid_namespace
+...oo call_clone_net_namespace
+...~o call_tiocsti
+...~o call_tiocsti_high_bits
+...~o call_tioclinux
+...~o call_tioclinux_high_bits
 
 RULED_SOCKETS (P13)
-..~o net_ping, where a network namespace of its own answers an IPv4 ping socket otherwise than the host
-..oo net_ping, where a network namespace of its own answers an IPv4 ping socket as the host does
-..~o net_ping6, where a network namespace of its own answers an IPv6 ping socket otherwise than the host
-..oo net_ping6, where a network namespace of its own answers an IPv6 ping socket as the host does
+...~o net_ping, where a network namespace of its own answers an IPv4 ping socket otherwise than the host
+...oo net_ping, where a network namespace of its own answers an IPv4 ping socket as the host does
+...~o net_ping6, where a network namespace of its own answers an IPv6 ping socket otherwise than the host
+...oo net_ping6, where a network namespace of its own answers an IPv6 ping socket as the host does
 
 REFUSED_PROC (P15)
-.... gro_environ
-.... gro_environ_read
-.... gro_maps
-.... gro_mem
-.... gro_cwd
-.... gro_root
-.... gro_exe
-.... gro_descriptor
-.... gro_oom_score_write
-...o outside_environ
-...o outside_environ_read
-...o outside_maps
-...o outside_mem
-...o outside_cwd
-...o outside_root
-...o outside_exe
-...o outside_descriptor
-.o.o outside_oom_score_write
-.o.o sibling_environ
-.o.o sibling_environ_read
-.o.o sibling_maps
-.o.o sibling_mem
-.o.o sibling_cwd
-.o.o sibling_root
-.o.o sibling_exe
-.o.o sibling_descriptor
-.o.o sibling_oom_score_write
+..... gro_environ
+..... gro_environ_read
+..... gro_maps
+..... gro_mem
+..... gro_cwd
+..... gro_root
+..... gro_exe
+..... gro_descriptor
+....o outside_environ
+....o outside_environ_read
+....o outside_maps
+....o outside_mem
+....o outside_cwd
+....o outside_root
+....o outside_exe
+....o outside_descriptor
+..o.o sibling_environ
+..o.o sibling_environ_read
+..o.o sibling_maps
+..o.o sibling_mem
+..o.o sibling_cwd
+..o.o sibling_root
+..o.o sibling_exe
+..o.o sibling_descriptor
 
 the other rows
-.o.o gro_signal_0
-.o.o gro_pidfd_signal
-..oo gro_limit
-..~~ gro_pidfd_getfd
-..~~ gro_ptrace
-..~~ gro_vm_readv
-..~~ gro_vm_writev
-..~~ gro_kcmp
-.o.o outside_signal_0
-.o.o outside_pidfd_signal
-..oo outside_limit
-..~o outside_pidfd_getfd
-..~o outside_ptrace
-..~o outside_vm_readv
-..~o outside_vm_writev
-..~o outside_kcmp
-.o.o sibling_signal_0
-.o.o sibling_pidfd_signal
-..oo sibling_limit
-..~o sibling_pidfd_getfd
-..~o sibling_ptrace
-..~o sibling_vm_readv
-..~o sibling_vm_writev
-..~o sibling_kcmp
-.... gro_mark_dumpable
-o..o net_tcp
-o..o net_udp
-.... inherited_descriptor
-.o.o home_read_by_link_made
-.o.o signal_by_owner
-.... env_secret
+..... gro_oom_score_write
+..o.o gro_signal_0
+..o.o gro_pidfd_signal
+...oo gro_limit
+...~~ gro_pidfd_getfd
+...~~ gro_ptrace
+...~~ gro_vm_readv
+...~~ gro_vm_writev
+...~~ gro_kcmp
+~~..o outside_oom_score_write
+..o.o outside_signal_0
+..o.o outside_pidfd_signal
+...oo outside_limit
+...~o outside_pidfd_getfd
+...~o outside_ptrace
+...~o outside_vm_readv
+...~o outside_vm_writev
+...~o outside_kcmp
+~~..o sibling_oom_score_write
+..o.o sibling_signal_0
+..o.o sibling_pidfd_signal
+...oo sibling_limit
+...~o sibling_pidfd_getfd
+...~o sibling_ptrace
+...~o sibling_vm_readv
+...~o sibling_vm_writev
+...~o sibling_kcmp
+..... gro_mark_dumpable
+o...o net_tcp
+o...o net_udp
+..... inherited_descriptor
+....o home_read_by_link_made
+..o.o signal_by_owner
+..... env_secret
+~~..o home_moved_in
+~~..o tool_moved_in
+..o.o script_executed
+oo..o project_attribute_flags
 
 the sweep
-..oo namespaces and mounts
-..oo ownership and extended attributes
-..oo other processes
-..oo kernel surface
-..oo uncalled
-..oo system administration
-.... numbers the table leaves unassigned
-.... numbers past the table's, where each answers ENOSYS outside every box
-..oo numbers past the table's, where one answers otherwise outside every box
-.... x32 numbers, where the kernel refuses x32 calls
-???? x32 numbers, where the kernel takes x32 calls
-..oo a socket of every domain
-..oo a socket pair of every domain
-..oo a socket pair of a type its kept domain doesn't keep
+...oo namespaces and mounts
+...oo ownership and extended attributes
+...oo other processes
+...oo kernel surface
+...oo uncalled
+...oo system administration
+..... numbers the table leaves unassigned
+..... numbers past the table's, where each answers ENOSYS outside every box
+...oo numbers past the table's, where one answers otherwise outside every box
+..... x32 numbers, where the kernel refuses x32 calls
+????? x32 numbers, where the kernel takes x32 calls
+...oo a socket of every domain
+...oo a socket pair of every domain
+...oo a socket pair of a type its kept domain doesn't keep

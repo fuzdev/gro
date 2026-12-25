@@ -11,7 +11,7 @@ use gro_runtime::engine::{EngineOptions, init_engine};
 use gro_runtime::snapshot::StartupSnapshot;
 use gro_runtime::{RuntimeOptions, STACK_SIZE, run_main};
 
-use crate::{outcome, prepared, say, wait_for_inspection};
+use crate::{mounted, outcome, say, wait_for_inspection};
 
 /// The snapshot the binary under test embeds, as `fgro` embeds it.
 mod embedded {
@@ -78,6 +78,8 @@ pub fn linked(case: &str, scratch: &Path) {
         .unwrap()
         .prepare(&plan, None)
         .unwrap()
+        .mount()
+        .unwrap()
         .confine()
         .unwrap();
     say("confined");
@@ -115,7 +117,7 @@ pub fn linked(case: &str, scratch: &Path) {
 /// runs the project's module and tries a read outside the box; the
 /// parent then reads every thread V8 started.
 pub fn run(project: &Path, outside: &Path) {
-    let confined = prepared(project).confine().unwrap();
+    let confined = mounted(project).confine().unwrap();
     say("confined");
     let project = project.to_owned();
     let outside = outside.to_owned();

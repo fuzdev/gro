@@ -18,6 +18,11 @@
 //! both ways, and a plan granting nothing fails. The promises stay their
 //! own statements, so a reason the list gets wrong can still fail one.
 //!
+//! The run's mounts (`confine::mounts`) are held to the list too: each path
+//! is in a mount that writes exactly where the list writes it, but for a
+//! device and the root's own directory, symlinks, and later entries
+//! (`mounts writes <path>`, `mounts holds <path>`).
+//!
 //! The answers are `confine::model`'s. `gro_cli`'s `run_box` holds the
 //! kernel to the same list for the model's `SAMPLE`, each of which the test
 //! asserts is an instance of the product it plans, so the model and the
@@ -47,7 +52,8 @@
 //! Its bounds, beside the model's (`confine::model`): one directory per
 //! flag, each flag's real path the one it names, one fixed set of root
 //! entries, the declared packages, the system's facts, and the environment
-//! fixed, and P11 to P15 out of a plan's reach. Those bounds, and a model
+//! fixed, and P11 to P15 out of a plan's reach, P16 but for its mounts'
+//! layout. Those bounds, and a model
 //! that reads a rule's path, reason, and rights but not its need, leave
 //! some of the plan's gates to its cases (`tests/plan.rs`) alone: git's
 //! directories outside the root read (P9's reason for one; the root's
@@ -74,6 +80,7 @@ use crate::confine::model::instance::{
     VITEST, instances, probes,
 };
 use crate::confine::model::listed::{self, PRIVATE, RIGHTS, Reason, Subject};
+use crate::confine::mounts::{innermost, layout};
 use crate::confine::plan::{BoxPlan, PlanRefusal};
 use crate::confine::program::ProgramWrites;
 use crate::confine::rules::Rights;
@@ -186,6 +193,8 @@ struct Access {
     writing_rules: Vec<PathBuf>,
     /// Its answers held to the list, taken where it's planned.
     exact: Exact,
+    /// Whether the run's mounts write at each of [`PROBED`].
+    mounts: Vec<bool>,
 }
 
 /// One instance's answers held to the list (`confine::model::listed`) at
@@ -271,6 +280,25 @@ fn access(instance: &Instance) -> Result<Access, PlanRefusal> {
             rights.insert(name, of(&|path| model.program(writes, path)));
         }
     }
+    let paths: Vec<Option<PathBuf>> = plan
+        .rules()
+        .iter()
+        .map(|rule| plan.rule_path(rule))
+        .collect();
+    let rules = plan
+        .rules()
+        .iter()
+        .zip(&paths)
+        // the one rule with no path of its own is the private directory's
+        .map(|(rule, path)| {
+            let path = path.as_deref().unwrap_or_else(|| Path::new(PRIVATE));
+            (path, rule.source, rule.rights())
+        });
+    let layout = layout(Path::new(ROOT), plan.left_out(), rules);
+    let mounts = PROBED
+        .iter()
+        .map(|path| innermost(&layout, Path::new(path)).is_some_and(|at| layout[at].writes))
+        .collect();
     let writing_rules = model.writing_rules().map(Path::to_owned).collect();
     let mut exact = Exact::default();
     let named: BTreeSet<Subject<'_>> = rights.keys().map(|name| as_subject(name)).collect();
@@ -288,6 +316,7 @@ fn access(instance: &Instance) -> Result<Access, PlanRefusal> {
         rights,
         writing_rules,
         exact,
+        mounts,
     })
 }
 
@@ -426,6 +455,37 @@ fn on_every_core<T: Send>(instances: &[Instance], of: impl Fn(&[Instance]) -> T 
     })
 }
 
+/// Holds that the run's mounts write a path exactly where its list does, so
+/// where some rule of its box writes it, one of a program's included.
+///
+/// But for a device, which a read-only mount refuses no write to, and, where
+/// the run writes the root's entries, what the root's own mount holds that no
+/// rule does: its directory, a symlink in it, and an entry made later. A path
+/// the instance's disk lacks and its list doesn't write is no file to hold.
+fn hold_mounts(instance: &Instance, it: &Access, found: &mut Found) {
+    let list = listed::grants(instance, Subject::Run);
+    let roots_own = ["/h/dev/p", "/h/dev/p/LINK.md", "/h/dev/p/new"];
+    for ((path, &writes), probe) in PROBED.iter().zip(&it.mounts).zip(probes()) {
+        let listed = listed::at(&list, path).write;
+        let there = probe.kind == ProbeKind::ModelOnly || instance.on_disk(&probe);
+        if path == "/dev/null" || !(there || listed) {
+            continue;
+        }
+        let expected = listed || instance.writes_entries() && roots_own.contains(&path.as_str());
+        found.met(match (expected, listed) {
+            (true, true) => "mounts write",
+            (true, false) => "mounts write the root's own",
+            (false, _) => "mounts read only",
+        });
+        if writes != expected {
+            let way = if writes { "writes" } else { "holds" };
+            found.fail(format!("mounts {way} {path}"), instance, || {
+                format!("the list writes it: {listed}")
+            });
+        }
+    }
+}
+
 /// Holds the properties of one instance's answers, `fewer` each planned
 /// instance with one flag fewer.
 fn hold(
@@ -450,6 +510,7 @@ fn hold(
             found.fail("P7".into(), instance, || format!("{rule:?}"));
         }
     }
+    hold_mounts(instance, it, found);
     for (subject, rights) in &it.rights {
         let program = subject != RUN;
         let run_write = program.then(|| run_write_dir(instance, subject)).flatten();
@@ -678,6 +739,9 @@ fn the_plan_holds_its_promises_over_every_instance() {
         "--allow-run=cargo",
         "--allow-temp",
         "exact a program",
+        "mounts read only",
+        "mounts write",
+        "mounts write the root's own",
     ])
     .into_iter()
     .chain(EXACT.into_iter().flatten())

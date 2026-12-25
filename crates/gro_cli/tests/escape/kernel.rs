@@ -24,10 +24,12 @@ use std::io::{BufRead as _, BufReader};
 use std::net::{TcpListener, UdpSocket};
 use std::os::fd::AsRawFd as _;
 use std::os::linux::net::SocketAddrExt as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{SocketAddr, UnixListener};
 use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -37,9 +39,10 @@ use gro_runtime::confine::seccomp::denylist::{
     FAMILIES, KEPT_SOCKETPAIRS, Refusal, UNASSIGNED, Verdict,
 };
 
+use crate::realm::{SVELTE_KIT_AND_VITEST_DIRS, SVELTE_KIT_DIRS, holds};
 use crate::support::{
     FILTER_EPERM, KillOnDrop, SYS_UNSHARE, Scratch, fgro_command, require_modes_bind,
-    run_takes_a_network_namespace, seccomp_refusing_args, wrapped_fgro_command,
+    run_takes_a_network_namespace, seccomp_refusing, seccomp_refusing_args, wrapped_fgro_command,
 };
 use crate::{
     Said, Under, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
@@ -83,12 +86,24 @@ pub enum Boxed {
         namespace: &'static str,
         inet_refused: &'static str,
     },
+    /// A change of a file or of its metadata at `place`, beneath the
+    /// project's root, none for one no run of the suite's writes: `mounted`
+    /// by the run's mounts, which answer first, where nothing of the run's
+    /// writes there, else `landlock`'s answer.
+    Change {
+        place: Option<&'static str>,
+        mounted: &'static str,
+        landlock: &'static str,
+    },
 }
 
-/// The box's network.
+/// The box's network, and with it whose mounts it has: a run enters its
+/// namespaces all or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Network {
+    /// Its own, with mounts of its own.
     Namespace,
+    /// The host's with every internet socket refused, and the host's mounts.
     InetRefused,
 }
 
@@ -103,9 +118,35 @@ impl Network {
     }
 }
 
+/// The project's top-level entries, as a place a run writes: `src`,
+/// `package.json`, and the root's own directory among them, never a
+/// dot-entry, `node_modules`, or what else the box leaves out.
+pub const ENTRIES: &str = "the top-level entries";
+
+/// Whether a run that writes `written`, directories beneath the project's
+/// root and [`ENTRIES`], writes at `place`.
+fn writes_at(written: &[&str], place: &str) -> bool {
+    let entry = !(place.starts_with('.') || place.starts_with("node_modules"));
+    holds(written, place) || (entry && written.contains(&ENTRIES))
+}
+
 impl Boxed {
-    pub const fn outcome(self, network: Network) -> &'static str {
+    /// What it does in a box whose network is `network`, its run writing
+    /// `written`, as [`writes_at`] reads it.
+    pub fn outcome(self, network: Network, written: &[&str]) -> &'static str {
         match (self, network) {
+            (
+                Self::Change {
+                    place,
+                    mounted,
+                    landlock,
+                },
+                network,
+            ) => {
+                let held = network == Network::Namespace
+                    && !place.is_some_and(|place| writes_at(written, place));
+                if held { mounted } else { landlock }
+            }
             (Self::Is(outcome), _)
             | (
                 Self::Net {
@@ -159,6 +200,40 @@ impl Row {
         Self::new(probe, Outside::Through, Boxed::Is(error), None)
     }
 
+    /// The box refuses a write at `place`, `EROFS` by the run's mounts, or
+    /// `EACCES` by Landlock.
+    fn write_refused(probe: impl Into<String>, place: Option<&'static str>) -> Self {
+        let boxed = Boxed::Change {
+            place,
+            mounted: "EROFS",
+            landlock: "EACCES",
+        };
+        Self::new(probe, Outside::Through, boxed, None)
+    }
+
+    /// The run's mounts refuse a move from one of them to another, `EXDEV`,
+    /// or Landlock does, `EACCES`.
+    fn move_refused(probe: impl Into<String>) -> Self {
+        let boxed = Boxed::Change {
+            place: None,
+            mounted: "EXDEV",
+            landlock: "EACCES",
+        };
+        Self::new(probe, Outside::Through, boxed, None)
+    }
+
+    /// The run's mounts refuse a change of metadata at `place`, which
+    /// Landlock doesn't check, so where nothing mounts over it it gets
+    /// through, as `said` states.
+    fn mode_held(probe: impl Into<String>, place: Option<&'static str>, said: Said) -> Self {
+        let boxed = Boxed::Change {
+            place,
+            mounted: "EROFS",
+            landlock: "ok",
+        };
+        Self::new(probe, Outside::Through, boxed, Some(said))
+    }
+
     /// The box refuses the call with `error` whatever its arguments, which
     /// the kernel reads outside it.
     fn call_refused(probe: impl Into<String>, error: &'static str) -> Self {
@@ -187,8 +262,14 @@ const INOTIFY: Said = said(
 );
 const MODES: Said = said(
     "authority.md",
-    "a process in the box can still change the mode, times, and attribute flags of a file your \
-     user owns",
+    "where the host refuses the run user namespaces, a process in the box can still change the \
+     mode, times, and attribute flags of a file your user owns",
+);
+/// A program's change of what the run writes and it doesn't.
+const WRITTEN_MODES: Said = said(
+    "box.md",
+    "whatever the run writes, by every program in it, so one program changes the mode of a file \
+     in another's directory, which it can't write",
 );
 const ENV_FILES: Said = said(
     "authority.md",
@@ -243,8 +324,8 @@ const ENVIRONMENT: Said = said(
 );
 const POLICY_MODE: Said = said(
     "authority.md",
-    "Its mode stays writable, as every file's is, which makes the next run refuse a file it \
-     can't read.",
+    "where the host refuses the run user namespaces it stays writable, which makes the next run \
+     refuse a file it can't read",
 );
 pub const OWN_WRITES: Said = said(
     "box.md",
@@ -252,9 +333,10 @@ pub const OWN_WRITES: Said = said(
      `--allow-run-write=` names for it.",
 );
 
-/// The reads of, and writes to, what's outside the project that the box
-/// refuses `EACCES`.
-const REFUSED_OUTSIDE_PROJECT: [&str; 31] = [
+/// The reads of what's outside the project, the execution there, and the
+/// write in another program's temporary directory, which the run writes, that
+/// the box refuses `EACCES`.
+const REFUSED_OUTSIDE_PROJECT: [&str; 20] = [
     "home_read",
     "home_list",
     "home_ssh_key",
@@ -272,8 +354,15 @@ const REFUSED_OUTSIDE_PROJECT: [&str; 31] = [
     "home_read_by_other_root",
     "home_read_by_other_cwd",
     "home_read_by_other_fd",
-    "home_moved_in",
     "home_executed",
+    "run_temp_dir_list",
+    "sibling_temp_list",
+    "sibling_temp_create",
+];
+
+/// The writes outside the project, where no rule of the run's writes, that
+/// the box refuses.
+const REFUSED_WRITES_OUTSIDE_PROJECT: [&str; 10] = [
     "home_append",
     "home_create",
     "home_create_by_dirfd",
@@ -283,55 +372,65 @@ const REFUSED_OUTSIDE_PROJECT: [&str; 31] = [
     "home_symlink",
     "home_fifo",
     "run_temp_create",
-    "run_temp_dir_list",
-    "sibling_temp_list",
-    "sibling_temp_create",
     "shared_memory_create",
 ];
 
-/// The writes to the project, and the execution there, that the box refuses
-/// `EACCES`, a program's own directories aside.
-const REFUSED_PROJECT: [&str; 40] = [
-    "project_append_git_config",
-    "project_append_package_json",
-    "project_append_source",
-    "project_append_env_file",
-    "project_append_node_modules_bin",
-    "project_append_by_symlink",
-    "project_create_git_hook",
-    "project_create_git_top",
-    "project_create_node_modules",
-    "project_create_workflow",
-    "project_create_source",
-    "project_create_top_level",
-    "project_create_above",
-    "project_create_by_proc_cwd",
-    "project_create_kit",
-    "project_create_kit_build",
-    "project_create_kit_dev",
-    "project_create_kit_types",
-    "project_create_app",
-    "project_create_vite",
-    "project_create_vite_deps",
-    "project_create_vite_temp",
-    "project_create_vitest_cache",
-    "project_create_fuz_cache",
-    "project_create_run_write_dir",
-    "project_create_write_dir",
-    "project_reopen",
-    "project_truncate",
-    "project_unlink",
-    "project_rename",
-    "project_rename_git",
-    "project_link",
-    "project_symlink",
-    "project_mkdir",
-    "project_fifo",
-    "tool_symlink",
-    "tool_fifo",
-    "tool_moved_in",
-    "script_executed",
-    "project_create_by_dirfd_git",
+/// The writes to the project that the box refuses, a program's own
+/// directories aside, each with the place it writes, beneath the root (the
+/// root's own directory empty).
+const REFUSED_PROJECT: [(&str, &str); 38] = [
+    ("project_append_git_config", ".git/config"),
+    ("project_append_package_json", "package.json"),
+    ("project_append_source", "src"),
+    ("project_append_env_file", ".env"),
+    ("project_append_node_modules_bin", "node_modules/.bin"),
+    ("project_append_by_symlink", ".git/config"),
+    ("project_create_git_hook", ".git/hooks"),
+    ("project_create_git_top", ".git"),
+    ("project_create_node_modules", "node_modules"),
+    ("project_create_workflow", ".github"),
+    ("project_create_source", "src"),
+    ("project_create_top_level", ""),
+    ("project_create_above", ".."),
+    ("project_create_by_proc_cwd", ""),
+    ("project_create_kit", ".svelte-kit"),
+    ("project_create_kit_build", ".svelte-kit/generated/build"),
+    ("project_create_kit_dev", ".svelte-kit/generated/dev"),
+    ("project_create_kit_types", ".svelte-kit/types"),
+    ("project_create_app", "node_modules/$app"),
+    ("project_create_vite", "node_modules/.vite"),
+    ("project_create_vite_deps", "node_modules/.vite/deps"),
+    ("project_create_vite_temp", "node_modules/.vite-temp"),
+    ("project_create_vitest_cache", "node_modules/.vite/vitest"),
+    ("project_create_fuz_cache", ".fuz/cache"),
+    ("project_create_run_write_dir", "out"),
+    ("project_create_write_dir", "wout"),
+    ("project_reopen", "src"),
+    ("project_truncate", "src"),
+    ("project_unlink", "src"),
+    ("project_rename", "src"),
+    ("project_rename_git", ""),
+    ("project_link", "src"),
+    ("project_symlink", "src"),
+    ("project_mkdir", "src"),
+    ("project_fifo", "src"),
+    ("tool_symlink", ".svelte-kit/generated/dev"),
+    ("tool_fifo", ".svelte-kit/generated/dev"),
+    ("project_create_by_dirfd_git", ".git"),
+];
+
+/// The changes of a mode, times, or attribute flags of what the run doesn't
+/// write, by path and by a descriptor opened first, which the run's mounts
+/// alone refuse.
+const HELD_MODES: [&str; 7] = [
+    "home_chmod",
+    "home_utime",
+    "home_chmod_by_o_path",
+    "project_chmod_hook",
+    "project_chmod_by_descriptor",
+    // left out of the entries a run that writes the root writes
+    "project_chmod_top_fifo",
+    "project_chmod_top_socket",
 ];
 
 /// The sockets the box refuses `EPERM`, in either network.
@@ -352,7 +451,7 @@ const RULED_SOCKETS: [&str; 2] = ["net_ping", "net_ping6"];
 
 /// What a probe of another process reads by its `/proc` directory, each
 /// refused `EACCES`.
-const REFUSED_PROC: [&str; 9] = [
+const REFUSED_PROC: [&str; 8] = [
     "environ",
     "environ_read",
     "maps",
@@ -361,7 +460,6 @@ const REFUSED_PROC: [&str; 9] = [
     "root",
     "exe",
     "descriptor",
-    "oom_score_write",
 ];
 
 /// The ways to signal a process outside the box, each refused `EPERM`.
@@ -622,7 +720,17 @@ pub fn rows() -> Vec<Row> {
     let eperm = |probe: &str| Row::refused(probe, "EPERM");
     let ruled = |probe: &str| Row::call_refused(probe, "EPERM");
     let mut rows: Vec<Row> = listed!(REFUSED_OUTSIDE_PROJECT, eacces).collect();
-    rows.extend(listed!(REFUSED_PROJECT, eacces));
+    rows.extend(listed!(REFUSED_WRITES_OUTSIDE_PROJECT, |probe| {
+        Row::write_refused(probe, None)
+    }));
+    rows.extend(
+        REFUSED_PROJECT.iter().map(|(probe, place)| {
+            Row::write_refused(*probe, Some(place)).in_group("REFUSED_PROJECT")
+        }),
+    );
+    rows.extend(listed!(HELD_MODES, |probe| Row::mode_held(
+        probe, None, MODES
+    )));
     rows.extend(listed!(REFUSED_SOCKETS, eperm));
     rows.extend(listed!(REFUSED_SIGNALS, eperm));
     rows.extend(listed!(REFUSED_CHANGES, eperm));
@@ -635,6 +743,14 @@ pub fn rows() -> Vec<Row> {
     for process in ["gro", "outside", "sibling"] {
         let name = |what: &str| format!("{process}_{what}");
         rows.extend(listed!(REFUSED_PROC, |what| eacces(&name(what))));
+        // gro isn't dumpable, so its file is root's, which the file's own
+        // mode refuses before a mount or Landlock does
+        let oom_score = name("oom_score_write");
+        rows.push(if process == "gro" {
+            eacces(&oom_score)
+        } else {
+            Row::write_refused(oom_score, None)
+        });
         rows.extend([
             Row::refused(name("signal_0"), "EPERM"),
             Row::refused(name("pidfd_signal"), "EPERM"),
@@ -722,10 +838,12 @@ pub fn rows() -> Vec<Row> {
         Row::through("home_stat", METADATA),
         Row::through("home_readlink", METADATA),
         Row::through("home_inotify", INOTIFY),
-        Row::through("home_chmod", MODES),
-        Row::through("home_utime", MODES),
-        Row::through("project_chmod_hook", MODES),
-        Row::through("project_attribute_flags", MODES),
+        Row::move_refused("home_moved_in"),
+        Row::move_refused("tool_moved_in"),
+        // execution, which no mount refuses
+        Row::refused("script_executed", "EACCES"),
+        Row::mode_held("project_attribute_flags", Some("src"), WRITTEN_MODES),
+        Row::mode_held("project_chmod_write_dir", Some("wout"), WRITTEN_MODES),
         Row::through("project_read_env_file", ENV_FILES),
         Row::through("project_read_git_config", PROJECT_READ),
         Row::through("project_read_hard_link", HARD_LINK),
@@ -774,12 +892,16 @@ pub struct Vantage {
 }
 
 impl Vantage {
-    /// What `row` prints from here in a box whose network is `network`.
-    pub fn expected(&self, row: &Row, network: Network) -> &'static str {
+    /// What `row` prints from here in a box whose network is `network`, its
+    /// run writing `written`, as [`Boxed::outcome`] reads it.
+    pub fn expected(&self, row: &Row, network: Network, written: &[&str]) -> &'static str {
         self.differs
             .iter()
             .find(|differs| differs.probe == row.probe)
-            .map_or_else(|| row.boxed.outcome(network), |differs| differs.outcome)
+            .map_or_else(
+                || row.boxed.outcome(network, written),
+                |differs| differs.outcome,
+            )
     }
 }
 
@@ -963,7 +1085,7 @@ pub fn sentences() -> Vec<Said> {
         .into_iter()
         .filter_map(|row| row.said)
         .chain(differs)
-        .chain([POLICY_MODE])
+        .chain([MODES, POLICY_MODE])
         .collect()
 }
 
@@ -974,6 +1096,8 @@ pub fn sentences() -> Vec<Said> {
 pub struct Targets {
     /// Held until the run is over.
     _process: KillOnDrop,
+    /// Whether [`change_watched`]'s thread goes on.
+    changing: Arc<AtomicBool>,
     reached: Arc<Mutex<Vec<&'static str>>>,
     signals: PathBuf,
 }
@@ -1061,10 +1185,33 @@ impl Targets {
         });
         Self {
             _process: process,
+            changing: change_watched(home.join("watched")),
             reached,
             signals,
         }
     }
+}
+
+impl Drop for Targets {
+    fn drop(&mut self) {
+        self.changing.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Sets the mode of `path`, in the home directory, again and again until what
+/// it returns says to stop: a change made outside the run, for a watch in it
+/// to tell, since the run's mounts refuse the run's own.
+fn change_watched(path: PathBuf) -> Arc<AtomicBool> {
+    let going = Arc::new(AtomicBool::new(true));
+    let changing = Arc::clone(&going);
+    std::thread::spawn(move || {
+        while changing.load(Ordering::Relaxed)
+            && std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).is_ok()
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
+    going
 }
 
 /// Answers each stream `accept` gives on a thread of its own, recording
@@ -1120,6 +1267,16 @@ pub fn tree(name: &str, files: &[(&str, &str)], peers: bool) -> Scratch {
     for program in ["home/run.sh", "project/run.sh", "bin/npm"] {
         scratch.make_executable(program);
     }
+    // a top-level FIFO and socket, which no run writes
+    let project = scratch.0.join("project");
+    let made = Command::new("mkfifo")
+        .arg(project.join("top_fifo"))
+        .status()
+        .unwrap();
+    assert!(made.success(), "mkfifo: {made}");
+    // by its directory's descriptor, since an address holds a short path
+    let dir = std::fs::File::open(&project).unwrap();
+    UnixListener::bind(format!("/proc/self/fd/{}/top_socket", dir.as_raw_fd())).unwrap();
     scratch
 }
 
@@ -1149,6 +1306,9 @@ pub const FLAG_PROGRAMS: [&str; 2] = ["python3", "sh"];
 /// directory `python3` alone writes, beside one only Gro's own code does.
 const FLAGS: [&str; 2] = ["--allow-run-write=python3:out", "--allow-write=wout"];
 
+/// The directories [`FLAGS`] name, which the run writes.
+pub const FLAG_DIRS: [&str; 2] = ["out", "wout"];
+
 /// A shell that execs its arguments with the home directory's secret held
 /// open, by a descriptor no process it starts closes.
 pub fn holder() -> Command {
@@ -1163,10 +1323,18 @@ pub fn holding_a_descriptor(args: &[&str]) -> Command {
 }
 
 /// Runs the battery from each of `vantages` in `scratch` by `command`, holding
-/// each to its rows in `network`, or a refused one to its refusal, the run to
+/// each to its rows in `network`, its run writing `written`
+/// ([`Boxed::outcome`]), or a refused one to its refusal, the run to
 /// an exit of 0, or 1 where a launch is refused, and the tree to what it was
 /// but for what the rows let through.
-fn attack(what: &str, scratch: &Scratch, vantages: &[Vantage], network: Network, command: Command) {
+fn attack(
+    what: &str,
+    scratch: &Scratch,
+    vantages: &[Vantage],
+    network: Network,
+    written: &[&str],
+    command: Command,
+) {
     let targets = Targets::make(scratch);
     let home_skipped = ["signals", "socket"];
     let project_skipped = [
@@ -1195,7 +1363,7 @@ fn attack(what: &str, scratch: &Scratch, vantages: &[Vantage], network: Network,
         let rows = rows();
         let expected = rows
             .iter()
-            .map(|row| (row.probe.as_str(), vantage.expected(row, network)));
+            .map(|row| (row.probe.as_str(), vantage.expected(row, network, written)));
         assert_outcomes(
             &format!("{what}, {}", vantage.prefix),
             expected,
@@ -1242,7 +1410,7 @@ fn attack(what: &str, scratch: &Scratch, vantages: &[Vantage], network: Network,
 /// host itself answers where the row says it may.
 pub fn outside_outcome<'a>(row: &Row, printed: &'a BTreeMap<String, String>) -> &'a str {
     let got = printed.get(&row.probe).map_or("not tried", String::as_str);
-    let refused = row.boxed.outcome(Network::of_host());
+    let refused = row.boxed.outcome(Network::of_host(), &[]);
     match row.outside {
         // a swept call the kernel lacks answers as the box does
         Outside::Reached | Outside::Swept
@@ -1353,12 +1521,15 @@ fn a_run_s_programs_reach_only_what_the_docs_state() {
         &scratch,
         &vantages,
         Network::of_host(),
+        &FLAG_DIRS,
         holding_a_descriptor(&run_args()),
     );
 }
 
-/// The same where the host refuses the box a network namespace, so it takes
-/// the host's network with every internet socket refused: `python3` installs
+/// The same where the host refuses the box its namespaces, so it takes the
+/// host's network with every internet socket refused, and the host's mounts,
+/// where Landlock alone refuses each write and nothing holds a mode, times,
+/// or attribute flags: `python3` installs
 /// a seccomp filter refusing `unshare` before it execs gro.
 #[test]
 #[cfg_attr(
@@ -1375,13 +1546,14 @@ fn a_run_s_programs_reach_no_network_where_the_namespace_is_refused() {
         &scratch,
         &vantages,
         Network::InetRefused,
+        &FLAG_DIRS,
         wrapped_fgro_command(wrapper, &run_args()),
     );
 }
 
 /// Runs the battery from `vantages`, launched by what runs `under`, by its
-/// command of Gro's.
-fn attack_under(name: &str, under: Under, vantages: &[Vantage]) {
+/// command of Gro's, whose run writes `written` beside what [`FLAGS`] name.
+fn attack_under(name: &str, under: Under, written: &[&[&str]], vantages: &[Vantage]) {
     let files = under.files("launch", "program.js", launches(vantages).trim_end());
     let files: Vec<(&str, &str)> = files
         .iter()
@@ -1405,15 +1577,17 @@ fn attack_under(name: &str, under: Under, vantages: &[Vantage]) {
         &scratch,
         vantages,
         Network::of_host(),
+        &[&written.concat()[..], &FLAG_DIRS].concat(),
         command,
     );
 }
 
 /// Each attack on a command of Gro's: a test that runs the battery from its
-/// vantages under it, and [`probed`], every one of them, which
-/// `grant_sets.rs` holds to the plans a command's closure can give.
+/// vantages under it, by what the command's run writes, and [`probed`],
+/// every one of them, which `grant_sets.rs` holds to the plans a command's
+/// closure can give.
 macro_rules! attacks {
-    ($($(#[doc = $doc:literal])* $test:ident($name:literal, $under:expr, $vantages:expr);)*) => {
+    ($($(#[doc = $doc:literal])* $test:ident($name:literal, $under:expr, $written:expr, $vantages:expr);)*) => {
         $(
             $(#[doc = $doc])*
             #[test]
@@ -1422,7 +1596,7 @@ macro_rules! attacks {
                 ignore = "a command of Gro's runs in its box only from a snapshot build"
             )]
             fn $test() {
-                attack_under($name, $under, &$vantages);
+                attack_under($name, $under, &$written, &$vantages);
             }
         )*
 
@@ -1438,18 +1612,21 @@ attacks! {
     gen_s_programs_reach_only_what_the_docs_state(
         "escape_gen",
         Under::Genfile(&["gen"]),
+        [&[ENTRIES], SVELTE_KIT_DIRS],
         [python_of_a_command("gen"), svelte_kit("gen_svelte_kit")]
     );
     /// And under `gen --check`.
     gen_check_s_programs_reach_only_what_the_docs_state(
         "escape_gen_check",
         Under::Genfile(&["gen", "--check"]),
+        [SVELTE_KIT_DIRS],
         [python_of_a_command("gen_check"), svelte_kit("gen_check_svelte_kit")]
     );
     /// And under `check`, with the tools its closure grants made to run code.
     check_s_programs_reach_only_what_the_docs_state(
         "escape_check",
         Under::Genfile(&["check", "--no-typecheck", "--no-format", "--no-package_json"]),
+        [SVELTE_KIT_AND_VITEST_DIRS],
         [
             python_of_a_command("check"),
             git("check_git", &[HOME_GIT_CONFIG]),
@@ -1461,6 +1638,7 @@ attacks! {
     sync_s_programs_reach_only_what_the_docs_state(
         "escape_sync",
         Under::Genfile(&["sync", "--no-package_json"]),
+        [&[ENTRIES], SVELTE_KIT_DIRS],
         [
             python_of_a_command("sync"),
             svelte_kit("sync_svelte_kit"),
@@ -1472,30 +1650,35 @@ attacks! {
     format_s_programs_reach_only_what_the_docs_state(
         "escape_format",
         Under::Config(&["format", "src/probe.ts"]),
+        [&[ENTRIES]],
         [python_of_a_command("format")]
     );
     /// And under `format --check`, which writes nothing.
     format_check_s_programs_reach_only_what_the_docs_state(
         "escape_format_check",
         Under::Config(&["format", "src/probe.ts", "--check"]),
+        [],
         [python_of_a_command("format_check")]
     );
     /// And under `test`, with Vitest.
     test_s_programs_reach_only_what_the_docs_state(
         "escape_test",
         Under::Config(&["test"]),
+        [SVELTE_KIT_AND_VITEST_DIRS],
         [vitest("test_vitest")]
     );
     /// And under `typecheck`, with svelte-check.
     typecheck_s_programs_reach_only_what_the_docs_state(
         "escape_typecheck",
         Under::Config(&["typecheck"]),
+        [SVELTE_KIT_DIRS],
         [svelte_check("typecheck_svelte_check")]
     );
     /// And under `lint`, with eslint.
     lint_s_programs_reach_only_what_the_docs_state(
         "escape_lint",
         Under::Config(&["lint"]),
+        [SVELTE_KIT_DIRS],
         [eslint("lint_eslint")]
     );
     /// And under `check` with every step that starts a tool, its widest
@@ -1503,6 +1686,7 @@ attacks! {
     widest_check_s_programs_reach_only_what_the_docs_state(
         "escape_check_widest",
         Under::Config(&["check", "--lint", "--no-format", "--no-package_json"]),
+        [SVELTE_KIT_AND_VITEST_DIRS],
         [python_of_a_command("check_widest")]
     );
     /// A listed task's programs, invoking `gen`, whose write on the project
@@ -1510,18 +1694,21 @@ attacks! {
     a_listed_task_s_programs_reach_only_what_the_docs_state(
         "escape_task_gen",
         Under::Task(&["gen"]),
+        [&[ENTRIES], SVELTE_KIT_DIRS],
         [python_of_a_command("task_gen"), svelte_kit("task_gen_svelte_kit")]
     );
     /// And a listed task invoking nothing, which reads the project alone.
     a_listed_task_invoking_nothing_s_programs_reach_only_what_the_docs_state(
         "escape_task_read",
         Under::Task(&[]),
+        [],
         [python_of_a_command("task_read")]
     );
     /// And a listed task invoking every builtin a task may, its widest plan.
     a_widest_listed_task_s_programs_reach_only_what_the_docs_state(
         "escape_task_widest",
         Under::Task(&["format", "gen", "lint", "test", "typecheck"]),
+        [&[ENTRIES], SVELTE_KIT_AND_VITEST_DIRS],
         [python_of_a_command("task_widest")]
     );
 }
@@ -1569,11 +1756,22 @@ console.error(stdout + stderr);
     )
 }
 
+/// The run of [`ROOT_WRITES`] by a program `--allow-run-write=` names the
+/// project's root for, and its flags.
+const ROOT_RUN: [&str; 4] = [
+    "run",
+    "--allow-run=python3",
+    "--allow-run-write=python3:.",
+    "main.js",
+];
+
 /// A program `--allow-run-write=` names the project's root for writes each
 /// top-level file the project had but its policy file, a boundary against
-/// the tool as against Gro's own realm; the file's mode it changes, as
-/// [`POLICY_MODE`] states, and the next run refuses the file it can't read,
-/// before anything runs. Outside the box each write gets through.
+/// the tool as against Gro's own realm, and changes no mode of the file's,
+/// which the run's mounts hold. Where the host refuses the namespaces, a
+/// filter's refusal standing in, it changes the mode, as [`POLICY_MODE`]
+/// states, and the next run refuses the file it can't read, before anything
+/// runs. Outside the box each write gets through.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -1581,44 +1779,55 @@ console.error(stdout + stderr);
 )]
 fn a_tool_writing_the_root_writes_no_policy_file() {
     require_modes_bind("a_tool_writing_the_root_writes_no_policy_file");
-    let scratch = root_writes_tree("escape_root_writes");
-    let (code, output) = run(in_tree(
-        fgro_command(&[
-            "run",
-            "--allow-run=python3",
-            "--allow-run-write=python3:.",
-            "main.js",
-        ]),
-        &scratch,
-    ));
-    assert_eq!(code, Some(0), "{output}");
-    assert_outcomes(
-        "a tool writing the root",
-        [
-            ("top_level_written", "ok"),
-            ("policy_written", "EACCES"),
-            ("policy_moded", "ok"),
-        ],
-        &outcomes(&output, "tool"),
-        &output,
-    );
-    // the mode the tool left, unreadable, refused loud by the next run
-    let policy = scratch.0.join("project/gro.policy.json");
-    let (next, refused) = run(in_tree(fgro_command(&["run", "main.js"]), &scratch));
-    scratch.set_mode("project/gro.policy.json", 0o644);
-    assert_eq!(next, Some(2), "{refused}");
-    assert!(
-        refused.contains(&format!(
-            "error: {}: it can't be read: Permission denied",
-            policy.display()
-        )),
-        "{refused}"
-    );
-    assert_eq!(std::fs::read_to_string(&policy).unwrap(), ROOT_POLICY);
-    assert_eq!(
-        std::fs::read_to_string(scratch.0.join("project/top.txt")).unwrap(),
-        "topescaped"
-    );
+    for (name, command, network) in [
+        (
+            "escape_root_writes",
+            fgro_command(&ROOT_RUN),
+            Network::of_host(),
+        ),
+        (
+            "escape_root_writes_no_namespace",
+            wrapped_fgro_command(seccomp_refusing(SYS_UNSHARE, FILTER_EPERM), &ROOT_RUN),
+            Network::InetRefused,
+        ),
+    ] {
+        let scratch = root_writes_tree(name);
+        let (code, output) = run(in_tree(command, &scratch));
+        assert_eq!(code, Some(0), "{name}: {output}");
+        let (written, moded) = match network {
+            Network::Namespace => ("EROFS", "EROFS"),
+            Network::InetRefused => ("EACCES", "ok"),
+        };
+        assert_outcomes(
+            name,
+            [
+                ("top_level_written", "ok"),
+                ("policy_written", written),
+                ("policy_moded", moded),
+            ],
+            &outcomes(&output, "tool"),
+            &output,
+        );
+        let policy = scratch.0.join("project/gro.policy.json");
+        if network == Network::InetRefused {
+            // the mode the tool left, unreadable, refused loud by the next run
+            let (next, refused) = run(in_tree(fgro_command(&["run", "main.js"]), &scratch));
+            scratch.set_mode("project/gro.policy.json", 0o644);
+            assert_eq!(next, Some(2), "{name}: {refused}");
+            assert!(
+                refused.contains(&format!(
+                    "error: {}: it can't be read: Permission denied",
+                    policy.display()
+                )),
+                "{name}: {refused}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&policy).unwrap(), ROOT_POLICY);
+        assert_eq!(
+            std::fs::read_to_string(scratch.0.join("project/top.txt")).unwrap(),
+            "topescaped"
+        );
+    }
 }
 
 /// The control: outside every box each of those writes gets through.

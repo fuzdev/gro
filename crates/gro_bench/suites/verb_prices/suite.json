@@ -1,6 +1,6 @@
 {
 	"name": "verb_prices",
-	"version": 3,
+	"version": 4,
 	"samples": 40,
 	"corpora": {
 		"path": "../../../../../corpora",
@@ -28,6 +28,13 @@
 			}
 		},
 		{
+			"name": "run_mounts",
+			"program": "../../../../target/gro_snapshot/release/fgro",
+			"env": {
+				"GRO_PRICES_OFF": "run_mounts"
+			}
+		},
+		{
 			"name": "run_landlock",
 			"program": "../../../../target/gro_snapshot/release/fgro",
 			"env": {
@@ -45,7 +52,7 @@
 			"name": "run_box",
 			"program": "../../../../target/gro_snapshot/release/fgro",
 			"env": {
-				"GRO_PRICES_OFF": "run_namespace,run_sweep,run_landlock,run_filter"
+				"GRO_PRICES_OFF": "run_namespace,run_sweep,run_mounts,run_landlock,run_filter"
 			}
 		}
 	],

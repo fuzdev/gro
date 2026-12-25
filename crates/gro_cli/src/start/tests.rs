@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::ConfineError;
+use gro_runtime::confine::mounts::{MountError, RunMounts};
 use gro_runtime::confine::needs::{NeededProgram, RunNeeds};
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RootWriter,
@@ -613,8 +614,12 @@ fn the_refusals_before_the_box_print_their_texts_and_codes() {
          and only the kernel box keeps it out of .git, node_modules, and the dot-entries: add \
          --allow-write=.git\\u{1b}[2J to grant it to both"
     );
-    let stdio = BoxStartError::Confine(ConfineError::StdioSocket { fds: vec![0] });
-    assert_eq!(stdio.exit_code(), EXIT_USAGE);
+    for stdio in [
+        ConfineError::StdioSocket { fds: vec![0] },
+        ConfineError::StdioDirectory { fds: vec![0] },
+    ] {
+        assert_eq!(BoxStartError::Confine(stdio).exit_code(), EXIT_USAGE);
+    }
     let threads = BoxStartError::Confine(ConfineError::Threads(gro_runtime::confine::Threads {
         count: 2,
         first_step: false,
@@ -633,18 +638,28 @@ fn a_planted_path_exits_2_and_a_failed_step_1() {
 
     let path = || PathBuf::from("/p/x");
     let io = || std::io::Error::other("x");
+    let unclonable = |at: &str| MountError::Clone {
+        path: PathBuf::from(at),
+        source: io(),
+    };
     let usage = [
         BoxStartError::Unconfined {
             cli_args: Vec::new(),
             node_gro: NodeGro::Absent,
         },
         BoxStartError::Confine(ConfineError::StdioSocket { fds: vec![0] }),
+        BoxStartError::Confine(ConfineError::StdioDirectory { fds: vec![0] }),
         BoxStartError::Plan {
             refusal: PlanRefusal::WriteAboveRoot {
                 program: None,
                 dir: "..".to_owned(),
                 real: PathBuf::from("/"),
             },
+            named: BINARY_NAME.to_owned(),
+            realm: GRO_CODE,
+        },
+        BoxStartError::Plan {
+            refusal: PlanRefusal::WritesFilesystemRoot,
             named: BINARY_NAME.to_owned(),
             realm: GRO_CODE,
         },
@@ -692,6 +707,8 @@ fn a_planted_path_exits_2_and_a_failed_step_1() {
             source: io(),
         }),
         BoxStartError::Rule(RuleError::NoPrivateDir { path: path() }),
+        BoxStartError::Mount(MountError::Root(io())),
+        BoxStartError::Mount(unclonable("/p/x")),
         BoxStartError::Environment {
             name: "TMPDIR",
             source: io(),
@@ -702,6 +719,11 @@ fn a_planted_path_exits_2_and_a_failed_step_1() {
     for error in failure {
         assert_eq!(error.exit_code(), EXIT_FAILURE, "{error}");
     }
+    // a path's own bytes print escaped, the kernel's error once
+    assert_eq!(
+        BoxStartError::Mount(unclonable("/p/x\u{1b}[2J")).to_string(),
+        "the kernel box can't clone the mounts at /p/x\\u{1b}[2J for the run (open_tree): x"
+    );
     let inside = BoxStartError::TempInProject {
         path: PathBuf::from("/p/src\u{1b}[2J"),
         variable: Some("TMP"),
@@ -825,7 +847,13 @@ fn the_wall_texts_follow_the_rules() {
         Vec::new(),
     );
     assert_eq!(
-        super::walls::walls_note(&check, &checking, &table, &RunNetwork::Namespace),
+        super::walls::walls_note(
+            &check,
+            &checking,
+            &table,
+            &RunNetwork::Namespace,
+            RunMounts::ReadOnly
+        ),
         format!(
             "note: a tool the run started ended other than by exiting 0, which may be its own \
              failure and not a wall; {BINARY_NAME} check's tools each ran in a kernel box of \
@@ -834,7 +862,9 @@ fn the_wall_texts_follow_the_rules() {
              a temporary directory of their own and to their own directories (svelte-kit: \
              .svelte-kit), and run only the system's programs, the programs the run grants, and \
              what node_modules and their temporary directory hold: a tool that hits a wall fails \
-             with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
+             with EROFS (\"Read-only file system\") for a write anywhere else (ENOENT from Node's \
+             recursive mkdir), or with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network \
+             (ENETUNREACH, or EAI_AGAIN for a host name); \
              --allow-run-write=<program>:<dirs> lets one of them (git or vitest) write more, \
              --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= \
              widens only what Gro's own code writes"
@@ -949,7 +979,13 @@ fn the_wall_texts_follow_the_rules() {
             .contains("write only to the top-level entries the project had as it started"),
     );
     assert_eq!(
-        super::walls::walls_note(&check, &programs, &named, &RunNetwork::Namespace),
+        super::walls::walls_note(
+            &check,
+            &programs,
+            &named,
+            &RunNetwork::Namespace,
+            RunMounts::ReadOnly
+        ),
         format!(
             "note: a tool the run started ended other than by exiting 0, which may be its own \
              failure and not a wall; {BINARY_NAME} check's tools each ran in a kernel box of \
@@ -961,7 +997,9 @@ fn the_wall_texts_follow_the_rules() {
              .svelte-kit; vi\\u{{1b}}[2Jtest: node_modules, /o; vitest: \
              .svelte-kit/generated/dev, lib), and run only the system's programs, the \
              programs the run grants, and what their temporary directory holds: a tool that \
-             hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network \
+             hits a wall fails with EROFS (\"Read-only file system\") for a write anywhere else \
+             (ENOENT from Node's recursive mkdir), or with EACCES, EXDEV, EPERM, or ENOSYS, or \
+             finds no network \
              (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> \
              lets one of them (git or vitest) write more, --allow-read=, --allow-run=, and \
              --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code \
@@ -972,20 +1010,38 @@ fn the_wall_texts_follow_the_rules() {
     let mut alone = check.clone();
     alone.may_start = set(&["vitest"]);
     assert!(
-        super::walls::walls_note(&alone, &checking, &table, &RunNetwork::Namespace)
-            .contains("lets one of them (vitest) write more"),
+        super::walls::walls_note(
+            &alone,
+            &checking,
+            &table,
+            &RunNetwork::Namespace,
+            RunMounts::ReadOnly
+        )
+        .contains("lets one of them (vitest) write more"),
     );
     alone.may_start = set(&["eslint", "git", "vitest"]);
     assert!(
-        super::walls::walls_note(&alone, &checking, &table, &RunNetwork::Namespace)
-            .contains("lets one of them (eslint, git, or vitest) write more"),
+        super::walls::walls_note(
+            &alone,
+            &checking,
+            &table,
+            &RunNetwork::Namespace,
+            RunMounts::ReadOnly
+        )
+        .contains("lets one of them (eslint, git, or vitest) write more"),
     );
     // only programs found beneath an exec root, which no name reaches and
     // which write nothing of their own
     alone.may_start = BTreeSet::new();
     let found = spawning_plan(BTreeMap::new(), Vec::new());
     assert_eq!(
-        super::walls::walls_note(&alone, &checking, &found, &RunNetwork::Namespace),
+        super::walls::walls_note(
+            &alone,
+            &checking,
+            &found,
+            &RunNetwork::Namespace,
+            RunMounts::ReadOnly
+        ),
         format!(
             "note: a tool the run started ended other than by exiting 0, which may be its own \
              failure and not a wall; {BINARY_NAME} check's tools each ran in a kernel box of \
@@ -993,8 +1049,10 @@ fn the_wall_texts_follow_the_rules() {
              run's, which lets them reach no network but the run's own loopback, write only to \
              a temporary directory of their own, and run only the system's programs, the \
              programs the run grants, and what node_modules and their temporary directory hold: \
-             a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no \
-             network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \
+             a tool that hits a wall fails with EROFS (\"Read-only file system\") for a write \
+             anywhere else (ENOENT from Node's recursive mkdir), or with EACCES, EXDEV, EPERM, or \
+             ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
+             --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \
              --allow-write= widens only what Gro's own code writes"
         )
     );
@@ -1006,6 +1064,7 @@ fn the_wall_texts_follow_the_rules() {
             cause: gro_sys::namespace::Refusal::Filtered,
             errno: None,
         },
+        RunMounts::Host,
     );
     // the host's network refuses the socket itself, with EPERM, so no
     // ENETUNREACH is named, and a lookup finds no resolver
@@ -1023,9 +1082,26 @@ fn the_wall_texts_follow_the_rules() {
             &check,
             &[wall("/p", RuleSource::Project, false)],
             &found,
-            &RunNetwork::Host
+            &RunNetwork::Host,
+            RunMounts::Host
         ),
         inet
+    );
+    // in mounts of the run's own a write elsewhere is refused by its mount
+    // first, which an errno alone reads as a fault of the disk
+    assert_eq!(
+        super::walls::walls_note(
+            &check,
+            &[wall("/p", RuleSource::Project, false)],
+            &found,
+            &RunNetwork::Host,
+            RunMounts::ReadOnly
+        ),
+        inet.replace(
+            "fails with EACCES, ",
+            "fails with EROFS (\"Read-only file system\") for a write anywhere else (ENOENT from \
+             Node's recursive mkdir), or with EACCES, "
+        )
     );
     // what the tools may run follows the rules that execute: a linked
     // package's as node_modules's, and the directories --allow-run-in= names
@@ -1035,7 +1111,13 @@ fn the_wall_texts_follow_the_rules() {
         wall("/p/tools", RuleSource::Flag(DirFlag::RunIn), false),
         wall("/tmp/gro-1-2", RuleSource::PrivateTemp, true),
     ];
-    let note = super::walls::walls_note(&alone, &running, &found, &RunNetwork::Namespace);
+    let note = super::walls::walls_note(
+        &alone,
+        &running,
+        &found,
+        &RunNetwork::Namespace,
+        RunMounts::ReadOnly,
+    );
     assert!(
         note.contains(
             ", and run only the system's programs, the programs the run grants, and what \
@@ -1044,7 +1126,13 @@ fn the_wall_texts_follow_the_rules() {
         ),
         "{note}"
     );
-    let note = super::walls::walls_note(&alone, &running[2..3], &found, &RunNetwork::Namespace);
+    let note = super::walls::walls_note(
+        &alone,
+        &running[2..3],
+        &found,
+        &RunNetwork::Namespace,
+        RunMounts::ReadOnly,
+    );
     assert!(
         note.contains(
             ", and run only the system's programs, the programs the run grants, and what the \
@@ -1330,7 +1418,13 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
         wall("/tmp/gro-1-2", RuleSource::PrivateTemp, true),
     ];
     assert_eq!(
-        super::walls::walls_note(&cargo, &rules, &plan, &RunNetwork::Namespace),
+        super::walls::walls_note(
+            &cargo,
+            &rules,
+            &plan,
+            &RunNetwork::Namespace,
+            RunMounts::ReadOnly
+        ),
         format!(
             "note: a program the run started ended other than by exiting 0, which may be its own \
              failure and not a wall; {BINARY_NAME} run's programs each ran in a kernel box of \
@@ -1339,7 +1433,9 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
              a temporary directory of their own and to their own directories (cargo: target), \
              and run only the system's programs, the programs the run grants, and what their \
              temporary directory holds (cargo runs rustup's toolchains and what it writes too): a \
-             program that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or \
+             program that hits a wall fails with EROFS (\"Read-only file system\") for a write \
+             anywhere else (ENOENT from Node's recursive mkdir), or with EACCES, EXDEV, EPERM, or \
+             ENOSYS, or \
              finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
              --allow-run-write=<program>:<dirs> lets one of them (cargo) write more, \
              --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \

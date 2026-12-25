@@ -154,7 +154,8 @@ What writes it. The file itself is a [review signal](glossary.md#review-signal) 
   Only a process outside the run, which is [outside the model](#outside-the-model), can make a boxed run of the project write it, by renaming a top-level file the run may write onto the policy file's name, since the box holds each entry by the file it was as the run started, never by its name.
 - A command gro leaves to the Node gro or runs in no box (`gro run -A`, or under `GRO_FALLBACK=all` a `gro run` where Landlock can't hold one), an editor, or a shell still writes it, and decides what the next run accepts, as it does by writing `package.json` or the sources.
 - So does another project's boxed run granted a write on a directory holding it, an outer project's write command among them, which Landlock can't carve out.
-- Its mode stays writable, as every file's is, which makes the next run refuse a file it can't read.
+- The run's mounts hold its mode, and where the host refuses the run user namespaces it stays writable,
+  which makes the next run refuse a file it can't read ([box](box.md#the-runs-mounts)).
 
 ### Run kinds
 
@@ -327,7 +328,8 @@ The link check holds a package to what it obtains by import, and a package hande
 | other processes | every process's command line and status read through `/proc`; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same, the script reading `/proc` only as `--allow-read=` names it | [box](box.md#proc) |
 | the terminal | output written unescaped, to the terminal and to the logs that keep it, CI's public ones included; a child that inherits the terminal writes to it raw but can't inject input | the same | [box](box.md#the-terminal) |
 
-In either run's box a path's metadata stays readable everywhere, the mode and times of a file your user owns stay changeable, and its attribute flags where the box opens it,
+In either run's box a path's metadata stays readable everywhere,
+the mode, times, and attribute flags of a file your user owns stay changeable where the host refuses the run user namespaces, and elsewhere only what [the run's mounts](box.md#the-runs-mounts) leave open,
 an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach,
 and a hard link made outside the run, in a tree the box reads, reads as the file it links ([what the release leaves](#what-the-first-release-is-for)).
 Inside any directory a run writes, a `.git`, a `node_modules`, or a nested project's `gro.policy.json` stays writable, which Landlock can't carve out,
@@ -397,6 +399,7 @@ covering Gro's code, the project's config and genfiles, a task the policy file l
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
 The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, the directories outside it this machine trusts for it ([box](box.md#machine-trust)), what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, and what a grant flag names,
 and the network is a private one with only loopback, or, where unprivileged user namespaces are restricted, the host's with every internet socket refused.
+Where they're allowed the run's mounts also hold the mode, times, and attribute flags of the files it doesn't write ([box](box.md#the-runs-mounts)).
 Inside the box the per-builtin grants are guardrails.
 [box](box.md#what-a-commands-box-admits) has the box's exact rules, and [a box for each tool](box.md#a-box-for-each-tool) each tool's.
 
@@ -420,11 +423,12 @@ The box is a boundary, the kernel's, against the project's code and tests, the t
 the `note:` lines and refusals it prints are review signals, which the run's code can imitate.
 What the release leaves, most with their rule in [box](box.md):
 
-- a process in the box can still change the mode, times, and attribute flags of a file your user owns,
+- where the host refuses the run user namespaces, a process in the box can still change the mode, times, and attribute flags of a file your user owns,
   its mode and times even where the box can't read it, its attribute flags where it can open it,
   like making a secret readable to a group or a disabled hook executable,
   each harm needing another account on the machine or a later unboxed step that an unboxed `dev` or install already gives away;
-  changes of ownership and extended attributes are refused
+  where the host allows them, only what [the run's mounts](box.md#the-runs-mounts) leave open;
+  changes of ownership and extended attributes are refused either way
 - a path's metadata, whether it exists, its size and times, and a link's target, stays readable everywhere, the home directory included,
   and an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach
 - `.env*` files in the project stay readable to every process in the box, and so does any other secret kept in the tree,

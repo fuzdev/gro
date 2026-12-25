@@ -171,6 +171,18 @@ fn a_held_descriptor_s_refusal_names_it() {
             "; give it a file, a pipe, or /dev/null",
         ),
         (
+            ConfineError::StdioDirectory { fds: vec![0] },
+            "stdin is a directory, which reaches past the box's walls: ",
+        ),
+        (
+            ConfineError::StdioDirectory { fds: vec![0, 1] },
+            "stdin and stdout are directories, which",
+        ),
+        (
+            ConfineError::StdioDirectory { fds: vec![0] },
+            "; give it a file, a pipe, or /dev/null",
+        ),
+        (
             ConfineError::WritableHeld {
                 files: vec![gro_sys::WritableFile {
                     fd: 5,

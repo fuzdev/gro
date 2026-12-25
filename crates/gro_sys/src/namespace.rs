@@ -32,10 +32,10 @@
 //!   was, and the [`NamespaceRefused`] names the likely cause
 //!   ([`Refusal`]) from the error and the kernel's settings: user
 //!   namespaces restricted by a sysctl or by `AppArmor`, a seccomp filter,
-//!   none left to make. A caller may fall back to another form of its box;
-//!   only this arm carries a [`NamespaceRefused`], and only this module
-//!   makes one, so a fallback that keeps its cause can't be built from
-//!   another arm.
+//!   root without `CAP_SETFCAP`, none left to make. A caller may fall back
+//!   to another form of its box; only this arm carries a
+//!   [`NamespaceRefused`], and only this module makes one, so a fallback
+//!   that keeps its cause can't be built from another arm.
 //! - [`NamespaceError::Stranded`]: `unshare` succeeded and a map's write
 //!   failed after it. The process is in the new user namespace with its
 //!   ids not all mapped, which nothing in the process can undo: no later
@@ -81,7 +81,7 @@ use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
 
-use crate::capabilities::CAP_SYS_ADMIN;
+use crate::capabilities::{CAP_SETFCAP, CAP_SYS_ADMIN};
 use crate::mounts::MountNamespace;
 
 /// The new user namespace's files the process writes after `unshare`, in
@@ -142,21 +142,29 @@ pub enum Refusal {
     /// (`kernel.unprivileged_userns_clone` is 0, a Debian kernel's switch).
     #[error("unprivileged user namespaces are off (kernel.unprivileged_userns_clone is 0)")]
     Disabled,
-    /// No namespace is left to make (`ENOSPC`): `user.max_user_namespaces`
-    /// or `user.max_net_namespaces` is 0 or that many exist, or the process
-    /// is nested as deep as the kernel allows (32).
+    /// The process is root without `CAP_SETFCAP`, which the kernel takes of
+    /// whoever maps root into a user namespace. Found before `unshare`, which
+    /// would succeed and strand the process.
+    #[error("the process is root without CAP_SETFCAP, which a user namespace that maps root takes")]
+    Root,
+    /// No namespace is left to make (`ENOSPC`): `user.max_user_namespaces`,
+    /// `user.max_net_namespaces`, or `user.max_mnt_namespaces` is 0 or that
+    /// many exist, or the process is nested as deep as the kernel allows
+    /// (32).
     #[error(
-        "no namespace is left to make (user.max_user_namespaces or user.max_net_namespaces, \
-         or nested 32 deep)"
+        "no namespace is left to make (user.max_user_namespaces, user.max_net_namespaces, or \
+         user.max_mnt_namespaces, or nested 32 deep)"
     )]
     NoneLeft,
-    /// A seccomp filter on the process refuses `unshare`, as a container
-    /// runtime's profile does: the call failed with an error a filter
-    /// answers (`EPERM`, `EACCES`, or `ENOSYS`) and the process has one.
-    #[error("a seccomp filter on the process refuses unshare")]
+    /// A seccomp filter on the process refuses `unshare` or, where a mount
+    /// namespace is asked for, the mount calls, as a container runtime's
+    /// profile does: `unshare` failed with an error a filter answers
+    /// (`EPERM`, `EACCES`, or `ENOSYS`), or a mount call's probe wasn't
+    /// answered as the kernel answers it, and the process has one.
+    #[error("a seccomp filter on the process refuses unshare or the mount calls")]
     Filtered,
     /// None of the above shows: the call's error says what it can.
-    #[error("unshare refused a user and network namespace")]
+    #[error("unshare refused the namespaces")]
     Other,
 }
 
@@ -178,10 +186,10 @@ impl NamespaceRefused {
         self.cause
     }
 
-    /// The error number the refusal carries: the refused `unshare`'s, or
-    /// for [`Refusal::NoProc`] the failed read of `/proc/self`'s; none for
-    /// a refusal found before any call (`AppArmor`'s, told from the
-    /// settings).
+    /// The error number the refusal carries: the refused `unshare`'s or
+    /// mount call's probe's, or for [`Refusal::NoProc`] the failed read of
+    /// `/proc/self`'s; none for a refusal found before any call (`AppArmor`'s,
+    /// told from the settings, and root's, from its capabilities).
     pub fn errno(&self) -> Option<i32> {
         self.source.as_ref().and_then(io::Error::raw_os_error)
     }
@@ -245,7 +253,8 @@ pub enum LoopbackError {
 ///
 /// Before `unshare` it reads the settled thread count, opens `/proc/self`,
 /// so a process without `/proc` is refused with nothing changed, and tells
-/// `AppArmor`'s restriction ([`Refusal::AppArmor`]). Each map file opens
+/// `AppArmor`'s restriction ([`Refusal::AppArmor`]) and root without
+/// `CAP_SETFCAP` ([`Refusal::Root`]). Each map file opens
 /// beneath `/proc/self` after `unshare`, as the kernel binds a map file to
 /// the namespace its opener is in, and is written whole by one `write`.
 ///
@@ -253,8 +262,9 @@ pub enum LoopbackError {
 ///
 /// Returns [`NamespaceError::Threads`] for another thread and
 /// [`NamespaceError::Refused`] when `/proc/self` can't be read, `AppArmor`
-/// restricts the process, or `unshare` fails, each with nothing changed;
-/// [`NamespaceError::Stranded`] when a map's open or write fails after it.
+/// restricts the process, it's root without `CAP_SETFCAP`, or `unshare`
+/// fails, each with nothing changed; [`NamespaceError::Stranded`] when a
+/// map's open or write fails after it.
 pub fn enter_user_net_namespace() -> Result<UserNetNamespace, NamespaceError> {
     enter(libc::CLONE_NEWNET)?;
     Ok(UserNetNamespace { _entered: () })
@@ -263,13 +273,17 @@ pub fn enter_user_net_namespace() -> Result<UserNetNamespace, NamespaceError> {
 /// Enters a new user, network, and mount namespace, as
 /// [`enter_user_net_namespace`] enters the first two.
 ///
-/// One `unshare` makes the three or none. The process then sees a copy of
-/// every mount, its own to change through the [`MountNamespace`] while it
-/// holds `CAP_SYS_ADMIN` in the user namespace.
+/// Before it, the mount calls are each asked whether they're served, so a
+/// host whose filter refuses them refuses the namespaces with nothing
+/// changed, but for a filter refusing `move_mount` alone, which answers as
+/// the kernel does. One `unshare` makes the three or none. The process then
+/// sees a copy of every mount, its own to change through the
+/// [`MountNamespace`] while it holds `CAP_SYS_ADMIN` in the user namespace.
 ///
 /// # Errors
 ///
-/// As [`enter_user_net_namespace`]'s. A host that refuses the mount
+/// As [`enter_user_net_namespace`]'s, a mount call that isn't served among
+/// what's [`NamespaceError::Refused`]. A host that refuses the mount
 /// namespace alone refuses all three.
 pub fn enter_user_net_mount_namespace() -> Result<(UserNetNamespace, MountNamespace), NamespaceError>
 {
@@ -283,7 +297,7 @@ pub fn enter_user_net_mount_namespace() -> Result<(UserNetNamespace, MountNamesp
 ///
 /// # Errors
 ///
-/// As [`enter_user_net_namespace`]'s.
+/// As [`enter_user_net_mount_namespace`]'s.
 pub fn enter_user_mount_namespace() -> Result<MountNamespace, NamespaceError> {
     enter(libc::CLONE_NEWNS)?;
     Ok(MountNamespace::entered())
@@ -291,7 +305,7 @@ pub fn enter_user_mount_namespace() -> Result<MountNamespace, NamespaceError> {
 
 /// Enters a new user namespace with the namespaces `beside` names, and
 /// writes the user namespace's maps, as [`enter_user_net_namespace`]'s doc
-/// says.
+/// says, the mount calls probed first where a mount namespace is among them.
 #[expect(
     unsafe_code,
     reason = "std has no `unshare` or effective ids, and a libc call is `unsafe`"
@@ -310,6 +324,23 @@ fn enter(beside: libc::c_int) -> Result<(), NamespaceError> {
         File::open("/proc/self").map_err(|error| refused(Refusal::NoProc, Some(error)))?;
     if AppArmorInputs::read().restricts() {
         return Err(refused(Refusal::AppArmor, None));
+    }
+    // sets that can't be read leave the refusal to the map's write
+    if uid == 0
+        && crate::capabilities::capability_sets()
+            .is_ok_and(|sets| sets.effective & (1 << CAP_SETFCAP) == 0)
+    {
+        return Err(refused(Refusal::Root, None));
+    }
+    if beside & libc::CLONE_NEWNS != 0
+        && let Err(error) = crate::mounts::probe_calls()
+    {
+        let cause = if Settings::read().filtered == Some(true) {
+            Refusal::Filtered
+        } else {
+            Refusal::Other
+        };
+        return Err(refused(cause, Some(error)));
     }
     // SAFETY: `unshare` takes an integer and touches no memory of the
     // process's; the kernel makes every namespace named or none
@@ -652,12 +683,17 @@ mod tests {
         }
     }
 
-    /// `ENOSPC`'s message names both settings that can cause it.
+    /// `ENOSPC`'s message names each setting that can cause it.
     #[test]
-    fn none_left_names_both_limits() {
+    fn none_left_names_each_limit() {
         let message = Refusal::NoneLeft.to_string();
-        assert!(message.contains("user.max_user_namespaces"), "{message}");
-        assert!(message.contains("user.max_net_namespaces"), "{message}");
+        for limit in [
+            "user.max_user_namespaces",
+            "user.max_net_namespaces",
+            "user.max_mnt_namespaces",
+        ] {
+            assert!(message.contains(limit), "{message}");
+        }
     }
 
     /// `AppArmor` restricts only with the sysctl at 1, an unconfined label,

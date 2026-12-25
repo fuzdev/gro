@@ -723,7 +723,20 @@ pub fn remove(
             removed => removed,
         }
     };
-    removed.map_err(OpError::Target)
+    removed.map_err(|error| OpError::Target(missing_first(&last, error)))
+}
+
+/// `error`, removing or renaming `last`'s entry, or the entry's absence where
+/// a read-only mount refused the call: the kernel checks the mount before it
+/// looks the entry up, so the refusal alone doesn't say whether it's there.
+fn missing_first(last: &Last<'_>, error: io::Error) -> io::Error {
+    if error.kind() != io::ErrorKind::ReadOnlyFilesystem {
+        return error;
+    }
+    match last.stat() {
+        Err(missing) if missing.kind() == io::ErrorKind::NotFound => missing,
+        _ => error,
+    }
 }
 
 /// Renames the entry at `from` beneath the handle's directory, at
@@ -790,7 +803,9 @@ pub fn rename(
             real_end(&root, &root_path, &handle_path, &destination).map_err(at(RenameEnd::To))?;
         held.movable(&from, &to).map_err(RenameError::Refused)?;
     }
-    source.rename_to(&destination).map_err(named)
+    source
+        .rename_to(&destination)
+        .map_err(|error| named(missing_first(&source, error)))
 }
 
 /// The refusal of a rename's `source`, in a directory the run can't

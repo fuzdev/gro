@@ -35,11 +35,12 @@
 //! would miss, which leaves nothing installed: a socket above stderr; on
 //! stdin, an unconnected TCP socket, a TCP stream connected to a listener
 //! of the parent's (which code holding it could disconnect, then connect
-//! elsewhere or listen), a UDP socket, a unix datagram socket, and an
-//! `io_uring` instance. A connected unix stream pair on stdout, which
+//! elsewhere or listen), a UDP socket, a unix datagram socket, an
+//! `io_uring` instance, and a directory, opened to read or as a path alone.
+//! A connected unix stream pair on stdout, which
 //! reaches only its peer, the parent, is allowed. Before any step, the
-//! Landlock floor's probe changes nothing, and a socket on stdin is refused
-//! by the stdio check with the process as it started.
+//! Landlock floor's probe changes nothing, and a socket or a directory on
+//! stdin is refused by the stdio check with the process as it started.
 //!
 //! The plan's cases: the tool directories made once the run is hardened,
 //! one planted as a symlink refused with nothing made where it leads; and
@@ -58,6 +59,15 @@
 //! the description's, planned, and probed for every right at every path,
 //! from the run's box and each program's, any outcome the list doesn't give
 //! printed.
+//!
+//! The run's mounts (`mounts.rs`, over `gro_runtime::confine::mounts`): the
+//! mode and times of files the run writes and of ones it doesn't, a relative
+//! path written from a working directory beneath a clone, and the mounts as
+//! the kernel lists them, for a run that may start a program and one that
+//! starts none; the host's mounts, with no mode held, where a filter refuses
+//! `unshare` or a mount call; and the step refused, or not, for what changed
+//! after the rules opened, and for a filesystem mounted unbindable, which
+//! takes `unshare` from `util-linux` and `mount`, and a host that lets them.
 //!
 //! A program's own box, nested in the run's (`gro_runtime::confine::program`):
 //! the run's box up for a run that may start a program, writing its root
@@ -94,6 +104,7 @@
 mod support;
 
 mod modeled;
+mod mounts;
 mod program_box;
 mod tool_dirs;
 #[cfg(feature = "snapshot")]
@@ -107,8 +118,11 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 use gro_runtime::confine::Threads;
+use gro_runtime::confine::mounts::MountError;
 use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan};
-use gro_runtime::confine::run::{RunClosed, RunNetwork, RunPrepared, check_stdio, probe_floor};
+use gro_runtime::confine::run::{
+    RunClosed, RunMounted, RunNetwork, RunPrepared, check_stdio, probe_floor,
+};
 
 use program_box::{program_box, program_box_umask};
 use support::{DEADLINE, KillOnDrop, Scratch, say};
@@ -119,6 +133,8 @@ use walls::walls;
 /// box is built for.
 const EPERM: i32 = 1;
 const EACCES: i32 = 13;
+/// `EROFS`, a read-only mount.
+const EROFS: i32 = 30;
 const EEXIST: i32 = 17;
 const ENOSPC: i32 = 28;
 const ENOSYS: i32 = 38;
@@ -133,6 +149,11 @@ const CAP_SETPCAP: u32 = 8;
 
 /// An address of the documentation range, which nothing serves.
 const REMOTE: &str = "192.0.2.1:9";
+
+/// `open_tree`'s number, and `mount_setattr`'s, on every architecture gro
+/// builds for.
+const SYS_OPEN_TREE: u32 = 428;
+const SYS_MOUNT_SETATTR: u32 = 442;
 
 /// The cases, each run in a child of its own.
 const CASES: &[&str] = &[
@@ -151,7 +172,10 @@ const CASES: &[&str] = &[
     "stdin_unix_datagram",
     "stdin_ring",
     "stdout_stream",
+    "stdin_directory",
+    "stdin_directory_path",
     "stdin_checked_first",
+    "stdin_directory_checked_first",
     "tool_dirs",
     "tool_dirs_planted",
     "planned",
@@ -161,6 +185,16 @@ const CASES: &[&str] = &[
     "program_box",
     "program_box_inet_refused",
     "program_box_umask",
+    "mounts",
+    "mounts_inet_refused",
+    "mounts_open_tree_refused",
+    "mounts_setattr_refused",
+    "mounts_alone",
+    "mounts_alone_setattr_refused",
+    "mounts_swapped",
+    "mounts_planted",
+    "mounts_gone",
+    "mounts_unbindable",
     #[cfg(feature = "snapshot")]
     "v8",
     #[cfg(feature = "snapshot")]
@@ -337,6 +371,11 @@ fn parent(exact: Option<&str>) {
         failures.push(format!("--exact {exact} names no case"));
     }
     for case in cases {
+        // the mount is planted in a namespace, which the host may refuse
+        if case == "mounts_unbindable" && probe != "entered" {
+            println!("test {case} ... ignored, no namespace to plant its mount in: {probe}");
+            continue;
+        }
         let (status, stdout, stderr, outside) = run_case(case, &scratch.0, port);
         let expected = expected(case);
         let report = format!("{stdout}{}", outside.concat());
@@ -365,8 +404,11 @@ fn agent_socket(parent: u32) -> PathBuf {
 
 /// What `case` prints, then what the parent reads of it from outside.
 fn expected(case: &str) -> String {
-    let network = expected_network(case.ends_with("_inet_refused") || filtered_outside());
+    let network = expected_network(case.ends_with("_refused") || filtered_outside());
     let namespace = network == "namespace";
+    // a write where the run writes nothing: its mount's refusal in mounts of
+    // its own, else Landlock's
+    let walled = if namespace { "read-only" } else { "denied" };
     let own = std::fs::read_to_string("/proc/self/status").unwrap();
     let uid = status_field(&own, "Uid:");
     let uid = uid.split_whitespace().nth(1).unwrap();
@@ -383,10 +425,10 @@ fn expected(case: &str) -> String {
             line("read the project: ok");
             line("write the write root: ok");
             line("write the project: denied");
-            line("write outside: denied");
+            line(&format!("write outside: {walled}"));
             line("read outside: denied");
             line("list home: denied");
-            line("create in /tmp: denied");
+            line(&format!("create in /tmp: {walled}"));
             let (outside, remote, loopback) = if namespace {
                 ("ECONNREFUSED", "ENETUNREACH", "ok")
             } else {
@@ -396,7 +438,10 @@ fn expected(case: &str) -> String {
             line(&format!("connect a remote address: {remote}"));
             line(&format!("loopback inside: {loopback}"));
             line("unix socket by path: EPERM");
-            line("truncate outside: EACCES");
+            line(&format!(
+                "truncate outside: {}",
+                if namespace { "EROFS" } else { "EACCES" }
+            ));
             line("a device's ioctl: EACCES");
             line("nested user namespace: ENOSYS");
             line("a program runs: exit 3");
@@ -440,6 +485,11 @@ fn expected(case: &str) -> String {
             line("refused: 2 threads, naming a preload: true");
             line("inherited descriptor: open");
         }
+        "stdin_directory_checked_first" => {
+            line("refused before any step: a directory on [0]");
+            line("uid_map: 0 0 4294967295");
+            line("dumpable: true");
+        }
         "stdin_checked_first" => {
             line("refused before any step: [0, 2]");
             line("uid_map: 0 0 4294967295");
@@ -480,6 +530,10 @@ fn expected(case: &str) -> String {
         "stdin_ring" => {
             line(&format!("network: {network}"));
             line("refused: a descriptor hiding files on [0]");
+        }
+        "stdin_directory" | "stdin_directory_path" => {
+            line(&format!("network: {network}"));
+            line("refused: a directory on [0]");
         }
         "stdout_stream" | "file_held_read" => {
             line(&format!("network: {network}"));
@@ -578,16 +632,19 @@ fn expected(case: &str) -> String {
             line("the run reads the sibling's environ: ok");
         }
         "planned" | "planned_check" => {
-            let writes = if case == "planned" { "ok" } else { "denied" };
+            let writes = if case == "planned" { "ok" } else { walled };
+            // Landlock's, in the root's own clone, where the run writes its
+            // entries
+            let new = if case == "planned" { "denied" } else { walled };
             line(&format!("network: {network}"));
             line("confined");
             line("installed as planned: true");
-            line("write .git/hooks: denied");
-            line("write node_modules/x: denied");
-            line("write a new top-level file: denied");
+            line(&format!("write .git/hooks: {walled}"));
+            line(&format!("write node_modules/x: {walled}"));
+            line(&format!("write a new top-level file: {new}"));
             line(&format!("write src: {writes}"));
             line("write node_modules/.vite-temp: ok");
-            line("write node_modules/.vite: denied");
+            line(&format!("write node_modules/.vite: {walled}"));
             line(&format!("write a nested node_modules: {writes}"));
             line("write the private directory: ok");
             line("the private directory held by the box: true");
@@ -602,6 +659,11 @@ fn expected(case: &str) -> String {
         "linked_named" | "linked_marker" | "linked_absent" => {
             line("confined");
             line("ran: ok");
+        }
+        case if case.starts_with("mounts") => {
+            for text in mounts::expected(case, &network, namespace) {
+                line(&text);
+            }
         }
         case if case.starts_with("modeled_") => {
             line(&format!("network: {network}"));
@@ -652,7 +714,13 @@ fn run_case(
     }
     let secret = scratch.join("outside/secret.txt");
     let mut command = if case.ends_with("_inet_refused") {
-        filtered()
+        filtered(support::SYS_UNSHARE)
+    } else if case.ends_with("_open_tree_refused") {
+        filtered(SYS_OPEN_TREE)
+    } else if case.ends_with("_setattr_refused") {
+        filtered(SYS_MOUNT_SETATTR)
+    } else if case == "mounts_unbindable" {
+        unbindable(&scratch.join(case).join("p/src/deep"))
     } else {
         Command::new("/bin/sh")
     };
@@ -754,6 +822,19 @@ fn run_stdio_case(
         "stdin_unix_datagram" => {
             OwnedFd::from(std::os::unix::net::UnixDatagram::unbound().unwrap()).into()
         }
+        "stdin_directory" | "stdin_directory_checked_first" => {
+            std::fs::File::open(scratch).unwrap().into()
+        }
+        "stdin_directory_path" => {
+            use std::os::unix::fs::OpenOptionsExt as _;
+
+            std::fs::File::options()
+                .read(true)
+                .custom_flags(O_PATH)
+                .open(scratch)
+                .unwrap()
+                .into()
+        }
         _ => Stdio::piped(),
     };
     command.stdin(stdin);
@@ -810,11 +891,28 @@ os.execv(sys.argv[1], sys.argv[1:])
 }
 
 /// `/bin/sh` run by `python3`, which first installs a seccomp filter
-/// refusing `unshare` with `EPERM` and allowing every other call, as a
+/// refusing `call` with `EPERM` and allowing every other call, as a
 /// container runtime's profile does.
-fn filtered() -> Command {
-    let mut command = support::seccomp_refusing(support::SYS_UNSHARE, support::FILTER_EPERM);
+fn filtered(call: u32) -> Command {
+    let mut command = support::seccomp_refusing(call, support::FILTER_EPERM);
     command.arg("/bin/sh");
+    command
+}
+
+/// `/bin/sh` in a user and mount namespace of its own, where an unbindable
+/// filesystem is mounted at `at`, which it makes: a mount of the host's to a
+/// run started there, which the run clones all the same.
+fn unbindable(at: &Path) -> Command {
+    let mut command = Command::new("unshare");
+    command
+        .args([
+            "-rm",
+            "/bin/sh",
+            "-c",
+            r#"mkdir -p "$0" && mount -t tmpfs none "$0" && mount --make-unbindable "$0" && exec "$@""#,
+        ])
+        .arg(at)
+        .arg("/bin/sh");
     command
 }
 
@@ -910,6 +1008,7 @@ fn outcome<T>(result: std::io::Result<T>) -> String {
         Ok(_) => "ok".to_owned(),
         Err(error) => match error.raw_os_error() {
             Some(EACCES) => "denied".to_owned(),
+            Some(EROFS) => "read-only".to_owned(),
             Some(EPERM) => "EPERM".to_owned(),
             Some(ENOSYS) => "ENOSYS".to_owned(),
             Some(ENOSPC) => "ENOSPC".to_owned(),
@@ -954,6 +1053,11 @@ fn prepared(project: &Path) -> RunPrepared {
         .unwrap();
     say(&network_line(networked.network()));
     networked.harden().unwrap().prepare(&plan, None).unwrap()
+}
+
+/// The run's steps up to its box, its mounts made, from [`plan`].
+fn mounted(project: &Path) -> RunMounted {
+    prepared(project).mount().unwrap()
 }
 
 /// Starts a thread that waits until the returned sender sends, for a step
@@ -1002,11 +1106,14 @@ fn child(case: &str, scratch: &Path, port: u16) {
                 }
             ));
         }
-        "stdin_checked_first" => {
+        "stdin_checked_first" | "stdin_directory_checked_first" => {
             probe_floor().unwrap();
             match check_stdio() {
                 Err(gro_runtime::confine::ConfineError::StdioSocket { fds }) => {
                     say(&format!("refused before any step: {fds:?}"));
+                }
+                Err(gro_runtime::confine::ConfineError::StdioDirectory { fds }) => {
+                    say(&format!("refused before any step: a directory on {fds:?}"));
                 }
                 other => panic!("not refused for stdin: {other:?}"),
             }
@@ -1067,9 +1174,9 @@ fn child(case: &str, scratch: &Path, port: u16) {
             say(&format!("dumpable: {}", gro_sys::is_dumpable().unwrap()));
         }
         "threads_confine" => {
-            let prepared = prepared(&project);
+            let mounted = mounted(&project);
             let (stop, other) = another_thread();
-            match prepared.confine() {
+            match mounted.confine() {
                 Err(gro_runtime::confine::ConfineError::Threads(
                     threads @ Threads { count, .. },
                 )) => {
@@ -1094,11 +1201,11 @@ fn child(case: &str, scratch: &Path, port: u16) {
             ));
         }
         "socket_held" => {
-            let prepared = prepared(&project);
+            let mounted = mounted(&project);
             // a socket held across the box, on the network it was made in
             let held =
                 socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
-            match prepared.confine() {
+            match mounted.confine() {
                 Err(gro_runtime::confine::ConfineError::SocketHeld { fds }) => {
                     assert_eq!(fds, [std::os::fd::AsRawFd::as_raw_fd(&held)]);
                     say("refused: a socket held");
@@ -1133,7 +1240,14 @@ fn child(case: &str, scratch: &Path, port: u16) {
                 .open(&held)
                 .unwrap();
             let real = std::fs::canonicalize(scratch).unwrap();
-            match prepared.confine() {
+            // one open through the run's own mounts keeps them writable, which
+            // the mounts' step finds first
+            let refused = match prepared.mount() {
+                Ok(mounted) => mounted.confine().map(|_| ()),
+                Err(MountError::Held(error)) => Err(error),
+                Err(error) => panic!("not refused for the files: {error:?}"),
+            };
+            match refused {
                 Err(gro_runtime::confine::ConfineError::WritableHeld { files }) => {
                     let fds: Vec<_> = files.iter().map(|file| file.fd).collect();
                     assert_eq!(
@@ -1166,7 +1280,7 @@ fn child(case: &str, scratch: &Path, port: u16) {
         "file_held_read" => {
             use std::os::unix::fs::OpenOptionsExt as _;
 
-            let prepared = prepared(&project);
+            let mounted = mounted(&project);
             // a file outside the rules open for reading, an `O_PATH` handle,
             // a directory, and a pipe's end open for writing, none of which
             // a write past the walls reaches
@@ -1178,7 +1292,7 @@ fn child(case: &str, scratch: &Path, port: u16) {
                 .unwrap();
             let _directory = std::fs::File::open(scratch).unwrap();
             let (_reader, _writer) = std::io::pipe().unwrap();
-            match prepared.confine() {
+            match mounted.confine() {
                 Ok(_) => say("confined"),
                 Err(error) => panic!("refused: {error}"),
             }
@@ -1188,9 +1302,14 @@ fn child(case: &str, scratch: &Path, port: u16) {
         | "stdin_udp"
         | "stdin_unix_datagram"
         | "stdin_ring"
-        | "stdout_stream" => match prepared(&project).confine() {
+        | "stdin_directory"
+        | "stdin_directory_path"
+        | "stdout_stream" => match mounted(&project).confine() {
             Err(gro_runtime::confine::ConfineError::StdioSocket { fds }) => {
                 say(&format!("refused: a stdio socket on {fds:?}"));
+            }
+            Err(gro_runtime::confine::ConfineError::StdioDirectory { fds }) => {
+                say(&format!("refused: a directory on {fds:?}"));
             }
             Err(gro_runtime::confine::ConfineError::HidingHeld { fds }) => {
                 say(&format!("refused: a descriptor hiding files on {fds:?}"));
@@ -1198,6 +1317,10 @@ fn child(case: &str, scratch: &Path, port: u16) {
             Ok(_) => say("confined"),
             Err(error) => panic!("refused otherwise: {error}"),
         },
+        "mounts_swapped" | "mounts_planted" | "mounts_gone" | "mounts_unbindable" => {
+            mounts::changed(scratch, case);
+        }
+        case if case.starts_with("mounts") => mounts::mounts(scratch, case),
         "tool_dirs" => tool_dirs(scratch),
         "tool_dirs_planted" => tool_dirs_planted(scratch),
         "planned" => planned(scratch, true),

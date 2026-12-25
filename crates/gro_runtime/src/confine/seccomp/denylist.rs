@@ -30,7 +30,9 @@
 //!
 //! What defeats it is a family the table allows that reaches an asset, or a
 //! kernel bug. The stated gaps: re-moding and retiming a file the user owns,
-//! and setting its attribute flags by `ioctl` or `file_setattr`; another of the user's
+//! and setting its attribute flags by `ioctl` or `file_setattr`, which the
+//! run's mounts hold for every file it doesn't write (`confine::mounts`),
+//! where the host gives it a namespace for them; another of the user's
 //! processes' scheduling; and a path's metadata and link target, and an
 //! inotify watch, which Landlock doesn't gate, so the run learns the names
 //! of entries made, changed, and removed in any directory the user can
@@ -55,7 +57,7 @@
 //! tools report as the refusal it is.
 //!
 //! The run's box installs it after Landlock
-//! ([`RunPrepared::confine`](crate::confine::run::RunPrepared::confine)),
+//! ([`RunMounted::confine`](crate::confine::run::RunMounted::confine)),
 //! the box every command of Gro's and `gro run` run in; `gro run -A`, or one where the box can't go up, holds none
 //! ([`Confinement::Unconfined`](crate::confine::Confinement::Unconfined)).
 //! The table is `x86_64`'s, whose numbers no other architecture shares, so
@@ -464,10 +466,9 @@ pub static FAMILIES: &[Family] = &[
     Family {
         name: "ioctl",
         reason: "every request but injecting terminal input, the only layer for it where \
-                 the `dev.tty.legacy_tiocsti` sysctl allows it: a stated gap for the requests \
-                 that set a file's attribute flags (`FS_IOC_SETFLAGS`, \
-                 `FS_IOC_FSSETXATTR`) on a file the user owns and the box can open, as \
-                 for mode and time",
+                 the `dev.tty.legacy_tiocsti` sysctl allows it: the requests that set a \
+                 file's attribute flags (`FS_IOC_SETFLAGS`, `FS_IOC_FSSETXATTR`) are the run's \
+                 mounts' to refuse, as for mode and time",
         verdict: Verdict::Ruled(ArgRule::Ioctl),
         calls: &[call(16, "ioctl")],
     },
@@ -537,10 +538,11 @@ pub static FAMILIES: &[Family] = &[
     },
     Family {
         name: "mode and time",
-        reason: "a file's mode, times, and attribute flags, which Landlock doesn't gate: a \
-                 stated gap, since tools and tests set modes and times on the files they \
-                 write (git's own config among them), so a boxed process can re-mode or \
-                 retime any file the user owns that it can name",
+        reason: "a file's mode, times, and attribute flags, which Landlock doesn't gate: \
+                 tools and tests set modes and times on the files they write (git's own \
+                 config among them), so the run's mounts refuse them for every file it \
+                 doesn't write, and where the host refuses it a namespace to make them in, a \
+                 boxed process can re-mode or retime any file the user owns that it can name",
         verdict: Verdict::Allow,
         calls: &[
             call(90, "chmod"),

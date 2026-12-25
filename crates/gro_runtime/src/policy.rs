@@ -48,8 +48,9 @@
 //! the Node gro or run in no box (`gro run -A`), an editor, or a shell writes
 //! it, and so does another project's boxed run granted a write on a
 //! directory holding it, an outer project's write command among them, which
-//! Landlock can't carve out; its mode stays writable, which makes the next
-//! run refuse a file it can't read.
+//! Landlock can't carve out. The run's mounts hold its mode, and where the
+//! host refuses the run user namespaces it stays writable, which makes the
+//! next run refuse a file it can't read.
 
 pub mod inference;
 pub mod listing;

@@ -69,21 +69,30 @@ fn probe(
 /// What every probe in the box shows, whatever its network: the walls on
 /// the files, the home directory, signals, and the parent's environment,
 /// the marks, one more filter than its launcher's, `launched` (the box's
-/// denylist), and the environment the box set.
-fn assert_walls(output: &str, probed: &BTreeMap<String, String>, scratch: &Scratch, launched: u32) {
+/// denylist), and the environment the box set; and, where the run's mounts are
+/// its own (`held`), the mode and times of what it doesn't write, which are
+/// the run's to change where the host refuses it the namespaces.
+fn assert_walls(
+    output: &str,
+    probed: &BTreeMap<String, String>,
+    scratch: &Scratch,
+    launched: u32,
+    held: bool,
+) {
     assert_eq!(
         probed.get("Seccomp_filters"),
         Some(&(launched + 1).to_string()),
         "{output}"
     );
+    let walled = if held { "EROFS" } else { "EACCES" };
     let expected = [
         ("set_mode", "ok"),
         ("set_times", "ok"),
         ("program", "exited 0"),
-        ("git_hooks", "EACCES"),
-        ("node_modules", "EACCES"),
+        ("git_hooks", walled),
+        ("node_modules", walled),
         ("top_level", "EACCES"),
-        ("above_root", "EACCES"),
+        ("above_root", walled),
         ("src", "EACCES"),
         ("temp", "ok"),
         ("run_private", "EACCES"),
@@ -129,30 +138,69 @@ fn assert_walls(output: &str, probed: &BTreeMap<String, String>, scratch: &Scrat
     // a rename's or a copy's cause names both ends first
     let p = std::fs::canonicalize(scratch.0.join("project")).unwrap();
     let p = p.display();
-    for (name, ends) in [
+    // Landlock's refusal, or the mount's, which answers before it: a write in
+    // a read-only one, and a move from one mount to another
+    let denied = "Permission denied (os error 13)";
+    let (read_only, moved) = if held {
+        (
+            "Read-only file system (os error 30)",
+            "the kernel refused to move the entry between the two directories: Invalid \
+             cross-device link (os error 18)",
+        )
+    } else {
+        (denied, denied)
+    };
+    for (name, ends, error) in [
         (
             "renamed_into_git",
             format!("{p}/src/mv.txt -> {p}/.git/mv.txt: "),
+            moved,
         ),
         (
             "copied_into_git",
             format!("{p}/src/m.txt -> {p}/.git/cp.txt: "),
+            read_only,
         ),
-        ("through_dir_link", String::new()),
-        ("through_file_link", String::new()),
+        ("through_dir_link", String::new(), read_only),
+        ("through_file_link", String::new(), read_only),
         (
             "renamed_out_of_git",
             format!("{p}/.git/out.txt -> {p}/src/out.txt: "),
+            moved,
         ),
-        ("removed_top_level", String::new()),
+        ("removed_top_level", String::new(), denied),
     ] {
         assert!(
             probed[name].starts_with(&format!(
-                "permission_denied {ends}Permission denied (os error 13): the run's kernel box \
-                 lets"
+                "permission_denied {ends}{error}: the run's kernel box lets"
             )),
             "{name}: {output}"
         );
+    }
+    // a mode and times, which no rule of Landlock's covers, by the path, by a
+    // link the box writes to one it doesn't, and a link's own
+    for name in [
+        "moded_in_git",
+        "timed_in_git",
+        "timed_link_in_git",
+        "moded_through_link",
+    ] {
+        let what = &probed[name];
+        if held {
+            assert!(
+                what.starts_with(&format!(
+                    "permission_denied {read_only}: the run's kernel box lets"
+                )),
+                "{name}: {output}"
+            );
+        } else {
+            assert_eq!(what, "ok", "{name}: {output}");
+        }
+    }
+    // an entry that isn't there is missing, though the mount refuses the call
+    // before the kernel looks for it
+    for name in ["removed_missing_in_git", "renamed_missing_in_git"] {
+        assert!(probed[name].starts_with("not_found "), "{name}: {output}");
     }
     // an op on the entry is checked by its parent, as the kernel checks it:
     // removing a link to `.git` from a directory the box writes, refused by
@@ -161,8 +209,8 @@ fn assert_walls(output: &str, probed: &BTreeMap<String, String>, scratch: &Scrat
         probed["removed_in_locked_dir"], "permission_denied Permission denied (os error 13)",
         "{output}"
     );
-    // Landlock gates no mode, so a mode refused in `.git`, by a directory's
-    // own mode, names no box
+    // a mode refused in `.git` by a directory's own mode, before its mount
+    // is asked, names no box
     assert_eq!(
         probed["moded_in_locked_dir"], "permission_denied Permission denied (os error 13)",
         "{output}"
@@ -231,13 +279,14 @@ fn each_wall_holds_from_inside_the_box() {
         fgro_command(&args)
     });
     assert_eq!(code, Some(0), "{output}");
-    assert_walls(&output, &probed, &scratch, own_filters());
+    let held = !output.contains("note: no namespaces here");
+    assert_walls(&output, &probed, &scratch, own_filters(), held);
     assert_ne!(probed["connect_outside"], "ok", "{output}");
-    if output.contains("note: no network namespace here") {
-        assert_ne!(probed["bind_loopback"], "ok", "{output}");
-    } else {
+    if held {
         assert_eq!(probed["connect_outside"], "ECONNREFUSED", "{output}");
         assert_eq!(probed["bind_loopback"], "ok", "{output}");
+    } else {
+        assert_ne!(probed["bind_loopback"], "ok", "{output}");
     }
 }
 
@@ -264,17 +313,18 @@ fn the_box_refuses_internet_sockets_where_the_namespace_is_refused() {
         "AppArmor restricts unprivileged user namespaces \
          (kernel.apparmor_restrict_unprivileged_userns is 1)"
     } else {
-        "a seccomp filter on the process refuses unshare"
+        "a seccomp filter on the process refuses unshare or the mount calls"
     };
     assert!(
         output.contains(&format!(
-            "note: no network namespace here ({cause}), so the box refuses every internet socket \
-             in its place: tests that bind 127.0.0.1 fail\n"
+            "note: no namespaces here ({cause}), so the box refuses every internet socket (tests \
+             that bind 127.0.0.1 fail) and doesn't hold the mode and times of files the run \
+             doesn't write\n"
         )),
         "{output}"
     );
     // the filter `python3` installed, then the box's
-    assert_walls(&output, &probed, &scratch, own_filters() + 1);
+    assert_walls(&output, &probed, &scratch, own_filters() + 1, false);
     assert_ne!(probed["connect_outside"], "ok", "{output}");
     assert_ne!(probed["bind_loopback"], "ok", "{output}");
 }
@@ -664,16 +714,26 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
         // the run's own namespace finds no route, where the host's network
         // refuses the socket itself, with EPERM; a lookup finds no resolver
         // in either
-        let unreachable = if note.contains("reach no network but the run's own loopback") {
-            ", or finds no network (ENETUNREACH, or EAI_AGAIN for a host name)"
+        // the same namespaces hold the mounts, whose refusal a write meets
+        // first
+        let (errors, unreachable) = if note.contains("reach no network but the run's own loopback")
+        {
+            (
+                "EROFS (\"Read-only file system\") for a write anywhere else (ENOENT from Node's \
+                 recursive mkdir), or with EACCES",
+                ", or finds no network (ENETUNREACH, or EAI_AGAIN for a host name)",
+            )
         } else {
-            ", or finds no network (EAI_AGAIN for a host name)"
+            (
+                "EACCES",
+                ", or finds no network (EAI_AGAIN for a host name)",
+            )
         };
         assert!(
             note.contains(&format!(
                 ", write only to a temporary directory of their own, and run only the system's \
                  programs, the programs the run grants, and what node_modules and their temporary \
-                 directory hold: a tool that hits a wall fails with EACCES, EXDEV, EPERM, or \
+                 directory hold: a tool that hits a wall fails with {errors}, EXDEV, EPERM, or \
                  ENOSYS{unreachable}; --allow-run-write=<program>:<dirs> lets one of them ("
             )),
             "{stderr}"
@@ -795,7 +855,8 @@ fn a_check_mode_run_writes_nothing_of_the_project() {
     let (_, stdout, stderr) = run(in_tree(fgro_command(&args), &scratch));
     let output = format!("{stdout}{stderr}");
     let probed = probed(&stdout, &stderr);
-    for (name, what) in [("src", "EACCES"), ("top_level", "EACCES"), ("temp", "ok")] {
+    let walled = support::write_refused_outside();
+    for (name, what) in [("src", walled), ("top_level", walled), ("temp", "ok")] {
         assert_eq!(
             probed.get(name).map(String::as_str),
             Some(what),

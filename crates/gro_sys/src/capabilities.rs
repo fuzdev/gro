@@ -28,6 +28,9 @@ use std::io;
 /// halves of each set.
 const CAPABILITY_VERSION_3: u32 = 0x2008_0522;
 
+/// `CAP_SETFCAP`'s number, the capability a user namespace that maps root
+/// takes of its maker.
+pub(crate) const CAP_SETFCAP: u32 = 31;
 /// `CAP_SYS_ADMIN`'s number, the capability a mount takes.
 pub(crate) const CAP_SYS_ADMIN: u32 = 21;
 

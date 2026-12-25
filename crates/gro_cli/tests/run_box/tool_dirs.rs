@@ -80,7 +80,13 @@ pub fn unbounded(scratch: &Path) {
         ..BoxInputs::default()
     };
     let plan = BoxPlan::for_run(&inputs, &BoxFacts::read(&inputs).unwrap()).unwrap();
-    hardened().prepare(&plan, None).unwrap().confine().unwrap();
+    hardened()
+        .prepare(&plan, None)
+        .unwrap()
+        .mount()
+        .unwrap()
+        .confine()
+        .unwrap();
     say("confined");
     let file = root.join("x.ts");
     say(&format!(
@@ -312,7 +318,7 @@ pub fn planned(scratch: &Path, writing: bool) {
     hardened.make_tool_dirs(&plan).unwrap();
     let private_path = private.path().to_owned();
     let prepared = hardened.prepare(&plan, Some(private)).unwrap();
-    let confined = prepared.confine().unwrap();
+    let confined = prepared.mount().unwrap().confine().unwrap();
     say("confined");
     let planned: Vec<_> = plan.rules().iter().map(|rule| rule.source).collect();
     let installed: Vec<_> = confined.rules().iter().map(InstalledRule::source).collect();

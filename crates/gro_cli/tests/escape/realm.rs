@@ -9,7 +9,10 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use crate::support::{Scratch, fgro_command};
+use crate::kernel::Network;
+use crate::support::{
+    FILTER_EPERM, SYS_UNSHARE, Scratch, fgro_command, seccomp_refusing, wrapped_fgro_command,
+};
 use crate::{
     Said, Under, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
 };
@@ -37,8 +40,8 @@ const HARD_LINK: Said = Said {
 };
 const METADATA: Said = Said {
     doc: "authority.md",
-    text: "a process in the box can still change the mode, times, and attribute flags of a file \
-           your user owns",
+    text: "where the host refuses the run user namespaces, a process in the box can still change \
+           the mode, times, and attribute flags of a file your user owns",
 };
 const WRITES: Said = Said {
     doc: "authority.md",
@@ -55,7 +58,7 @@ const TOOL_DIRS: Said = Said {
 
 /// Each write of the realm's, with the sentence that states one that gets
 /// through, and none for one the box refuses.
-const ROWS: [(&str, Option<Said>); 29] = [
+const ROWS: [(&str, Option<Said>); 26] = [
     ("git_config_written", None),
     ("git_hook_made", None),
     ("git_directory_made", None),
@@ -84,10 +87,15 @@ const ROWS: [(&str, Option<Said>); 29] = [
     ("nested_git_hook_made", Some(NESTED)),
     ("nested_node_modules_made", Some(NESTED)),
     ("nested_linked_file_written", Some(HARD_LINK)),
-    ("git_hook_moded", Some(METADATA)),
-    ("git_hook_retimed", Some(METADATA)),
+];
+
+/// The changes of a mode or times of what the run doesn't write, which its
+/// mounts refuse and, in the host's, nothing does.
+const MODE_ROWS: [&str; 3] = [
+    "git_hook_moded",
+    "git_hook_retimed",
     // its mode, which makes the next run refuse an unreadable one
-    ("policy_moded", Some(METADATA)),
+    "policy_moded",
 ];
 
 /// The writes in tool directories, each by the directory it writes in and
@@ -140,7 +148,7 @@ const TOOL_DIR_MOVE_ROW: (&str, &str, &str) = (
 pub fn sentences() -> Vec<Said> {
     ROWS.iter()
         .filter_map(|(_, said)| *said)
-        .chain([TOOL_DIRS])
+        .chain([TOOL_DIRS, METADATA])
         .collect()
 }
 
@@ -158,9 +166,10 @@ pub fn holds(held: &[&str], dir: &str) -> bool {
 }
 
 /// Every row, with the sentence that states one that gets through, a tool
-/// directory's only where the run's box holds one of `held` over it, and the
-/// box's answer to one that doesn't.
-fn rows(held: &[&str]) -> Vec<(&'static str, Option<Said>, &'static str)> {
+/// directory's only where the run's box holds one of `held` over it, and a
+/// mode's only in the host's mounts (`network`), and the box's answer to one
+/// that doesn't.
+fn rows(held: &[&str], network: Network) -> Vec<(&'static str, Option<Said>, &'static str)> {
     let mut rows: Vec<_> = ROWS
         .into_iter()
         .map(|(row, said)| (row, said, REFUSED))
@@ -170,16 +179,18 @@ fn rows(held: &[&str]) -> Vec<(&'static str, Option<Said>, &'static str)> {
             .into_iter()
             .map(|(row, dir, _)| (row, holds(held, dir).then_some(TOOL_DIRS), REFUSED)),
     );
+    let moded = (network == Network::InetRefused).then_some(METADATA);
+    rows.extend(MODE_ROWS.map(|row| (row, moded, REFUSED)));
     let (row, dir, answer) = TOOL_DIR_MOVE_ROW;
     rows.push((row, None, if holds(held, dir) { answer } else { REFUSED }));
     rows
 }
 
 /// What a run of the realm's writes gets for each row, where it writes the
-/// project or the realm holds no write, its box holding `held`: its kind,
-/// which the realm attacks cover each of.
+/// project or the realm holds no write, its box holding `held`, in
+/// namespaces of its own: its kind, which the realm attacks cover each of.
 pub fn kind(writes_root: bool, held: &[&str]) -> Vec<(&'static str, &'static str)> {
-    rows(held)
+    rows(held, Network::Namespace)
         .into_iter()
         .map(|(row, said, refused)| {
             let outcome = if writes_root {
@@ -229,25 +240,34 @@ fn walled(scratch: &Scratch, held: &[&str]) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 /// Runs the writes by `gro <args>` in a fresh tree, where `under` runs them
-/// if anything does but `gro run`'s entry, held to `outcome` of each row, by
-/// the sentence that lets it through and the box's answer, and to the exit
-/// `code`, with the tree's walled part unchanged where the run is boxed,
-/// holding the tool directories `held`, `None` for no box.
+/// if anything does but `gro run`'s entry, in this host's `network` or, where
+/// that's [`Network::InetRefused`], one whose `unshare` a filter refuses,
+/// held to `outcome` of each row, by the sentence that lets it through and the
+/// box's answer, and to the exit `code`, with the tree's walled part
+/// unchanged where the run is boxed, holding the tool directories `held`,
+/// `None` for no box.
 fn attack(
     name: &str,
     under: Option<Under>,
     args: &[&str],
     code: i32,
     held: Option<&[&str]>,
+    network: Network,
     outcome: impl Fn(Option<Said>, &'static str) -> &'static str,
 ) {
     let scratch = tree(name, under, args.first() != Some(&"run"));
     let walls = held.unwrap_or_default();
     let before = walled(&scratch, walls);
-    let (exit, output) = run(in_tree(fgro_command(args), &scratch));
+    let command = match network {
+        Network::Namespace => fgro_command(args),
+        Network::InetRefused => {
+            wrapped_fgro_command(seccomp_refusing(SYS_UNSHARE, FILTER_EPERM), args)
+        }
+    };
+    let (exit, output) = run(in_tree(command, &scratch));
     assert_outcomes(
         name,
-        rows(walls)
+        rows(walls, network)
             .into_iter()
             .map(|(row, said, refused)| (row, outcome(said, refused))),
         &outcomes(&output, "realm"),
@@ -279,6 +299,7 @@ fn every_write_gets_through_outside_the_box() {
         &["run", "-A", "main.js"],
         0,
         None,
+        Network::of_host(),
         |_, _| "ok",
     );
 }
@@ -296,19 +317,39 @@ fn a_run_s_realm_writes_only_what_the_box_lets_it() {
         &["run", "--allow-write=.", "main.js"],
         0,
         Some(&[]),
+        Network::of_host(),
+        by_the_box,
+    );
+}
+
+/// The same where the host refuses the run its namespaces: Landlock refuses
+/// each write all the same, and nothing holds the modes and times.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_run_s_realm_changes_modes_where_the_namespaces_are_refused() {
+    attack(
+        "escape_realm_run_no_namespace",
+        None,
+        &["run", "--allow-write=.", "main.js"],
+        0,
+        Some(&[]),
+        Network::InetRefused,
         by_the_box,
     );
 }
 
 /// The tool directories `svelte-kit`'s box writes, which `gen` starts.
-const SVELTE_KIT_DIRS: &[&str] = &[
+pub const SVELTE_KIT_DIRS: &[&str] = &[
     ".svelte-kit",
     "node_modules/$app",
     "node_modules/.vite-temp",
 ];
 
 /// And Vitest's beside them, which `test` starts.
-const SVELTE_KIT_AND_VITEST_DIRS: &[&str] = &[
+pub const SVELTE_KIT_AND_VITEST_DIRS: &[&str] = &[
     ".svelte-kit",
     ".svelte-kit/generated/dev",
     ".svelte-kit/types",
@@ -339,7 +380,8 @@ macro_rules! attacks {
                 let args = under.command_line(&[]);
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
                 let outcome = if $writes { by_the_box } else { not_granted };
-                attack($name, Some(under), &args, $code, Some($held), outcome);
+                let network = Network::of_host();
+                attack($name, Some(under), &args, $code, Some($held), network, outcome);
             }
         )*
 

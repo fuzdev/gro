@@ -484,8 +484,8 @@ pub fn unboxed_note() -> String {
     )
 }
 
-/// Python defining `enter_namespace()`, which `unshare`s a user and a
-/// network namespace, then writes their maps, with no check first, and
+/// Python defining `enter_namespace()`, which `unshare`s a user, a network,
+/// and a mount namespace, then writes their maps, with no check first, and
 /// returns `None` once entered, else `refused` and the error's name, or
 /// `stranded at` the map file whose write failed and the error's name. Each
 /// probe of a namespace of a process's own enters it so, as the box does.
@@ -494,7 +494,7 @@ import ctypes, errno, os
 def enter_namespace():
     libc = ctypes.CDLL(None, use_errno=True)
     uid, gid = os.geteuid(), os.getegid()
-    if libc.unshare(0x10000000 | 0x40000000) != 0:
+    if libc.unshare(0x10000000 | 0x40000000 | 0x20000) != 0:
         return 'refused ' + errno.errorcode[ctypes.get_errno()]
     for name, text in (('setgroups', 'deny'), ('uid_map', f'{uid} {uid} 1'), ('gid_map', f'{gid} {gid} 1')):
         try:
@@ -505,7 +505,7 @@ def enter_namespace():
     return None
 ";
 
-/// What an `unshare` of a user and network namespace, then its maps,
+/// What an `unshare` of a user, network, and mount namespace, then its maps,
 /// does on this host with no check first ([`ENTER_NAMESPACE`]), in a
 /// `python3` of its own, which holds this process's seccomp filters:
 /// `entered`, `refused` and the error's name, or `stranded at` the map
@@ -544,9 +544,20 @@ pub fn run_takes_a_network_namespace() -> bool {
     cfg!(feature = "snapshot") && *ENTERED.get_or_init(|| host_namespace_probe() == "entered")
 }
 
+/// The error a write beneath no directory a boxed run writes fails with, by
+/// name: its own mounts' where the host gives it the namespaces, as
+/// [`run_takes_a_network_namespace`] has it, else Landlock's.
+pub fn write_refused_outside() -> &'static str {
+    if run_takes_a_network_namespace() {
+        "EROFS"
+    } else {
+        "EACCES"
+    }
+}
+
 /// How the note starts that a run that may start a program prints where
-/// the host refuses its box a network namespace, before the cause.
-pub const NETWORK_NOTE: &str = "note: no network namespace here (";
+/// the host refuses its box the namespaces, before the cause.
+pub const NETWORK_NOTE: &str = "note: no namespaces here (";
 
 /// Whether `gro run` with the grant flags `flags` may start a program in
 /// its box, so takes a network namespace or prints [`NETWORK_NOTE`]: one
@@ -570,7 +581,8 @@ pub fn run_may_start_a_program(flags: &[&str]) -> bool {
 pub fn past_network_note(stderr: &str) -> String {
     let is_note = |line: &str| {
         line.strip_prefix(NETWORK_NOTE).is_some_and(|rest| {
-            rest.contains("), so the box refuses every internet socket in its place: ")
+            rest.contains("), so the box refuses every internet socket (")
+                && rest.ends_with("the mode and times of files the run doesn't write")
         })
     };
     let notes = stderr.lines().filter(|line| is_note(line)).count();

@@ -9,8 +9,10 @@
 //! (`kernel.apparmor_restrict_unprivileged_userns`,
 //! `kernel.unprivileged_userns_clone`) refuses: a case then fails, naming
 //! the setting, never skips. The filtered cases start the child under a
-//! seccomp filter refusing `unshare`, which `python3` installs before it
-//! runs the child, so this crate's tests make no `unsafe` call of their own.
+//! seccomp filter refusing `unshare`, or a call the mounts take, which
+//! `python3` installs before it runs the child, and the case of root without
+//! `CAP_SETFCAP` starts it with `unshare` and `setpriv`, from `util-linux`, so
+//! this crate's tests make no `unsafe` call of their own.
 
 #![expect(clippy::unwrap_used, reason = "a test's setup and its failures panic")]
 #![expect(clippy::panic, reason = "a test fails by panicking")]
@@ -63,10 +65,40 @@ fn parent() {
             "filtered_enosys",
             "refused: Filtered, 38\nuid_map: 0 0 4294967295\n".to_owned(),
         ),
+        // root of a namespace that kept back the capability its own map
+        // would take, found before `unshare`, which would strand it
+        (
+            "root_without_setfcap",
+            format!("refused: Root, none\nuid_map: 0 {uid} 1\n"),
+        ),
+        // a filter on a call the mounts take, found before `unshare`, and no
+        // bar to a namespace with no mounts to make
+        (
+            "filtered_open_tree",
+            "refused: Filtered, 1\nuid_map: 0 0 4294967295\nwith no mounts: entered\n".to_owned(),
+        ),
+        (
+            "filtered_mount_setattr",
+            "refused: Filtered, 1\nuid_map: 0 0 4294967295\nwith no mounts: entered\n".to_owned(),
+        ),
+        (
+            "filtered_move_mount",
+            "refused: Filtered, 38\nuid_map: 0 0 4294967295\nwith no mounts: entered\n".to_owned(),
+        ),
     ] {
         let mut command = match case {
-            "filtered_eperm" => filtered(&exe, libc::EPERM),
-            "filtered_enosys" => filtered(&exe, libc::ENOSYS),
+            "filtered_eperm" => filtered(&exe, libc::SYS_unshare, libc::EPERM),
+            "filtered_enosys" => filtered(&exe, libc::SYS_unshare, libc::ENOSYS),
+            "filtered_open_tree" => filtered(&exe, libc::SYS_open_tree, libc::EPERM),
+            "filtered_mount_setattr" => filtered(&exe, libc::SYS_mount_setattr, libc::EPERM),
+            "filtered_move_mount" => filtered(&exe, libc::SYS_move_mount, libc::ENOSYS),
+            "root_without_setfcap" => {
+                let mut command = Command::new("unshare");
+                command
+                    .args(["-r", "setpriv", "--bounding-set=-setfcap"])
+                    .arg(&exe);
+                command
+            }
             _ => Command::new(&exe),
         };
         command
@@ -154,19 +186,25 @@ fn child(case: &str) {
             }
         }
         // under a filter refusing `unshare`, refused with nothing changed
-        "filtered_eperm" | "filtered_enosys" => {
+        "filtered_eperm" | "filtered_enosys" | "root_without_setfcap" => {
             print_refused(namespace::enter_user_net_namespace());
             println!("uid_map: {}", first_map_line("uid_map"));
+        }
+        "filtered_open_tree" | "filtered_mount_setattr" | "filtered_move_mount" => {
+            print_refused(namespace::enter_user_mount_namespace());
+            println!("uid_map: {}", first_map_line("uid_map"));
+            let _entered = support::or_chain(namespace::enter_user_net_namespace());
+            println!("with no mounts: entered");
         }
         _ => unreachable!("no case {case}"),
     }
 }
 
 /// `exe` run by `python3`, which first installs a seccomp filter refusing
-/// `unshare` with `errno` and allowing every other call, as a container
+/// `call` with `errno` and allowing every other call, as a container
 /// runtime's profile does, then replaces itself with `exe`.
-fn filtered(exe: &std::path::Path, errno: libc::c_int) -> Command {
-    // `struct sock_filter`s: load the call number, `unshare`'s returns the
+fn filtered(exe: &std::path::Path, call: libc::c_long, errno: libc::c_int) -> Command {
+    // `struct sock_filter`s: load the call number, `call`'s returns the
     // error, any other is allowed
     const SCRIPT: &str = r#"
 import ctypes, os, struct, sys
@@ -188,20 +226,21 @@ os.execv(sys.argv[3], sys.argv[3:])
     let mut command = Command::new("python3");
     command
         .args(["-I", "-c", SCRIPT])
-        .arg(libc::SYS_unshare.to_string())
+        .arg(call.to_string())
         .arg(errno.to_string())
         .arg(exe);
     command
 }
 
-/// Prints a refusal's cause and error code; anything else fails.
-fn print_refused(result: Result<namespace::UserNetNamespace, NamespaceError>) {
+/// Prints a refusal's cause and its error's code, if it has one; anything
+/// else fails.
+fn print_refused<T: std::fmt::Debug>(result: Result<T, NamespaceError>) {
     match result {
         Err(NamespaceError::Refused(refused)) => {
             let code = std::error::Error::source(&refused)
                 .and_then(|source| source.downcast_ref::<std::io::Error>())
                 .and_then(std::io::Error::raw_os_error)
-                .unwrap();
+                .map_or_else(|| "none".to_owned(), |code| code.to_string());
             let cause: Refusal = refused.cause();
             println!("refused: {cause:?}, {code}");
         }

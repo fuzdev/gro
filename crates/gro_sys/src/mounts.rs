@@ -8,7 +8,7 @@
 //! copy of every mount, which it may change while it holds `CAP_SYS_ADMIN`
 //! in its user namespace, without changing what any other process sees.
 //! [`MountNamespace::make_root_read_only`] sets every mount of the copy
-//! read-only and private, so a change to a regular file or a directory
+//! read-only, so a change to a regular file or a directory
 //! there fails with `EROFS`: its contents, its entries, its mode, its
 //! times, its attribute flags, whoever in the process makes it and by
 //! whatever call, by path or by descriptor. A [`Tree`], a detached clone of
@@ -62,20 +62,6 @@ pub struct Tree {
     root: OwnedFd,
 }
 
-/// Why [`MountNamespace::clone_tree`] failed, nothing mounted.
-#[derive(Debug, thiserror::Error)]
-pub enum CloneError {
-    /// `open_tree` failed: `EPERM` without `CAP_SYS_ADMIN` in the
-    /// namespace's user namespace, `EINVAL` for a descriptor opened before
-    /// the namespace was entered, `ENOSYS` where the kernel or a filter
-    /// doesn't serve the call.
-    #[error("failed to clone the tree of mounts")]
-    Clone(#[source] io::Error),
-    /// The clone couldn't be made private.
-    #[error("failed to make the cloned mounts private")]
-    Private(#[source] io::Error),
-}
-
 impl MountNamespace {
     /// The proof a mount namespace was entered, for the entering call alone.
     pub(crate) const fn entered() -> Self {
@@ -97,47 +83,58 @@ impl MountNamespace {
         crate::namespace::refuse_nested_user_namespaces()
     }
 
-    /// Clones the tree of mounts at the entry `at` names, a directory or a
-    /// file, every mount beneath it with it, detached and private: no mount
-    /// or unmount made in another namespace reaches it, and it writes where
-    /// what it was cloned from did, whatever is later set on the mounts it
-    /// copies.
-    ///
-    /// # Errors
-    ///
-    /// Returns the call that failed ([`CloneError`]).
-    pub fn clone_tree(&self, at: BorrowedFd<'_>) -> Result<Tree, CloneError> {
-        let tree = Tree {
-            root: open_tree(at).map_err(CloneError::Clone)?,
-        };
-        set_attributes(
-            tree.root.as_raw_fd(),
-            c"",
-            libc::AT_EMPTY_PATH | libc::AT_RECURSIVE,
-            0,
-            libc::MS_PRIVATE,
-        )
-        .map_err(CloneError::Private)?;
-        Ok(tree)
-    }
-
-    /// Sets every mount of the namespace read-only and private, from `/`
-    /// down. A [`Tree`] cloned before keeps its own setting.
+    /// Sets every mount of the namespace private, from `/` down: no mount or
+    /// unmount made in another namespace reaches one, and each is cloned with
+    /// what it's in, one the host mounted unbindable among them, since that's
+    /// this copy's setting to change. Call it before
+    /// [`MountNamespace::clone_tree`].
     ///
     /// # Errors
     ///
     /// Returns `mount_setattr`'s error, nothing changed: `EPERM` without the
-    /// capability, `EBUSY` while a file opened for writing through one of
-    /// the namespace's mounts is still open, and `EINVAL` where `/` isn't a
-    /// mount's root, as after a `chroot` made in the namespace.
-    pub fn make_root_read_only(&self) -> io::Result<()> {
+    /// capability, and `EINVAL` where `/` isn't a mount's root, as after a
+    /// `chroot` made in the namespace.
+    pub fn make_private(&self) -> io::Result<()> {
         // the path is absolute, so `AT_FDCWD` is never read
         set_attributes(
             libc::AT_FDCWD,
             c"/",
             libc::AT_RECURSIVE,
-            libc::MOUNT_ATTR_RDONLY,
+            0,
             libc::MS_PRIVATE,
+        )
+    }
+
+    /// Clones the tree of mounts at the entry `at` names, a directory or a
+    /// file, every mount beneath it with it, detached: it writes where what it
+    /// was cloned from did, whatever is later set on the mounts it copies, and
+    /// is private where they are ([`MountNamespace::make_private`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns `open_tree`'s error: `EPERM` without the capability, or for an
+    /// unbindable mount beneath the entry; `EINVAL` for one it's in, or for a
+    /// descriptor opened before the namespace was entered.
+    pub fn clone_tree(&self, at: BorrowedFd<'_>) -> io::Result<Tree> {
+        Ok(Tree {
+            root: open_tree(at)?,
+        })
+    }
+
+    /// Sets every mount of the namespace read-only, from `/` down. A [`Tree`]
+    /// cloned before keeps its own setting.
+    ///
+    /// # Errors
+    ///
+    /// As [`MountNamespace::make_private`]'s, and `EBUSY` while a file opened
+    /// for writing through one of the namespace's mounts is still open.
+    pub fn make_root_read_only(&self) -> io::Result<()> {
+        set_attributes(
+            libc::AT_FDCWD,
+            c"/",
+            libc::AT_RECURSIVE,
+            libc::MOUNT_ATTR_RDONLY,
+            0,
         )
     }
 }
@@ -180,6 +177,87 @@ impl Tree {
 impl AsFd for Tree {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.root.as_fd()
+    }
+}
+
+/// A flag no version of `open_tree` or `move_mount` takes, so a kernel that
+/// serves the call refuses it.
+const UNKNOWN_FLAG: libc::c_uint = 1 << 30;
+
+/// Asks whether the mount calls are served, each by arguments the kernel
+/// refuses before it reads anything else, so nothing changes.
+///
+/// `open_tree` with a flag it doesn't know and `mount_setattr` with an
+/// attribute of no size each answer `EINVAL` where they're served, whoever
+/// asks. `move_mount` checks the caller's capability before its flags, and a
+/// process that holds none is answered `EPERM` whether the kernel or a
+/// filter answers, so its probe tells only a call that isn't there
+/// (`ENOSYS`): a filter refusing that one call with `EPERM` shows only once
+/// a mount is moved.
+///
+/// # Errors
+///
+/// Returns the first other answer: `ENOSYS` where the kernel or a filter
+/// doesn't serve the call, `EPERM` where a filter refuses it, or an error of
+/// no OS code for a filter that answers a success.
+#[expect(
+    unsafe_code,
+    reason = "std has none of the mount calls, and a raw system call is `unsafe`"
+)]
+pub(crate) fn probe_calls() -> io::Result<()> {
+    let nothing = std::ptr::null::<libc::mount_attr>();
+    // SAFETY: `open_tree` reads at most the path, a live NUL-terminated
+    // string, and refuses the unknown flag first; no descriptor is passed,
+    // and nothing it returns is adopted as one
+    let open_tree = unsafe { libc::syscall(libc::SYS_open_tree, -1, c"".as_ptr(), UNKNOWN_FLAG) };
+    answered(open_tree, &[libc::EINVAL])?;
+    // SAFETY: `mount_setattr` refuses a size below the attribute's first
+    // version before it reads the attribute, which is null, or the path, a
+    // live NUL-terminated string; no descriptor is passed
+    let mount_setattr = unsafe {
+        libc::syscall(
+            libc::SYS_mount_setattr,
+            -1,
+            c"".as_ptr(),
+            0,
+            nothing,
+            0_usize,
+        )
+    };
+    answered(mount_setattr, &[libc::EINVAL])?;
+    // SAFETY: `move_mount` reads at most the two paths, live NUL-terminated
+    // strings, and refuses the caller or the unknown flag first; no
+    // descriptor is passed
+    let move_mount = unsafe {
+        libc::syscall(
+            libc::SYS_move_mount,
+            -1,
+            c"".as_ptr(),
+            -1,
+            c"".as_ptr(),
+            UNKNOWN_FLAG,
+        )
+    };
+    answered(move_mount, &[libc::EPERM, libc::EINVAL])
+}
+
+/// Whether a probe's call that returned `result`, the calling thread's last
+/// error its own, failed with one of `expected`, what a kernel that serves
+/// it answers.
+fn answered(result: libc::c_long, expected: &[libc::c_int]) -> io::Result<()> {
+    if result >= 0 {
+        return Err(io::Error::other(
+            "a mount call given nothing to act on succeeded",
+        ));
+    }
+    let error = io::Error::last_os_error();
+    if error
+        .raw_os_error()
+        .is_some_and(|errno| expected.contains(&errno))
+    {
+        Ok(())
+    } else {
+        Err(error)
     }
 }
 
@@ -272,5 +350,24 @@ fn move_mount(tree: BorrowedFd<'_>, onto: BorrowedFd<'_>) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    /// The probe passes on a kernel serving the calls, whoever asks.
+    #[test]
+    fn the_mount_calls_are_served() {
+        super::probe_calls().unwrap();
+    }
+
+    /// A success, which no kernel answers a probe, isn't taken for a call
+    /// that's served, nor its number for a descriptor.
+    #[test]
+    fn a_probe_answered_a_success_fails() {
+        let error: io::Error = super::answered(0, &[libc::EINVAL]).unwrap_err();
+        assert_eq!(error.raw_os_error(), None);
     }
 }

@@ -200,6 +200,13 @@
 					]
 				},
 				{
+					"what": "the run's own mounts, read-only but where it writes, which also hold the mode and times of the files it doesn't write, where user namespaces allow them",
+					"state": "built",
+					"docs": [
+						"box.md#the-runs-mounts"
+					]
+				},
+				{
 					"what": "machine trust of the directories outside a project its box reads",
 					"state": "built",
 					"docs": [

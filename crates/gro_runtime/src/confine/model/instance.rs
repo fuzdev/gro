@@ -314,6 +314,18 @@ impl Instance {
                 .any(|place| Path::new(place.path()).starts_with(Place::NodeModules.path()))
     }
 
+    /// Whether the run writes the root's top-level entries: its closure does,
+    /// or a write flag, or one of a program's, names the root.
+    pub fn writes_entries(&self) -> bool {
+        self.writes_root
+            || [
+                self.write,
+                self.run_write_of(VITEST),
+                self.run_write_of("cargo"),
+            ]
+            .contains(&Some(Place::Root))
+    }
+
     /// The place `--allow-run-write=` names for `program`, if any.
     pub fn run_write_of(&self, program: &str) -> Option<Place> {
         match program {

@@ -518,6 +518,8 @@ fn boxed(scratch: &Path) -> (RunConfined, ProgramBox, ProgramBox) {
     let mut confined = hardened
         .prepare(&plan, Some(private))
         .unwrap()
+        .mount()
+        .unwrap()
         .confine()
         .unwrap();
     gro_sys::child::default_child_signal().unwrap();

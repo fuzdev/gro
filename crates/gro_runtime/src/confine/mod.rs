@@ -17,8 +17,8 @@
 //!   off ([`Jit`]), which the box records and the engine is checked against.
 //!
 //! The run's ends in [`run::RunConfined`], made only by
-//! [`run::RunPrepared::confine`], the box every command of Gro's and `gro run` run in
-//! (`gro_cli`'s `start`). [`Confinement`] names one of the two, or
+//! [`run::RunMounted::confine`], the box every command of Gro's and `gro run`
+//! run in (`gro_cli`'s `start`). [`Confinement`] names one of the two, or
 //! [`Confinement::Unconfined`]: named by the caller, for a process that
 //! holds no box (`gro run` in none, the snapshot builder, and tests).
 //!
@@ -114,6 +114,7 @@ pub mod git;
 mod landlock;
 #[cfg(any(test, feature = "testing"))]
 pub mod model;
+pub mod mounts;
 pub mod needs;
 pub mod plan;
 pub mod program;
@@ -322,7 +323,7 @@ pub enum Confinement {
 }
 
 /// Why a box couldn't go up: eval's ([`EvalPrepared::confine`]) or the run's
-/// ([`run::RunPrepared::confine`]).
+/// ([`run::RunMounted::confine`]).
 ///
 /// A variant wrapping the `landlock` or `seccompiler` crate's error, or the
 /// denylist's, writes that error into its message and names no source:
@@ -358,9 +359,27 @@ pub enum ConfineError {
     #[error(
         "{}, which reaches past the box's walls: the run's box takes only a connected unix \
          stream on stdio, which reaches its peer alone; give it a file, a pipe, or /dev/null",
-        stdio(.fds)
+        stdio(
+            .fds,
+            "is a socket that isn't a connected unix stream",
+            "are sockets that aren't connected unix streams"
+        )
     )]
     StdioSocket {
+        /// The descriptors, of 0, 1, and 2, in ascending order.
+        fds: Vec<i32>,
+    },
+    /// Stdin, stdout, or stderr is a directory, one opened as a path alone
+    /// among them: every path beneath it resolves on the mounts it was
+    /// opened on, the host's, where the run's own mounts, which are
+    /// read-only but where it writes, hold nothing, and no other wall gates
+    /// a change of a mode or a time.
+    #[error(
+        "{}, which reaches past the box's walls: through it a run changes the mode and times of \
+         every file beneath it; give it a file, a pipe, or /dev/null",
+        stdio(.fds, "is a directory", "are directories")
+    )]
+    StdioDirectory {
         /// The descriptors, of 0, 1, and 2, in ascending order.
         fds: Vec<i32>,
     },
@@ -458,6 +477,7 @@ impl ConfineError {
             | Self::ThreadsUnread(_)
             | Self::SocketHeld { .. }
             | Self::StdioSocket { .. }
+            | Self::StdioDirectory { .. }
             | Self::HidingHeld { .. }
             | Self::WritableHeld { .. }
             | Self::DescriptorsUnread(_)
@@ -504,20 +524,17 @@ fn writable(files: &[gro_sys::WritableFile]) -> String {
     }
 }
 
-/// The standard streams `fds` name, each a socket that isn't a connected
-/// stream, for a message.
-fn stdio(fds: &[i32]) -> String {
+/// The standard streams `fds` name, then what they are, `one` of the only
+/// one or `many`, for a message: `stdin is a directory`, `stdout and stderr
+/// are directories`.
+fn stdio(fds: &[i32], one: &str, many: &str) -> String {
     let names = fds.iter().map(|fd| match fd {
         0 => "stdin".to_owned(),
         1 => "stdout".to_owned(),
         2 => "stderr".to_owned(),
         fd => format!("descriptor {fd}"),
     });
-    let what = if fds.len() == 1 {
-        "is a socket that isn't a connected unix stream"
-    } else {
-        "are sockets that aren't connected unix streams"
-    };
+    let what = if fds.len() == 1 { one } else { many };
     format!(
         "{} {what}",
         prose_list(&names.collect::<Vec<_>>(), Conjunction::And)

@@ -32,10 +32,13 @@
 //! 4. The inherited descriptors closed: the first change, after which
 //!    nothing execs in place of the run.
 //! 5. A phases build's file opened, which the close would have taken.
-//! 6. The run's network: for a run that may start a program, its own
-//!    namespace, or the host's with every internet socket refused where the
-//!    kernel refuses the namespace; for one that starts none, the host's
-//!    with every internet socket refused. Then the process hardened.
+//! 6. The run's network and mounts: for a run that may start a program, its
+//!    own user, network, and mount namespace, or the host's with every
+//!    internet socket refused where the kernel refuses the namespaces; for
+//!    one that starts none, its own user and mount namespace where the
+//!    kernel makes them, in the host's network with every internet socket
+//!    refused. Then the process hardened, keeping of its capabilities only
+//!    the one step 13's mounts take.
 //! 7. The OS's temporary directory opened by its real path.
 //! 8. What the run and its box both hold, resolved once: the directories
 //!    the grant flags list (`granted_dirs`), each resolved against the
@@ -50,7 +53,11 @@
 //!    (`FileEntry::prepare`): for an entry with no project's `package.json`
 //!    at or above it, its import graph read, on a thread with tsv's stack
 //!    reserved, joined before the next step, which its loader serves, so
-//!    the box holds no rule on that directory.
+//!    the box holds no rule on that directory. The thread reads the entry's
+//!    files as text and runs none of its code. It holds the capability kept
+//!    for the mounts, which gives an exploit of its parser nothing the
+//!    process couldn't take before the box by entering a user namespace of
+//!    its own, and it's gone, joined, before the mounts are made.
 //! 9. The box's plan, from its inputs ([`box_inputs`]) and the disk's facts
 //!    read once; what it refuses refuses the run. Then this machine's
 //!    trust ([`trusted_by_machine`]) of each directory outside the
@@ -83,12 +90,16 @@
 //!     ([`REMOVED`]); then `SIGCHLD` at its default, process-wide.
 //! 12. The run's options read from the process, after the environment is
 //!     set.
-//! 13. The box's rules opened from its plan, then the box installed; where
-//!     the network is the host's, a note says the run binds no internet
-//!     socket; for a run that may start a program, the line the signal
-//!     handler its first launch installs prints ([`interrupted_note`]),
-//!     handed to it before anything runs, after a newline where stderr is
-//!     a terminal, so it never follows the echoed `^C`.
+//! 13. The box's rules opened from its plan, then the run's mounts made,
+//!     every file no rule writes read-only to it, and the last capability
+//!     dropped, then the box installed; where the kernel refused the
+//!     namespaces of a run that may start a program, a note says the run
+//!     binds no internet socket and doesn't hold the mode and times of what
+//!     it doesn't write, and one that starts none says nothing; for a run
+//!     that may start a program, the line the signal handler its first
+//!     launch installs prints ([`interrupted_note`]), handed to it before
+//!     anything runs, after a newline where stderr is a terminal, so it
+//!     never follows the echoed `^C`.
 //! 14. The run's own thread, sized, started once the box is up, so every
 //!     thread V8 and tokio start inherits it, which runs the entry of the
 //!     run's front end ([`FrontEnd`]) on a
@@ -104,11 +115,11 @@
 //! JS and take none of these steps but step 3's floor probe and its finding
 //! of the policy file's packages ([`answer_natively`]).
 //!
-//! A priced build (`gro_runtime::prices`) can leave out step 6's namespace,
-//! step 10's sweep, and step 13's Landlock or denylist, each to be timed
-//! against the build with every step taken; without the `prices` feature, as
-//! the binary that ships is built, nothing reads the switches and every step
-//! is taken.
+//! A priced build (`gro_runtime::prices`) can leave out step 6's namespaces,
+//! step 10's sweep, and step 13's mounts, Landlock, or denylist, each to be
+//! timed against the build with every step taken; without the `prices`
+//! feature, as the binary that ships is built, nothing reads the switches and
+//! every step is taken.
 //!
 //! What the box says once the run is going, each text built from the rules
 //! it installed: a write through the fs host module that the kernel
@@ -128,12 +139,13 @@
 //!
 //! Exit codes ([`BoxStartError::exit_code`]): `2` for what the caller
 //! changes, `-A`, a run in no box without `GRO_FALLBACK=all`, a socket
-//! on stdio, a command's project root that is or holds the home directory
-//! (`CliError::RootHoldsHome`), a directory a grant flag lists inside
-//! the project that leads out of it through a symlink, or through one into
-//! a dot-entry or `node_modules` it doesn't name (`CliError::LeavesProject`,
-//! `CliError::LinksIntoEntry`), what the plan refuses, a directory
-//! outside the project this machine doesn't trust for it, or can't
+//! or a directory on stdio, a command's project root that is or holds the
+//! home directory (`CliError::RootHoldsHome`), a directory a grant flag
+//! lists inside the project that leads out of it through a symlink, or
+//! through one into a dot-entry or `node_modules` it doesn't name
+//! (`CliError::LeavesProject`, `CliError::LinksIntoEntry`), what the plan
+//! refuses, a directory outside the project this machine doesn't trust for
+//! it, or can't
 //! (`BoxStartError::Trust`, but a store or a handle that can't be
 //! read, which is `1`), a rule that would let the run write the trust
 //! store, or the store in a root the box reads, a temporary
@@ -176,6 +188,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gro_runtime::confine::ConfineError;
+use gro_runtime::confine::mounts::MountError;
 use gro_runtime::confine::needs::RunNeeds;
 use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RuleSource,
@@ -532,6 +545,10 @@ pub enum BoxStartError {
     /// A rule of the box couldn't be opened.
     #[error("{}", escape_controls(&with_causes(.0)))]
     Rule(RuleError),
+    /// The run's mounts couldn't be made, or the capability that makes them
+    /// dropped.
+    #[error("{}", escape_controls(&with_causes(.0)))]
+    Mount(MountError),
     /// The run's box held no rules for its programs' boxes, though the run
     /// may start a program: Gro's own bug, refused rather than starting a
     /// program in no box of its own.
@@ -551,16 +568,18 @@ pub enum BoxStartError {
 
 impl BoxStartError {
     /// The exit code: [`EXIT_USAGE`] for what the caller changes, a socket
-    /// on stdio, `-A`, what the plan refuses, a temporary directory in the
-    /// project, and every path planted where the box opens a rule or makes
-    /// a tool directory (a symlink, something other than a directory, a
-    /// path leaving its anchor or that isn't the one opened), whatever
+    /// or a directory on stdio, `-A`, what the plan refuses, a temporary
+    /// directory in the project, and every path planted where the box opens a
+    /// rule or makes a tool directory (a symlink, something other than a
+    /// directory, a path leaving its anchor or that isn't the one opened), whatever
     /// holds it, the project, the command line, or the system's own paths
     /// changing under the run; else [`EXIT_FAILURE`], a step that failed.
     pub const fn exit_code(&self) -> u8 {
         match self {
             Self::Unconfined { .. }
-            | Self::Confine(ConfineError::StdioSocket { .. })
+            | Self::Confine(
+                ConfineError::StdioSocket { .. } | ConfineError::StdioDirectory { .. },
+            )
             | Self::Plan { .. }
             | Self::StoreHeldByRule { .. }
             | Self::StoreInRoot { .. }
@@ -583,6 +602,7 @@ impl BoxStartError {
             | Self::Environment { .. }
             | Self::ChildSignal(_)
             | Self::Rule(_)
+            | Self::Mount(_)
             | Self::ProgramRules
             | Self::Thread(_)
             | Self::GraphThread(_) => EXIT_FAILURE,
@@ -965,11 +985,11 @@ fn boxed<'a>(
     let ProbedRun { floor, grant } = probed;
     let closed = RunClosed::close_inherited(floor).map_err(BoxStartError::Step)?;
     phases::open();
-    // a run that starts no program takes no namespace of its own
+    // a run that starts no program takes no network namespace of its own
     let networked = if grant.grants_programs(&run.dirs) {
         closed.enter_network().map_err(BoxStartError::Step)?
     } else {
-        closed.host_network()
+        closed.host_network().map_err(BoxStartError::Step)?
     };
     let hardened = networked.harden().map_err(BoxStartError::Step)?;
     phases::mark(Phase::Network);
@@ -1102,11 +1122,13 @@ fn boxed<'a>(
     set_environment(private.as_ref())?;
     gro_sys::child::default_child_signal().map_err(BoxStartError::ChildSignal)?;
     let mut options = runtime_options(&spec, environment, granted.dirs, &run.cwd);
-    let mut confined = hardened
+    let mounted = hardened
         .prepare(&plan, private)
         .map_err(BoxStartError::Rule)?
-        .confine()
-        .map_err(BoxStartError::Confine)?;
+        .mount()
+        .map_err(BoxStartError::Mount)?;
+    phases::mark(Phase::Mounts);
+    let mut confined = mounted.confine().map_err(BoxStartError::Confine)?;
     phases::mark(Phase::Confine);
     let programs = confined.take_program_rules();
     if plan.spawns() && programs.is_none() {
@@ -1126,11 +1148,17 @@ fn boxed<'a>(
             FrontEnd::File(_) => "a program that binds 127.0.0.1 fails",
         };
         stderr_line(format_args!(
-            "note: no network namespace here ({cause}), so the box refuses every internet socket \
-             in its place: {binds}"
+            "note: no namespaces here ({cause}), so the box refuses every internet socket \
+             ({binds}) and doesn't hold the mode and times of files the run doesn't write"
         ));
     }
-    let walls = walls_note(run, &wall_rules(&confined), &plan, confined.network());
+    let walls = walls_note(
+        run,
+        &wall_rules(&confined),
+        &plan,
+        confined.network(),
+        confined.mounts(),
+    );
     // only a run that may start a program can have one interrupted
     let interrupted = plan.spawns().then(|| interrupted_note(run));
     if let Some(interrupted) = &interrupted {

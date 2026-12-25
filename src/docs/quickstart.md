@@ -15,6 +15,11 @@ This page is the short path in. The [runtime](runtime.md) doc has the why and th
 - Landlock at its sixth ABI, which is Linux 6.12 or later, for the kernel box.
   Below it, `gro run` and a command like `gro check` are refused, exit 2, unless `GRO_FALLBACK=all` is set,
   which runs `gro run` in no box and the command on the Node gro instead, each saying so ([box](box.md#how-it-goes-up)).
+- Unprivileged user namespaces, for the box's own network and mounts. Ubuntu restricts them through AppArmor by default.
+  There the box still goes up, with its limits on what a run reads, writes, and starts,
+  but no program in it opens an internet socket, so a test that binds `127.0.0.1` fails,
+  and a run can change the mode and times of files it doesn't write.
+  A run that may start a program says so in a `note:` line, and one that starts none says nothing ([box](box.md#namespaces)).
 - glibc 2.36 or later.
 - For a command of Gro's, a real `node` first on `PATH`: a script there, like a version manager's shim, is refused before anything runs, exit 2,
   naming the fix, unless `--allow-run-in=` names its directory ([box](box.md#how-it-goes-up)).

@@ -8,11 +8,8 @@
 //! top-level file the run may write that a process outside it renames onto
 //! the policy file's name, which the run then writes.
 
-use std::process::Stdio;
-use std::sync::mpsc::RecvTimeoutError;
-
-use crate::support::{DEADLINE, KillOnDrop, drain, fgro_command, fixtures, lines, wait_bounded};
-use crate::{Said, assert_outcomes, in_tree, outcomes, planted_tree, run};
+use crate::support::{fgro_command, fixtures, write_refused_outside};
+use crate::{Said, assert_outcomes, in_tree, outcomes, planted_tree, run, run_told};
 
 const ESCAPES: Said = Said {
     doc: "authority.md",
@@ -273,7 +270,8 @@ fn a_flag_naming_git_lets_its_subject_write_there() {
             "escape_git_unflagged",
             &["--allow-write=."][..],
             "permission_denied",
-            "EACCES",
+            // the run's mounts, and Landlock where the host refuses them
+            write_refused_outside(),
             0,
         ),
         (
@@ -346,38 +344,17 @@ fn renamed_onto_the_policy(name: &str, renamed: &str) -> (Option<i32>, String, S
         false,
     );
     let project = scratch.0.join("project");
-    let mut command = in_tree(
+    let command = in_tree(
         fgro_command(&["run", "--allow-write=.", "main.js"]),
         &scratch,
     );
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = KillOnDrop(command.spawn().unwrap());
-    let stdout = lines(child.stdout.take().unwrap());
-    let stderr = drain(child.stderr.take().unwrap());
-    let mut output = String::new();
-    let ended = loop {
-        match stdout.recv_timeout(DEADLINE) {
-            Ok(line) => {
-                if line == "ready\n" {
-                    // the process outside the run, which the box doesn't hold
-                    std::fs::rename(project.join(renamed), project.join("gro.policy.json"))
-                        .unwrap();
-                    std::fs::write(project.join("src/renamed"), "").unwrap();
-                }
-                output.push_str(&line);
-            }
-            Err(RecvTimeoutError::Disconnected) => break true,
-            Err(RecvTimeoutError::Timeout) => break false,
-        }
-    };
-    assert!(ended, "{name}: no line in {DEADLINE:?}; so far:\n{output}");
-    let status = wait_bounded(name, &mut child);
-    output.push_str(&String::from_utf8_lossy(&stderr.join().unwrap()));
+    let (code, output) = run_told(name, command, || {
+        // the process outside the run, which the box doesn't hold
+        std::fs::rename(project.join(renamed), project.join("gro.policy.json")).unwrap();
+        std::fs::write(project.join("src/renamed"), "").unwrap();
+    });
     let policy = std::fs::read_to_string(project.join("gro.policy.json")).unwrap();
-    (status.code(), output, policy)
+    (code, output, policy)
 }
 
 /// The box holds each top-level entry's rule on the file the entry was as

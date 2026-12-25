@@ -136,8 +136,9 @@ impl EvalDefault {
 /// takes between them).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunDefault {
-    /// The run's own user and network namespace, entered with its loopback
-    /// up and nested user namespaces refused. Off, the process stays in the
+    /// The run's own user, network, and mount namespace, entered with its
+    /// loopback up and nested user namespaces refused, and the mounts made in
+    /// it. Off, the process stays in the
     /// host's namespaces and its box is built for its own network's form
     /// all the same (`RunNetwork::Namespace`), so the steps after it do the
     /// work they do by default. On a host where the namespaces are refused,
@@ -145,6 +146,11 @@ pub enum RunDefault {
     /// isn't, so the price there also counts the form's change: the TCP wall
     /// and the denylist's socket rule.
     Namespace,
+    /// The run's mounts, every file it doesn't write read-only to it, with
+    /// the mount namespace they're made in. Off, a run that may start a
+    /// program enters its user and network namespace alone, and one that
+    /// starts none enters no namespace.
+    Mounts,
     /// The sweep of the private directories of runs gone from the OS's
     /// temporary directory.
     Sweep,
@@ -161,13 +167,20 @@ pub enum RunDefault {
 
 impl RunDefault {
     /// Every default, in the order a command's start takes them.
-    pub const ALL: [Self; 4] = [Self::Namespace, Self::Sweep, Self::Landlock, Self::Filter];
+    pub const ALL: [Self; 5] = [
+        Self::Namespace,
+        Self::Sweep,
+        Self::Mounts,
+        Self::Landlock,
+        Self::Filter,
+    ];
 
     /// The name [`PRICES_OFF_ENV`] lists it by.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Namespace => "run_namespace",
             Self::Sweep => "run_sweep",
+            Self::Mounts => "run_mounts",
             Self::Landlock => "run_landlock",
             Self::Filter => "run_filter",
         }

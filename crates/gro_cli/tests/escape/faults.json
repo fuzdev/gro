@@ -37,7 +37,7 @@
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
 			"expect": "P3 (run): /h/dev/p/package.json in ",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
-			"old": "if inputs.writes_root || writes_root_by_flag(inputs) || run_writes_root(inputs) {",
+			"old": "if writes_entries(inputs) {",
 			"new": "if true {"
 		},
 		{
@@ -291,6 +291,38 @@
 			"file": "crates/gro_runtime/src/confine/landlock.rs",
 			"old": "ruleset.scope(Scope::from_all(LANDLOCK_ABI))",
 			"new": "ruleset.scope(Scope::from_all(LANDLOCK_ABI) & !Scope::Signal)"
+		},
+		{
+			"name": "P16_root_left_writable",
+			"promise": "P16",
+			"what": "the run's mounts are left writable from `/` down, so a run changes the mode of every file its user owns",
+			"test": "crates/gro_cli/tests/run_box/mounts.rs::mounts",
+			"case": "mounts",
+			"expect": "touch outside/secret.txt: ok",
+			"file": "crates/gro_sys/src/mounts.rs",
+			"old": "            c\"/\",\n            libc::AT_RECURSIVE,\n            libc::MOUNT_ATTR_RDONLY,",
+			"new": "            c\"/\",\n            libc::AT_RECURSIVE,\n            0,"
+		},
+		{
+			"name": "P16_left_out_entry_cloned_writable",
+			"promise": "P16",
+			"what": "the mount over an entry a run that writes the root leaves out is a writable one, so the run changes the mode of `.env`",
+			"test": "crates/gro_cli/tests/run_box/mounts.rs::mounts",
+			"case": "mounts",
+			"expect": "touch p/.env: ok",
+			"file": "crates/gro_runtime/src/confine/mounts.rs",
+			"old": "    if !mount.writes {",
+			"new": "    if false {"
+		},
+		{
+			"name": "P16_left_out_entry_not_mounted",
+			"promise": "P16",
+			"what": "a run that writes the root mounts nothing over the entries it leaves out",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "mounts writes /h/dev/p/",
+			"file": "crates/gro_runtime/src/confine/mounts.rs",
+			"old": "            if !writing.iter().any(|(written, _)| written == path) {",
+			"new": "            if false {"
 		},
 		{
 			"name": "plan_refuses_a_write_flag_naming_the_root",

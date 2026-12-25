@@ -332,6 +332,43 @@ fn each_closure_shape_plans_its_box() {
     }
 }
 
+/// What a run that writes its root's entries leaves out of them, for its
+/// mounts to keep read-only: each entry no rule writes
+/// as an entry, a flag's or a tool directory's among them, one the facts lack
+/// too, a FIFO, and no symlink; and nothing where it writes no entry.
+#[test]
+fn the_entries_left_out_are_the_mounts_to_keep() {
+    let every = ["@sveltejs/kit", "vite", "vitest"];
+    let left_out = |inputs: &BoxInputs, facts: &BoxFacts| -> Vec<String> {
+        BoxPlan::for_run(inputs, facts)
+            .unwrap()
+            .left_out()
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect()
+    };
+    let kept = [
+        "/p/.env",
+        "/p/.git",
+        "/p/.svelte-kit",
+        "/p/fifo",
+        "/p/gro.policy.json",
+        "/p/linked.txt",
+        "/p/node_modules",
+    ];
+    let writing = inputs(true, ToolSet::Check.names(), &every, vec![node()]);
+    assert_eq!(left_out(&writing, &facts()), kept);
+    // a tool directory the run makes is no entry of the facts
+    let mut fresh = facts();
+    fresh.entries.retain(|entry| entry.name != ".svelte-kit");
+    let mut made = kept.to_vec();
+    made.retain(|path| *path != "/p/.svelte-kit");
+    made.push("/p/.svelte-kit");
+    assert_eq!(left_out(&writing, &fresh), made);
+    let check = inputs(false, ToolSet::Check.names(), &every, vec![node()]);
+    assert_eq!(left_out(&check, &facts()), [""; 0]);
+}
+
 /// Each program of the grants table writes the tool directories its
 /// `write` names and no other's, beside what `--allow-run-write=` names for
 /// it; a program of the table that names none writes nothing of its own;
@@ -663,9 +700,11 @@ fn grant_flags_widen_the_box() {
     }
 }
 
-/// A write flag above the root, a script `node` no run-in flag admits, and
-/// a `node_modules` symlink above the root are refused; a read or run-in
-/// flag above the root isn't.
+/// A write flag above the root, a script `node` no run-in flag admits, a
+/// `node_modules` symlink above the root, and a run that writes its root's
+/// entries where the root is `/` are refused; a read or run-in flag above the
+/// root isn't, nor a run at `/` that writes nothing there but its tool
+/// directories or what a flag names.
 #[test]
 fn the_plan_refuses_what_no_box_holds() {
     let shim = ProgramFile::Node {
@@ -693,6 +732,12 @@ fn the_plan_refuses_what_no_box_holds() {
     deep.root = "/h/dev/p".into();
     let mut nested = inputs(false, &[], &[], Vec::new());
     nested.root = "/w/node_modules/p".into();
+    // each run at `/`: the entries written by its closure or a flag's root,
+    // then none of them
+    let at_root = |mut inputs: BoxInputs| {
+        inputs.root = "/".into();
+        inputs
+    };
     let linked = |real: &str| {
         let mut linked = facts();
         linked.node_modules = NodeModules::Link {
@@ -803,9 +848,44 @@ fn the_plan_refuses_what_no_box_holds() {
             linked("/h/dev/q/node_modules"),
             None,
         ),
+        (
+            "the root at /, its entries written by the closure",
+            at_root(inputs(true, &[], &[], Vec::new())),
+            facts(),
+            Some(PlanRefusal::WritesFilesystemRoot),
+        ),
+        (
+            "the root at /, named by a write flag",
+            at_root(flagged(&[(DirFlag::Write, ".", "/")])),
+            facts(),
+            Some(PlanRefusal::WritesFilesystemRoot),
+        ),
+        (
+            "the root at /, named by a program's write flag",
+            at_root(run_writing(false, &[], vec![vitest_writes(&[(".", "/")])])),
+            facts(),
+            Some(PlanRefusal::WritesFilesystemRoot),
+        ),
+        (
+            "the root at /, a tool's directories written",
+            at_root(inputs(false, &["vitest"], &[], Vec::new())),
+            facts(),
+            None,
+        ),
+        (
+            "the root at /, a directory in it named by a write flag",
+            at_root(flagged(&[(DirFlag::Write, "srv", "/srv")])),
+            facts(),
+            None,
+        ),
     ] {
         assert_eq!(BoxPlan::for_run(&inputs, &facts).err(), refusal, "{case}");
     }
+    assert_eq!(
+        PlanRefusal::WritesFilesystemRoot.to_string(),
+        "the project's root is /, which the kernel box can't mount for the run; run from a \
+         directory below it"
+    );
 }
 
 /// A `node_modules` that is a symlink is followed: read, and read and

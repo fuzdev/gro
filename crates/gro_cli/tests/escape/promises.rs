@@ -192,6 +192,7 @@ const PROMISES: &[Promise] = &[
             CHECK_BATTERY,
             "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROJECT",
             "crates/gro_cli/tests/escape/kernel.rs::REFUSED_OUTSIDE_PROJECT",
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_WRITES_OUTSIDE_PROJECT",
             "crates/gro_cli/tests/run_box/program_box.rs::program_box",
             "crates/gro_cli/tests/run_boxed.rs::a_program_writes_only_its_own_directories",
         ],
@@ -558,6 +559,40 @@ const PROMISES: &[Promise] = &[
         gap: Some(
             "One set of flags is tried, and the sibling is always a flag's `sh`, never a table \
              tool's box; that no flag is an off switch was probed by hand.",
+        ),
+    },
+    Promise {
+        id: "P16",
+        kind: Kind::Boundary,
+        intent: "Where the host allows the run user namespaces, nothing in it changes the mode, \
+                  times, or attribute flags of a file outside what it writes",
+        stated: Stated::Said(&[said(
+            "box.md",
+            "Where the host allows the run user namespaces, no process in the run changes the \
+             mode, times, or attribute flags of a file outside what the run writes, but for the \
+             cases below, a [boundary](glossary.md#boundary), the kernel's:",
+        )]),
+        held_by: &[
+            PLAN_PROPERTIES,
+            "crates/gro_cli/tests/run_box/mounts.rs::mounts",
+            RUN_BATTERY,
+            CHECK_BATTERY,
+            GEN_BATTERY,
+            "crates/gro_cli/tests/escape/kernel.rs::HELD_MODES",
+            "crates/gro_cli/tests/escape/kernel.rs::a_tool_writing_the_root_writes_no_policy_file",
+            "crates/gro_cli/tests/escape/realm.rs::MODE_ROWS",
+            "crates/gro_cli/tests/escape/mounts.rs::a_run_that_writes_the_root_changes_the_modes_the_docs_state",
+        ],
+        leaves: Some(
+            "What `box.md` lists under the run's mounts: whatever the run writes, by any of its \
+             programs, a hard link there, the root's own mode and what's put at its top level \
+             from outside the run, what stdin, stdout, and stderr hold, and gro's own binary from \
+             gro's own process. Where the host refuses the namespaces nothing of it holds.",
+        ),
+        gap: Some(
+            "An attribute flag is tried by `ioctl` alone, not by `file_setattr`, and on a file the \
+             box reads. The layout is held over the plan's product; the mounts themselves for a few \
+             plans.",
         ),
     },
 ];

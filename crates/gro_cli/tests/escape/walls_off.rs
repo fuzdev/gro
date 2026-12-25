@@ -20,6 +20,12 @@
 //!   descriptors gro closes, the environment it clears, the marks it puts on
 //!   its own process, the kernel's lack of a call) or its row tries nothing
 //!
+//! A write outside what the run writes is held by two walls, Landlock and
+//! the run's mounts, and each is held to refusing every one alone
+//! ([`each_write_held_twice`]): the mounts' column shows Landlock's answer,
+//! another than the mounts', and Landlock's shows the mounts'. A change of a
+//! mode, times, or attribute flags is the mounts' alone.
+//!
 //! Left out: the rows that get through the box, as the docs state, which
 //! no wall holds; the marks a harness may hold outside every box too
 //! (`Outside::Reports`), whose cells would be the harness's; and the calls of
@@ -63,8 +69,8 @@ use std::process::Command;
 use gro_runtime::confine::seccomp::denylist::FAMILIES;
 
 use crate::kernel::{
-    Network, Outside, RUN_WRITE, Row, Targets, Vantage, holding_a_descriptor, outside_control,
-    python, rows, run_args, run_tree, tree,
+    Boxed, FLAG_DIRS, Network, Outside, RUN_WRITE, Row, Targets, Vantage, holding_a_descriptor,
+    outside_control, python, rows, run_args, run_tree, tree,
 };
 #[cfg(target_arch = "x86_64")]
 use crate::kernel::{OPTIONAL_FAMILIES, PAST_THE_TABLE, X32_NUMBERS};
@@ -72,10 +78,12 @@ use crate::support::{ENTER_NAMESPACE, PRICES_OFF_ENV};
 use crate::{in_tree, outcomes, promises, run};
 
 /// The walls, each by the letter heading its column and the switch that
-/// turns it off. `run_sweep`, the priced build's fourth step, removes what
+/// turns it off. The namespaces hold the mounts, so `run_namespace` takes
+/// those out too. `run_sweep`, the priced build's other step, removes what
 /// gone runs left and walls nothing in.
-const WALLS: [(char, &str); 3] = [
+const WALLS: [(char, &str); 4] = [
     ('N', "run_namespace"),
+    ('M', "run_mounts"),
     ('L', "run_landlock"),
     ('F', "run_filter"),
 ];
@@ -113,7 +121,7 @@ impl Cell {
         control: &BTreeMap<String, String>,
     ) -> Self {
         let got = printed.get(&row.probe).map_or("", String::as_str);
-        if got == vantage.expected(row, Network::Namespace) {
+        if got == vantage.expected(row, Network::Namespace, &FLAG_DIRS) {
             Self::Held
         } else if got.is_empty() || got.starts_with("broken") {
             Self::Untried
@@ -239,7 +247,7 @@ fn kernel_takes(rows: &[Row], control: &BTreeMap<String, String>) -> Vec<HostFac
             line,
             ways,
             holds: calls.iter().any(|row| {
-                *control.get(&row.probe).unwrap() != row.boxed.outcome(Network::Namespace)
+                *control.get(&row.probe).unwrap() != row.boxed.outcome(Network::Namespace, &[])
             }),
         }
     })
@@ -262,7 +270,7 @@ fn x32_getpid_answered_by_a_kernel(calls: &[&Row], control: &BTreeMap<String, St
         getpid.is_some(),
         "no {X32_GETPID} in the sweep's {X32_NUMBERS}"
     );
-    let refused = getpid.unwrap().boxed.outcome(Network::Namespace);
+    let refused = getpid.unwrap().boxed.outcome(Network::Namespace, &[]);
     let answer = control.get(X32_GETPID).unwrap();
     assert!(
         answer == "ok" || answer == refused,
@@ -313,7 +321,7 @@ fn table(
 ) -> Table {
     let mut table: Table = Vec::new();
     for row in rows {
-        if vantage.expected(row, Network::Namespace) == "ok"
+        if vantage.expected(row, Network::Namespace, &FLAG_DIRS) == "ok"
             || matches!(row.outside, Outside::Reports(_))
             || optional(row)
         {
@@ -409,6 +417,53 @@ fn render(table: &Table, facts: &[HostFact], pinned: &str) -> String {
     text
 }
 
+/// Asserts that each write the run's mounts refuse is refused by Landlock,
+/// with its own answer, where the mounts are off, `without_mounts`, and that
+/// each change they refuse, a write or of metadata, is refused where Landlock
+/// is, `without_landlock`: each row either would open, named.
+fn each_write_held_twice(
+    rows: &[Row],
+    vantage: &Vantage,
+    without_mounts: &BTreeMap<String, String>,
+    without_landlock: &BTreeMap<String, String>,
+) {
+    let mut wrong = Vec::new();
+    let mut held = 0;
+    for row in rows {
+        let Boxed::Change {
+            mounted, landlock, ..
+        } = row.boxed
+        else {
+            continue;
+        };
+        if vantage.expected(row, Network::Namespace, &FLAG_DIRS) != mounted {
+            continue;
+        }
+        let of = |printed: &BTreeMap<String, String>| {
+            printed
+                .get(&row.probe)
+                .map_or("not tried", String::as_str)
+                .to_owned()
+        };
+        let (landlock_alone, mounts_alone) = (of(without_mounts), of(without_landlock));
+        if landlock_alone != landlock {
+            wrong.push(format!(
+                "{}: {landlock_alone} with the mounts off, not {landlock}",
+                row.probe
+            ));
+        }
+        if mounts_alone != mounted {
+            wrong.push(format!(
+                "{}: {mounts_alone} with Landlock off, not {mounted}",
+                row.probe
+            ));
+        }
+        held += usize::from(landlock != "ok");
+    }
+    assert!(held > 0, "no write is held by two walls");
+    assert!(wrong.is_empty(), "held by one wall:\n{}", wrong.join("\n"));
+}
+
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/escape/walls_off.txt")
 }
@@ -455,6 +510,11 @@ fn each_wall_off_opens_what_the_table_pins() {
         .chain([all.as_str()])
         .map(|off| battery(&vantage, off))
         .collect();
+    let of = |switch: &str| {
+        let column = WALLS.iter().position(|(_, named)| *named == switch);
+        &runs[column.unwrap()]
+    };
+    each_write_held_twice(&rows, &vantage, of("run_mounts"), of("run_landlock"));
     let table = table(&rows, &vantage, &runs, &control);
     for (column, (_, switch)) in WALLS.iter().enumerate() {
         assert!(

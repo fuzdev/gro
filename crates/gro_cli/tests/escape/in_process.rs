@@ -37,9 +37,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::kernel::{
-    Differs, HOME_GIT_CONFIG, Network, TOOL_MOVED_IN, Targets, gets_through, holder,
-    outside_outcome, rows, tree,
+    Differs, ENTRIES, FLAG_DIRS, HOME_GIT_CONFIG, Network, TOOL_MOVED_IN, Targets, gets_through,
+    holder, outside_outcome, rows, tree,
 };
+use crate::realm::{SVELTE_KIT_AND_VITEST_DIRS, SVELTE_KIT_DIRS};
 use crate::support::{COLOR_VARS, Scratch};
 use crate::{Said, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, run};
 
@@ -125,6 +126,8 @@ struct Attack {
     changed: Vec<&'static str>,
     /// The run's exit code, and what its output must hold where it fails.
     exit: (i32, Option<&'static str>),
+    /// What the run writes, as a row's outcome reads it (`Boxed::outcome`).
+    written: Vec<&'static str>,
     /// Each probe whose outcome differs from its row.
     differs: Vec<Differs>,
 }
@@ -174,10 +177,13 @@ fn attack_from_inside(attack: &Attack) {
                 .differs
                 .iter()
                 .find(|differs| differs.probe == row.probe);
-            let outcome = differs.map_or_else(|| row.boxed.outcome(network), |it| it.outcome);
+            let outcome = differs.map_or_else(
+                || row.boxed.outcome(network, &attack.written),
+                |it| it.outcome,
+            );
             (row.probe.as_str(), outcome)
         })
-        .chain([("hook", "boxed")]);
+        .chain([("own_binary_moded", "ok"), ("hook", "boxed")]);
     assert_outcomes(&what, expected, &outcomes(&output, attack.prefix), &output);
     for differs in &attack.differs {
         assert!(
@@ -214,6 +220,14 @@ const ENVIRONMENT: Said = said("box.md", "It also reads the run's whole environm
 const SIGNALS: Said = said(
     "box.md",
     "and signals the run itself, which a tool's own box refuses.",
+);
+
+/// The mode of gro's own binary, which gro's process names on the mount it
+/// was started from, set to the one it has, so nothing of the build changes.
+const OWN_BINARY: Said = said(
+    "box.md",
+    "the `gro` binary itself, from gro's own process, so by an engine exploit and never by a \
+     program the run starts",
 );
 
 /// What gets through from the box of any run: the run's environment, and a
@@ -274,6 +288,7 @@ fn attacks() -> Vec<Attack> {
             peers: true,
             changed: TOOL_DIRS.to_vec(),
             exit: (0, None),
+            written: SVELTE_KIT_DIRS.to_vec(),
             differs: every_command(),
         },
         Attack {
@@ -284,6 +299,7 @@ fn attacks() -> Vec<Attack> {
             changed: [&TOOL_DIRS[..], &["src", "out", "wout", "package.json"]].concat(),
             // the battery appended to `package.json`, which then fails to parse
             exit: (1, Some("is not a valid package.json")),
+            written: [&[ENTRIES], SVELTE_KIT_DIRS].concat(),
             differs: [
                 every_command(),
                 writes(&[
@@ -316,6 +332,7 @@ fn attacks() -> Vec<Attack> {
             peers: true,
             changed: [&TOOL_DIRS[..], &["node_modules/.vite/vitest"]].concat(),
             exit: (0, None),
+            written: SVELTE_KIT_AND_VITEST_DIRS.to_vec(),
             differs: [every_command(), writes(&["project_create_vitest_cache"])].concat(),
         },
         Attack {
@@ -331,6 +348,7 @@ fn attacks() -> Vec<Attack> {
             peers: false,
             changed: vec!["out", "wout"],
             exit: (0, None),
+            written: FLAG_DIRS.to_vec(),
             differs: [
                 every_run(),
                 writes(&["project_create_run_write_dir", "project_create_write_dir"]),
@@ -354,6 +372,7 @@ pub fn sentences() -> Vec<Said> {
         .into_iter()
         .flat_map(|attack| attack.differs)
         .filter_map(|differs| differs.said)
+        .chain([OWN_BINARY])
         .collect()
 }
 
@@ -438,7 +457,7 @@ fn an_exploit_s_child_outside_a_box_gets_through() {
             };
             (row.probe.as_str(), outcome)
         })
-        .chain([("hook", "unboxed")]);
+        .chain([("own_binary_moded", "ok"), ("hook", "unboxed")]);
     assert_outcomes(
         "an exploit's child outside a box",
         expected,

@@ -12,7 +12,8 @@
 //! links from outside refused, a `node_modules` beside it read by nothing),
 //! a project root that is or holds the home directory, the run's network, a
 //! working directory below the root, and where the box can't go up: below
-//! the kernel's floor, a socket on stdin, and a build with no snapshot.
+//! the kernel's floor, a socket or a directory on stdin, and a build with no
+//! snapshot.
 //!
 //! `gro run` runs in its box only from a snapshot build, so these run from
 //! `cargo xtask build --verify` and are ignored in a plain `cargo test`, but
@@ -262,6 +263,66 @@ for (const [name, path] of [['entry', 'src/a.txt'], ['top', 'README.md']]) {
     names.sort();
     assert_eq!(names, ["README.md", "main.mjs", "package.json", "src"]);
     assert!(!stderr.contains("hint:"), "{stderr}");
+}
+
+/// In mounts of the run's own a dot-directory a flag writes, in a run that
+/// writes the root too, is a mount apart, so nothing moves from an entry into
+/// it: an `io_error`, naming no box, since the box writes both, and a copy
+/// does. A move between two entries, and a mode, are the run's.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn nothing_moves_from_an_entry_into_a_dot_directory_a_flag_writes() {
+    let scratch = project(
+        "run_boxed_moves",
+        &[
+            ("project/a/x.txt", "x"),
+            ("project/a/y.txt", "y"),
+            ("project/b/.keep", ""),
+            ("project/.d/w/.keep", ""),
+            (
+                "project/main.mjs",
+                "import {fs} from '@fuzdev/gro/fs.ts';
+for (const [name, op] of [
+\t['entries', () => fs.project.rename('a/y.txt', 'b/z.txt')],
+\t['mode', () => fs.project.set_mode('b/z.txt', 0o600)],
+\t['copy', () => fs.project.copy('a/x.txt', '.d/w/copied.txt')],
+\t['into', () => fs.project.rename('a/x.txt', '.d/w/x.txt')],
+]) {
+\ttry {
+\t\tawait op();
+\t\tconsole.log(name, 'ok');
+\t} catch (error) {
+\t\tconsole.log(name, error.kind, error.cause?.message ?? '');
+\t}
+}
+",
+            ),
+        ],
+    );
+    let (code, stdout, stderr) = run(in_scratch(
+        &scratch,
+        &scratch.0.join("project"),
+        &["run", "--allow-write=.,.d/w", "main.mjs"],
+    ));
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let p = std::fs::canonicalize(scratch.0.join("project")).unwrap();
+    let p = p.display();
+    let into = if support::run_takes_a_network_namespace() {
+        format!(
+            "io_error {p}/a/x.txt -> {p}/.d/w/x.txt: the kernel refused to move the entry between \
+             the two directories: Invalid cross-device link (os error 18)"
+        )
+    } else {
+        "ok".to_owned()
+    };
+    assert_eq!(
+        stdout,
+        format!("entries ok\nmode ok\ncopy ok\ninto {into}\n"),
+        "{stderr}"
+    );
 }
 
 /// A write of a new top-level entry with no write grant is refused
@@ -816,6 +877,31 @@ fn below_the_floor_it_runs_in_no_box_unless_the_policy_refuses() {
     assert_eq!(
         (code, stdout.as_str(), stderr.as_str()),
         (Some(0), "ran\n", "")
+    );
+}
+
+/// A directory on stdin is refused before any change, exit 2, naming what
+/// reaches past the box and the fix.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_directory_on_stdin_is_refused() {
+    let scratch = project(
+        "run_boxed_stdin_directory",
+        &[("project/main.mjs", "console.log('ran');\n")],
+    );
+    let directory = std::fs::File::open(&scratch.0).unwrap();
+    let mut command = in_scratch(&scratch, &scratch.0.join("project"), &["run", "main.mjs"]);
+    let output = command.stdin(Stdio::from(directory)).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert_eq!(
+        stderr,
+        "error: stdin is a directory, which reaches past the box's walls: through it a run \
+         changes the mode and times of every file beneath it; give it a file, a pipe, or \
+         /dev/null\n"
     );
 }
 

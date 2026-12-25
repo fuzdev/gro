@@ -50,6 +50,7 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | the run's box, for every command of Gro's that gro runs and every `gro run` but `-A` | built | [box](box.md#what-a-commands-box-admits), [box](box.md#gro-run) |
 | a narrower box for each program a run starts | built | [box](box.md#a-box-for-each-tool) |
 | the run's own network, a namespace with only loopback, for a run that may start a program where user namespaces allow one, else no internet socket at all | built | [box](box.md#namespaces) |
+| the run's own mounts, read-only but where it writes, which also hold the mode and times of the files it doesn't write, where user namespaces allow them | built | [box](box.md#the-runs-mounts) |
 | machine trust of the directories outside a project its box reads | built | [box](box.md#machine-trust) |
 | caps on a run's heap, time, and output | designed | [box](box.md#designed) |
 | a run's console output escaped for the terminal | designed | [box](box.md#designed) |

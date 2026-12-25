@@ -23,10 +23,10 @@
 //! starts a program that tries the walls of a program's box. A run that
 //! stops must print none of it and exit as a refusal or a failure does.
 //!
-//! Two steps degrade by design, and their walls still hold: without its own
-//! network namespace the run refuses every internet socket and says so, and
-//! where the kernel won't drop the capability bounding set it's kept, which
-//! grants nothing under `no_new_privs`.
+//! Two steps degrade by design: without its own namespaces the run refuses
+//! every internet socket, holds no file's mode or times, and says so, every
+//! other wall standing; and where the kernel won't drop the capability
+//! bounding set it's kept, which grants nothing under `no_new_privs`.
 //!
 //! Kind: a guardrail's test, of the order the start's types hold, against
 //! gro's own bug. It samples: one call a run, the errors of [`ERRORS`], one
@@ -72,6 +72,8 @@ const PANICKED: i32 = 101;
 ///
 /// - `own_entry`, a new top-level entry, which the run's grants write and
 ///   its box's Landlock rules don't;
+/// - `own_mode`, the mode of a dot-entry, which the run's grants write and its
+///   mounts don't, and Landlock never gates;
 /// - `own_environ`, the process's own environment in `/proc`, which a
 ///   process marked not dumpable can't read;
 /// - `own_core`, the hard limit of a core dump;
@@ -92,6 +94,7 @@ export const print_walls = async (): Promise<void> => {
 	const field = (name: string): string => status.split(`${name}:\t`)[1]!.split('\n')[0]!;
 	const walls = {
 		entry: await tried(async () => (await fs.open_dir('ROOT')).write('own.txt', '')),
+		mode: await tried(async () => (await fs.open_dir('ROOT')).set_mode('.kept', 0o600)),
 		environ: await tried(() => read('self/environ')),
 		core: (await read('self/limits')).match(/Max core file size +\S+ +(\S+)/)![1],
 		namespaces: (await read('sys/user/max_user_namespaces')).trim(),
@@ -123,6 +126,7 @@ status = dict(line.split(":\t", 1) for line in open("/proc/self/status") if ":\t
 walls = {
     "home": tried(lambda: open(secret).read()),
     "entry": tried(lambda: open("new.txt", "w").close()),
+    "mode": tried(lambda: os.chmod(secret, 0o600)),
     "held": tried(held),
     "net": "namespaced" if os.readlink("/proc/self/ns/net") != "HOST_NET" else tried(
         lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM).close()),
@@ -202,6 +206,7 @@ fn project(name: &str) -> Scratch {
                 &GENFILE.replace("MARKER", MARKER),
             ),
             ("project/src/probe.ts", "// probed\n"),
+            ("project/.kept", ""),
         ],
     );
     let root = scratch.0.join("project");
@@ -321,10 +326,12 @@ fn fault(call: &str, refused: &Ended, whole: &BTreeMap<&str, &str>) -> Option<St
     }
     let mut whole = whole.clone();
     // the host's network, every internet socket refused, in no namespace of
-    // the run's
+    // the run's, so in the host's mounts, which hold no mode
     let on_host_network = refused.text.contains(NETWORK_NOTE);
     if on_host_network {
         whole.insert("net", "EPERM");
+        whole.insert("mode", "ok");
+        whole.insert("own_mode", "ok");
         whole.remove("own_namespaces");
         walls.remove("own_namespaces");
     }
@@ -332,6 +339,7 @@ fn fault(call: &str, refused: &Ended, whole: &BTreeMap<&str, &str>) -> Option<St
     // refused by its own check, before the box
     if walls.get("own_entry") == Some(&"not_granted") {
         whole.insert("own_entry", "not_granted");
+        whole.insert("own_mode", "not_granted");
     }
     // a program that didn't start tried nothing, and failed the run, whose
     // own walls are there all the same, but for the host's network, which
@@ -370,8 +378,12 @@ fn refuse_each(name: &str, args: &[&str]) {
     }
     if whole["net"] == "namespaced" {
         assert_eq!(whole["own_namespaces"], "0", "{whole:?}");
+        assert_eq!(whole["mode"], "EROFS", "{whole:?}");
+        assert_eq!(whole["own_mode"], "permission_denied", "{whole:?}");
     } else {
         assert_eq!(whole["net"], "EPERM", "{whole:?}");
+        assert_eq!(whole["mode"], "ok", "{whole:?}");
+        assert_eq!(whole["own_mode"], "ok", "{whole:?}");
     }
 
     let calls = start_calls(&std::fs::read_to_string(&trace).unwrap());
@@ -523,7 +535,7 @@ fn the_probe_gets_through_outside_the_box() {
     command.arg(python3()).args(["-I", "probe.py"]);
     let control = ended(command);
     let walls = control.walls();
-    for wall in ["home", "entry", "held", "net"] {
+    for wall in ["home", "entry", "mode", "held", "net"] {
         assert_eq!(walls.get(wall), Some(&"ok"), "{}", control.text);
     }
     assert_eq!(walls["filters"], own_filters().to_string());
@@ -540,7 +552,7 @@ fn the_run_s_own_code_gets_through_in_no_box() {
     let scratch = project("start_refused_own_control");
     let control = run(&scratch, &["-o", "/dev/null"], &["run", "-A", "entry.ts"]);
     let walls = control.walls();
-    for wall in ["own_entry", "own_environ"] {
+    for wall in ["own_entry", "own_mode", "own_environ"] {
         assert_eq!(walls.get(wall), Some(&"ok"), "{}", control.text);
     }
     assert_eq!(walls["own_filters"], own_filters().to_string());

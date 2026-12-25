@@ -33,6 +33,7 @@ pub(super) fn shown(failure: Failure) -> (String, String) {
     match failure {
         Failure::Type(message) => ("TypeError".to_owned(), message),
         Failure::Fs { kind, path, .. } => (kind.as_str().to_owned(), path),
+        Failure::Mount { path, .. } => ("io_error mount".to_owned(), path),
         Failure::OutsideGranted { path, .. } => ("outside_root granted".to_owned(), path),
         Failure::NotGranted { path, .. } => (NOT_GRANTED.to_owned(), path),
         Failure::Plain(message) => ("Error".to_owned(), message),
@@ -234,6 +235,7 @@ fn an_op_s_failure_is_named_as_the_node_module_names_it() {
         (libc::EAGAIN, "io_error"),
         (libc::ENAMETOOLONG, "io_error"),
         (libc::EXDEV, "io_error"),
+        (libc::EROFS, "io_error"),
     ] {
         assert_eq!(kind_of(&os(code)).as_str(), kind, "{code}");
     }

@@ -2,7 +2,7 @@
 //! named by the run's own rule handles, held across the run's box.
 //!
 //! The run's box keeps, as it goes up, the handles of the rules a program's
-//! box takes (`ProgramRules::hold`, from `run::RunPrepared::confine`, for a
+//! box takes (`ProgramRules::hold`, from `run::RunMounted::confine`, for a
 //! run that may start a program), so nothing a program's box names is opened
 //! by its path once the run's box is up: each is the handle the run's own
 //! rule opened before it, by its real path or beneath a directory's
@@ -94,8 +94,12 @@
 //! grants; by what programs share for reading (a sibling's roots in the
 //! project, and what `/proc` shows of any process: its command line, its
 //! status, and the numbers of its descriptors); by what Landlock doesn't
-//! gate: a path's mode, times, and metadata, by name, a sibling's
-//! temporary directory's included, since its name is its place's, the
+//! gate: a path's metadata, by name, a sibling's
+//! temporary directory's included, since its name is its place's, and the
+//! mode and times of what the run writes, a sibling's directories among
+//! them, since the mounts that hold the rest are the run's
+//! (`confine::mounts`), or of any file the user owns where the host refuses
+//! the run its mounts; by the
 //! run's loopback, where a
 //! sibling's listener or the run's is reached, and `pidfd_open` on a sibling
 //! or the run, a handle that can't signal; and by the terminal's foreground,

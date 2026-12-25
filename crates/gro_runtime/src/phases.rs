@@ -73,10 +73,12 @@ pub enum Phase {
     /// private directories of runs gone swept from the OS's temporary
     /// directory.
     Sweep,
+    /// A run in the run's box: its private and tool directories made, its
+    /// environment set, its options read, its box's rules opened, and its
+    /// mounts made.
+    Mounts,
     /// `gro eval`'s snapshot check and its box installed: Landlock and
-    /// seccomp. A command of Gro's private and tool directories made, its
-    /// environment set, its options read, and its box's rules opened, then
-    /// installed: Landlock and the denylist.
+    /// seccomp. A run's box installed: Landlock and the denylist.
     Confine,
     /// V8's process-wide setup (`engine::init_engine`). In `gro run`, from
     /// the entry, so also parsing the arguments and starting the sized
@@ -131,6 +133,7 @@ impl Phase {
             Self::Sweep => "sweep",
             Self::Facts => "facts",
             Self::Plan => "plan",
+            Self::Mounts => "mounts",
             Self::Confine => "confine",
             Self::Engine => "engine",
             Self::Runtime => "runtime",

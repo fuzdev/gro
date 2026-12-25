@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use gro_runtime::DeniedWriteCause;
+use gro_runtime::confine::mounts::RunMounts;
 use gro_runtime::confine::plan::{BoxPlan, DirFlag, RuleSource};
 use gro_runtime::confine::run::{RunConfined, RunNetwork};
 use gro_runtime::policy::POLICY_FILE;
@@ -233,10 +234,10 @@ pub(super) fn denied_write_cause(
     DeniedWriteCause { cause, writable }
 }
 
-/// The note a run boxed by `rules`, in `network`, prints when it failed and
-/// a tool it started ended other than by exiting 0, by no signal of the
-/// run's, which may be a wall the tool met or only its own failure, so the
-/// note says it may not be the cause: an exit code is the tool's own, and
+/// The note a run boxed by `rules`, in `network` and `mounts`, prints when it
+/// failed and a tool it started ended other than by exiting 0, by no signal
+/// of the run's, which may be a wall the tool met or only its own failure, so
+/// the note says it may not be the cause: an exit code is the tool's own, and
 /// a tool that exits nonzero by design (`git diff --quiet`, `grep` finding
 /// nothing) ends as one at a wall does. Then what each tool's box, nested
 /// in the run's, lets it reach and write, each program's own directories
@@ -251,6 +252,7 @@ pub(super) fn walls_note(
     rules: &[WallRule],
     plan: &BoxPlan,
     network: &RunNetwork,
+    mounts: RunMounts,
 ) -> String {
     // in the run's own namespace a socket is made and finds no route, and
     // a host name finds no resolver, which a tool's lookup reports first;
@@ -265,6 +267,14 @@ pub(super) fn walls_note(
             "reach no network",
             ", or finds no network (EAI_AGAIN for a host name)",
         ),
+    };
+    // a read-only mount answers a write before Landlock does
+    let errors = match mounts {
+        RunMounts::ReadOnly => {
+            "EROFS (\"Read-only file system\") for a write anywhere else (ENOENT from Node's \
+             recursive mkdir), or with EACCES, EXDEV, EPERM, or ENOSYS"
+        }
+        RunMounts::Host => "EACCES, EXDEV, EPERM, or ENOSYS",
     };
     let names: Vec<String> = run
         .may_start
@@ -289,7 +299,7 @@ pub(super) fn walls_note(
         "note: a {tool} the run started ended other than by exiting 0, which may be its own \
          failure and not a wall; {}'s {tools} each ran in a kernel box of their own inside the \
          run's, which lets them {network}, {}, and {}: a {tool} that hits a wall fails with \
-         EACCES, EXDEV, EPERM, or ENOSYS{unreachable}; {run_write}--allow-read=, --allow-run=, \
+         {errors}{unreachable}; {run_write}--allow-read=, --allow-run=, \
          and --allow-run-in= widen every box, and --allow-write= widens only what {writer}",
         run.named(),
         tools_writes_clause(&run.root, rules, plan),

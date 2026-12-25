@@ -123,8 +123,7 @@ await out.write('notes.json', JSON.stringify({text}));
   A time is a finite number from `0` to `8.64e15`, else a `TypeError`, and the filesystem may clamp a time beyond its own range.
   On the Node implementation an integer can come back from `stat` a fraction of a microsecond off in some spans, and more past 2242 ([below](#the-node-implementations-gaps)).
   It follows a final symlink, confined, unless `follow` is `false`, which sets the link's own times.
-  The run's box allows both, inside the mode and time gap it states ([box](box.md#seccomp));
-  refusing `follow: false` there is [designed](#designed).
+  In the run's box the run's mounts refuse either on a file the run doesn't write, `permission_denied`, where the host allows those ([box](box.md#the-runs-mounts)).
 - `dir.set_mode(path, mode)` sets the permission bits, an integer from `0` to `0o777`, else a `TypeError`:
   absolute, never symbolic or a string, and never a setuid, setgid, or sticky bit.
   It follows a final symlink, confined, since Linux has no mode for a link.
@@ -393,7 +392,7 @@ The runtime's, op by op.
   so where both ends are refused the error is the source's, a missing source of a `rename` found after the way to `to`, as on Node.
   A `rename` from a directory the run can't search is `permission_denied` naming `from`, as the kernel's walk of the source's directory meets it first, when the destination's directory is missing, a directory, or a file named with no symlink on the way;
   a file reached through a symlink, or a non-directory before it, is `not_a_directory` naming `from`, and any other failure on the way to it, a loop among them, names `to`, as Node's confinement of the destination refuses first.
-- A `rename` the kernel refuses between two directories (`EXDEV`, which two mounts make, and so can a sandbox the process inherited) is `io_error`, its cause the kernel's words, where Node's is the same kind.
+- A `rename` the kernel refuses between two directories (`EXDEV`, which two mounts make, as two directories a run in its box writes separately are, and so can a sandbox the process inherited) is `io_error`, its cause the kernel's words, where Node's is the same kind.
   Of a missing entry or a non-directory, which could be either end's, the error names the destination when the source is there and the source when it isn't, as on Node;
   any other failure names the source, the kernel's refusal of the move at the destination included, but one opening the destination's directory, or reading its real path where the rule for a root's directory judges it, which names the destination.
   The cause of a failure the OS reports, `EXDEV`'s included, names both ends before the OS's words, `<from> -> <to>: …`, where Node's cause is `<from> -> <to>` with the OS's error as its own cause;
@@ -418,7 +417,7 @@ The runtime's, op by op.
   any other failure names `from`, any other refusal at `to` included;
   its cause names both ends as a `rename`'s does.
 - `set_times` and `set_mode` act on the entry a final symlink leads to beneath the handle, opened as a path and changed through it, never by a path the kernel resolves again;
-  `set_times` with `follow: false` acts on the link itself, in the run's box too, which allows it ([designed](#designed) has its refusal).
+  `set_times` with `follow: false` acts on the link itself.
   `set_times` sets a time to the nearest nanosecond, where Node passes seconds as a double its libuv truncates ([the gaps](#the-node-implementations-gaps)).
   `set_mode` on a root's own directory changes its bits and nothing of the roots, as on Node.
 - `symlink` makes its link by its name in the parent opened beneath the handle, never following it.
@@ -441,12 +440,5 @@ The runtime's, op by op.
 - Refuse, in the remove ops themselves, to remove `$HOME` and the working directory, each resolved by the host
   as the run starts, as the roots' rule already refuses the project's directory. The read grant on `$HOME`
   that an `FsRemovablePaths`' guard takes on gro goes only once its boundary stops resolving `$HOME` itself.
-- Bound `set_times` and `chmod` in the run's box. Landlock gates neither at any ABI, and the box allows both
-  ([box](box.md#seccomp)), so code that escapes V8 can retime and rechmod any file your user owns that it can name, one it can't open included.
-  The descriptor forms (`utimensat(fd, NULL, …)` and `fchmod(fd)`) are ones seccomp could pin, but the built ops pass a path through `/proc/self/fd`,
-  since `fchmod` can't reach a file whose mode denies its owner an open. Mounting everything but the write roots read-only in the box would bound every form, where user namespaces are allowed.
-- Refuse `set_times` with `follow: false` in the run's box with `permission_denied`, unless that mount bounds it.
-  A link's own times take `utimensat` on a name in the link's parent, which seccomp can't read, so nothing pins that form to the handle.
-  Refusing it closes nothing until the box pins `utimensat` to the descriptor form and refuses `utime`, `utimes`, and `futimesat`.
 - Refuse reads of `.env*` and credential files and writes under `.git` and `node_modules`, the [deny overlays](glossary.md#deny-overlays), which `-A` lifts.
 - Refuse a read that reaches a denied file through another name (a hard link), by the rule [box](box.md#open) settles on.

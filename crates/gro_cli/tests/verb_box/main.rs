@@ -104,6 +104,12 @@ export const gen = async () => {
 \t\t['removed_in_locked_dir', () => fs.project.remove('src/sub/l')],
 \t\t['removed_top_level', () => fs.project.remove('top.txt')],
 \t\t['moded_in_locked_dir', () => fs.project.set_mode('.git/locked/f', 0o644)],
+\t\t['moded_in_git', () => fs.project.set_mode('.git/x', 0o644)],
+\t\t['timed_in_git', () => fs.project.set_times('.git/x', { mtime_ms: 0 })],
+\t\t['timed_link_in_git', () => fs.project.set_times('.git/l', { mtime_ms: 0 }, { follow: false })],
+\t\t['moded_through_link', () => fs.project.set_mode('src/flink', 0o644)],
+\t\t['removed_missing_in_git', () => fs.project.remove('.git/gone')],
+\t\t['renamed_missing_in_git', () => fs.project.rename('.git/gone', '.git/moved')],
 \t];
 \tfor (const [name, op] of writes) {
 \t\ttry {
@@ -207,6 +213,8 @@ fn probe_tree(name: &str) -> Scratch {
     // read-only
     std::os::unix::fs::symlink("../.git/hooks", scratch.0.join("project/src/dlink")).unwrap();
     std::os::unix::fs::symlink("../.git/x", scratch.0.join("project/src/flink")).unwrap();
+    // and one in it leading out, whose own times are `.git`'s to keep
+    std::os::unix::fs::symlink("../src/m.txt", scratch.0.join("project/.git/l")).unwrap();
     // a link to `.git` in a directory whose own mode refuses its removal,
     // which the box allows; the mode is set only for the run (`probe`)
     std::os::unix::fs::symlink("../../.git/x", scratch.0.join("project/src/sub/l")).unwrap();

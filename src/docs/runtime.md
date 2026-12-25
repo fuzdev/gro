@@ -30,7 +30,7 @@ The runtime's docs:
 - [checks](checks.md) - running a project's checks in the box: what to install, what each command writes, the walls met first, and the flag for each
 - [runtime](runtime.md) (this doc) - why it exists, the model in a page, the design, and the roadmap
 - [authority](authority.md) - the security model: grants and the policy file, run kinds, what holds by construction, the threat model, imports or globals
-- [box](box.md) - the kernel layer under the runtime's checks: what Landlock and seccomp hold and can't, the one namespace the box takes, the box a command of Gro's and `gro run` start in and the one each tool runs in inside it, what git, cargo, and rustup read, this machine's trust of directories outside the project, the terminal, and limits
+- [box](box.md) - the kernel layer under the runtime's checks: what Landlock and seccomp hold and can't, the namespaces the box takes where the host allows them, the box a command of Gro's and `gro run` start in and the one each tool runs in inside it, what git, cargo, and rustup read, this machine's trust of directories outside the project, the terminal, and limits
 - [run](run.md) - the reference for `gro run`: its grant flags, what loads, the globals, errors, and exit codes
 - [task](task.md#a-command-on-gro) - a command of Gro's on gro: its rules, what the project must install, its exit codes, the declared differences from the Node gro, and the commands left to it
 - [eval](eval.md) - the reference for `gro eval`: the engine and its limits, determinism, the protocol, the box, the driver, the serializer, the envelope, the graph, and exit codes
@@ -210,7 +210,7 @@ Each bullet marks what's built; anything unmarked past the omissions is designed
   installed before V8 starts a thread and inherited by every child process.
   Installed for `gro eval`, as a fixed box with no grants to enforce yet, and for every command of Gro's on gro, as the run's box,
   derived from the command's closure and the grant flags, with each tool it starts in a box of its own inside it, and for `gro run`, derived from its flags and its entry
-  ([eval](eval.md#the-box) has eval's exact walls; [box](box.md) has what each layer holds, the one namespace the box takes, and the run's walls).
+  ([eval](eval.md#the-box) has eval's exact walls; [box](box.md) has what each layer holds, the namespaces the box takes, and the run's walls).
 - **Native code: first-party crates linked in, WASM as the portable path, FFI as a grant.**
   blake3 and tsv are exposed as builtin modules (`@fuzdev/gro/blake3.ts`, `@fuzdev/gro/tsv.ts`), with no boundary to cross.
   Third-party native code arrives as WASM, or as an embedder's own host modules.

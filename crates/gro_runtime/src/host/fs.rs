@@ -296,6 +296,17 @@ enum Failure {
         path: String,
         cause: Option<String>,
     },
+    /// An `io_error` about `path`, what a mount refuses with the OS's
+    /// account of it as its `cause`: a change of a read-only one (`EROFS`),
+    /// or a move from one to another (`EXDEV`). In a run's box, whose own
+    /// mounts are read-only where it doesn't write, a write member throws it
+    /// `permission_denied` where the box refused the path ([`finish_write`]).
+    Mount {
+        /// The path.
+        path: String,
+        /// The OS's account.
+        cause: String,
+    },
     /// `not_granted` about `path`, recorded as it's thrown with the kind
     /// of grant that would have allowed it, if one would, and whose handle
     /// or namespace was refused.
@@ -335,6 +346,16 @@ impl Failure {
     /// The `FsError` of the OS's `error` about `path`, its kind the
     /// error's ([`kind_of`]).
     fn io(path: &str, error: &std::io::Error) -> Self {
+        use std::io::ErrorKind;
+        if matches!(
+            error.kind(),
+            ErrorKind::ReadOnlyFilesystem | ErrorKind::CrossesDevices
+        ) {
+            return Self::Mount {
+                path: path.to_owned(),
+                cause: error.to_string(),
+            };
+        }
         Self::of(kind_of(error), path, error)
     }
 
@@ -385,6 +406,7 @@ fn throw(
         Failure::Type(message) => return throw_type_error(scope, &message),
         Failure::Plain(message) => return throw_error(scope, &message),
         Failure::Fs { kind, path, cause } => (kind, path, cause),
+        Failure::Mount { path, cause } => (FsErrorKind::IoError, path, Some(cause)),
         Failure::OutsideGranted { path, cause } => {
             let Some(log) = state.try_borrow::<RefusalLog>() else {
                 return throw_error(scope, NO_REFUSAL_STATE);
@@ -504,28 +526,34 @@ fn finish<'s>(
         .ok()
 }
 
-/// How a path an op writes is resolved for the box's cause, as Landlock
-/// checks the op: an op on the entry itself (`remove`, both ends of
-/// `rename`, `symlink`, `mkdir`) by the directory holding it, which the
-/// kernel checks; one through the entry (`write`, a copy's destination)
-/// by the entry, a final symlink followed, or by the directory that would
-/// hold it where there's none yet. Landlock gates no mode or time, so
-/// `set_mode` and `set_times` gain no cause.
+/// How a path an op writes is resolved for the box's cause, as the kernel
+/// checks the op, Landlock or the mount the path is in: an op on the entry
+/// as its directory's (`remove`, both ends of `rename`, `symlink`, `mkdir`)
+/// by the directory holding it; one through the entry (`write`, a copy's
+/// destination, `set_mode`, `set_times`) by the entry, a final symlink
+/// followed, or by the directory that would hold it where there's none yet;
+/// and one on the entry's own times (`set_times` with `follow: false`) by
+/// the entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Resolve {
     /// The entry, a final symlink followed, else its parent.
     Whole,
+    /// The entry in its parent, a final symlink not followed.
+    Entry,
     /// The parent.
     Parent,
 }
 
-/// `result` as a write member returns it, as [`finish`] does, a
-/// `permission_denied` the kernel answered given the run's box's cause after
-/// the OS's own ([`HostData::denied_write_cause`]) when a path in `written`,
-/// what the op writes, absolute, with how the kernel checks it, lies
+/// `result` as a write member returns it, as [`finish`] does, what the
+/// kernel refused, a `permission_denied` or a mount's refusal
+/// ([`Failure::Mount`]), thrown `permission_denied` with the run's box's
+/// cause after the OS's own ([`HostData::denied_write_cause`]) when a path in
+/// `written`, what the op writes, absolute, with how the kernel checks it, lies
 /// beneath none of the box's writable paths once resolved to what the
 /// kernel checks ([`resolved_for_cause`]): a write the run's grants allow
-/// and its box refuses, which no grant flag's hint would explain.
+/// and its box refuses, which no grant flag's hint would explain. A mount's
+/// refusal of paths the box writes stays the `io_error` it is in no box: a
+/// disk read-only itself, or a move between two of the run's directories.
 fn finish_write<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
@@ -534,11 +562,11 @@ fn finish_write<'s>(
     written: &[(String, Resolve)],
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = result.map_err(|failure| match failure {
-        Failure::Fs {
+        failure @ (Failure::Fs {
             kind: FsErrorKind::PermissionDenied,
-            path,
-            cause,
-        } => {
+            ..
+        }
+        | Failure::Mount { .. }) => {
             let walled = state
                 .try_borrow::<HostData>()
                 .and_then(|data| data.denied_write_cause.as_ref())
@@ -551,20 +579,49 @@ fn finish_write<'s>(
                             .any(|writable| std::path::Path::new(&resolved).starts_with(writable))
                     })
                 });
-            let cause = match (cause, walled) {
-                (Some(cause), Some(walled)) => Some(format!("{cause}: {}", walled.cause)),
-                (None, Some(walled)) => Some(walled.cause.clone()),
-                (cause, None) => cause,
-            };
-            Failure::Fs {
-                kind: FsErrorKind::PermissionDenied,
-                path,
-                cause,
+            match (failure, walled) {
+                (
+                    Failure::Fs {
+                        path,
+                        cause: Some(cause),
+                        ..
+                    }
+                    | Failure::Mount { path, cause },
+                    Some(walled),
+                ) => Failure::Fs {
+                    kind: FsErrorKind::PermissionDenied,
+                    path,
+                    cause: Some(format!("{cause}: {}", walled.cause)),
+                },
+                (Failure::Fs { kind, path, .. }, Some(walled)) => Failure::Fs {
+                    kind,
+                    path,
+                    cause: Some(walled.cause.clone()),
+                },
+                (failure, _) => failure,
             }
         }
         failure => failure,
     });
     finish(state, scope, errors, result)
+}
+
+/// `result` as `set_mode` and `set_times` return it: a mount's refusal given
+/// the box's cause as [`finish_write`] gives it, and a `permission_denied`
+/// as [`finish`] returns it, since Landlock gates no mode or time, so what
+/// refused one is the file's owner or a directory's mode, never the box.
+fn finish_attributes<'s>(
+    state: &OpState,
+    scope: &v8::PinScope<'s, '_>,
+    errors: Option<DeclaredFamily>,
+    result: Result<v8::Local<'s, v8::Value>, Failure>,
+    written: &[(String, Resolve)],
+) -> Option<v8::Local<'s, v8::Value>> {
+    if matches!(result, Err(Failure::Mount { .. })) {
+        finish_write(state, scope, errors, result, written)
+    } else {
+        finish(state, scope, errors, result)
+    }
 }
 
 /// What the kernel checks for an op writing `target`, an absolute path,
@@ -597,6 +654,10 @@ fn resolved_for_cause(state: &OpState, target: &str, how: Resolve) -> String {
     };
     let whole = match how {
         Resolve::Whole => real(target),
+        Resolve::Entry => {
+            let name = target.rsplit('/').next().unwrap_or(target);
+            real(parent()).map(|parent| join(&parent, name))
+        }
         Resolve::Parent => None,
     };
     whole
@@ -910,6 +971,10 @@ impl<'r> Op<'r> {
                 kind,
                 path,
                 cause: Some(format!("{} -> {}: {cause}", from.target, to.target)),
+            },
+            Failure::Mount { path, cause } => Failure::Mount {
+                path,
+                cause: format!("{} -> {}: {cause}", from.target, to.target),
             },
             failure => failure,
         }

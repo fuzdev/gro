@@ -459,6 +459,27 @@ impl BoxRules {
         &self.absent
     }
 
+    /// Replaces the handle of the run's rule on its private directory, if it
+    /// has one, by what `open` opens of its path and that handle: the same
+    /// directory through the run's own mount of it (`mounts::make`).
+    ///
+    /// # Errors
+    ///
+    /// Returns `open`'s error.
+    pub(super) fn reopen_private<E>(
+        &mut self,
+        open: impl FnOnce(&Path, BorrowedFd<'_>) -> Result<OwnedFd, E>,
+    ) -> Result<(), E> {
+        if let Some(rule) = self
+            .rules
+            .iter_mut()
+            .find(|rule| rule.installed.source == RuleSource::PrivateTemp)
+        {
+            rule.handle = open(&rule.installed.path, rule.handle.as_fd())?;
+        }
+        Ok(())
+    }
+
     /// The rules as installed, each with its handle, in the order they were
     /// added, and the paths of the optional ones that had nothing to name:
     /// what a box that took them keeps, the handles closed by the caller

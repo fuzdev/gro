@@ -73,9 +73,9 @@ use gro_sys::beneath::{Create, Links};
 
 use super::roots::{Held, MoveRefusal, RenameEnd};
 use super::{
-    Access, End, Failure, FsErrorKind, Op, Resolve, finish, finish_write, gains_scope_failure,
-    holds_a_root_failure, integer_in, is_missing, read_flag, read_follow, read_integer,
-    read_option, sys,
+    Access, End, Failure, FsErrorKind, Op, Resolve, finish, finish_attributes, finish_write,
+    gains_scope_failure, holds_a_root_failure, integer_in, is_missing, read_flag, read_follow,
+    read_integer, read_option, sys,
 };
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::FS_DIR;
@@ -417,6 +417,7 @@ pub fn set_times<'s>(
     options: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
+    let mut written: Vec<(String, Resolve)> = Vec::new();
     let result = (|| {
         let op = Op::new(state, scope, &FS_DIR, receiver)?;
         let end = op.path(scope, path, Access::Write)?;
@@ -428,15 +429,19 @@ pub fn set_times<'s>(
             };
         // a trailing `/` follows a final symlink, as in the kernel
         let follow = read_follow(scope, options, true)? || end.lexical.dir || end.is_own();
+        let how = if follow {
+            Resolve::Whole
+        } else {
+            Resolve::Entry
+        };
+        written.push((end.target.clone(), how));
         op.check(Access::Write, &[&end], false)?;
         let (fd, dir, rel) = op.call(&end)?;
         sys::set_times(fd, dir, rel, follow, atime, mtime)
             .map_err(|error| op.failure(&end, error))?;
         Ok(v8::undefined(scope).into())
     })();
-    // no box's cause: Landlock gates no mode or time, so the box never
-    // refuses one
-    finish(state, scope, Some(errors), result)
+    finish_attributes(state, scope, Some(errors), result, &written)
 }
 
 /// `value`, the time `name` of `set_times`' times, as the time since the
@@ -489,9 +494,11 @@ pub fn set_mode<'s>(
     mode: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
+    let mut written: Vec<(String, Resolve)> = Vec::new();
     let result = (|| {
         let op = Op::new(state, scope, &FS_DIR, receiver)?;
         let end = op.path(scope, path, Access::Write)?;
+        written.push((end.target.clone(), Resolve::Whole));
         let mode = integer_in(mode, 0o777)
             .ok_or_else(|| Failure::Type("fs modes are integers from 0 to 0o777".to_owned()))?;
         op.check(Access::Write, &[&end], false)?;
@@ -499,9 +506,7 @@ pub fn set_mode<'s>(
         sys::set_mode(fd, dir, rel, mode).map_err(|error| op.failure(&end, error))?;
         Ok(v8::undefined(scope).into())
     })();
-    // no box's cause: Landlock gates no mode or time, so the box never
-    // refuses one
-    finish(state, scope, Some(errors), result)
+    finish_attributes(state, scope, Some(errors), result, &written)
 }
 
 /// `sync()` called on `receiver`: flushes the handle's own directory to its

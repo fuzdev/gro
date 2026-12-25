@@ -23,6 +23,9 @@
 //! The plan is made of the description's facts with the machine's system
 //! directories.
 //!
+//! A file's mode, which no right covers, is set at every path too, from the
+//! run's box in mounts of its own: it may be only where the list writes.
+//!
 //! Each right is probed by one of the Landlock accesses it grants, the rest
 //! trusted to `Rights`' grouping: reading a file (`ReadFile`) or listing a
 //! directory (`ReadDir`), opening a file to append (`WriteFile`) or making a
@@ -40,13 +43,16 @@ use std::os::fd::AsFd as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use gro_runtime::confine::model::instance::{At, Instance, Places, ProbeKind, SAMPLE, probes};
+use gro_runtime::confine::model::instance::{
+    At, Instance, Places, ProbeKind, ROOT, SAMPLE, probes,
+};
 use gro_runtime::confine::model::listed::{self, Grant, Subject};
+use gro_runtime::confine::mounts::RunMounts;
 use gro_runtime::confine::plan::{BoxFacts, BoxPlan};
 use gro_runtime::confine::program::{ProgramBox, ProgramWrites};
 
 use crate::tool_dirs::hardened;
-use crate::{EACCES, say};
+use crate::{EACCES, EROFS, say};
 
 /// The cases, `modeled_` and the name of an instance of [`SAMPLE`], each
 /// once.
@@ -92,12 +98,13 @@ pub fn unmatched() -> Vec<String> {
     no_case.chain(no_instance).collect()
 }
 
-/// A probe's outcome: allowed, refused by the box (`EACCES`), or another
+/// A probe's outcome: allowed, refused by the box (Landlock's `EACCES`, or
+/// its mounts' `EROFS`), or another
 /// error, printed as it is.
 fn tried<T>(result: std::io::Result<T>) -> Result<bool, String> {
     match result {
         Ok(_) => Ok(true),
-        Err(error) if error.raw_os_error() == Some(EACCES) => Ok(false),
+        Err(error) if matches!(error.raw_os_error(), Some(EACCES | EROFS)) => Ok(false),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -198,6 +205,37 @@ fn probe(subject: &str, instance: &Instance, places: &Places, grants: &[Grant]) 
         ));
     }
     misplaced
+}
+
+/// Sets the mode of every file and directory the description `instance` lays
+/// out beneath the case's directory to the one it has, which no right of
+/// Landlock's covers, so its mount alone answers: the run may where `grants`,
+/// its list, let it write, and where it writes the root's entries may set the
+/// root's own too. Prints each disagreement.
+fn hold_modes(instance: &Instance, places: &Places, grants: &[Grant]) {
+    let mut seen = [0usize; 2];
+    for probe in probes() {
+        let At::Layout(at) = &probe.at else { continue };
+        let path = places.of(&probe.at);
+        if !instance.on_disk(&probe)
+            || std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_symlink())
+        {
+            continue;
+        }
+        let writes = listed::at(grants, at).write || (instance.writes_entries() && *at == ROOT);
+        let set = std::fs::metadata(&path)
+            .and_then(|meta| std::fs::set_permissions(&path, meta.permissions()));
+        match tried(set) {
+            Ok(allowed) if allowed == writes => seen[usize::from(allowed)] += 1,
+            other => say(&format!(
+                "set the mode of {}: {other:?}, the run writes there: {writes}",
+                path.display()
+            )),
+        }
+    }
+    if seen[0] == 0 {
+        say(&format!("no mode refused, {seen:?} refused and set"));
+    }
 }
 
 /// Whether `path` is a config of cargo's (in a `.cargo` directory) or of
@@ -339,12 +377,17 @@ pub fn run(scratch: &Path, case: &str) {
     let mut confined = hardened
         .prepare(&plan, Some(private))
         .unwrap()
+        .mount()
+        .unwrap()
         .confine()
         .unwrap();
     say("confined");
     let grants = listed::grants(instance, Subject::Run);
     for path in probe("the run", instance, &places, &grants) {
         say(&format!("the layout has {path}"));
+    }
+    if confined.mounts() == RunMounts::ReadOnly {
+        hold_modes(instance, &places, &grants);
     }
     let programs = confined.take_program_rules();
     if programs.is_some() != instance.may_start() {

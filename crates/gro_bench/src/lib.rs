@@ -99,12 +99,12 @@
 //!   when the loader opens it, so they read lower for a project at a
 //!   shallower path, and the box's kernel prices are shares of them. In a
 //!   phases run, the box's steps are phases of their own (`network`,
-//!   `sweep`, `facts`, `plan`, `confine`).
+//!   `sweep`, `facts`, `plan`, `mounts`, `confine`).
 //! - `verb_prices`: the priced build with every
 //!   step of the box taken and as one variant per step turned off (the
-//!   namespace, the sweep, Landlock, the filter), and with all four off
-//!   (`run_box`), on the verb's workloads that take the box, `--v` and
-//!   `check --workspace`; see [`prices`].
+//!   namespaces, the sweep, the mounts, Landlock, the filter), and with all
+//!   of them off (`run_box`), on the verb's workloads that take the box,
+//!   `--v` and `check --workspace`; see [`prices`].
 //! - `memory`: a data module just under the loader's module cap, generated
 //!   into the copy at run time (a project's `generate`), evaluated by
 //!   `fgro eval` jitless and with `--jit`, Deno beside; run it under a memory

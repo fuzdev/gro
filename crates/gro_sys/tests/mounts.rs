@@ -21,7 +21,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use gro_sys::capabilities::{self, BoundingSet, CapabilityError};
-use gro_sys::mounts::CloneError;
 use gro_sys::namespace;
 
 /// `CAP_SYS_ADMIN`'s bit in a capability set.
@@ -46,11 +45,12 @@ fn parent() {
              the handle from before the mounts: 30\nby the clone's handle: ok\nlast dropped: \
              ok\nheld: 0 0 0 0 0\na clone after: 1\n",
         ),
-        // a clone set read-only over part of a writable one
+        // a clone set read-only over part of a writable one, a mount beneath
+        // it too
         (
             "left_out",
             "the clone, a mode: ok\nthe part left out, a mode: 30\nthe part left out, a new \
-             file: 30\nbeside it, a new file: ok\n",
+             file: 30\na mount beneath the part, a mode: 30\nbeside it, a new file: ok\n",
         ),
         // the root's setting reaches a mount beside the root's own, and a
         // clone takes the mounts beneath it
@@ -85,6 +85,7 @@ fn child(case: &str) {
             let bounding = support::or_chain(capabilities::drop_capabilities_but_sys_admin());
             println!("kept: {bounding:?}");
             println!("held: {}", shown());
+            mounts.make_private().unwrap();
             let before = File::open(dir.join("w")).unwrap();
             let clone = mounts.clone_tree(before.as_fd()).unwrap();
             mounts.make_root_read_only().unwrap();
@@ -159,6 +160,12 @@ fn child(case: &str) {
             let mounts = support::or_chain(namespace::enter_user_mount_namespace());
             let whole = File::open(dir.join("w")).unwrap();
             let part = File::open(dir.join("w/sub")).unwrap();
+            // a mount beneath the part, `out` again
+            let out = File::open(dir.join("out")).unwrap();
+            std::fs::create_dir(dir.join("w/sub/disk")).unwrap();
+            let disk = File::open(dir.join("w/sub/disk")).unwrap();
+            let again = mounts.clone_tree(out.as_fd()).unwrap();
+            drop(again.move_onto(disk.as_fd()).unwrap());
             let clone = mounts.clone_tree(whole.as_fd()).unwrap();
             let left_out = mounts.clone_tree(part.as_fd()).unwrap();
             left_out.set_read_only().unwrap();
@@ -175,6 +182,10 @@ fn child(case: &str) {
             report(
                 "the part left out, a new file",
                 File::create(dir.join("w/sub/new")).map(drop),
+            );
+            report(
+                "a mount beneath the part, a mode",
+                set_mode(&dir.join("w/sub/disk/f.txt")),
             );
             report(
                 "beside it, a new file",
@@ -239,11 +250,8 @@ fn through(fd: i32, rest: &str) -> PathBuf {
 }
 
 /// How a clone ended, by the error of the call that failed.
-fn cloned(result: Result<gro_sys::mounts::Tree, CloneError>) -> std::io::Result<()> {
-    match result {
-        Ok(_) => Ok(()),
-        Err(CloneError::Clone(error) | CloneError::Private(error)) => Err(error),
-    }
+fn cloned(result: std::io::Result<gro_sys::mounts::Tree>) -> std::io::Result<()> {
+    result.map(drop)
 }
 
 /// The namespace's mounts, from `/proc/self/mountinfo`: how many are shared

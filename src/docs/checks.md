@@ -46,7 +46,7 @@ Grant flags go right after the command word, before any other arg, and widen the
 
 - **A test that reaches a database or a server on the host** fails, its connection refused or its network unreachable.
   Nothing widens the network past the run's own loopback, so that suite runs on the Node gro, `node_modules/.bin/gro test`, which confines nothing.
-- **A tool's own write to the sources**, like a test updating its snapshots or `eslint --fix`, fails with `EACCES`.
+- **A tool's own write to the sources**, like a test updating its snapshots or `eslint --fix`, fails with `EROFS` ("Read-only file system"), or `EACCES` where the run writes the place or user namespaces are restricted.
   It takes `--allow-run-write=<program>:<dirs>`, like `gro test --allow-run-write=vitest:src -- -u`, which lets that one tool write there.
 - **A tool's config or cache under the home directory** is unreadable, so the tool fails with `EACCES` or runs as though it has none.
   It takes `--allow-read=<dir>`.
@@ -63,12 +63,12 @@ Grant flags go right after the command word, before any other arg, and widen the
 - **A project task** runs on gro only when the policy file lists it ([its tasks](authority.md#its-tasks)).
   One it doesn't list runs on the Node gro, unconfined, after a `note:` line.
 
-Where user namespaces are restricted the box has no loopback either, and a `note:` line says a test binding `127.0.0.1` fails
-([box](box.md#namespaces)).
+Where user namespaces are restricted, as on Ubuntu by default, the box has no loopback either and doesn't hold the mode and times of files the run doesn't write,
+and a `note:` line says so, naming a test that binds `127.0.0.1` ([box](box.md#namespaces)).
 
 ## When a command fails in the box
 
-A tool that meets a wall fails with the kernel's own error, `EACCES`, `EXDEV`, `EPERM`, or `ENOSYS`,
+A tool that meets a wall fails with the kernel's own error, `EROFS`, `EACCES`, `EXDEV`, `EPERM`, or `ENOSYS`,
 or finds no network (`ENETUNREACH`, or `EAI_AGAIN` for a host name).
 When a run fails after a tool it started did, it ends with a `note:` line naming the box's network, what each tool may write, and the flags that widen it.
 The note can't tell a wall from the tool's own failure, so it says the failure may be the tool's own

@@ -185,6 +185,8 @@ pub fn program_box(scratch: &Path, case: &str) {
     let mut confined = hardened
         .prepare(&plan, Some(private))
         .unwrap()
+        .mount()
+        .unwrap()
         .confine()
         .unwrap();
     say("confined");
@@ -426,6 +428,8 @@ pub fn program_box_umask(scratch: &Path) {
     drop(parent);
     let mut confined = hardened
         .prepare(&plan, Some(private))
+        .unwrap()
+        .mount()
         .unwrap()
         .confine()
         .unwrap();

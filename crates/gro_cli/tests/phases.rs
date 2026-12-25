@@ -98,6 +98,7 @@ fn a_phases_build_writes_runs_marks_in_order() {
             "facts",
             "plan",
             "sweep",
+            "mounts",
             "confine",
             "engine",
             "runtime",
@@ -128,6 +129,7 @@ fn a_phases_build_writes_its_marks_when_the_program_exits() {
             "facts",
             "plan",
             "sweep",
+            "mounts",
             "confine",
             "engine",
             "runtime",
@@ -206,9 +208,9 @@ fn a_phases_build_writes_a_command_s_box_steps_in_order() {
     // `--v` runs Gro's CLI, where `-v` alone is answered natively
     let boxed = marks(&["--v"], "boxed");
     assert_eq!(
-        boxed[..7],
+        boxed[..8],
         [
-            "prepass", "network", "facts", "plan", "sweep", "confine", "engine"
+            "prepass", "network", "facts", "plan", "sweep", "mounts", "confine", "engine"
         ],
         "{boxed:?}"
     );

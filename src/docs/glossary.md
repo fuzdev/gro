@@ -57,7 +57,7 @@ each with what defeats it, like an engine exploit for the runtime's own checks (
 
 ## box
 
-The kernel rules (Landlock and seccomp, and for a run that may start a program a network namespace) a process is held in on Linux, with every program it starts:
+The kernel rules (Landlock and seccomp, and where the host allows them a run's namespaces: its own mounts, and its own network if it may start a program) a process is held in on Linux, with every program it starts:
 a coarsening of the grant set, installed from the process's one thread before V8 starts and inherited by every child process,
 which backs up the runtime's own checks rather than replacing them.
 Built for `gro eval` ([eval](eval.md#the-box)), for `gro run` ([box](box.md#gro-run)), and for every command of Gro's that gro runs, each program they start in a box of its own inside it

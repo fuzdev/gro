@@ -3,7 +3,7 @@
 //!
 //! Each step consumes the token the step before it made and makes the next,
 //! so the order is the compiler's to hold, and the last,
-//! [`RunPrepared::confine`], makes the [`RunConfined`] the engine takes
+//! [`RunMounted::confine`], makes the [`RunConfined`] the engine takes
 //! ([`Confinement::Run`](super::Confinement::Run)). On the process's main
 //! thread, its only one:
 //!
@@ -17,21 +17,24 @@
 //!    after it, and a socket made before the namespace keeps the network it
 //!    was made in.
 //! 2. [`RunClosed::enter_network`]: for a run that may start a program,
-//!    the run's own user and network namespace entered, its loopback
-//!    brought up, and user namespaces nested in it refused
+//!    the run's own user, network, and mount namespace entered, its
+//!    loopback brought up, and user namespaces nested in it refused
 //!    (`gro_sys::namespace`), so a test binds and connects to `127.0.0.1`
-//!    and reaches nothing outside the run ([`RunNetwork::Namespace`]).
-//!    Where the kernel refuses the namespaces with nothing changed, the run
-//!    takes the host's network with every internet socket refused, keeping
-//!    the refusal's cause ([`RunNetwork::InetRefused`]); a process left in
-//!    a namespace whose ids weren't all mapped fails
-//!    ([`RunStepError::Stranded`]). A run that starts no program stays in
-//!    the host's network with every internet socket refused
+//!    and reaches nothing outside the run ([`RunNetwork::Namespace`]), and
+//!    its mounts are its own to set (step 5). A run that starts no program
+//!    enters a user and mount namespace alone and stays in the host's
+//!    network with every internet socket refused
 //!    ([`RunClosed::host_network`], [`RunNetwork::Host`]): its realm has no
 //!    socket of its own to bind, and the walls refuse one to an exploit
-//!    either way.
+//!    either way. The namespaces are entered all or none. Where the kernel
+//!    refuses them with nothing changed, the run takes the host's network
+//!    with every internet socket refused, a run that may start a program
+//!    keeping the refusal's cause ([`RunNetwork::InetRefused`]), and the
+//!    host's mounts ([`RunMounts::Host`]); a process left in a namespace
+//!    whose ids weren't all mapped fails ([`RunStepError::Stranded`]).
 //! 3. [`RunNetworked::harden`]: every capability dropped
-//!    (`gro_sys::capabilities`), after the loopback and the nested refusal,
+//!    (`gro_sys::capabilities`) but `CAP_SYS_ADMIN` where the run's mounts
+//!    are still to be made, after the loopback and the nested refusal,
 //!    which take capabilities the namespace gives; the process marked not
 //!    dumpable, after the namespace, whose maps a process so marked can't
 //!    write; its `core` hard limit lowered to 0; and its open-files soft
@@ -47,7 +50,12 @@
 //!    close a rule's handle under it: a guardrail against gro's own bug,
 //!    held by the compiler. The box then owns the private directory, its
 //!    lock with it, for as long as the box lasts.
-//! 5. [`RunPrepared::confine`]: the thread count checked, then the
+//! 5. [`RunPrepared::mount`]: in a mount namespace of the run's own, every
+//!    file no rule writes made read-only to it (`mounts.rs`), which holds
+//!    the modes, times, and attribute flags Landlock gates none of, from the
+//!    rules the step before opened; then the last capability dropped and
+//!    the sets read back. In the host's mounts it does nothing.
+//! 6. [`RunMounted::confine`]: the thread count checked, then the
 //!    process's descriptors (`gro_sys::unboxed_descriptors`), then
 //!    Landlock, then the seccomp denylist (`seccomp::denylist`), each
 //!    thread the process starts afterward inheriting both. The rules'
@@ -57,24 +65,29 @@
 //!    opened again by its path once the run's box is up.
 //!
 //! A priced build (`crate::prices`, `RunDefault`) can leave out the second
-//! step's namespace, its box then built for the run's own network form, and
-//! the fifth's Landlock or denylist, each to be timed; without the `prices`
+//! step's namespaces, its box then built for the run's own network form, the
+//! mount namespace among them with the fifth's mounts, and
+//! the sixth's Landlock or denylist, each to be timed; without the `prices`
 //! feature nothing reads the switches and every step is taken.
 //!
 //! Between two steps the caller may run work on a thread it joins before
 //! the next, as a pre-pass that reads the project does: every step after
 //! the first that needs the process to have one thread reads the count
 //! once a thread just joined has left it (`gro_sys::settled_thread_count`),
-//! and refuses otherwise. A step that fails refuses the run: its token is
+//! and refuses otherwise. Such a thread, run once the process is hardened,
+//! holds the one capability kept for the mounts, which reaches only what
+//! the run's own namespaces own. A step that fails refuses the run: its token is
 //! spent, and the process may hold part of what the steps before did.
 //!
 //! The tokens hold the order of the steps, not what the caller opens between
 //! them: a descriptor it holds across the box keeps the access it was opened
-//! with. So [`RunPrepared::confine`] refuses a process holding what the walls
+//! with. So [`RunMounted::confine`] refuses a process holding what the walls
 //! would miss: a socket above stderr, which keeps the network it was made in; a
 //! socket on stdin, stdout, or stderr unless it's a connected unix stream,
 //! which reaches only its peer (a connected internet stream can be
-//! disconnected, then connect elsewhere or listen); a descriptor that holds
+//! disconnected, then connect elsewhere or listen); a directory on one of
+//! those three, opened as a path alone among them, beneath which every path
+//! resolves on the mounts it was opened on; a descriptor that holds
 //! other files out of the scan's sight, acting on them with the credentials it
 //! was made with (an `io_uring` instance, whose registered files need no
 //! descriptor); and a file above stderr open for writing, which would stay
@@ -83,7 +96,7 @@
 //! and pass. The one file it takes open for writing is a `phases` build's
 //! (`crate::phases`), which writes its marks there at exit and never ships.
 //!
-//! The box, installed by [`RunPrepared::confine`] on the calling thread:
+//! The box, installed by [`RunMounted::confine`] on the calling thread:
 //!
 //! - **Landlock**, at ABI 6 (Linux 6.12) or later, every rule enforced in
 //!   full or the confinement fails, as eval's: of every filesystem right
@@ -102,15 +115,18 @@
 //! project's code and tests, a dependency, the tools, and an exploit of the
 //! engine. Landlock holds the user's files outside the rules (the home
 //! directory among them, and `.git` or `node_modules` where the rules leave
-//! them out); the namespace and, in the host's network, Landlock's TCP wall
+//! them out), and the run's mounts the mode, times, and attribute flags of
+//! each and hold a write there a second time; the namespace and, in the
+//! host's network, Landlock's TCP wall
 //! with the denylist hold the network; the denylist holds the kernel
 //! surface no rule reaches (unix sockets by path, nested user namespaces,
 //! the keyrings, System V IPC and message queues, ownership and
 //! extended-attribute changes, other processes' memory and limits). Each is
 //! defeated by a kernel bug, and the box as a whole by what its rules
 //! allow: a write root a later command runs unboxed, a secret the rules let
-//! it read (`.env*` in a readable tree), mode and time changes to any file
-//! the user owns, whatever the rules, which the denylist leaves allowed,
+//! it read (`.env*` in a readable tree), the mode and time changes the
+//! run's mounts leave it (`mounts.rs` lists them), which are those of any
+//! file the user owns where the host refuses the namespaces,
 //! what the run prints, and a socket on stdin, stdout, or stderr that the
 //! launcher chose, a connected unix stream, which reaches only its peer.
 //! A program the run starts can't signal it: each runs in a box of its own
@@ -123,30 +139,35 @@
 //! the scan before the box refuses a socket, a descriptor that hides files, and
 //! a file open for writing. It passes a file open for reading, which stays
 //! readable past the walls, and stdio, which the launcher chose (a socket there
-//! only as a connected unix stream). Marking the process not
+//! only as a connected unix stream, and no directory). Marking the process not
 //! dumpable keeps a program the run starts from reading the run's own `/proc`
 //! files (its environment, its memory): the plan grants `/proc` read, and
 //! Landlock refuses those reads only to a process outside the domain, so the
 //! mark holds them here, with the denylist refusing `ptrace` and
 //! `process_vm_*`. Dropping the capabilities is defense in depth against an exploit
 //! of the process itself, since a program it starts holds none after `exec`
-//! anyway. The `core` limit is a guardrail against an accident, a crash writing
-//! the process's memory and environment to disk, not a wall: deliberate code
-//! writes what it holds into a write root. The open-files raise is
+//! anyway, but for `CAP_SYS_ADMIN`: with it an exploit would set a mount
+//! writable again, so its drop is part of the mounts' wall. The `core` limit
+//! is a guardrail against an accident, a crash writing the process's memory
+//! and environment to disk, not a wall: deliberate code writes what it holds
+//! into a write root. The open-files raise is
 //! availability, no wall, and best-effort, as `gro run`'s in no box is.
 
 use std::collections::BTreeMap;
 use std::io;
-use std::os::fd::{AsFd as _, BorrowedFd};
+use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
+use gro_sys::UnboxedStdio;
 use gro_sys::beneath;
 use gro_sys::capabilities::{self, CapabilityError};
+use gro_sys::mounts::MountNamespace;
 use gro_sys::namespace::{self, MapStep, NamespaceError, NamespaceRefused, Refusal};
 use gro_sys::private_dir::{self, PrivateDir, PrivateDirError};
 
 use super::landlock::{self, TcpWall};
+use super::mounts::{self, MountError, RunMounts};
 use super::plan::{Anchor, BoxPlan, Opening};
 use super::program::{ProgramRules, ProgramWrites};
 use super::rules::{BoxRules, InstalledRule, RuleError};
@@ -178,20 +199,36 @@ pub fn probe_floor() -> Result<LandlockFloor, ConfineError> {
 }
 
 /// Checks stdin, stdout, and stderr as the box will, before anything
-/// changes: each that is a socket must be a connected unix stream, which
-/// reaches its peer alone. [`RunPrepared::confine`] checks them again.
+/// changes.
+///
+/// Each that is a socket must be a connected unix stream, which
+/// reaches its peer alone, and none may be a directory, beneath which every
+/// path resolves on the mounts it was opened on. [`RunMounted::confine`]
+/// checks them again.
 ///
 /// # Errors
 ///
-/// Returns [`ConfineError::StdioSocket`] naming each that isn't, or
+/// Returns [`ConfineError::StdioSocket`] naming each socket that isn't one,
+/// or else [`ConfineError::StdioDirectory`] naming each directory, or
 /// [`ConfineError::DescriptorsUnread`] when one can't be read.
 pub fn check_stdio() -> Result<(), ConfineError> {
-    let fds = gro_sys::unboxed_stdio().map_err(ConfineError::DescriptorsUnread)?;
-    if fds.is_empty() {
-        Ok(())
-    } else {
-        Err(ConfineError::StdioSocket { fds })
+    refuse_stdio(gro_sys::unboxed_stdio().map_err(ConfineError::DescriptorsUnread)?)
+}
+
+/// Refuses `stdio`, what stdin, stdout, and stderr hold that the box's walls
+/// would miss, when it's anything.
+fn refuse_stdio(stdio: UnboxedStdio) -> Result<(), ConfineError> {
+    let UnboxedStdio {
+        sockets,
+        directories,
+    } = stdio;
+    if !sockets.is_empty() {
+        return Err(ConfineError::StdioSocket { fds: sockets });
     }
+    if !directories.is_empty() {
+        return Err(ConfineError::StdioDirectory { fds: directories });
+    }
+    Ok(())
 }
 
 /// The process with every descriptor it inherited above stderr closed:
@@ -209,14 +246,19 @@ pub struct RunClosed {
 pub struct RunNetworked {
     /// The network it's in.
     network: RunNetwork,
+    /// The mount namespace of its own, none in the host's mounts.
+    mounts: Option<MountNamespace>,
 }
 
-/// The process hardened: no capability, not dumpable, its limits set.
+/// The process hardened: no capability but the one its mounts take, where
+/// it has those to make, not dumpable, its limits set.
 /// Made only by [`RunNetworked::harden`].
 #[derive(Debug)]
 pub struct RunHardened {
     /// The network it's in.
     network: RunNetwork,
+    /// The mount namespace of its own, none in the host's mounts.
+    mounts: Option<MountNamespace>,
 }
 
 /// The run's box, computed: its rules, each opened, and the network it's
@@ -237,10 +279,40 @@ pub struct RunPrepared {
     /// The run's private directory, if it has one, held, its lock with it,
     /// as long as the box is.
     private: Option<RunPrivateDir>,
+    /// The mount namespace of its own, none in the host's mounts.
+    mounts: Option<MountNamespace>,
+    /// The project's root, a real path.
+    root: PathBuf,
+    /// The project's root, opened to resolve beneath.
+    project: OwnedFd,
+    /// The top-level entries a run that writes the root's leaves out
+    /// ([`BoxPlan::left_out`]).
+    left_out: Vec<PathBuf>,
+}
+
+/// The run's box, computed, and its mounts made.
+///
+/// Every file no rule writes is read-only to the process, which holds no
+/// capability, or it's in the host's mounts, where the namespaces were
+/// refused. Made only by [`RunPrepared::mount`].
+#[derive(Debug)]
+pub struct RunMounted {
+    /// Landlock's rules.
+    rules: BoxRules,
+    /// As [`RunPrepared::programs`].
+    programs: Vec<ProgramWrites>,
+    /// As [`RunPrepared::writes`].
+    writes: BTreeMap<String, ProgramWrites>,
+    /// The network the box is for.
+    network: RunNetwork,
+    /// As [`RunPrepared::private`].
+    private: Option<RunPrivateDir>,
+    /// Whose mounts it's in.
+    mounts: RunMounts,
 }
 
 /// The process confined to the run's box, from the thread that installed
-/// it. Made only by [`RunPrepared::confine`].
+/// it. Made only by [`RunMounted::confine`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct RunConfined {
     /// The rules the box installed, in order, for messages.
@@ -249,6 +321,8 @@ pub struct RunConfined {
     absent: Vec<PathBuf>,
     /// The network it's in.
     network: RunNetwork,
+    /// Whose mounts it's in.
+    mounts: RunMounts,
     /// The run's private directory, if it has one, held, its lock with it,
     /// as long as the box is: a sweep by another run removes it only once
     /// this process is gone.
@@ -263,8 +337,8 @@ pub struct RunConfined {
 /// denylist's socket rule ([`NetForm`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunNetwork {
-    /// A user and network namespace of the run's own, its loopback up and
-    /// nested user namespaces refused in it.
+    /// A network namespace of the run's own, its loopback up and nested user
+    /// namespaces refused in the user namespace that owns it.
     Namespace,
     /// The host's network, every internet socket refused, since the kernel
     /// refused the namespaces with nothing changed: why, as the settings
@@ -277,7 +351,7 @@ pub enum RunNetwork {
         errno: Option<i32>,
     },
     /// The host's network, every internet socket refused, since the run
-    /// starts no program and so takes no namespace of its own.
+    /// starts no program and so takes no network namespace of its own.
     Host,
 }
 
@@ -382,10 +456,10 @@ impl RunClosed {
         Ok(Self { _floor: floor })
     }
 
-    /// Enters the run's network, as the [module doc](self) says: its own
-    /// user and network namespace with loopback up and nested user
-    /// namespaces refused, or where the kernel refuses the namespaces, the
-    /// host's with internet sockets refused.
+    /// Enters the run's network and mounts, as the [module doc](self) says:
+    /// its own user, network, and mount namespace with loopback up and nested
+    /// user namespaces refused, or where the kernel refuses the namespaces,
+    /// the host's, with internet sockets refused.
     ///
     /// # Errors
     ///
@@ -400,28 +474,69 @@ impl RunClosed {
         if prices::off(RunDefault::Namespace) {
             return Ok(RunNetworked {
                 network: RunNetwork::Namespace,
+                mounts: None,
             });
         }
-        let network = match namespace::enter_user_net_namespace() {
-            Ok(entered) => {
-                entered.loopback_up().map_err(RunStepError::Loopback)?;
-                entered
+        // or in the host's mounts
+        let entered = if prices::off(RunDefault::Mounts) {
+            namespace::enter_user_net_namespace().map(|network| (network, None))
+        } else {
+            namespace::enter_user_net_mount_namespace()
+                .map(|(network, mounts)| (network, Some(mounts)))
+        };
+        match entered {
+            Ok((network, mounts)) => {
+                network.loopback_up().map_err(RunStepError::Loopback)?;
+                network
                     .refuse_nested_user_namespaces()
                     .map_err(RunStepError::NestedNamespaces)?;
-                RunNetwork::Namespace
+                Ok(RunNetworked {
+                    network: RunNetwork::Namespace,
+                    mounts,
+                })
             }
-            Err(error) => network_refused(error)?,
-        };
-        Ok(RunNetworked { network })
+            Err(error) => Ok(RunNetworked {
+                network: network_refused(error)?,
+                mounts: None,
+            }),
+        }
     }
 
     /// Stays in the host's network, every internet socket refused, as a
-    /// run that starts no program does ([`RunNetwork::Host`]): no
-    /// namespace is entered, so nothing is said about one.
-    pub const fn host_network(self) -> RunNetworked {
-        RunNetworked {
+    /// run that starts no program does ([`RunNetwork::Host`]), and enters
+    /// its own user and mount namespace, nested user namespaces refused, or
+    /// where the kernel refuses the namespaces, stays in the host's mounts,
+    /// which [`RunConfined::mounts`] says and nothing is printed about.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RunStepError::Threads`] for another thread, with nothing
+    /// changed; [`RunStepError::Stranded`] for a namespace entered whose
+    /// maps failed; or [`RunStepError::NestedNamespaces`] for one entered
+    /// whose next step failed.
+    pub fn host_network(self) -> Result<RunNetworked, RunStepError> {
+        // a priced build can stay in the host's mounts (`prices`)
+        let mounts = if prices::off(RunDefault::Namespace) || prices::off(RunDefault::Mounts) {
+            None
+        } else {
+            match namespace::enter_user_mount_namespace() {
+                Ok(mounts) => {
+                    mounts
+                        .refuse_nested_user_namespaces()
+                        .map_err(RunStepError::NestedNamespaces)?;
+                    Some(mounts)
+                }
+                Err(error) => {
+                    // a refusal changed nothing; anything else fails
+                    network_refused(error)?;
+                    None
+                }
+            }
+        };
+        Ok(RunNetworked {
             network: RunNetwork::Host,
-        }
+            mounts,
+        })
     }
 }
 
@@ -446,7 +561,8 @@ impl RunNetworked {
     }
 
     /// Hardens the process, as the [module doc](self) says: every
-    /// capability dropped, not dumpable, the `core` hard limit 0, the
+    /// capability dropped, but `CAP_SYS_ADMIN` where its mounts are to be
+    /// made, not dumpable, the `core` hard limit 0, the
     /// open-files soft limit at the hard one where it can be.
     ///
     /// # Errors
@@ -455,7 +571,12 @@ impl RunNetworked {
     /// for a thread count other than 1 or unread, with nothing changed, or
     /// the step that failed after it.
     pub fn harden(self) -> Result<RunHardened, RunStepError> {
-        capabilities::drop_capabilities().map_err(|error| match error {
+        let dropped = if self.mounts.is_some() {
+            capabilities::drop_capabilities_but_sys_admin()
+        } else {
+            capabilities::drop_capabilities()
+        };
+        dropped.map_err(|error| match error {
             CapabilityError::Threads { count } => Threads {
                 count,
                 first_step: false,
@@ -471,6 +592,7 @@ impl RunNetworked {
         let _ = gro_sys::raise_open_files_limit();
         Ok(RunHardened {
             network: self.network,
+            mounts: self.mounts,
         })
     }
 }
@@ -585,6 +707,10 @@ impl RunHardened {
             writes: plan.writes_by_name(),
             network: self.network,
             private,
+            mounts: self.mounts,
+            root: plan.root().to_owned(),
+            project,
+            left_out: plan.left_out().to_vec(),
         })
     }
 }
@@ -607,6 +733,79 @@ fn held_private(private: &RunPrivateDir) -> Result<(), RuleError> {
 }
 
 impl RunPrepared {
+    /// Makes the run's mounts, as the [module doc](self) says and
+    /// `mounts.rs`'s in full: in a mount namespace of its own, `/` and every
+    /// mount beneath it read-only and private, but a writable clone over each
+    /// path a rule of the box writes, then the last capability dropped and
+    /// the sets read back. In the host's mounts it changes nothing.
+    ///
+    /// Nothing falls back once the namespace is entered: a step that fails
+    /// refuses the run.
+    ///
+    /// # Errors
+    ///
+    /// Returns the step that failed ([`MountError`]), which names the path it
+    /// was at.
+    pub fn mount(mut self) -> Result<RunMounted, MountError> {
+        let mounts = if let Some(namespace) = &self.mounts {
+            alone().map_err(MountError::Alone)?;
+            let planned = mounts::layout(
+                &self.root,
+                &self.left_out,
+                self.rules
+                    .rules()
+                    .iter()
+                    .map(super::rules::Rule::installed)
+                    .map(|rule| (rule.path(), rule.source(), rule.rights())),
+            );
+            mounts::make(
+                namespace,
+                &planned,
+                &self.root,
+                self.project.as_fd(),
+                &mut self.rules,
+            )?;
+            capabilities::drop_last_capability().map_err(MountError::Capabilities)?;
+            RunMounts::ReadOnly
+        } else {
+            RunMounts::Host
+        };
+        Ok(RunMounted {
+            rules: self.rules,
+            programs: self.programs,
+            writes: self.writes,
+            network: self.network,
+            private: self.private,
+            mounts,
+        })
+    }
+}
+
+/// That the process holds no file above stderr open for writing, but a
+/// `phases` build's own, which writes the marks at exit (`phases::held`).
+///
+/// # Errors
+///
+/// Returns [`ConfineError::WritableHeld`] naming each, or
+/// [`ConfineError::DescriptorsUnread`].
+pub(super) fn no_writable_held() -> Result<(), ConfineError> {
+    let unboxed = gro_sys::unboxed_descriptors().map_err(ConfineError::DescriptorsUnread)?;
+    refuse_writable(unboxed.writable)
+}
+
+/// Refuses `files`, those above stderr open for writing, when there's any
+/// but a `phases` build's own.
+fn refuse_writable(mut files: Vec<gro_sys::WritableFile>) -> Result<(), ConfineError> {
+    let phases_file = phases::held();
+    files.retain(|file| Some(file.fd) != phases_file);
+    if files.is_empty() {
+        Ok(())
+    } else {
+        Err(ConfineError::WritableHeld { files })
+    }
+}
+
+impl RunMounted {
     /// Confines the process to the run's box, from its one thread, as the
     /// [module doc](self) says. The box goes up once: this takes the rules'
     /// handles, which are closed once Landlock names them, but for a run
@@ -618,8 +817,9 @@ impl RunPrepared {
     /// Returns [`ConfineError::Threads`] when the process has another
     /// thread, or [`ConfineError::ThreadsUnread`] when its count can't be
     /// read, [`ConfineError::SocketHeld`], [`ConfineError::StdioSocket`],
-    /// [`ConfineError::HidingHeld`], or [`ConfineError::WritableHeld`] when
-    /// it holds a descriptor the walls would miss, or
+    /// [`ConfineError::StdioDirectory`], [`ConfineError::HidingHeld`], or
+    /// [`ConfineError::WritableHeld`] when it holds a descriptor the walls
+    /// would miss, or
     /// [`ConfineError::DescriptorsUnread`] when its descriptors can't be
     /// read, before anything is installed; or an error naming the wall the
     /// kernel can't hold (checked before any is installed) or that failed to
@@ -633,24 +833,13 @@ impl RunPrepared {
                 fds: unboxed.sockets,
             });
         }
-        if !unboxed.stdio_sockets.is_empty() {
-            return Err(ConfineError::StdioSocket {
-                fds: unboxed.stdio_sockets,
-            });
-        }
+        refuse_stdio(unboxed.stdio)?;
         if !unboxed.hiding.is_empty() {
             return Err(ConfineError::HidingHeld {
                 fds: unboxed.hiding,
             });
         }
-        // a phases build holds its file across the box to write the marks
-        // at exit (`phases::held`)
-        let phases_file = phases::held();
-        let mut writable = unboxed.writable;
-        writable.retain(|file| Some(file.fd) != phases_file);
-        if !writable.is_empty() {
-            return Err(ConfineError::WritableHeld { files: writable });
-        }
+        refuse_writable(unboxed.writable)?;
         let form = self.network.form();
         // the filter is assembled first, so one that can't be fails before
         // any wall goes up; a priced build can leave either wall out
@@ -679,6 +868,7 @@ impl RunPrepared {
             rules,
             absent,
             network: self.network,
+            mounts: self.mounts,
             private: self.private,
             programs,
         })
@@ -718,6 +908,12 @@ impl RunConfined {
     /// The network the box holds the process in.
     pub const fn network(&self) -> &RunNetwork {
         &self.network
+    }
+
+    /// Whose mounts the process is in: the run's own, read-only but where
+    /// it writes, or the host's.
+    pub const fn mounts(&self) -> RunMounts {
+        self.mounts
     }
 
     /// The rules its programs' boxes are built from, taken: for a run that

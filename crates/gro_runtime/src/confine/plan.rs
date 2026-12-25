@@ -72,8 +72,9 @@
 //! ([`Skip`]), every symlink, every regular file with more than one link,
 //! the project's policy file, found by its identity rather than its name
 //! ([`BoxFacts::policy_file`]), and every FIFO, socket, or device; a
-//! top-level entry made later gets none. A run in check mode writes only its
-//! tool directories and its private directory.
+//! top-level entry made later gets none; what's left out is what the run's
+//! mounts keep read-only there ([`BoxPlan::left_out`]). A run in check mode
+//! writes only its tool directories and its private directory.
 //!
 //! Grant flags widen the box as they widen the realm: a read flag by real
 //! path, a write flag read and written beneath `/` (one naming the root is
@@ -95,7 +96,9 @@
 //! honored, but below.
 //!
 //! Refused here, before anything is opened ([`PlanRefusal`]), each a
-//! refusal the caller exits 2 for: a write flag, or a directory
+//! refusal the caller exits 2 for: a run that writes its root's entries
+//! where the root is `/`, over which the run's mounts can move no clone
+//! (`confine::mounts`); a write flag, or a directory
 //! `--allow-run-write=` names, that holds the root, beneath which no rule
 //! can leave `.git` out; where gro's own code writes the whole project (the
 //! command's closure, or a write flag naming the root), a directory
@@ -125,7 +128,9 @@
 //! leave out (the home directory, `.git`, `node_modules`, the dot-entries,
 //! the policy file, the root's entry set, the network beyond loopback). It
 //! is defeated by a write root a later unconfined command runs, by mode and
-//! time changes, by a hard link made outside the run or a top-level file
+//! time changes, which no rule covers, so the run's mounts hold them where
+//! the host gives it a namespace for them (`confine::mounts`), by a hard link
+//! made outside the run or a top-level file
 //! renamed onto the policy file's name from outside it, by a nested `.git`,
 //! `node_modules`, or another project's policy file under a written entry,
 //! which a rule on that entry can't leave out, and by a kernel bug. The
@@ -415,6 +420,9 @@ pub struct BoxPlan {
     spawns: bool,
     /// What got no rule, and why.
     skipped: Vec<Skipped>,
+    /// The top-level entries a run that writes the root's leaves out of them,
+    /// by absolute path ([`BoxPlan::left_out`]).
+    left_out: Vec<PathBuf>,
     /// Where the project's `node_modules` leads, when it's a symlink.
     node_modules_link: Option<PathBuf>,
     /// Whether the box reads its root and its link closure: but for an
@@ -608,6 +616,14 @@ pub enum Skip {
 /// opened.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PlanRefusal {
+    /// The run writes its root's entries, and the root is `/`, which the
+    /// run's mounts can't mount a writable clone over, so every write there
+    /// would fail.
+    #[error(
+        "the project's root is /, which the kernel box can't mount for the run; run from a \
+         directory below it"
+    )]
+    WritesFilesystemRoot,
     /// A write flag, or a directory `--allow-run-write=` lists, names a
     /// directory that holds the project's root.
     #[error(
@@ -777,7 +793,8 @@ impl BoxPlan {
     ///
     /// # Errors
     ///
-    /// Returns the first [`PlanRefusal`], in this order: a write flag or a
+    /// Returns the first [`PlanRefusal`], in this order: the root's entries
+    /// written where the root is `/`; a write flag or a
     /// directory `--allow-run-write=` lists holding the root; one that
     /// `--allow-run-write=` lists under a dot-entry or `node_modules`, and no
     /// write flag short of the root names, where gro's own code writes the
@@ -793,6 +810,7 @@ impl BoxPlan {
             private_temp: inputs.spawns || inputs.temp,
             spawns: inputs.spawns,
             skipped: Vec::new(),
+            left_out: Vec::new(),
             node_modules_link: match &facts.node_modules {
                 NodeModules::Link { real, .. } if !inputs.unbounded => Some(real.clone()),
                 NodeModules::Link { .. } | NodeModules::Absent | NodeModules::Directory => None,
@@ -846,7 +864,7 @@ impl BoxPlan {
             }
         }
         plan.system(facts);
-        if inputs.writes_root || writes_root_by_flag(inputs) || run_writes_root(inputs) {
+        if writes_entries(inputs) {
             plan.entries(facts);
         }
         if inputs.spawns {
@@ -865,7 +883,46 @@ impl BoxPlan {
         }
         plan.flags(inputs);
         plan.run_write_rules(inputs);
+        plan.left_out = plan.left_out_of_entries(facts);
         Ok(plan)
+    }
+
+    /// The top-level entries but symlinks with no per-entry rule, for a plan
+    /// that has any, its rules complete, by absolute path: each of `facts`'
+    /// entries, then each a rule that writes lies in that `facts` lack, as a
+    /// tool directory's made since they were read does.
+    fn left_out_of_entries(&self, facts: &BoxFacts) -> Vec<PathBuf> {
+        let written: BTreeSet<PathBuf> = self
+            .rules
+            .iter()
+            .filter(|rule| rule.source == RuleSource::Entry)
+            .filter_map(|rule| self.rule_path(rule))
+            .collect();
+        if written.is_empty() {
+            return Vec::new();
+        }
+        let mut left_out: Vec<PathBuf> = facts
+            .entries
+            .iter()
+            .filter(|entry| entry.kind != EntryKind::Symlink)
+            .map(|entry| self.root.join(&entry.name))
+            .filter(|path| !written.contains(path))
+            .collect();
+        for rule in self.rules.iter().filter(|rule| rule.rights().writes()) {
+            let path = self.rule_path(rule);
+            let holder = path
+                .as_deref()
+                .and_then(|path| path.strip_prefix(&self.root).ok())
+                .and_then(|beneath| beneath.components().next())
+                .map(|name| self.root.join(name));
+            if let Some(holder) = holder
+                && !written.contains(&holder)
+                && !left_out.contains(&holder)
+            {
+                left_out.push(holder);
+            }
+        }
+        left_out
     }
 
     /// The project's root, a real path.
@@ -876,6 +933,16 @@ impl BoxPlan {
     /// The rules, in the order they open.
     pub fn rules(&self) -> &[PlannedRule] {
         &self.rules
+    }
+
+    /// The top-level entries but symlinks a run that writes the
+    /// project's top-level entries has no per-entry rule for, by absolute
+    /// path, one another rule writes or writes in among them: what the run's
+    /// mounts keep read-only in the root it writes (`confine::mounts`).
+    /// Empty for a run that writes no entries. A symlink there is none of
+    /// them, since no mount covers one.
+    pub fn left_out(&self) -> &[PathBuf] {
+        &self.left_out
     }
 
     /// The tool directories, each with its rule, in the order they open.
@@ -1508,6 +1575,12 @@ fn writes_root_by_flag(inputs: &BoxInputs) -> bool {
         .any(|flag| flag.flag == DirFlag::Write && flag.real == inputs.root)
 }
 
+/// Whether the run writes the project's top-level entries: its closure does,
+/// or a flag names the root.
+fn writes_entries(inputs: &BoxInputs) -> bool {
+    inputs.writes_root || writes_root_by_flag(inputs) || run_writes_root(inputs)
+}
+
 /// Whether a directory `--allow-run-write=` lists is the project's root.
 fn run_writes_root(inputs: &BoxInputs) -> bool {
     run_write_dirs(inputs).any(|dir| dir.real == inputs.root)
@@ -1552,6 +1625,9 @@ fn under_excluded_entry(real: &Path, root: &Path) -> bool {
 
 /// The refusals the [module doc](self) lists, the first met.
 fn refuse(inputs: &BoxInputs, facts: &BoxFacts) -> Result<(), PlanRefusal> {
+    if inputs.root == Path::new("/") && writes_entries(inputs) {
+        return Err(PlanRefusal::WritesFilesystemRoot);
+    }
     if let Some(flag) = inputs
         .flags
         .iter()

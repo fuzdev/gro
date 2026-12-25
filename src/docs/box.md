@@ -1,7 +1,7 @@
 # box
 
 > The box, the kernel layer under the runtime's own checks: what Landlock and seccomp each hold and can't,
-> the one namespace the box takes, the box a command of Gro's and `gro run` run in on gro and the one each tool runs in inside it, this machine's trust of the directories outside a project a box reads, the terminal as a channel, and resource limits
+> the namespaces the box takes where the host allows them, the box a command of Gro's and `gro run` run in on gro and the one each tool runs in inside it, this machine's trust of the directories outside a project a box reads, the terminal as a channel, and resource limits
 
 > **status**: built are `gro eval`'s box ([eval](eval.md#the-box)), the run's box every command of Gro's and every `gro run` but `-A` starts in
 > ([below](#what-a-commands-box-admits), [`gro run`](#gro-run)), and the narrower box of each tool it starts ([below](#a-box-for-each-tool)).
@@ -64,9 +64,7 @@ then an allowlist from a census of what it does make, with every other call retu
 
 The usual answer to "sandbox the process" is a namespace sandbox like bubblewrap:
 a mount namespace with read-only binds, a network namespace with nothing in it, a pid namespace.
-A mount namespace would hide or write-protect single paths inside a granted tree,
-which Landlock can only approach by granting the writable subtrees one by one.
-Gro holds files and the kernel's surface with Landlock and seccomp instead, and the reasons are worth stating:
+Gro holds files and the kernel's surface with Landlock and seccomp first, and the reasons are worth stating:
 
 - they need no privilege, no setuid helper, and no user namespace,
   which some distributions and container runtimes disable or restrict;
@@ -79,17 +77,27 @@ Their cost: both need `no_new_privs`, so a setuid or setcap program, like `sudo`
 a setuid helper in a child (Chromium's setuid sandbox under a browser test) can't work there,
 and Chromium's own user-namespace sandbox falls under the box's refusal of nested user namespaces.
 
-The network is the one place the run's box takes a namespace, since nothing else closes Landlock's port-only rule.
-Before its box goes up the run enters a private user and network namespace of its own,
-keeping its user and group ids, with only a loopback interface, which it brings up,
-so a test that binds and connects to `127.0.0.1` passes and nothing outside the run is reached, in or out.
+So they hold every run, and where the host allows it the run's box adds namespaces, for what they leave open.
+Before its box goes up the run enters a private user namespace of its own, keeping its user and group ids, and with it:
+
+- **a mount namespace**, since no Landlock right covers a file's mode, times, or attribute flags.
+  In it every path the run's rules don't write is read-only, which also refuses a write there a second time ([the run's mounts](#the-runs-mounts)).
+  Landlock stays the main wall for files: it holds where the namespaces are refused, it holds what a run reads and executes,
+  and it holds each tool to its own directories among what the run writes, none of which the mounts do.
+- **a network namespace**, for a run that may start a program, since nothing else closes Landlock's port-only rule.
+  It has only a loopback interface, which the run brings up,
+  so a test that binds and connects to `127.0.0.1` passes and nothing outside the run is reached, in or out.
+  A run that starts no program stays in the host's network with every internet socket refused, its realm having no socket of its own to bind.
+
+The run takes them all or none.
 Where unprivileged user namespaces are restricted (by a sysctl, by AppArmor's policy, by a seccomp filter, or with none left to make),
-the box keeps the host's network and refuses every internet socket instead, loopback's included, so such a test fails there.
-AppArmor's restriction is read before the namespace is made, since under it the namespace is made
+or the process is root without `CAP_SETFCAP`, as in a trimmed container,
+the box keeps the host's network and refuses every internet socket instead, loopback's included, so such a test fails there,
+and it keeps the host's mounts, so nothing holds the mode, times, and attribute flags of your files.
+AppArmor's restriction is read before the namespaces are made, since under it they're made
 and then left unusable, stranding the process.
-Every command of Gro's and every `gro run` on gro that may start a program takes the namespace;
-one that starts none stays in the host's network with every internet socket refused, its realm having no socket of its own to bind, and says nothing.
-Without the namespace where one was sought, a `note:` line once the box is up says why and that a test binding `127.0.0.1` fails (`gro run`: a program binding it).
+There a run that may start a program prints a `note:` line once the box is up, which says why, that a test binding `127.0.0.1` fails (`gro run`: a program binding it),
+and that the modes and times aren't held. One that starts none says nothing.
 
 ## The box for runs and children
 
@@ -139,7 +147,7 @@ A run that fails after a tool it started did ends with a `note:` line naming the
 
 The box is a [boundary](glossary.md#boundary), the kernel's, against the project's code and tests, the tools and their children, and an engine exploit,
 and opening each rule and tool directory with every symlink refused is part of it, against a link planted by an earlier run.
-What defeats it: a write into a write root that a later unconfined command runs, the mode and time gap, which Landlock doesn't check and the seccomp denylist leaves open ([seccomp](#seccomp)), a hard link made outside the run,
+What defeats it: a write into a write root that a later unconfined command runs, a change of a file's mode, times, or attribute flags, any file's where the host refuses the run user namespaces and elsewhere only what [the run's mounts](#the-runs-mounts) leave open, a hard link made outside the run,
 a secret the rules let it read, like `.env*` in the project or in a package linked into it,
 a `.git`, a `node_modules`, or a nested project's `gro.policy.json` inside an included directory, which Landlock can't carve out, what the run prints, and a kernel bug.
 Every `note:` line and refusal message it prints is a [review signal](glossary.md#review-signal) the run's code can also print.
@@ -335,6 +343,7 @@ The grant flags widen the box as they widen the realm, `--allow-run-write=` the 
   One naming an entry the box leaves out, like `--allow-write=.git`, is honored, the command line's own choice.
   One naming a directory that holds the project root, like `--allow-write=..`, is refused, exit 2,
   since a rule there would cover `.git` and every entry the box leaves out, and Landlock can't carve them back out.
+- Two directories written by separate rules are [separate mounts](#the-runs-mounts) where the host allows the run its own, so a rename or hard link from one to the other fails with `EXDEV`; copy instead.
 - A directory any of these flags lists that lies inside the project, by its text (relative or absolute) or through a link to the project,
   is refused, exit 2, when it leads out of the project through a symlink, like `--allow-read=src` with a committed `src -> ~`,
   naming the real path to type instead, so a flag typed as documented never grants what a link in the tree points at.
@@ -386,6 +395,27 @@ The run's own namespace, whose only interface is its loopback,
 or where user namespaces are restricted the host's network with every internet socket refused ([namespaces](#namespaces)).
 So a test that connects to a service outside the run, like a database on the host, fails, its connection refused or its network unreachable.
 
+#### The run's mounts
+
+Where the host allows the run user namespaces, no process in the run changes the mode, times, or attribute flags of a file outside what the run writes, but for the cases below, a [boundary](glossary.md#boundary), the kernel's:
+the run has mounts of its own, read-only but where its rules write.
+Where the host refuses them ([namespaces](#namespaces)), Landlock still refuses each write, and nothing holds the mode, times, and attribute flags of a file your user owns.
+
+A run that writes the project's top-level entries gets the project's root writable, with each entry it leaves out (`.git`, `node_modules`, the dot-entries, hard-linked files, the policy file, a FIFO, a socket) mounted read-only over itself.
+Every other directory a rule writes is a mount of its own, unless it lies in one the run already writes.
+So a rename or hard link between two directories the run writes separately fails with `EXDEV`, where a copy works.
+A filesystem the host mounts once the run has started isn't seen in the run.
+
+In each of these cases the mode, times, or attribute flags stay changeable, and a write is Landlock's to refuse or allow as anywhere:
+
+- whatever the run writes, by every program in it, so one program changes the mode of a file in another's directory, which it can't write
+- a file outside the run's write roots with a hard link in one, since both names are one file, which a write by that name changes too
+- where the run writes the top-level entries, the root directory's own, a top-level symlink's own times,
+  and an entry something outside the run adds there after the start
+- a top-level entry the run leaves out, like `gro.policy.json`, once something outside the run replaces it, since the read-only mount goes with the file it covered
+- what the launcher opened on stdin, stdout, or stderr, like a regular file, a FIFO, or the terminal, which a run can so open to the machine's other accounts
+- the `gro` binary itself, from gro's own process, so by an engine exploit and never by a program the run starts
+
 #### seccomp
 
 A denylist classifies every call number, and refuses by family:
@@ -394,7 +424,7 @@ A denylist classifies every call number, and refuses by family:
   and every socket family but IPv4 and IPv6, whose TCP and UDP reach only the namespace, and in the host's network none at all.
   So listing the network interfaces, which the C library asks netlink for, fails with `EPERM` (Node's `os.networkInterfaces()` throws).
 - **Namespaces and shared kernel objects:** new namespaces of any kind, and mounts; the keyrings, System V IPC, and POSIX message queues.
-- **Files:** changing a file's owner, group, or extended attributes. Mode and time changes, and attribute flags set by `ioctl` or `file_setattr`, are left a stated gap.
+- **Files:** changing a file's owner, group, or extended attributes. Mode and time changes, and attribute flags set by `ioctl` or `file_setattr`, pass the filter, and [the run's mounts](#the-runs-mounts) refuse them where the host allows those.
 - **The terminal:** injecting input (`TIOCSTI`, `TIOCLINUX`).
 - **Other processes:** another process's memory (`ptrace`, `process_vm_*`), descriptors (`pidfd_getfd`, `kcmp`), and resource limits, its scheduling left a stated gap.
 - **The process's own execution domain:** setting a flag of it (`personality`).
@@ -440,7 +470,7 @@ The realm and the box are derived from the same run, and the box's plan feeds th
 The realm's roots are directories, and its write on the project is the project root;
 the box is narrower on the project and wider for the tools.
 So a write the realm admits and the box refuses, like a genfile's new top-level output or a write under `.git`, `node_modules`, or another dot-entry outside the tool directories, fails as an `FsError` of kind `permission_denied`,
-and a tool's own write fails with the kernel's `EACCES`, where the Node gro writes each
+and a tool's own write fails with the kernel's `EROFS` or `EACCES`, where the Node gro writes each
 ([below](#when-a-command-hits-a-wall) has what each failure says).
 
 ### What git, cargo, and rustup read
@@ -595,13 +625,13 @@ an exploit of the engine under an entry in no project reads the modules of the i
    which is refused, exit 2, naming `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)); under it the command runs on the Node gro after a `note:` line saying so,
    unless the project has no Node gro to run, none installed and, in Gro's own checkout, none built, which is refused too.
    A socket on stdin, stdout, or stderr that isn't a connected unix stream is refused, exit 2, since a box can't hold where it leads,
-   so an inetd-style launch fails, while a pipe, a file, a terminal, `/dev/null`, and a connected socket pair, like Node's `spawn` makes, pass.
+   so an inetd-style launch fails, and so is a directory there, which would lead past the run's mounts, while a pipe, a file, a terminal, `/dev/null`, and a connected socket pair, like Node's `spawn` makes, pass.
    A project root that is or holds the home directory `HOME` names, each read by its real path, is refused, exit 2, since the box reads the root whole and a stray `~/package.json` would hand the run all of the home directory;
    the root is the working directory, so run the command from a project of its own, or remove that `package.json`.
    A fallback to the Node gro, which no box holds, is never refused for it.
    Then it finds each package the policy file accepts in the project's `node_modules`, refusing, exit 2, an entry whose package is the project itself or a link to a directory holding it, or two entries naming one package.
 4. Then the first change: it closes every descriptor it inherited above stderr, and from here nothing falls back.
-   It enters the network namespace, for a run that may start a program, then drops its capabilities, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
+   It enters its namespaces, the network's for a run that may start a program, then drops its capabilities but the one that makes the run's mounts, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
 5. It opens the OS's temporary directory by its real path.
 6. It resolves once what the run and its box both use: the directories the grant flags list, the programs it pins, `node` among them, and the working directory,
    refusing, exit 2, a directory listed inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name.
@@ -615,8 +645,9 @@ an exploit of the engine under an entry in no project reads the modules of the i
 9. It sets the run's environment, the temp and XDG variables pointed into the private directory and the vendored `deno_core`'s diagnostic variables removed,
    and puts `SIGCHLD` back at its default, so each tool it starts is reaped by its own handle.
 10. It opens the rules from the same plan, so a rule and the pin it admits can't name different files,
+    makes [the run's mounts](#the-runs-mounts) from them and drops the last capability,
     refuses, exit 1, a process holding a socket above stderr, an `io_uring`, or a file above stderr open for writing, which would stay writable past the walls since Landlock checks a file only when it's opened (a correct run holds none of them),
-    installs Landlock and the denylist, prints the network's `note:` line when there's no namespace, and starts V8 on a thread of its own.
+    installs Landlock and the denylist, prints the `note:` line when a run that may start a program got no namespaces, and starts V8 on a thread of its own.
 
 A bare `gro` and `gro -v`, which gro answers natively, running no JS ([task](task.md#a-command-on-gro)),
 take step 1, which reads the policy file, then of step 3 the kernel's probe, refused where it's below the floor, or under `GRO_FALLBACK=all` sent to the Node gro, as any command is, and the finding of the policy file's packages, refused as any command's is,
@@ -631,6 +662,7 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 
 - its grant flags, `-A` before or after the command word among them
 - a write flag or a program's write directory naming a directory that holds the project root
+- a write on the project's top-level entries where the project's root is `/`, which the run's mounts can't make writable
 - a directory a grant flag lists inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name
 - `--allow-run-write=` naming a program the command may start by no name, or by one two programs share
 - a program's write directory under a dot-entry or `node_modules` where gro's own code writes the whole project and no `--allow-write=` names it too
@@ -641,25 +673,28 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - a `node_modules` symlink to anything but another checkout's `node_modules`, or git's files the box can't read for a command that may start a program, or cargo's or rustup's for one granted them
 - a directory outside the project the box reads, a linked package or another checkout's `node_modules`, that this machine doesn't trust for the project, or one holding the home directory, or none can be trusted, with no store or no file handle for the project's directory (`1` where the store or the handle can't be read)
 - a rule that writes holding this machine's trust store or lying in it, or the store inside a directory the box reads, where the box has a rule that writes or a directory outside the project to read
-- a socket on stdin, stdout, or stderr that isn't a connected unix stream, or an OS temporary directory inside the project
+- a socket on stdin, stdout, or stderr that isn't a connected unix stream, or a directory there, or an OS temporary directory inside the project
 - a project root, the working directory, that is or holds the home directory
 - a flag or rule a program's box takes holding the OS temporary directory for a command that may start a program (`--allow-read=/tmp`, `--allow-read=/`, `--allow-run-write=vitest:/tmp`, never `--allow-write=`)
 - a path planted where the box opens a rule or makes a tool directory, like a symlink
 - a fallback the project's files or the host decide without `GRO_FALLBACK=all`, the one the host decides where Landlock can't hold the box among them, or a fallback with no installed or built Node gro or no `node` to run it
 
 It exits `1` when the pre-pass refuses a name that's no builtin, the grants table or the working directory can't be read, `node` fails to start, the binary was built without its snapshot,
-or a step of the box fails once the first has changed the process (a namespace left unusable, a tool directory that can't be made, where a linked `node_modules` leads that can't be looked at, a process with more than one thread),
+or a step of the box fails once the first has changed the process (a namespace left unusable, a mount that can't be made, a tool directory that can't be made, where a linked `node_modules` leads that can't be looked at, a process with more than one thread),
 and with the Node gro's code when it falls back, where Landlock can't hold the box too under `GRO_FALLBACK=all`.
 
 ### When a command hits a wall
 
 A tool that meets the box fails with the kernel's own error:
-`EACCES` for a path its rules leave out,
-`EXDEV` for a move or hard link between two directories where either is or lies in a directory the box writes plain and lies in none it writes whole (a tool directory, or a directory `--allow-run-write=` names that is, lies in, or holds one or a linked `node_modules`'s target),
+`EROFS` ("Read-only file system") for a write anywhere the run doesn't write, where it has [mounts of its own](#the-runs-mounts),
+`EACCES` for any other path its rules leave out, like a read, or a write in a directory another tool writes,
+`EXDEV` for a move or hard link between two directories the run writes separately, or between two directories where either is or lies in a directory the box writes plain and lies in none it writes whole (a tool directory, or a directory `--allow-run-write=` names that is, lies in, or holds one or a linked `node_modules`'s target),
 or into one that grants more than where the entry is (a tool's temporary directory, which is executable, from the project),
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
 `EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, or a socket of a family the box refuses (netlink, which lists the network interfaces),
 and `ENOSYS` for a call family the box refuses.
+A read-only mount answers before the kernel looks for the entry, so removing or renaming one that isn't there says `EROFS` too,
+and Node's recursive `mkdir` there says `ENOENT`.
 Gro's own code fails with a `permission_denied` `FsError`, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs, case by case](fs.md#case-by-case)).
 
 The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
@@ -672,14 +707,14 @@ when the path the write reaches lies under none of the box's write rules, resolv
 for a `remove`, either end of a `rename`, a `symlink`, or a `mkdir`, the directory the entry sits in, which is what the kernel checks,
 so removing or renaming a top-level entry names the box, since the project's root itself isn't writable;
 and for a file written or a copy's destination, the whole path, a final symlink followed.
-A mode or time change never gains the cause, since Landlock checks neither,
+A mode or time change gains the cause only where [the run's mounts](#the-runs-mounts) refused it, since Landlock checks neither,
 and a refusal of a path the box writes, like a file's own mode refusing it, gains nothing.
 These refusals print no cause: a write through a dangling symlink, resolved only to its own parent,
 and a recursive `mkdir` or copy through a symlink on the way.
 When a run exits nonzero and a tool it started ended other than by exiting 0 (not by the run's own signal), the run ends with a `note:` line naming the box's network, writes, and what each tool may run, as in
 
 ```
-note: a tool the run started ended other than by exiting 0, which may be its own failure and not a wall; gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback, write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src), and run only the system's programs, the programs the run grants, and what node_modules and their temporary directory hold: a tool that hits a wall fails with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
+note: a tool the run started ended other than by exiting 0, which may be its own failure and not a wall; gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback, write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src), and run only the system's programs, the programs the run grants, and what node_modules and their temporary directory hold: a tool that hits a wall fails with EROFS ("Read-only file system") for a write anywhere else (ENOENT from Node's recursive mkdir), or with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
 ```
 
 The note can't tell a wall from the tool's own failure, since a tool that exits nonzero by design (`git diff --quiet`, a `grep` that finds nothing) ends as one at a wall does, so it says the failure may be the tool's own.
@@ -689,7 +724,7 @@ and names the top-level entries only where gro's code writes the project, and th
 The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
 and the programs the command may start; it never names what `--allow-write=` names.
 What it says the tools may run is the [Execute](#execute) rules the box installed: `node_modules` (or a linked package), their temporary directories, and the directories `--allow-run-in=` names, each only where the box has one.
-In the host's network the note's clause reads "reach no network", and it names no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`;
+Where the host refuses the namespaces the note's clause reads "reach no network", and it names no `EROFS` and no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`;
 a lookup of a host name still fails with `EAI_AGAIN` there, which the note names.
 Both are review signals, which the run's code can print as well.
 

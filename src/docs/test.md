@@ -106,7 +106,7 @@ which a plain `vitest` run, like an editor's, would read.
 To choose for yourself, forward a flag, in camel or kebab case:
 `gro test -- --fsModuleCache`, or `--no-fs-module-cache` to turn it off.
 In Vitest 5, `--fs-module-cache=false` turns the cache on.
-A forwarded `fsModuleCachePath` replaces the path Gro names, and fails with `EACCES` where Vitest's box can't write.
+A forwarded `fsModuleCachePath` replaces the path Gro names, and fails with `EROFS` or `EACCES` where Vitest's box can't write.
 The deprecated `--experimental.fsModuleCache=false` turns the cache off only where Gro passes a path;
 where Gro passes `--fsModuleCache=false`, that overrides the deprecated flag.
 

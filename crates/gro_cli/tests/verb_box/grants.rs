@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::support::{Scratch, fgro_command};
+use crate::support::{self, Scratch, fgro_command};
 use crate::{CLEARED, FAKE_TOOL, checkout_node_modules, copy_tree, probed, python3, run};
 
 /// The genfile of [`each_program_writes_by_its_grant_beside_the_table_s`],
@@ -111,10 +111,17 @@ fn each_program_writes_by_its_grant_beside_the_table_s() {
     let output = format!("{stdout}{stderr}");
     assert_eq!(code, Some(0), "{output}");
     let probed = probed(&stdout, &stderr);
+    // beneath no directory a rule writes, the run's own mounts refuse it first
+    let walled = support::write_refused_outside();
+    let walled_words = if walled == "EROFS" {
+        "Read-only file system"
+    } else {
+        "Permission denied"
+    };
     for (name, what) in [
         ("vitest_out", "ok"),
-        ("vitest_vite", "EACCES"),
-        ("vitest_src", "EACCES"),
+        ("vitest_vite", walled),
+        ("vitest_src", walled),
         ("vitest_kit", "EACCES"),
         ("vitest_dev", "ok"),
         ("vitest_types", "ok"),
@@ -131,8 +138,8 @@ fn each_program_writes_by_its_grant_beside_the_table_s() {
         ("vitest_temp", "ok"),
         ("vitest_cache", "ok"),
         ("svelte-kit_out", "EACCES"),
-        ("svelte-kit_vite", "EACCES"),
-        ("svelte-kit_src", "EACCES"),
+        ("svelte-kit_vite", walled),
+        ("svelte-kit_src", walled),
         ("svelte-kit_kit", "ok"),
         ("svelte-kit_app", "ok"),
         ("svelte-kit_temp", "ok"),
@@ -143,8 +150,8 @@ fn each_program_writes_by_its_grant_beside_the_table_s() {
         ("eslint_app", "EACCES"),
         ("eslint_temp", "EACCES"),
         ("eslint_cache", "EACCES"),
-        ("flag_vite", "Permission denied"),
-        ("found_vite", "Permission denied"),
+        ("flag_vite", walled_words),
+        ("found_vite", walled_words),
     ] {
         assert_eq!(
             probed.get(name).map(String::as_str),
