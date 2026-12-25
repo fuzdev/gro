@@ -141,7 +141,8 @@ await out.write('notes.json', JSON.stringify({text}));
   `sync()`, which flushes what was written to storage; and `stat()`.
 - `open_write` makes the file when missing, `create: false` opens only one there and `create: 'new'` only makes one, `already_exists` for any entry there.
   It empties the file as it opens unless `append`, which lands each write at its end.
-  `follow: false` refuses a final symlink with `io_error`, and `create: 'new'` never follows one.
+  It refuses a final symlink with `io_error` unless `follow: true`, so it never empties a file its path doesn't name,
+  and `create: 'new'` never follows one. A plain `write` and `copy` do follow one, and so does `open_read` unless `follow: false`.
 - `stat()` reads the file opened, so a check on the descriptor and the read after it are of one file:
   `open_read(path, {follow: false})`, then `stat()` for its `kind`, `mode`, `size`, and `nlink`, then `read_all({max_bytes})` reads a secret
   no name swapped in between can stand in for.
@@ -324,7 +325,7 @@ Beside [those every host module shares](host_modules.md#the-node-implementations
   so `syncBuiltinESMExports` can't rebind them.
 - A handle opened on `/proc` follows its magic links (`/proc/self/fd/1`, `/proc/self/root`),
   which the kernel resolves without a path the walk can check.
-- `open_read` and `open_write` confine the path, then open it, a final symlink refused with `O_NOFOLLOW` for `follow: false`,
+- `open_read` and `open_write` confine the path, then open it, with `O_NOFOLLOW` where a final symlink isn't followed,
   so a symlink swapped in on the way between escapes as any op's does; the file held from then on is the one opened.
   A file collected open is closed through a `FinalizationRegistry` holding Node's handle, so Node never closes one itself and warns.
   A `read` waits for the calls made before it, so its buffer can be detached first, a `TypeError`,
@@ -435,12 +436,11 @@ The runtime's, op by op.
   as the run starts, as the roots' rule already refuses the project's directory. The read grant on `$HOME`
   that an `FsRemovablePaths`' guard takes on gro goes only once its boundary stops resolving `$HOME` itself.
 - Bound `set_times` and `chmod` in the run's box. Landlock gates neither at any ABI, and the box allows both
-  ([box](box.md#seccomp)), so code that escapes V8 can retime and rechmod any file it can open, every read root included.
+  ([box](box.md#seccomp)), so code that escapes V8 can retime and rechmod any file your user owns that it can name, one it can't open included.
   The descriptor forms (`utimensat(fd, NULL, …)` and `fchmod(fd)`) are ones seccomp could pin, but the built ops pass a path through `/proc/self/fd`,
-  since `fchmod` can't reach a file whose mode denies its owner an open. Bounding them to the write roots would take a broker outside the box.
-- Refuse `set_times` with `follow: false` in the run's box with `permission_denied`, unless a broker outside the box does it.
+  since `fchmod` can't reach a file whose mode denies its owner an open. Mounting everything but the write roots read-only in the box would bound every form, where user namespaces are allowed.
+- Refuse `set_times` with `follow: false` in the run's box with `permission_denied`, unless that mount bounds it.
   A link's own times take `utimensat` on a name in the link's parent, which seccomp can't read, so nothing pins that form to the handle.
   Refusing it closes nothing until the box pins `utimensat` to the descriptor form and refuses `utime`, `utimes`, and `futimesat`.
-- Refuse reads of `.env*` and credential files and writes under `.git` and `node_modules`, the [deny overlays](glossary.md#deny-overlays),
-  and, always on, `-A` included, reads of `/proc/*/environ`, `/proc/*/mem`, and `/proc/*/cmdline`, since they're regular files, not magic links.
+- Refuse reads of `.env*` and credential files and writes under `.git` and `node_modules`, the [deny overlays](glossary.md#deny-overlays), which `-A` lifts.
 - Refuse a read that reaches a denied file through another name (a hard link), by the rule [box](box.md#open) settles on.

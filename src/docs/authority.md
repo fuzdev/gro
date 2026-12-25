@@ -61,10 +61,8 @@ As designed, a run gets:
   the [deny overlays](glossary.md#deny-overlays), checks of the runtime's own `fs` that no tool meets, designed for after the first release
   (its box leaves the project's `.env*` files and `.git/config` readable
   and the directories tools own in `node_modules` writable, [threat model](#what-the-first-release-is-for))
-- **never, `-A` included:** reads of a process's environment, memory, and command line
-  (`/proc/*/environ`, `/proc/*/mem`, `/proc/*/cmdline`), the always-on part of the read-deny overlay,
-  a check of the runtime's own `fs` (designed); the kernel box a command of Gro's runs in lets its tools read every process's command line,
-  and refuses them the environment, memory, and working directory of any process outside their own box ([box](box.md#proc))
+- **refused by a run's box, whatever is granted:** the environment, memory, and working directory of any process outside it,
+  whose command lines it reads ([box](box.md#proc)); `-A` runs in no box and reads all of them
 - **under `gro eval`:** the module files of its project and linked packages, read-only (the kernel admits those trees whole today, [eval](eval.md#the-box)), with no network, writes, env, or spawn,
   and the JIT off unless a flag turns it on
   (with the JIT off V8 has no `WebAssembly` at all, so a config that uses WASM needs the flag)
@@ -192,13 +190,13 @@ and no runtime namespace: the core's own op table is removed from the global obj
 and each host op and native member checks its grant again as its first step (built, held by tests rather than the compiler), so no leaked reference to the core reaches around the loader.
 A WASM module can reach only what its instantiator hands it, and one imported as an ES module declares that statically.
 The rest hold by default, where a policy entry or `-A` widens them and the diff shows it.
-These are the read and write roots, the net hosts, the deny overlays (designed, checks of the runtime's own `fs`, which no tool meets, each widened but the always-on one on `/proc/*/environ`, `mem`, and `cmdline`, which nothing widens),
+These are the read and write roots, the net hosts, the deny overlays (designed, checks of the runtime's own `fs`, which no tool meets),
 the cleared environment with a small base set for children, the kernel rules, and whether a run stays hermetic.
 Native code stays out of the runtime's process, `-A` included: there's no FFI, and as designed it loads its library in a confined process of its own.
 A widening of the second kind is a diff accepted in review, and as designed this machine's acceptance where it reaches past the project's box, and the first kind has nothing to widen.
 
 The exceptions are explicit and labeled.
-`-A` is the one flag that widens everything but the always-on deny overlay (designed), never a default; some grants are as strong (a child's whole environment) and are shown that way.
+`-A` is the one flag that widens all of these at once, never a default; some grants are as strong (a child's whole environment) and are shown that way.
 As designed, a tool built on the runtime names unconfined phases, like Gro's `publish`, `deploy`, `commit`, and `changeset`,
 which push and use credentials;
 they're shown that way in the policy diff, with credentials passed to the one process that needs them.

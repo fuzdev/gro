@@ -108,8 +108,7 @@ A flag grants it for that run only, recorded nowhere.
 ## deny overlays
 
 Refusals in the runtime's own `fs`, which no tool's file access passes through, inside a directory a run may otherwise read or write:
-reads of `.env*` and credential files, and writes under `.git` and `node_modules`, denied by default,
-and, `-A` included, reads of any process's environment, memory, and command line.
+reads of `.env*` and credential files, and writes under `.git` and `node_modules`, denied by default and lifted by `-A`.
 Designed ([authority](authority.md#secure-by-default)); until they land, `fs` on gro reads every file beneath a [root](#root) that reads, `.env` included,
 and writes every file beneath one that writes.
 Under a command of Gro's the [box](#box) already refuses most of those writes, but leaves `.env*` readable ([box](box.md#writes-on-the-project)).
@@ -140,7 +139,7 @@ the value, or an error with its kind, which a caller branches on.
 `-A` (Deno's `--allow-all`, which `gro run` spells only `-A`), which makes a run [unconfined](#unconfined):
 built on `gro run`, where it grants every builtin module to every module of the run, `env` with every variable, `fs` with every directory, `spawn` with any program.
 `gro <command>` refuses it before the command word, and after it for every command gro runs itself, since that run is always boxed (a command left to Node passes it to the Node gro), so a command of Gro's runs unconfined only on the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout).
-It's the one flag that widens everything but the always-on [deny overlay](#deny-overlays) (designed), never a default; some grants are as strong (a child's whole environment) and are shown that way.
+It's the one flag that widens every default at once, the [deny overlays](#deny-overlays) included as designed, and never a default itself; some grants are as strong (a child's whole environment) and are shown that way.
 Narrower ways to widen sit beside each default, like a blanket net grant and the JIT flag for `gro eval`.
 
 ## exec root
