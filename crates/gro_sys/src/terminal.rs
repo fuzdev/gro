@@ -19,10 +19,10 @@
 //! terminal is opened through that handle, so no other device is opened.
 //!
 //! A terminal's exclusive flag (`TIOCEXCL`) refuses every later open, and
-//! any program that holds the terminal sets it, past its own end. So a flag
-//! found set is cleared for the one open and set back
-//! (`open_past_exclusive`), or a program that set it once would keep the
-//! next process's terminal from being opened again.
+//! outlives the program that set it. A run's seccomp filter refuses setting
+//! it, so what sets it is a program in no box, like one the user's shell
+//! ran before. A flag found set is cleared for the one open and set back
+//! (`open_past_exclusive`), or that terminal couldn't be opened again.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -35,17 +35,20 @@ use crate::fds::{stat, status_flags};
 /// the mounts the process is in now, and puts it in the old one's place.
 ///
 /// For a process whose mounts are read-only where the terminal's device file
-/// is, called once they are, before a program inherits the three. Each keeps
-/// its access mode and its status flags, but `O_ASYNC`, whose signals go to
-/// an owner the old one keeps, and is handed to the programs the process
-/// starts, as before. Each is opened by itself, so none shares its status
-/// flags with another any more, nor with the process that handed it on: an
-/// `O_NONBLOCK` set here no longer reaches that process.
+/// is, called once they are, before a program inherits the three, and before
+/// a seccomp filter that refuses `TIOCEXCL`, or a terminal's exclusive flag
+/// is cleared and never set back. Each keeps its access mode and its status
+/// flags, but `O_ASYNC`, whose signals go to an owner the old one keeps, and
+/// is handed to the programs the process starts, as before. Each is opened
+/// by itself, so none shares its status flags with another any more, nor
+/// with the process that handed it on: an `O_NONBLOCK` set here no longer
+/// reaches that process.
 ///
 /// One set exclusive (`TIOCEXCL`) is opened again too, the flag off for the
 /// moment that takes, when another process its mode allows can open it, and
 /// then set back. Where another process sets or clears the flag at that
-/// moment, it can be kept as it was handed on.
+/// moment, it can be kept as it was handed on. A program in a run's box can
+/// clear it and not set it.
 ///
 /// One that isn't a terminal is left: a regular file shares its offset with
 /// whoever else holds it, and a FIFO its readers. So is a terminal that

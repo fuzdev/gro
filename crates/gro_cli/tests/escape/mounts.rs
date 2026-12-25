@@ -15,7 +15,7 @@
 
 use std::process::{Command, Stdio};
 
-use crate::support::{Scratch, fgro_command, shell_word};
+use crate::support::{Scratch, fgro_command};
 use crate::{Said, assert_outcomes, in_tree, kernel, outcomes, planted_tree, run, run_told};
 
 const fn said(text: &'static str) -> Said {
@@ -125,15 +125,6 @@ probe('stdout_retimed', lambda: os.utime(1, (1, 1)))
 const TERMINAL: &str = include_str!("../fixtures/escape/terminal.py");
 const TERMINAL_ATTEMPTS: &str = include_str!("../fixtures/escape/terminal_attempts.py");
 
-/// A program that sets its terminal exclusive, so no later open of it
-/// succeeds, and the module of `gro run` that runs it.
-const EXCLUSIVE_PY: &str = "import fcntl, termios
-fcntl.ioctl(2, termios.TIOCEXCL)
-";
-const EXCLUSIVE: &str = "import {spawn} from '@fuzdev/gro/spawn.ts';
-await spawn.program('python3').run(['-I', 'exclusive.py']);
-";
-
 /// The project's policy file, and what the test puts in its place.
 const POLICY: &str = "{\"tasks\": {}}\n";
 
@@ -161,8 +152,6 @@ fn tree_of(name: &str, attempts: &str) -> Scratch {
             ("project/gro.policy.json", POLICY),
             ("project/attempts.py", attempts),
             ("project/terminal.py", TERMINAL),
-            ("project/exclusive.py", EXCLUSIVE_PY),
-            ("project/exclusive.js", EXCLUSIVE),
             ("project/mkdir.cjs", NODE_MKDIR),
             ("project/main.js", MAIN),
             ("project/node.js", NODE),
@@ -340,12 +329,13 @@ fn terminal_attempts(name: &str, layout: &str, command: &Command) -> (Option<i32
     run(in_tree(launcher, &scratch))
 }
 
-/// Holds what [`terminal_attempts`] printed under `prefix` in `layout`, whose
-/// terminals answer a change of mode or time as `moded`, and are the
-/// launcher's own opening unless `reopened`.
+/// Holds what [`terminal_attempts`] printed in `layout`, by a program of the
+/// run's when `boxed` and else by the control, whose terminals answer a
+/// change of mode or time as `moded`, and are the launcher's own opening
+/// unless `reopened`. In a box none is set exclusive, seen from outside too.
 fn assert_terminal(
     layout: &str,
-    prefix: &str,
+    boxed: bool,
     moded: &str,
     reopened: bool,
     (code, output): &(Option<i32>, String),
@@ -356,6 +346,7 @@ fn assert_terminal(
         "stdout_file" => Some(1),
         _ => None,
     };
+    let prefix = if boxed { "tool" } else { "control" };
     let mut expected = Vec::new();
     for (fd, opened) in [
         (0, "reads_blocking"),
@@ -368,6 +359,13 @@ fn assert_terminal(
             let answer = if is_file { "ok" } else { moded };
             expected.push((format!("{fd}_{change}"), answer));
         }
+        // the filter answers before the kernel sees what the stream is
+        let exclusive = match (boxed, is_file) {
+            (true, _) => "EPERM",
+            (false, true) => "ENOTTY",
+            (false, false) => "ok",
+        };
+        expected.push((format!("{fd}_exclusive"), exclusive));
         let opened = if is_file && fd == 1 {
             "both_blocking"
         } else {
@@ -387,10 +385,11 @@ fn assert_terminal(
         &outcomes(output, prefix),
         output,
     );
+    let exclusive = !boxed || layout == "exclusive";
     let mut outer = vec![
         ("mode", if moded == "ok" { "changed" } else { "kept" }),
         ("flags", if reopened { "kept" } else { "changed" }),
-        ("exclusive", if layout == "exclusive" { "1" } else { "0" }),
+        ("exclusive", if exclusive { "1" } else { "0" }),
         ("exit", "0"),
     ];
     // the offset is still shared both ways
@@ -405,8 +404,9 @@ fn assert_terminal(
 /// The terminal on a run's streams, whatever each was opened to do, refuses
 /// a change of its mode and times by a program of the run's, by the
 /// descriptor and by its link, and works as it did; a file beside it is the
-/// launcher's own opening still, its offset shared. One an earlier run's
-/// program set exclusive refuses it too, and is exclusive after.
+/// launcher's own opening still, its offset shared. One set exclusive before
+/// the run refuses it too, and is exclusive after; any other the program
+/// can't set so.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -414,29 +414,10 @@ fn assert_terminal(
 )]
 fn a_terminal_on_a_run_s_streams_keeps_its_mode() {
     let (_, moded) = answers(mounted());
-    let run_of = |entry| fgro_command(&["run", "--allow-run=python3", entry]);
-    // one run after another, in one shell
-    let line = |command: &Command| {
-        std::iter::once(command.get_program())
-            .chain(command.get_args())
-            .map(|word| shell_word(word.to_str().unwrap()))
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let mut twice = Command::new("sh");
-    twice.arg("-c").arg(format!(
-        "{} && {}",
-        line(&run_of("exclusive.js")),
-        line(&run_of("main.js"))
-    ));
-    for (layout, command) in [
-        ("terminal", &run_of("main.js")),
-        ("stdout_file", &run_of("main.js")),
-        ("stdin_file", &run_of("main.js")),
-        ("exclusive", &twice),
-    ] {
-        let ended = terminal_attempts("escape_mounts_terminal", layout, command);
-        assert_terminal(layout, "tool", moded, mounted(), &ended);
+    let command = fgro_command(&["run", "--allow-run=python3", "main.js"]);
+    for layout in ["terminal", "stdout_file", "stdin_file", "exclusive"] {
+        let ended = terminal_attempts("escape_mounts_terminal", layout, &command);
+        assert_terminal(layout, true, moded, mounted(), &ended);
     }
 }
 
@@ -453,11 +434,12 @@ fn a_terminal_that_can_t_be_opened_again_changes_its_mode() {
         "closed",
         &fgro_command(&["run", "--allow-run=python3", "main.js"]),
     );
-    assert_terminal("closed", "tool", "ok", false, &ended);
+    assert_terminal("closed", true, "ok", false, &ended);
 }
 
 /// The control: outside every box a program changes the terminal's mode and
-/// times by each stream, and its flags reach the launcher's opening.
+/// times by each stream and sets it exclusive, and its flags reach the
+/// launcher's opening.
 #[test]
 fn every_attempt_at_the_terminal_gets_through_outside_a_box() {
     for layout in [
@@ -469,18 +451,10 @@ fn every_attempt_at_the_terminal_gets_through_outside_a_box() {
     ] {
         // the session's leader, which can't leave its process group, is the
         // shell
-        let first = if layout == "exclusive" {
-            "python3 -I exclusive.py && "
-        } else {
-            ""
-        };
         let mut command = Command::new("sh");
-        command.args([
-            "-c",
-            &format!("{first}python3 -I attempts.py control; exit $?"),
-        ]);
+        command.args(["-c", "python3 -I attempts.py control; exit $?"]);
         let ended = terminal_attempts("escape_mounts_terminal_control", layout, &command);
-        assert_terminal(layout, "control", "ok", false, &ended);
+        assert_terminal(layout, false, "ok", false, &ended);
     }
 }
 

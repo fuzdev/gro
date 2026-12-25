@@ -303,7 +303,10 @@ fn the_table_allows_the_unfiltered_calls() {
 /// The rules' values, pinned.
 #[test]
 fn the_rules_values_are_pinned() {
-    assert_eq!(REFUSED_IOCTLS, [libc::TIOCSTI, libc::TIOCLINUX]);
+    assert_eq!(
+        REFUSED_IOCTLS,
+        [libc::TIOCSTI, libc::TIOCLINUX, libc::TIOCEXCL]
+    );
     assert_eq!(KEPT_PERSONALITIES, [0xffff_ffff, 0]);
     assert_eq!(INET_DOMAINS, [libc::AF_INET, libc::AF_INET6]);
     assert_eq!(
@@ -386,11 +389,12 @@ fn ruled_cases(net: NetForm) -> Vec<(u32, [u64; 6], u32)> {
             cases.push((clone, args(flags, 0), EPERM));
         }
     }
-    // `ioctl`: the terminal's input injection refused, also with an upper
-    // half the kernel drops; every other request passes, the same request
-    // in the upper half among them
+    // `ioctl`: the terminal's input injection and setting it exclusive
+    // refused, also with an upper half the kernel drops; every other request
+    // passes, the same request in the upper half and clearing the exclusive
+    // flag among them
     let ioctl = nr(libc::SYS_ioctl);
-    for request in [libc::TIOCSTI, libc::TIOCLINUX] {
+    for request in [libc::TIOCSTI, libc::TIOCLINUX, libc::TIOCEXCL] {
         cases.push((ioctl, args(0, request), EPERM));
         cases.push((ioctl, args(0, high | request), EPERM));
         cases.push((ioctl, args(0, request << 32), ALLOW));
@@ -403,6 +407,8 @@ fn ruled_cases(net: NetForm) -> Vec<(u32, [u64; 6], u32)> {
         libc::TCSETS,
         libc::TIOCGWINSZ,
         libc::TIOCSWINSZ,
+        libc::TIOCNXCL,
+        libc::TIOCGEXCL,
         libc::FS_IOC_SETFLAGS,
         0,
     ] {

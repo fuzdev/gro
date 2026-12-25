@@ -337,7 +337,7 @@
 		{
 			"name": "P16_exclusive_terminal_kept",
 			"promise": "P16",
-			"what": "a terminal set exclusive isn't opened again, so a program of one run leaves the next one's mode open to change",
+			"what": "a terminal set exclusive before the run isn't opened again, so a program changes its mode",
 			"test": "crates/gro_cli/tests/escape/mounts.rs::a_terminal_on_a_run_s_streams_keeps_its_mode",
 			"expect": "exclusive:",
 			"file": "crates/gro_sys/src/terminal.rs",
@@ -593,6 +593,16 @@
 			"file": "crates/gro_runtime/src/confine/run.rs",
 			"old": "            seccompiler::apply_filter(denylist).map_err(ConfineError::Seccomp)?;",
 			"new": "            let _ = denylist;"
+		},
+		{
+			"name": "box_terminal_set_exclusive",
+			"promise": null,
+			"what": "the denylist allows setting a terminal exclusive, so a program leaves the user's refusing every later open",
+			"test": "crates/gro_cli/tests/escape/mounts.rs::a_terminal_on_a_run_s_streams_keeps_its_mode",
+			"expect": "0_exclusive: EPERM expected, ok",
+			"file": "crates/gro_runtime/src/confine/seccomp/denylist.rs",
+			"old": "[libc::Ioctl; 3] = [libc::TIOCSTI, libc::TIOCLINUX, libc::TIOCEXCL]",
+			"new": "[libc::Ioctl; 2] = [libc::TIOCSTI, libc::TIOCLINUX]"
 		},
 		{
 			"name": "box_socket_held_across_the_box",

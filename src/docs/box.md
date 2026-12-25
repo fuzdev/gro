@@ -420,8 +420,8 @@ A terminal that can't be opened again as the same one stays as the launcher open
 like one its mode doesn't let you open, or one of another `/dev/pts`.
 Where your user owns it, a run can so open it to the machine's other accounts.
 One opened as `/dev/tty` or `/dev/console` stays too, since that name can lead to another terminal, and the mode a run could change by it is that file's.
-A terminal set exclusive (`TIOCEXCL`), which any program that holds it can do, is opened again with the flag off for that moment, when another process its mode allows can open it, then set back.
-Where another process sets or clears the flag at that moment, the terminal can stay as the launcher opened it.
+A terminal set exclusive (`TIOCEXCL`) before the run, which only a program in no box can do ([seccomp](#seccomp)), is opened again with the flag off for that moment, when another process its mode allows can open it, then set back.
+Where such a program sets the flag again at that moment, or any program clears it, the terminal can stay as the launcher opened it.
 A terminal opened again shares no status flags with the launcher's, so a program that makes it non-blocking doesn't change your shell's.
 
 #### seccomp
@@ -433,7 +433,7 @@ A denylist classifies every call number, and refuses by family:
   So listing the network interfaces, which the C library asks netlink for, fails with `EPERM` (Node's `os.networkInterfaces()` throws).
 - **Namespaces and shared kernel objects:** new namespaces of any kind, and mounts; the keyrings, System V IPC, and POSIX message queues.
 - **Files:** changing a file's owner, group, or extended attributes. Mode and time changes, and attribute flags set by `ioctl` or `file_setattr`, pass the filter, and [the run's mounts](#the-runs-mounts) refuse them where the host allows those.
-- **The terminal:** injecting input (`TIOCSTI`, `TIOCLINUX`).
+- **The terminal:** injecting input (`TIOCSTI`, `TIOCLINUX`), and setting it exclusive (`TIOCEXCL`), which would last past the run. Clearing that flag passes, so a run can undo one set before it.
 - **Other processes:** another process's memory (`ptrace`, `process_vm_*`), descriptors (`pidfd_getfd`, `kcmp`), and resource limits, its scheduling left a stated gap.
 - **The process's own execution domain:** setting a flag of it (`personality`).
 - **The kernel's wider surface**, as defense in depth: BPF, performance counters, `io_uring`, loading a kernel or module, opening a file by handle,
@@ -699,7 +699,7 @@ A tool that meets the box fails with the kernel's own error:
 `EXDEV` for a move or hard link between two directories the run writes separately, or between two directories where either is or lies in a directory the box writes plain and lies in none it writes whole (a tool directory, or a directory `--allow-run-write=` names that is, lies in, or holds one or a linked `node_modules`'s target),
 or into one that grants more than where the entry is (a tool's temporary directory, which is executable, from the project),
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
-`EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, or a socket of a family the box refuses (netlink, which lists the network interfaces),
+`EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, setting a terminal it was handed exclusive (`TIOCEXCL`, as some serial tools lock their line), or a socket of a family the box refuses (netlink, which lists the network interfaces),
 and `ENOSYS` for a call family the box refuses.
 A read-only mount answers before the kernel looks for the entry, so removing or renaming one that isn't there says `EROFS` too,
 and Node's recursive `mkdir` there says `ENOENT`.

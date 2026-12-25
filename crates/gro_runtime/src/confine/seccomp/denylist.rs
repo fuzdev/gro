@@ -17,6 +17,8 @@
 //! - System V IPC and POSIX message queues, shared by key or name with the
 //!   user's processes outside the box;
 //! - changing a file's owner or group, or its extended attributes;
+//! - setting a terminal the run was handed exclusive, which Landlock's device
+//!   right doesn't reach on a descriptor opened before the box;
 //! - every socket in the [`NetForm::InetRefused`] form, where Landlock holds
 //!   only TCP's bind and connect.
 //!
@@ -97,10 +99,15 @@ pub const UNASSIGNED: RangeInclusive<u32> = 337..=423;
 /// would refuse the trampoline's own call in a probed program in the box.
 pub const UNFILTERED: [u32; 2] = [335, 336];
 
-/// The `ioctl` requests refused: pushing bytes into a terminal's input
-/// queue (`TIOCSTI`), which the shell reading it runs as typed, and the
-/// Linux console's subcommands (`TIOCLINUX`), which include the same.
-pub const REFUSED_IOCTLS: [libc::Ioctl; 2] = [libc::TIOCSTI, libc::TIOCLINUX];
+/// The `ioctl` requests refused, each on a terminal.
+///
+/// - `TIOCSTI` pushes bytes into its input queue, which the shell reading it
+///   runs as typed.
+/// - `TIOCLINUX` is the Linux console's subcommands, which include the same.
+/// - `TIOCEXCL` sets it exclusive, which refuses every later open of the
+///   user's terminal and lasts past the run. Clearing that flag
+///   (`TIOCNXCL`) is allowed.
+pub const REFUSED_IOCTLS: [libc::Ioctl; 3] = [libc::TIOCSTI, libc::TIOCLINUX, libc::TIOCEXCL];
 
 /// The `personality` arguments allowed: `0xffffffff`, which only reads it,
 /// and `PER_LINUX` (0), which sets no flag.
@@ -466,7 +473,8 @@ pub static FAMILIES: &[Family] = &[
     Family {
         name: "ioctl",
         reason: "every request but injecting terminal input, the only layer for it where \
-                 the `dev.tty.legacy_tiocsti` sysctl allows it: the requests that set a \
+                 the `dev.tty.legacy_tiocsti` sysctl allows it, and setting a terminal \
+                 exclusive, the only layer for the one a run is handed: the requests that set a \
                  file's attribute flags (`FS_IOC_SETFLAGS`, `FS_IOC_FSSETXATTR`) are the run's \
                  mounts' to refuse, as for mode and time",
         verdict: Verdict::Ruled(ArgRule::Ioctl),

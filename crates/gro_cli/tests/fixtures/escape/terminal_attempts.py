@@ -2,8 +2,9 @@
 (`tests/escape/mounts.rs`), each printed on stderr, a terminal in every layout
 of `terminal.py`, as `probe: <prefix>.<name> <outcome>`, the prefix its
 argument: each stream's mode and times changed, by its descriptor and by its
-link in `/proc`, to a mode that opens the terminal to no one else; how each was
-opened; and then what a program does with its terminal.
+link in `/proc`, to a mode that opens the terminal to no one else, and the
+terminal set exclusive by it; how each was opened; and then what a program does
+with its terminal.
 """
 
 import errno
@@ -35,6 +36,7 @@ for fd in (0, 1, 2):
     probe(f"{fd}_moded", lambda: os.fchmod(fd, 0o600))
     probe(f"{fd}_retimed", lambda: os.utime(fd, (1, 1)))
     probe(f"{fd}_link_moded", lambda: os.chmod(f"/proc/self/fd/{fd}", 0o600))
+    probe(f"{fd}_exclusive", lambda: fcntl.ioctl(fd, termios.TIOCEXCL))
     flags = fcntl.fcntl(fd, fcntl.F_GETFL)
     waits = "non_blocking" if flags & os.O_NONBLOCK else "blocking"
     say(f"{fd}_opened", f"{ACCESS[flags & os.O_ACCMODE]}_{waits}")

@@ -9,8 +9,8 @@ argument is the layout:
 - `stdout_file` and `stdin_file`, a file on that stream, whose offset this
   process shares, and the terminal on the other two
 - `closed`, the terminal on the three, its mode then letting no one open it
-- `exclusive`, as `terminal`, for a command that starts by setting the
-  terminal exclusive (`exclusive.py`)
+- `exclusive`, as `terminal`, the terminal set exclusive before the command
+  starts
 
 Then it prints whether the terminal's mode, and the status flags of its own
 opening of stderr's, are what they were, whether the terminal is exclusive, the
@@ -54,6 +54,8 @@ if layout == "stdin_file":
 # a mode the attempts change, whatever this host makes a terminal with
 os.fchmod(terminal, 0 if layout == "closed" else 0o620)
 mode = os.fstat(terminal).st_mode
+if layout == "exclusive":
+    fcntl.ioctl(terminal, termios.TIOCEXCL)
 
 pid = os.fork()
 if pid == 0:
