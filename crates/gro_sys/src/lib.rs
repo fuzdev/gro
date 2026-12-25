@@ -46,11 +46,15 @@
 //!   descriptor, each path resolved by one `openat2` with `RESOLVE_BENEATH`:
 //!   opening, `stat`, listing a directory, and making, removing, and
 //!   renaming an entry.
-//! - [`namespace`] enters a private user and network namespace, one
-//!   `unshare` and the maps written after it, its refusals told apart from
-//!   a failure after it, and brings its loopback interface up.
-//! - [`capabilities`] drops every capability the process holds, and reads
-//!   the sets back.
+//! - [`namespace`] enters a private user namespace with a network or a
+//!   mount namespace or both, one `unshare` and the maps written after it,
+//!   its refusals told apart from a failure after it, and brings a network
+//!   namespace's loopback interface up.
+//! - [`mounts`] makes the mount calls of a process in its own mount
+//!   namespace: a directory's tree cloned, a tree set read-only, a clone
+//!   mounted back over where it came from.
+//! - [`capabilities`] drops every capability the process holds, or all but
+//!   the one a mount takes, and reads the sets back.
 //! - [`set_not_dumpable`] marks the process not dumpable, so no other
 //!   process of its user reads its memory or its environment through
 //!   `/proc`; [`is_dumpable`] reads it.
@@ -106,6 +110,7 @@ pub mod capabilities;
 #[cfg(feature = "child")]
 pub mod child;
 pub mod file_handle;
+pub mod mounts;
 pub mod namespace;
 pub mod private_dir;
 pub mod signal;

@@ -1,5 +1,6 @@
-//! The private user and network namespace a process enters before its box
-//! goes up, and the loopback interface brought up in it.
+//! The private namespaces a process enters before its box goes up, a user
+//! namespace with a network or a mount namespace or both, and the loopback
+//! interface brought up in a network one.
 //!
 //! [`enter_user_net_namespace`] makes one `unshare(CLONE_NEWUSER |
 //! CLONE_NEWNET)`, which the kernel makes whole or not at all, then writes
@@ -65,11 +66,23 @@
 //!    capability the process holds in the namespace until the next step.
 //! 3. [`crate::capabilities::drop_capabilities`].
 //! 4. [`crate::set_not_dumpable`].
+//!
+//! [`enter_user_net_mount_namespace`] and [`enter_user_mount_namespace`]
+//! enter a mount namespace too, or in place of the network one, by the same
+//! one `unshare` and the same maps. With mounts to make, the third step is
+//! [`crate::capabilities::drop_capabilities_but_sys_admin`], the mounts
+//! follow it ([`crate::mounts`]), and
+//! [`crate::capabilities::drop_last_capability`] follows them. The nested
+//! refusal comes before the root is set read-only, which sets `/proc/sys`
+//! read-only with it.
 
 use std::ffi::CStr;
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
+
+use crate::capabilities::CAP_SYS_ADMIN;
+use crate::mounts::MountNamespace;
 
 /// The new user namespace's files the process writes after `unshare`, in
 /// the order it writes them, which [`NamespaceError::Stranded`] names.
@@ -242,11 +255,48 @@ pub enum LoopbackError {
 /// [`NamespaceError::Refused`] when `/proc/self` can't be read, `AppArmor`
 /// restricts the process, or `unshare` fails, each with nothing changed;
 /// [`NamespaceError::Stranded`] when a map's open or write fails after it.
+pub fn enter_user_net_namespace() -> Result<UserNetNamespace, NamespaceError> {
+    enter(libc::CLONE_NEWNET)?;
+    Ok(UserNetNamespace { _entered: () })
+}
+
+/// Enters a new user, network, and mount namespace, as
+/// [`enter_user_net_namespace`] enters the first two.
+///
+/// One `unshare` makes the three or none. The process then sees a copy of
+/// every mount, its own to change through the [`MountNamespace`] while it
+/// holds `CAP_SYS_ADMIN` in the user namespace.
+///
+/// # Errors
+///
+/// As [`enter_user_net_namespace`]'s. A host that refuses the mount
+/// namespace alone refuses all three.
+pub fn enter_user_net_mount_namespace() -> Result<(UserNetNamespace, MountNamespace), NamespaceError>
+{
+    enter(libc::CLONE_NEWNET | libc::CLONE_NEWNS)?;
+    Ok((UserNetNamespace { _entered: () }, MountNamespace::entered()))
+}
+
+/// Enters a new user namespace and a new mount namespace, the network left
+/// the one the process is in, as [`enter_user_net_mount_namespace`] enters
+/// its three.
+///
+/// # Errors
+///
+/// As [`enter_user_net_namespace`]'s.
+pub fn enter_user_mount_namespace() -> Result<MountNamespace, NamespaceError> {
+    enter(libc::CLONE_NEWNS)?;
+    Ok(MountNamespace::entered())
+}
+
+/// Enters a new user namespace with the namespaces `beside` names, and
+/// writes the user namespace's maps, as [`enter_user_net_namespace`]'s doc
+/// says.
 #[expect(
     unsafe_code,
     reason = "std has no `unshare` or effective ids, and a libc call is `unsafe`"
 )]
-pub fn enter_user_net_namespace() -> Result<UserNetNamespace, NamespaceError> {
+fn enter(beside: libc::c_int) -> Result<(), NamespaceError> {
     let refused = |cause, source| NamespaceError::Refused(NamespaceRefused { cause, source });
     let count =
         crate::settled_thread_count().map_err(|error| refused(Refusal::NoProc, Some(error)))?;
@@ -262,8 +312,8 @@ pub fn enter_user_net_namespace() -> Result<UserNetNamespace, NamespaceError> {
         return Err(refused(Refusal::AppArmor, None));
     }
     // SAFETY: `unshare` takes an integer and touches no memory of the
-    // process's; the kernel makes both namespaces or neither
-    if unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) } != 0 {
+    // process's; the kernel makes every namespace named or none
+    if unsafe { libc::unshare(libc::CLONE_NEWUSER | beside) } != 0 {
         let error = io::Error::last_os_error();
         let settings = Settings::read();
         // a thread started since the count, which the kernel refuses
@@ -285,11 +335,17 @@ pub fn enter_user_net_namespace() -> Result<UserNetNamespace, NamespaceError> {
         write_map(proc_self.as_fd(), step, contents.as_bytes())
             .map_err(|source| NamespaceError::Stranded { step, source })?;
     }
-    Ok(UserNetNamespace { _entered: () })
+    Ok(())
 }
 
-/// `CAP_SYS_ADMIN`'s number.
-const CAP_SYS_ADMIN: u32 = 21;
+/// Sets the process's user namespace's `user.max_user_namespaces` to 0, as
+/// [`UserNetNamespace::refuse_nested_user_namespaces`]'s doc says.
+pub(crate) fn refuse_nested_user_namespaces() -> io::Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open("/proc/sys/user/max_user_namespaces")
+        .and_then(|mut file| file.write_all(b"0"))
+}
 
 /// What tells whether `AppArmor` restricts this process's user namespaces,
 /// each `None` when it couldn't be read.
@@ -504,10 +560,7 @@ impl UserNetNamespace {
     /// Returns the write's error: `EACCES` once the capabilities are
     /// dropped.
     pub fn refuse_nested_user_namespaces(&self) -> io::Result<()> {
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open("/proc/sys/user/max_user_namespaces")
-            .and_then(|mut file| file.write_all(b"0"))
+        refuse_nested_user_namespaces()
     }
 }
 

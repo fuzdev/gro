@@ -28,6 +28,9 @@ use std::io;
 /// halves of each set.
 const CAPABILITY_VERSION_3: u32 = 0x2008_0522;
 
+/// `CAP_SYS_ADMIN`'s number, the capability a mount takes.
+pub(crate) const CAP_SYS_ADMIN: u32 = 21;
+
 /// The most capability numbers the kernel's sets hold: 64 bits each.
 const CAPABILITY_BITS: u32 = 64;
 
@@ -115,7 +118,7 @@ pub enum CapabilityError {
         source: io::Error,
     },
     /// `capset` failed.
-    #[error("failed to empty the capability sets")]
+    #[error("failed to set the capability sets")]
     Set(#[source] io::Error),
     /// The sets couldn't be read back.
     #[error("failed to read the capability sets back")]
@@ -140,15 +143,70 @@ pub enum CapabilityError {
 /// empty: the effective, permitted, inheritable, or ambient, or the
 /// bounding set once dropped.
 pub fn drop_capabilities() -> Result<BoundingSet, CapabilityError> {
+    drop_to(0)
+}
+
+/// Drops every capability but `CAP_SYS_ADMIN`, for a process that has
+/// mounts still to make ([`crate::mounts`]).
+///
+/// It drops as [`drop_capabilities`] does: the bounding set whole, since it
+/// limits only what an `exec` may grant, then the effective and permitted
+/// sets down to that one capability, with the inheritable and ambient sets
+/// empty, so no `exec` keeps it. [`drop_last_capability`] drops it once the
+/// mounts are made. A thread started between the two holds it for as long
+/// as it runs, so one started there is joined before the last drop, which
+/// refuses while it's counted.
+///
+/// # Errors
+///
+/// As [`drop_capabilities`]'s, [`CapabilityError::Held`] when a set read
+/// back holds anything else, or lacks the one kept, and
+/// [`CapabilityError::Set`] for a process that doesn't hold it to keep.
+pub fn drop_capabilities_but_sys_admin() -> Result<BoundingSet, CapabilityError> {
+    drop_to(1 << CAP_SYS_ADMIN)
+}
+
+/// Drops the capability [`drop_capabilities_but_sys_admin`] kept, the
+/// calling thread's last.
+///
+/// It reads the effective, permitted, inheritable, and ambient sets back
+/// empty. The bounding set is the first drop's.
+///
+/// # Errors
+///
+/// Returns [`CapabilityError::Threads`] or
+/// [`CapabilityError::ThreadsUnread`] with nothing dropped, the step that
+/// failed, or [`CapabilityError::Held`] when one of those four sets read
+/// back isn't empty.
+pub fn drop_last_capability() -> Result<(), CapabilityError> {
+    let count = crate::settled_thread_count().map_err(CapabilityError::ThreadsUnread)?;
+    if count != 1 {
+        return Err(CapabilityError::Threads { count });
+    }
+    set_sets(0).map_err(CapabilityError::Set)?;
+    let sets = capability_sets().map_err(CapabilityError::Unread)?;
+    if sets.inheritable | sets.permitted | sets.effective | sets.ambient != 0 {
+        return Err(CapabilityError::Held(sets));
+    }
+    Ok(())
+}
+
+/// Drops the bounding set, then every capability but those of `kept`, a bit
+/// per capability number, and reads the sets back.
+fn drop_to(kept: u64) -> Result<BoundingSet, CapabilityError> {
     let count = crate::settled_thread_count().map_err(CapabilityError::ThreadsUnread)?;
     if count != 1 {
         return Err(CapabilityError::Threads { count });
     }
     let bounding = drop_bounding_set()?;
-    set_empty().map_err(CapabilityError::Set)?;
+    set_sets(kept).map_err(CapabilityError::Set)?;
     let sets = capability_sets().map_err(CapabilityError::Unread)?;
     let bounding_held = bounding == BoundingSet::Dropped && sets.bounding != 0;
-    if sets.inheritable | sets.permitted | sets.effective | sets.ambient != 0 || bounding_held {
+    if sets.inheritable | sets.ambient != 0
+        || sets.permitted != kept
+        || sets.effective != kept
+        || bounding_held
+    {
         return Err(CapabilityError::Held(sets));
     }
     Ok(bounding)
@@ -195,18 +253,28 @@ fn drop_bounding_set() -> Result<BoundingSet, CapabilityError> {
     })
 }
 
-/// Empties the calling thread's effective, permitted, and inheritable sets
-/// by one `capset`, which empties its ambient set with them.
+/// Sets the calling thread's effective and permitted sets to `kept`, a bit
+/// per capability number, and empties its inheritable set, by one `capset`,
+/// which empties its ambient set with it.
 #[expect(
     unsafe_code,
     reason = "std has no `capset`, and a raw system call is `unsafe`"
 )]
-fn set_empty() -> io::Result<()> {
+fn set_sets(kept: u64) -> io::Result<()> {
     let header = CapHeader {
         version: CAPABILITY_VERSION_3,
         pid: 0,
     };
-    let data = [CapData::default(); 2];
+    // the sets' two halves, the low 32 bits first
+    let half = |shift: u32| {
+        let bits = u32::try_from((kept >> shift) & u64::from(u32::MAX)).unwrap_or_default();
+        CapData {
+            effective: bits,
+            permitted: bits,
+            inheritable: 0,
+        }
+    };
+    let data = [half(0), half(32)];
     // SAFETY: `capset` reads the header and the two halves the pointers
     // name, live locals of the layout version 3 takes, and writes neither
     // (the header only on a version it doesn't know, which this isn't)

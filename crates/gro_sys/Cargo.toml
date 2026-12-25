@@ -60,6 +60,12 @@ harness = false
 name = "namespace"
 harness = false
 
+# a child process entering a mount namespace and changing its mounts, the
+# whole process's, which a process with libtest's threads can't enter
+[[test]]
+name = "mounts"
+harness = false
+
 # a child process dropping its capabilities or marking itself not dumpable,
 # which libtest's harness, with its threads, must never do
 [[test]]
