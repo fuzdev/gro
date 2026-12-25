@@ -139,6 +139,59 @@ fn fs_reads_refuse_a_fifo_at_once() {
     );
 }
 
+/// The script [`fs_an_open_names_the_symlink_it_refuses`] runs: opens of a
+/// symlink that don't follow it, and one through a loop earlier on the
+/// path, how each was refused as a JSON line.
+const FS_UNFOLLOWED: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+const dir = await fs.open_dir(new URL('w', import.meta.url).pathname);
+const why = (call) => call().then(() => null, (error) => [error.kind, String(error.cause?.message)]);
+console.log(JSON.stringify([
+\tawait why(() => dir.open_write('link')),
+\tawait why(() => dir.open_read('link', { follow: false })),
+\tawait why(() => dir.open_write('loop/x')),
+]));
+";
+
+/// An open that doesn't follow a final symlink says so and what would,
+/// where the kernel's `ELOOP` reads as a loop; a loop earlier on the path
+/// is still the kernel's to name.
+#[test]
+fn fs_an_open_names_the_symlink_it_refuses() {
+    let project = Scratch::new(
+        "fs_unfollowed",
+        &[
+            (
+                "package.json",
+                "{\"name\": \"fs_unfollowed\", \"type\": \"module\"}\n",
+            ),
+            ("main.js", FS_UNFOLLOWED),
+            ("w/f.txt", "kept"),
+        ],
+    );
+    let link = |target, name| {
+        std::os::unix::fs::symlink(target, project.0.join("w").join(name)).unwrap();
+    };
+    link("f.txt", "link");
+    link("loop", "loop");
+    let mut command = fgro_command(&["run", "--allow-write=w", "main.js"]);
+    command.env_clear().current_dir(&project.0);
+    let output = spawn(command, b"");
+    assert_eq!(
+        String::from_utf8(without_unboxed_note(output.stderr)).unwrap(),
+        ""
+    );
+    let refused = "a symlink, followed only with `follow: true`";
+    let ended: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(ended[0], serde_json::json!(["io_error", refused]));
+    assert_eq!(ended[1], serde_json::json!(["io_error", refused]));
+    assert_eq!(ended[2][0], "io_error");
+    assert_ne!(ended[2][1], refused);
+    assert_eq!(
+        std::fs::read_to_string(project.0.join("w/f.txt")).unwrap(),
+        "kept"
+    );
+}
+
 /// The script [`fs_reads_dropped_stay_within_a_data_cap`] runs: reads of a
 /// 16 MiB file, each dropped, twice the bytes of the cap it runs under, the
 /// total printed.

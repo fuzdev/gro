@@ -7,9 +7,10 @@
 //! read of its path, `open_write` as a write that may make it, each
 //! checked against its handle's scope before anything is looked up and
 //! refused `not_granted` beyond it, and resolved beneath the handle as
-//! `read` and `write` resolve theirs, a final symlink followed beneath
-//! unless `follow: false` refuses it. What it opens is a regular file, or
-//! refused as those ops refuse anything else. After the open, the file's
+//! `read` and `write` resolve theirs, but for a final symlink:
+//! `open_read` follows one beneath unless `follow: false`, and
+//! `open_write` refuses one unless `follow: true`. What it opens is a
+//! regular file, or refused as those ops refuse anything else. After the open, the file's
 //! methods decide from the handle alone: its descriptor reads or writes the
 //! file it opened, wherever its names go, and no grant is judged again.
 //!
@@ -108,7 +109,7 @@ pub fn open_read<'s>(
     let opened = (|| {
         let op = Op::new(state, scope, &FS_READ_DIR, receiver)?;
         let end = op.path(scope, path, Access::Read)?;
-        let links = links_of(read_follow(scope, options)?);
+        let links = links_of(read_follow(scope, options, true)?);
         op.check(Access::Read, &[&end], false)?;
         let (fd, dir, rel) = op.call(&end)?;
         let file = sys::open_file(fd, dir, rel, OpenAs::Read, links)
@@ -125,8 +126,8 @@ pub fn open_read<'s>(
 /// there, or `'new'` to make it only, `already_exists` for any entry there;
 /// one made gets `options.mode` ([`create_mode`]). It's emptied as it
 /// opens, unless `options.append`, which lands each write at its end. A
-/// final symlink is followed beneath the handle unless `options.follow` is
-/// `false`, which refuses it, as `'new'` never follows one.
+/// final symlink is refused unless `options.follow` is `true`, which follows
+/// it beneath the handle, though `'new'` never follows one.
 pub fn open_write<'s>(
     state: &OpState,
     scope: &mut v8::PinScope<'s, '_>,
@@ -143,7 +144,7 @@ pub fn open_write<'s>(
         let create = read_create(scope, options)?;
         let append = super::read_flag(scope, options, "append")?;
         let mode = create_mode(scope, options, FILE_MODE, "open_write")?;
-        let links = links_of(read_follow(scope, options)?);
+        let links = links_of(read_follow(scope, options, false)?);
         // judged by its end even with `create: false`: the box keeps a
         // top-level dot file read-only, there or not, as it keeps a new
         // top-level name

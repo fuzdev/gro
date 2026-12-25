@@ -44,8 +44,8 @@
 //
 // `cases.json` runs `fs_walks`, seeds picked so that together they reach every op and its
 // options (`VARIANTS`), every way a step ends (`OUTCOMES`), a read and a write through each kind of
-// handle, every path, every link target, and a read, a plain write, and a creating `open_write`
-// through a link out of the root, which `oracle.js`'s census holds under `--write` and `--check`,
+// handle, every path, every link target, and a read, a plain write, and an `open_write` that
+// creates and follows through a link out of the root, which `oracle.js`'s census holds under `--write` and `--check`,
 // so a change to the draws that loses one fails there. A seed's walk is its draws,
 // each an index into a list here, so a change to a list or to the order of the draws moves every
 // seed's walk. So `fs_walks_found`, the walks the explorer found, among them ones that reach each
@@ -133,7 +133,15 @@ const DATA = ['', 'x', 'hello', 'a longer text of the walk'];
 const MODES = [0o644, 0o444, 0o600, 0o755, 0o700];
 
 /** The options of `open_write`. */
-const OPEN_WRITE = [{}, { append: true }, { create: 'new' }, { create: false }];
+const OPEN_WRITE = [
+	{},
+	{ append: true },
+	{ create: 'new' },
+	{ create: false },
+	{ follow: true },
+	{ create: false, follow: true },
+	{ append: true, follow: true }
+];
 
 /** mulberry32, the walk's PRNG: a number in `[0, 1)` per call, from the seed alone. */
 const prng = (/** @type {number} */ seed) => {

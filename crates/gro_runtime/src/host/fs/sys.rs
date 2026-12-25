@@ -586,7 +586,8 @@ pub fn set_mode(
 
 /// The regular file at `rel` beneath the handle's directory, at `beneath`
 /// the root, opened as `how` and `links` say ([`beneath::open`]), to hold:
-/// anything but a regular file is refused before it's returned.
+/// anything but a regular file is refused before it's returned, and a final
+/// symlink `links` doesn't follow with [`UNFOLLOWED_SYMLINK`].
 pub fn open_file(
     root: Arc<OwnedFd>,
     beneath: String,
@@ -597,8 +598,24 @@ pub fn open_file(
     let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
     beneath::open(handle.fd(), Path::new(&rel), how, links)
         .map(std::fs::File::from)
-        .map_err(OpError::Target)
+        .map_err(|error| {
+            // a loop earlier on the path fails the same way, so the entry is read
+            let unfollowed = links == Links::NotFinal
+                && is_symlink_refused(&error)
+                && Last::open(handle.fd(), Path::new(&rel))
+                    .and_then(|last| last.stat())
+                    .is_ok_and(|stat| stat.kind == FileKind::Symlink);
+            OpError::Target(if unfollowed {
+                io::Error::other(UNFOLLOWED_SYMLINK)
+            } else {
+                error
+            })
+        })
 }
+
+/// The cause of an open refused for a final symlink it doesn't follow, as
+/// the Node module words it.
+const UNFOLLOWED_SYMLINK: &str = "a symlink, followed only with `follow: true`";
 
 /// Flushes the directory at `rel` beneath the handle's directory, at
 /// `beneath` the root, to its storage ([`beneath::sync_dir`]).

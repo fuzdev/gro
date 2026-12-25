@@ -1203,13 +1203,15 @@ fn read_integer(
 }
 
 /// Whether `options` say to follow a final symlink, as the Node module
-/// reads `options?.follow ?? true` ([`read_option`]).
+/// reads `options?.follow ?? default` ([`read_option`]).
 fn read_follow(
     scope: &v8::PinScope<'_, '_>,
     options: v8::Local<'_, v8::Value>,
+    default: bool,
 ) -> Result<bool, Failure> {
     Ok(read_option(scope, options, "follow")?
-        .is_none_or(|follow| follow.is_null_or_undefined() || follow.boolean_value(scope)))
+        .filter(|follow| !follow.is_null_or_undefined())
+        .map_or(default, |follow| follow.boolean_value(scope)))
 }
 
 /// Whether an op's `error` is nothing at its path, the handle's directory

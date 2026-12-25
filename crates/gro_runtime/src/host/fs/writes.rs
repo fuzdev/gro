@@ -419,7 +419,7 @@ pub fn set_times<'s>(
                 None => mtime,
             };
         // a trailing `/` follows a final symlink, as in the kernel
-        let follow = read_follow(scope, options)? || end.lexical.dir || end.is_own();
+        let follow = read_follow(scope, options, true)? || end.lexical.dir || end.is_own();
         op.check(Access::Write, &[&end], false)?;
         let (fd, dir, rel) = op.call(&end)?;
         sys::set_times(fd, dir, rel, follow, atime, mtime)

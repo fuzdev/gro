@@ -272,10 +272,11 @@ export interface FsOpenWriteOptions {
 	 */
 	mode?: number;
 	/**
-	 * Whether a final symlink is followed to its target, confined as any path is. `false` refuses one
-	 * with `io_error`. A path with a trailing `/` opens nothing either way, and its error can be
-	 * another kind.
-	 * @default true
+	 * Whether a final symlink is followed to its target, confined as any path is. Without it, one is
+	 * refused with `io_error`, so the open never empties a file the path doesn't name. A symlink
+	 * earlier in the path is followed either way. A path with a trailing `/` opens nothing either
+	 * way, and its error can be another kind.
+	 * @default false
 	 */
 	follow?: boolean;
 }
@@ -462,7 +463,8 @@ export interface FsDir extends FsReadDir {
 	 * opens unless `append`.
 	 * @throws `FsError` - `not_found` when the parent directory is missing, or the file with
 	 * `create: false`; `already_exists` with `create: 'new'`; `is_a_directory` for a directory; and
-	 * `io_error` for a FIFO, a socket, or a device, never waited on
+	 * `io_error` for a final symlink unless `follow: true`, and for a FIFO, a socket, or a device,
+	 * never waited on
 	 */
 	open_write(path: string, options?: FsOpenWriteOptions): Promise<FsWriteFile>;
 	/**
@@ -805,7 +807,19 @@ const open_regular = async (
 	mode: number,
 	lexical_path: string
 ): Promise<FileHandle> => {
-	const handle = await open(target, flags | O_NONBLOCK | O_NOCTTY, mode);
+	let handle: FileHandle;
+	try {
+		handle = await open(target, flags | O_NONBLOCK | O_NOCTTY, mode);
+	} catch (error) {
+		// a loop swapped in earlier on the path fails the same way, so the entry is read
+		if (flags & O_NOFOLLOW && code_of(error) === 'ELOOP') {
+			const s = await lstat(target).catch(() => null);
+			if (s?.isSymbolicLink()) {
+				throw new FsError('io_error', lexical_path, { cause: new Error(UNFOLLOWED_SYMLINK) });
+			}
+		}
+		throw error;
+	}
 	try {
 		const s = await handle.stat();
 		if (s.isFile()) return handle;
@@ -831,6 +845,7 @@ const BESIDE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123
 /** How many names an atomic write tries for its fresh file before it fails, each taken. */
 const BESIDE_TRIES = 100;
 
+const UNFOLLOWED_SYMLINK = 'a symlink, followed only with `follow: true`';
 const ATOMIC_SYMLINK =
 	"a symlink, which an atomic write neither follows nor replaces: write its target's path";
 const ATOMIC_NOT_REGULAR =
@@ -1396,7 +1411,7 @@ class NodeFsDir extends NodeFsReadDir implements FsDir {
 		// `O_EXCL` doesn't
 		const follow = lexical.dir
 			? (created & O_CREAT) === 0
-			: (options?.follow ?? true) && (created & O_EXCL) === 0;
+			: (options?.follow ?? false) && (created & O_EXCL) === 0;
 		try {
 			const target = to_op_path(await confine(this.#root, path, lexical, follow), lexical);
 			const flags = O_WRONLY | created | kept | (follow ? 0 : O_NOFOLLOW);

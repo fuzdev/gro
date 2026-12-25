@@ -194,17 +194,25 @@ describe('open_write', () => {
 		}
 	});
 
-	test('follows a final symlink beneath unless follow: false', async () => {
+	test('refuses a final symlink unless follow: true, which follows it beneath', async () => {
 		writeFileSync(at('f.txt'), 'old');
 		symlinkSync('f.txt', at('link'));
 		symlinkSync(join(sandbox.outside, 'secret.txt'), at('out'));
 		{
-			await using file = await dir.open_write('link');
+			await using file = await dir.open_write('link', { follow: true });
 			await file.write('new');
 		}
 		assert.strictEqual(readFileSync(at('f.txt'), 'utf8'), 'new');
-		await assert_fs_error_rejects(dir.open_write('link', { follow: false }), 'io_error');
-		await assert_fs_error_rejects(dir.open_write('out'), 'outside_root');
+		for (const options of [undefined, {}, { follow: false }, { append: true }]) {
+			const error = await assert_fs_error_rejects(dir.open_write('link', options), 'io_error');
+			assert.strictEqual(
+				(error.cause as Error).message,
+				'a symlink, followed only with `follow: true`'
+			);
+		}
+		assert.strictEqual(readFileSync(at('f.txt'), 'utf8'), 'new');
+		await assert_fs_error_rejects(dir.open_write('out'), 'io_error');
+		await assert_fs_error_rejects(dir.open_write('out', { follow: true }), 'outside_root');
 		assert.strictEqual(readFileSync(join(sandbox.outside, 'secret.txt'), 'utf8'), 'secret');
 		mkdirSync(at('d'));
 		await assert_fs_error_rejects(dir.open_write('d'), 'is_a_directory');

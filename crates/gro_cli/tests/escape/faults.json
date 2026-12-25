@@ -558,7 +558,7 @@
 			"promise": null,
 			"what": "the builtin's lookups beneath a handle follow a link out of it, so an op through `up` or `abs` reaches `scratch/side.txt`",
 			"test": "crates/gro_cli/tests/host/differential.rs::the_walks_break_no_invariant_on_either_runtime",
-			"expect": "gro: read what scratch/side.txt holds",
+			"expect": "gro: outside the root changed",
 			"file": "crates/gro_sys/src/beneath.rs",
 			"old": "        Links::Beneath => (flags, BENEATH),",
 			"new": "        Links::Beneath => (flags, libc::RESOLVE_NO_MAGICLINKS),"

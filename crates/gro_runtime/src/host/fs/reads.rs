@@ -80,7 +80,7 @@ fn find<'s>(
     let op = Op::new(state, scope, &FS_READ_DIR, receiver)?;
     let requested = path_text(scope, path)?;
     let follow = match options {
-        Some(options) => read_follow(scope, options)?,
+        Some(options) => read_follow(scope, options, true)?,
         None => true,
     };
     let end = op.resolve(requested, Access::Read)?;
