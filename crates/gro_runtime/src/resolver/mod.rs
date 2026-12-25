@@ -172,6 +172,15 @@ impl Conditions {
     pub fn matches(self, condition: &str) -> bool {
         CONDITIONS.contains(&condition) || (self.development && condition == DEVELOPMENT_CONDITION)
     }
+
+    /// Each one's name, for a message.
+    pub fn names(self) -> Vec<&'static str> {
+        let mut names = CONDITIONS.to_vec();
+        if self.development {
+            names.push(DEVELOPMENT_CONDITION);
+        }
+        names
+    }
 }
 
 /// A resolved module on disk.

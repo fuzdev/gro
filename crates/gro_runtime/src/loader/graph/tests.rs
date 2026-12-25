@@ -13,9 +13,9 @@ use crate::loader::grant::GrantRefusal;
 use crate::loader::resolve::{Granting, resolve_into};
 use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
-    BUILTINS, BuiltinImporter, Entry, GroModuleFault, MapField, NodeGroFix, Origin, OutsideBoxFix,
-    PackageField, PackageFields, PeerFault, ReadRefusal, Reserved, SPLIT_MODULES, TargetFault,
-    UrlFault,
+    BUILTINS, BuiltinImporter, Conditions, Entry, GroModuleFault, MapField, NodeGroFix, Origin,
+    OutsideBoxFix, PackageField, PackageFields, PeerFault, ReadRefusal, Reserved, SPLIT_MODULES,
+    TargetFault, UrlFault,
 };
 use crate::test_support::embed_contents;
 
@@ -675,6 +675,7 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
             field: MapField::Exports,
             subpath: ".".to_owned(),
             unmatched: Vec::new(),
+            conditions: Conditions::default(),
         }),
         FailureReason::Resolve(ResolveErrorKind::InvalidUrl(UrlFault::Join(
             url::ParseError::EmptyHost,

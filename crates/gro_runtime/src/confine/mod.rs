@@ -391,13 +391,16 @@ pub enum ConfineError {
     /// The process's descriptors couldn't be listed and read.
     #[error("failed to read the process's descriptors before the box")]
     DescriptorsUnread(#[source] io::Error),
-    /// The kernel has no Landlock, or has it switched off.
+    /// The kernel has no Landlock, or has it switched off, or a seccomp
+    /// filter on the process refuses its calls, as a container's may, which
+    /// reads as a kernel with none.
     #[error(
-        "the kernel {}, and the box's filesystem, network, and scope walls are Landlock's: \
+        "{}, and the box's filesystem, network, and scope walls are Landlock's: \
          the box needs Landlock ABI {REQUIRED_LANDLOCK_ABI} (Linux {REQUIRED_LANDLOCK_LINUX}) or \
          later",
-        if *.built { "has Landlock but it isn't enabled (it is missing from the boot's \
-         `lsm=` list)" } else { "has no Landlock" }
+        if *.built { "the kernel has Landlock but it isn't enabled (it is missing from the boot's \
+         `lsm=` list)" } else { "Landlock isn't available here (the kernel has none, or a seccomp \
+         filter refuses its calls)" }
     )]
     NoLandlock {
         /// Whether the kernel is built with Landlock, though it isn't enabled.

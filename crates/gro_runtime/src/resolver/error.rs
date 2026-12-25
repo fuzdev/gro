@@ -7,6 +7,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use super::Conditions;
 use super::builtin::Reserved;
 use super::node_builtin::{BuiltinImporter, is_known_node_builtin};
 use super::roots::{Root, Roots};
@@ -230,8 +231,8 @@ pub enum ResolveErrorKind {
         /// only invalid targets) isn't listed.
         exported: Vec<String>,
     },
-    /// The subpath's target is conditional, and none of its conditions is in
-    /// [`CONDITIONS`](super::CONDITIONS), or each one that is holds only unmatched conditions.
+    /// The subpath's target is conditional, and none of its conditions is one of
+    /// the run's, or each one that is holds only unmatched conditions.
     NoMatchingCondition {
         /// The field the target is in.
         field: MapField,
@@ -240,6 +241,8 @@ pub enum ResolveErrorKind {
         /// The conditions that didn't match, in the package's order, a
         /// nested one after its matched parent and a dot (`gro.browser`).
         unmatched: Vec<String>,
+        /// The conditions the run matches.
+        conditions: Conditions,
     },
     /// The `"exports"` or `"imports"` target the subpath selected is
     /// invalid.

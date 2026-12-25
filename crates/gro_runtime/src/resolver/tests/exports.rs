@@ -373,7 +373,8 @@ fn development_is_matched_only_when_the_run_adds_it() {
                 r#"{"name": "esm-env", "type": "module", "exports": {
                     "./development": {"development": "./true.js", "default": "./false.js"},
                     "./node": {"node": "./true.js", "default": "./false.js"},
-                    "./development_only": {"development": "./true.js"}
+                    "./development_only": {"development": "./true.js"},
+                    "./node_only": {"node": "./true.js"}
                 }}"#,
             ),
             ("/p/node_modules/esm-env/true.js", ""),
@@ -467,6 +468,31 @@ fn development_is_matched_only_when_the_run_adds_it() {
             error
                 .to_string()
                 .contains(&format!("(exports under this run's conditions: {listed})")),
+            "{error}"
+        );
+    }
+    // so does the message of a subpath none of the run's conditions match
+    for (development, matched) in [
+        (true, "gro, import, default, development"),
+        (false, "gro, import, default"),
+    ] {
+        let error = resolve_from(
+            &tree,
+            Err(None),
+            "esm-env/node_only",
+            &importer,
+            roots.project(),
+            &roots,
+            ResolveOptions {
+                conditions: Conditions { development },
+                ..ResolveOptions::default()
+            },
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("[node] don't, and only {matched} are matched.")),
             "{error}"
         );
     }

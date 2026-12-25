@@ -791,6 +791,7 @@ fn each_reason_names_what_it_refuses() {
                 field: crate::resolver::MapField::Exports,
                 subpath: "./a".to_owned(),
                 unmatched: Vec::new(),
+                conditions: Conditions::default(),
             },
             "no condition gro matches in \"exports\" for \"./a\"",
         ),

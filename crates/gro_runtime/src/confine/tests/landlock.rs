@@ -28,7 +28,11 @@ fn the_landlock_floor_is_abi_6() {
         );
     }
     for (status, says) in [
-        (LandlockStatus::NotImplemented, "the kernel has no Landlock"),
+        (
+            LandlockStatus::NotImplemented,
+            "Landlock isn't available here (the kernel has none, or a seccomp filter refuses its \
+             calls), and",
+        ),
         (
             LandlockStatus::NotEnabled,
             "the kernel has Landlock but it isn't enabled",

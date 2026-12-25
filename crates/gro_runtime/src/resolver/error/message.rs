@@ -7,7 +7,6 @@ use super::{
     GroModuleFault, MapField, NodeGroFix, PeerFault, ResolveErrorKind, TargetFault, UrlFault,
     write_specifiers,
 };
-use crate::resolver::CONDITIONS;
 use crate::resolver::builtin::{GRO_PACKAGE, Reserved, UNBUILT_HOST_MODULES};
 use crate::resolver::node_builtin::{write_imports_refusal, write_refusal};
 use crate::resolver::roots::Origin;
@@ -446,6 +445,7 @@ impl fmt::Display for ResolveErrorKind {
                 field,
                 subpath,
                 unmatched,
+                conditions,
             } => {
                 match field {
                     MapField::Exports => write!(f, "no condition matches for subpath '{subpath}'")?,
@@ -458,7 +458,7 @@ impl fmt::Display for ResolveErrorKind {
                     ": the package's conditions [{}] don't, and only {} are matched. Fix: add a \
                      \"gro\" or \"import\" condition before the others",
                     unmatched.join(", "),
-                    CONDITIONS.join(", ")
+                    conditions.names().join(", ")
                 )
             }
             Self::InvalidTarget {

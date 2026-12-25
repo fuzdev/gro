@@ -208,6 +208,7 @@ fn resolve_selected(
                 field,
                 subpath: subpath.to_owned(),
                 unmatched,
+                conditions,
             })
         }
     }

@@ -9,8 +9,8 @@ use url::Url;
 use super::{MODULE, from_entry, roots};
 use crate::resolver::test_tree::MemoryTree;
 use crate::resolver::{
-    BuiltinImporter, ConsultedFile, MapField, NodeGroFix, Origin, PackageField, PackageFields,
-    Resolution, ResolveError, ResolveErrorKind, TargetFault,
+    BuiltinImporter, Conditions, ConsultedFile, MapField, NodeGroFix, Origin, PackageField,
+    PackageFields, Resolution, ResolveError, ResolveErrorKind, TargetFault,
 };
 
 const PROJECT_IMPORTS: &str = r##"{
@@ -175,6 +175,7 @@ fn conditions_and_fallbacks() {
             field: MapField::Imports,
             subpath: "#unmatched".to_owned(),
             unmatched: vec!["node".to_owned(), "require".to_owned()],
+            conditions: Conditions::default(),
         }
     );
     for specifier in ["#null", "#arr_null", "#no_conditions"] {
