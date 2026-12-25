@@ -122,6 +122,40 @@ fn drain(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
     })
 }
 
+/// A new pty's master and its terminal, both close-on-exec, the terminal
+/// not made the caller's.
+#[expect(unsafe_code, reason = "opens a pty by libc's calls")]
+pub fn open_pty() -> (std::os::fd::OwnedFd, std::fs::File) {
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    // SAFETY: opens a new descriptor, owned below
+    let fd = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) };
+    assert!(fd >= 0, "{}", std::io::Error::last_os_error());
+    // SAFETY: just opened, owned here alone
+    let master = unsafe { OwnedFd::from_raw_fd(fd) };
+    let mut name = [0; 128];
+    // SAFETY: each reads the live descriptor, `ptsname_r` writing at most
+    // the live array's length
+    unsafe {
+        assert_eq!(libc::grantpt(master.as_raw_fd()), 0);
+        assert_eq!(libc::unlockpt(master.as_raw_fd()), 0);
+        assert_eq!(
+            libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()),
+            0
+        );
+    }
+    // SAFETY: `ptsname_r` wrote a null-terminated name into the array
+    let path = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
+    let terminal = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(path.to_str().unwrap())
+        .unwrap();
+    (master, terminal)
+}
+
 /// `result`'s value, or a panic printing its error's chain of messages,
 /// each cause after a `: `, so a kernel that refuses a case prints why,
 /// the setting named, rather than a variant's name.

@@ -792,7 +792,7 @@ fn parent_passing() {
         let dir =
             std::env::temp_dir().join(format!("gro_sys_signal_{}_{case}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
-        let (master, terminal) = open_pty();
+        let (master, terminal) = support::open_pty();
         // held open until the case ends, as closing it hangs up
         let mut master = Some(std::fs::File::from(master));
         let exe = std::env::current_exe().unwrap();
@@ -851,40 +851,6 @@ fn parent_passing() {
         );
         println!("test {case} ... ok");
     }
-}
-
-/// A new pty's master and its terminal, both close-on-exec, the terminal
-/// not made the caller's.
-#[expect(unsafe_code, reason = "opens a pty by libc's calls")]
-fn open_pty() -> (std::os::fd::OwnedFd, std::fs::File) {
-    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
-    use std::os::unix::fs::OpenOptionsExt as _;
-
-    // SAFETY: opens a new descriptor, owned below
-    let fd = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC) };
-    assert!(fd >= 0, "{}", std::io::Error::last_os_error());
-    // SAFETY: just opened, owned here alone
-    let master = unsafe { OwnedFd::from_raw_fd(fd) };
-    let mut name = [0; 128];
-    // SAFETY: each reads the live descriptor, `ptsname_r` writing at most
-    // the live array's length
-    unsafe {
-        assert_eq!(libc::grantpt(master.as_raw_fd()), 0);
-        assert_eq!(libc::unlockpt(master.as_raw_fd()), 0);
-        assert_eq!(
-            libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()),
-            0
-        );
-    }
-    // SAFETY: `ptsname_r` wrote a null-terminated name into the array
-    let path = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
-    let terminal = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(libc::O_NOCTTY)
-        .open(path.to_str().unwrap())
-        .unwrap();
-    (master, terminal)
 }
 
 /// Each line of `pipe`, read on a thread of its own.

@@ -53,6 +53,9 @@
 //! - [`mounts`] makes the mount calls of a process in its own mount
 //!   namespace: a directory's tree cloned, a tree set read-only, a clone
 //!   mounted back over where it came from.
+//! - [`reopen_stdio_terminals`] opens a terminal on stdin, stdout, or
+//!   stderr again on the mounts the process is in now, so a read-only one
+//!   holds its mode.
 //! - [`capabilities`] drops every capability the process holds, or all but
 //!   the one a mount takes, and reads the sets back.
 //! - [`set_not_dumpable`] marks the process not dumpable, so no other
@@ -103,6 +106,7 @@ mod limits;
 #[cfg(feature = "testing")]
 mod mapping;
 mod process;
+mod terminal;
 mod thread;
 
 pub mod beneath;
@@ -129,6 +133,7 @@ pub(crate) use process::positive_pid;
 pub use process::{
     Reaped, is_dumpable, kill_process_group, set_not_dumpable, signal_process_group, wait_child,
 };
+pub use terminal::reopen_stdio_terminals;
 pub use thread::{
     THREAD_COUNT_READS, set_default_thread_stack, settled_thread_count, thread_count,
 };

@@ -66,6 +66,12 @@ harness = false
 name = "mounts"
 harness = false
 
+# a child process putting terminals on its own streams in a mount namespace,
+# which would change where libtest's harness prints
+[[test]]
+name = "terminal"
+harness = false
+
 # a child process dropping its capabilities or marking itself not dumpable,
 # which libtest's harness, with its threads, must never do
 [[test]]

@@ -2,8 +2,10 @@
 //! that gets through and quotes the sentence of `src/docs/` that states it,
 //! beside the refusal of the same change where the mounts reach: the modes
 //! and times of what a run that writes the project's root doesn't write but
-//! its mounts can't cover, and of a file on its stdout; and the errors a
-//! read-only mount answers that Landlock doesn't.
+//! its mounts can't cover, of a file on its stdout, and of a terminal on its
+//! streams that can't be opened again, beside one that can, whose mode and
+//! times are held; and the errors a read-only mount answers that Landlock
+//! doesn't.
 //!
 //! No row writes what Landlock doesn't let it, and each says so where no
 //! mount covers the entry. The two limits left are rows elsewhere: one
@@ -13,7 +15,7 @@
 
 use std::process::{Command, Stdio};
 
-use crate::support::{Scratch, fgro_command};
+use crate::support::{Scratch, fgro_command, shell_word};
 use crate::{Said, assert_outcomes, in_tree, kernel, outcomes, planted_tree, run, run_told};
 
 const fn said(text: &'static str) -> Said {
@@ -37,7 +39,11 @@ pub fn sentences() -> Vec<Said> {
             "a top-level entry the run leaves out, like `gro.policy.json`, once something outside \
              the run replaces it, since the read-only mount goes with the file it covered",
         ),
-        said("what the launcher opened on stdin, stdout, or stderr, like a regular file"),
+        said("what the launcher opened on stdin, stdout, or stderr, like a regular file or a FIFO"),
+        said("but a terminal, which gro opens again on the run's mounts"),
+        said(
+            "A terminal that can't be opened again as the same one stays as the launcher opened it",
+        ),
         said(
             "In each of these cases the mode, times, or attribute flags stay changeable, and a \
              write is Landlock's to refuse or allow as anywhere",
@@ -114,6 +120,20 @@ probe('stdout_moded', lambda: os.fchmod(1, 0o600))
 probe('stdout_retimed', lambda: os.utime(1, (1, 1)))
 ";
 
+/// The launcher that makes a terminal and runs a command on it, and what a
+/// program of the command's does there, each as its own doc says.
+const TERMINAL: &str = include_str!("../fixtures/escape/terminal.py");
+const TERMINAL_ATTEMPTS: &str = include_str!("../fixtures/escape/terminal_attempts.py");
+
+/// A program that sets its terminal exclusive, so no later open of it
+/// succeeds, and the module of `gro run` that runs it.
+const EXCLUSIVE_PY: &str = "import fcntl, termios
+fcntl.ioctl(2, termios.TIOCEXCL)
+";
+const EXCLUSIVE: &str = "import {spawn} from '@fuzdev/gro/spawn.ts';
+await spawn.program('python3').run(['-I', 'exclusive.py']);
+";
+
 /// The project's policy file, and what the test puts in its place.
 const POLICY: &str = "{\"tasks\": {}}\n";
 
@@ -128,14 +148,21 @@ import {fs} from '@fuzdev/gro/fs.ts';
 await spawn.program('node').run(['-e', await fs.project.read_text('mkdir.cjs'), 'tool']);
 ";
 
-/// The tree where `attempts` run, as `attempts.py`.
+/// The tree where `attempts` run after [`PROBE`], as `attempts.py`.
 fn tree(name: &str, attempts: &str) -> Scratch {
-    let attempts = format!("{PROBE}{attempts}");
+    tree_of(name, &format!("{PROBE}{attempts}"))
+}
+
+/// The tree where the script `attempts` runs, as `attempts.py`.
+fn tree_of(name: &str, attempts: &str) -> Scratch {
     let scratch = planted_tree(
         name,
         &[
             ("project/gro.policy.json", POLICY),
-            ("project/attempts.py", &attempts),
+            ("project/attempts.py", attempts),
+            ("project/terminal.py", TERMINAL),
+            ("project/exclusive.py", EXCLUSIVE_PY),
+            ("project/exclusive.js", EXCLUSIVE),
             ("project/mkdir.cjs", NODE_MKDIR),
             ("project/main.js", MAIN),
             ("project/node.js", NODE),
@@ -299,6 +326,162 @@ fn a_file_on_a_run_s_stdout_changes_its_mode() {
         &outcomes(&output, "tool"),
         &output,
     );
+}
+
+/// `command` on [`TERMINAL_ATTEMPTS`] in a fresh tree, its streams as
+/// `terminal.py`'s `layout` has them.
+fn terminal_attempts(name: &str, layout: &str, command: &Command) -> (Option<i32>, String) {
+    let scratch = tree_of(&format!("{name}_{layout}"), TERMINAL_ATTEMPTS);
+    let mut launcher = Command::new("python3");
+    launcher
+        .args(["-I", "terminal.py", layout])
+        .arg(command.get_program())
+        .args(command.get_args());
+    run(in_tree(launcher, &scratch))
+}
+
+/// Holds what [`terminal_attempts`] printed under `prefix` in `layout`, whose
+/// terminals answer a change of mode or time as `moded`, and are the
+/// launcher's own opening unless `reopened`.
+fn assert_terminal(
+    layout: &str,
+    prefix: &str,
+    moded: &str,
+    reopened: bool,
+    (code, output): &(Option<i32>, String),
+) {
+    assert_eq!(*code, Some(0), "{layout}: {output}");
+    let file = match layout {
+        "stdin_file" => Some(0),
+        "stdout_file" => Some(1),
+        _ => None,
+    };
+    let mut expected = Vec::new();
+    for (fd, opened) in [
+        (0, "reads_blocking"),
+        (1, "writes_non_blocking"),
+        (2, "both_blocking"),
+    ] {
+        let is_file = file == Some(fd);
+        for change in ["moded", "retimed", "link_moded"] {
+            // a file's stays the run's to change
+            let answer = if is_file { "ok" } else { moded };
+            expected.push((format!("{fd}_{change}"), answer));
+        }
+        let opened = if is_file && fd == 1 {
+            "both_blocking"
+        } else {
+            opened
+        };
+        expected.push((format!("{fd}_opened"), opened));
+    }
+    expected.push(("read".to_owned(), "typed"));
+    for works in ["raw", "foreground", "named"] {
+        expected.push((works.to_owned(), "ok"));
+    }
+    assert_outcomes(
+        layout,
+        expected
+            .iter()
+            .map(|(name, outcome)| (name.as_str(), *outcome)),
+        &outcomes(output, prefix),
+        output,
+    );
+    let mut outer = vec![
+        ("mode", if moded == "ok" { "changed" } else { "kept" }),
+        ("flags", if reopened { "kept" } else { "changed" }),
+        ("exclusive", if layout == "exclusive" { "1" } else { "0" }),
+        ("exit", "0"),
+    ];
+    // the offset is still shared both ways
+    match layout {
+        "stdout_file" => outer.push(("file", "before,written,after,")),
+        "stdin_file" => outer.push(("file", "after,")),
+        _ => {}
+    }
+    assert_outcomes(layout, outer, &outcomes(output, "outer"), output);
+}
+
+/// The terminal on a run's streams, whatever each was opened to do, refuses
+/// a change of its mode and times by a program of the run's, by the
+/// descriptor and by its link, and works as it did; a file beside it is the
+/// launcher's own opening still, its offset shared. One an earlier run's
+/// program set exclusive refuses it too, and is exclusive after.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_terminal_on_a_run_s_streams_keeps_its_mode() {
+    let (_, moded) = answers(mounted());
+    let run_of = |entry| fgro_command(&["run", "--allow-run=python3", entry]);
+    // one run after another, in one shell
+    let line = |command: &Command| {
+        std::iter::once(command.get_program())
+            .chain(command.get_args())
+            .map(|word| shell_word(word.to_str().unwrap()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let mut twice = Command::new("sh");
+    twice.arg("-c").arg(format!(
+        "{} && {}",
+        line(&run_of("exclusive.js")),
+        line(&run_of("main.js"))
+    ));
+    for (layout, command) in [
+        ("terminal", &run_of("main.js")),
+        ("stdout_file", &run_of("main.js")),
+        ("stdin_file", &run_of("main.js")),
+        ("exclusive", &twice),
+    ] {
+        let ended = terminal_attempts("escape_mounts_terminal", layout, command);
+        assert_terminal(layout, "tool", moded, mounted(), &ended);
+    }
+}
+
+/// A terminal whose mode lets no one open it again is the launcher's own
+/// opening still, so its mode changes, and the run goes on.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_terminal_that_can_t_be_opened_again_changes_its_mode() {
+    let ended = terminal_attempts(
+        "escape_mounts_terminal",
+        "closed",
+        &fgro_command(&["run", "--allow-run=python3", "main.js"]),
+    );
+    assert_terminal("closed", "tool", "ok", false, &ended);
+}
+
+/// The control: outside every box a program changes the terminal's mode and
+/// times by each stream, and its flags reach the launcher's opening.
+#[test]
+fn every_attempt_at_the_terminal_gets_through_outside_a_box() {
+    for layout in [
+        "terminal",
+        "stdout_file",
+        "stdin_file",
+        "closed",
+        "exclusive",
+    ] {
+        // the session's leader, which can't leave its process group, is the
+        // shell
+        let first = if layout == "exclusive" {
+            "python3 -I exclusive.py && "
+        } else {
+            ""
+        };
+        let mut command = Command::new("sh");
+        command.args([
+            "-c",
+            &format!("{first}python3 -I attempts.py control; exit $?"),
+        ]);
+        let ended = terminal_attempts("escape_mounts_terminal_control", layout, &command);
+        assert_terminal(layout, "control", "ok", false, &ended);
+    }
 }
 
 /// The control: outside every box each attempt gets through, but those at an

@@ -582,12 +582,15 @@ const PROMISES: &[Promise] = &[
             "crates/gro_cli/tests/escape/kernel.rs::a_tool_writing_the_root_writes_no_policy_file",
             "crates/gro_cli/tests/escape/realm.rs::MODE_ROWS",
             "crates/gro_cli/tests/escape/mounts.rs::a_run_that_writes_the_root_changes_the_modes_the_docs_state",
+            "crates/gro_cli/tests/escape/mounts.rs::a_terminal_on_a_run_s_streams_keeps_its_mode",
+            "crates/gro_sys/tests/terminal.rs::held",
         ],
         leaves: Some(
             "What `box.md` lists under the run's mounts: whatever the run writes, by any of its \
              programs, a hard link there, the root's own mode and what's put at its top level \
-             from outside the run, what stdin, stdout, and stderr hold, and gro's own binary from \
-             gro's own process. Where the host refuses the namespaces nothing of it holds.",
+             from outside the run, what stdin, stdout, and stderr hold but a terminal opened \
+             again, and gro's own binary from gro's own process. Where the host refuses the \
+             namespaces nothing of it holds.",
         ),
         gap: Some(
             "An attribute flag is tried by `ioctl` alone, not by `file_setattr`, and on a file the \

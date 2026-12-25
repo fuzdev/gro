@@ -430,7 +430,7 @@ fn names_a_file(link: &Path) -> bool {
     unsafe_code,
     reason = "std reads no descriptor's status flags by its number, and a libc call is `unsafe`"
 )]
-fn status_flags(fd: libc::c_int) -> io::Result<libc::c_int> {
+pub fn status_flags(fd: libc::c_int) -> io::Result<libc::c_int> {
     // SAFETY: `F_GETFL` takes no argument and reads or writes none of this
     // process's memory; the number needn't be open (it fails with `EBADF`)
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
@@ -558,13 +558,18 @@ fn socket_option(fd: libc::c_int, name: libc::c_int) -> io::Result<libc::c_int> 
 }
 
 /// The type of what the descriptor `fd` names, the `S_IFMT` bits of its
-/// mode (`S_IFSOCK`, `S_IFDIR`), by `fstat`, which reads one opened as a path
-/// alone too.
+/// mode (`S_IFSOCK`, `S_IFDIR`).
+fn file_type(fd: libc::c_int) -> io::Result<libc::mode_t> {
+    Ok(stat(fd)?.st_mode & libc::S_IFMT)
+}
+
+/// What the descriptor `fd` names, by `fstat`, which reads one opened as a
+/// path alone too.
 #[expect(
     unsafe_code,
     reason = "std has no `fstat` by a descriptor's number, and a libc call is `unsafe`"
 )]
-fn file_type(fd: libc::c_int) -> io::Result<libc::mode_t> {
+pub fn stat(fd: libc::c_int) -> io::Result<libc::stat> {
     // SAFETY: an all-zero `stat` is a valid value, a struct of integers
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: `fstat` writes only the `stat` the pointer names, a live,
@@ -573,7 +578,7 @@ fn file_type(fd: libc::c_int) -> io::Result<libc::mode_t> {
     if unsafe { libc::fstat(fd, &raw mut stat) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(stat.st_mode & libc::S_IFMT)
+    Ok(stat)
 }
 
 /// The descriptors above stderr among `names`, the names of `/proc/self/fd`'s

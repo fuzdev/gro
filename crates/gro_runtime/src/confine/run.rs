@@ -54,7 +54,9 @@
 //!    file no rule writes made read-only to it (`mounts.rs`), which holds
 //!    the modes, times, and attribute flags Landlock gates none of, from the
 //!    rules the step before opened; then the last capability dropped and
-//!    the sets read back. In the host's mounts it does nothing.
+//!    the sets read back, and a terminal on stdin, stdout, or stderr opened
+//!    again on those mounts (`gro_sys::reopen_stdio_terminals`). In the
+//!    host's mounts it does nothing.
 //! 6. [`RunMounted::confine`]: the thread count checked, then the
 //!    process's descriptors (`gro_sys::unboxed_descriptors`), then
 //!    Landlock, then the seccomp denylist (`seccomp::denylist`), each
@@ -737,7 +739,9 @@ impl RunPrepared {
     /// `mounts.rs`'s in full: in a mount namespace of its own, `/` and every
     /// mount beneath it read-only and private, but a writable clone over each
     /// path a rule of the box writes, then the last capability dropped and
-    /// the sets read back. In the host's mounts it changes nothing.
+    /// the sets read back, and each of stdin, stdout, and stderr that is a
+    /// terminal opened again on them, or kept where it can't be. In the
+    /// host's mounts it changes nothing.
     ///
     /// Nothing falls back once the namespace is entered: a step that fails
     /// refuses the run.
@@ -766,6 +770,8 @@ impl RunPrepared {
                 &mut self.rules,
             )?;
             capabilities::drop_last_capability().map_err(MountError::Capabilities)?;
+            // the ones inherited are on the host's mounts
+            gro_sys::reopen_stdio_terminals();
             RunMounts::ReadOnly
         } else {
             RunMounts::Host

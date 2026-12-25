@@ -36,7 +36,10 @@
 //! would stay on the read-only mount, and the private directory's rule,
 //! whose handle each program's temporary directory is made through. A handle
 //! Landlock's rules name needs nothing, since Landlock knows a file by its
-//! inode, the same through every mount of it.
+//! inode, the same through every mount of it. A terminal the process
+//! inherited on stdin, stdout, or stderr is on the host's mounts, and once
+//! the capability is dropped the step opens it again on the run's
+//! (`gro_sys::reopen_stdio_terminals`).
 //!
 //! Kind: a boundary, the kernel's, once the capability is dropped, which
 //! the step's end does and reads back (`run::RunPrepared::mount`). Its
@@ -47,11 +50,14 @@
 //! refuses it. It's defeated by a kernel bug, and it doesn't reach:
 //!
 //! - what a descriptor from before the namespace names, on the host's
-//!   mounts: what's on stdin, stdout, or stderr, a file or the terminal,
-//!   whose mode and times the run changes (a directory there is refused,
-//!   `ConfineError::StdioDirectory`), and gro's own binary by
-//!   `/proc/self/exe`, which only code that took over gro's own process
-//!   reaches, a program the run starts having its own;
+//!   mounts: what's on stdin, stdout, or stderr, whose mode and times the
+//!   run changes, but a terminal it opened again (a directory there is
+//!   refused, `ConfineError::StdioDirectory`); a regular file and a FIFO are
+//!   left, since opening either again changes what it does, and so is a
+//!   terminal that can't be opened again;
+//! - gro's own binary by `/proc/self/exe`, on the host's mounts, which only
+//!   code that took over gro's own process reaches, a program the run starts
+//!   having its own;
 //! - where the run writes the project's root: the root directory's own mode
 //!   and times, a top-level symlink's own times, and an entry made there
 //!   after the plan's facts were read;

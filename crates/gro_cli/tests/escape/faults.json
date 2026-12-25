@@ -325,6 +325,26 @@
 			"new": "            if false {"
 		},
 		{
+			"name": "P16_terminal_left_on_the_host_s_mounts",
+			"promise": "P16",
+			"what": "the terminal on the run's streams isn't opened again on the run's mounts, so a program changes its mode",
+			"test": "crates/gro_cli/tests/escape/mounts.rs::a_terminal_on_a_run_s_streams_keeps_its_mode",
+			"expect": "0_link_moded: EROFS expected, ok",
+			"file": "crates/gro_runtime/src/confine/run.rs",
+			"old": "            gro_sys::reopen_stdio_terminals();\n",
+			"new": ""
+		},
+		{
+			"name": "P16_exclusive_terminal_kept",
+			"promise": "P16",
+			"what": "a terminal set exclusive isn't opened again, so a program of one run leaves the next one's mode open to change",
+			"test": "crates/gro_cli/tests/escape/mounts.rs::a_terminal_on_a_run_s_streams_keeps_its_mode",
+			"expect": "exclusive:",
+			"file": "crates/gro_sys/src/terminal.rs",
+			"old": "    if !busy || !is_exclusive(old)? {",
+			"new": "    if true || !busy || !is_exclusive(old)? {"
+		},
+		{
 			"name": "plan_refuses_a_write_flag_naming_the_root",
 			"promise": null,
 			"what": "the plan takes a write flag or an `--allow-run-write=` directory naming the root for one holding it, and refuses it",

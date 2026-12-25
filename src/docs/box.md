@@ -413,8 +413,16 @@ In each of these cases the mode, times, or attribute flags stay changeable, and 
 - where the run writes the top-level entries, the root directory's own, a top-level symlink's own times,
   and an entry something outside the run adds there after the start
 - a top-level entry the run leaves out, like `gro.policy.json`, once something outside the run replaces it, since the read-only mount goes with the file it covered
-- what the launcher opened on stdin, stdout, or stderr, like a regular file, a FIFO, or the terminal, which a run can so open to the machine's other accounts
+- what the launcher opened on stdin, stdout, or stderr, like a regular file or a FIFO, but a terminal, which gro opens again on the run's mounts
 - the `gro` binary itself, from gro's own process, so by an engine exploit and never by a program the run starts
+
+A terminal that can't be opened again as the same one stays as the launcher opened it, with nothing printed,
+like one its mode doesn't let you open, or one of another `/dev/pts`.
+Where your user owns it, a run can so open it to the machine's other accounts.
+One opened as `/dev/tty` or `/dev/console` stays too, since that name can lead to another terminal, and the mode a run could change by it is that file's.
+A terminal set exclusive (`TIOCEXCL`), which any program that holds it can do, is opened again with the flag off for that moment, when another process its mode allows can open it, then set back.
+Where another process sets or clears the flag at that moment, the terminal can stay as the launcher opened it.
+A terminal opened again shares no status flags with the launcher's, so a program that makes it non-blocking doesn't change your shell's.
 
 #### seccomp
 
@@ -645,7 +653,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
 9. It sets the run's environment, the temp and XDG variables pointed into the private directory and the vendored `deno_core`'s diagnostic variables removed,
    and puts `SIGCHLD` back at its default, so each tool it starts is reaped by its own handle.
 10. It opens the rules from the same plan, so a rule and the pin it admits can't name different files,
-    makes [the run's mounts](#the-runs-mounts) from them and drops the last capability,
+    makes [the run's mounts](#the-runs-mounts) from them, drops the last capability, and opens a terminal on stdin, stdout, or stderr again on those mounts,
     refuses, exit 1, a process holding a socket above stderr, an `io_uring`, or a file above stderr open for writing, which would stay writable past the walls since Landlock checks a file only when it's opened (a correct run holds none of them),
     installs Landlock and the denylist, prints the `note:` line when a run that may start a program got no namespaces, and starts V8 on a thread of its own.
 

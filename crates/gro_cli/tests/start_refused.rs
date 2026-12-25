@@ -23,10 +23,12 @@
 //! starts a program that tries the walls of a program's box. A run that
 //! stops must print none of it and exit as a refusal or a failure does.
 //!
-//! Two steps degrade by design: without its own namespaces the run refuses
+//! Three steps degrade by design: without its own namespaces the run refuses
 //! every internet socket, holds no file's mode or times, and says so, every
-//! other wall standing; and where the kernel won't drop the capability
-//! bounding set it's kept, which grants nothing under `no_new_privs`.
+//! other wall standing; where the kernel won't drop the capability
+//! bounding set it's kept, which grants nothing under `no_new_privs`; and a
+//! terminal on stdin, stdout, or stderr that can't be opened again on the
+//! run's mounts is kept, its mode changeable, which no run here has one of.
 //!
 //! Kind: a guardrail's test, of the order the start's types hold, against
 //! gro's own bug. It samples: one call a run, the errors of [`ERRORS`], one
