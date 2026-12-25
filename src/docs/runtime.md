@@ -156,6 +156,8 @@ and the wins are everything around the engine (startup, loading, caching, work a
 Gro trades some hardening for speed and compatibility by default: one realm, the JIT on for runs,
 and intrinsics left mutable until lockdown freezes them for confined runs (designed, [authority](authority.md#open-questions)).
 The defaults are safe against overreach, and the user decides when to widen them.
+Gro's own APIs take the safer behavior by default and make the other explicit:
+a write refuses a final symlink unless `follow: true`, and an open never waits on a FIFO or opens a device ([fs](fs.md#links-times-and-modes)).
 
 The runtime is a Rust binary embedding V8 through [rusty_v8](https://github.com/denoland/rusty_v8).
 It's bootstrapped on [deno_core](https://crates.io/crates/deno_core)
