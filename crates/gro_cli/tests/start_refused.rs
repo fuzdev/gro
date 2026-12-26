@@ -10,13 +10,10 @@
 //! for each of them and each of [`ERRORS`], with that call answered by the
 //! error and not made. A call is picked by its count, so a run whose calls
 //! shifted is judged by the call its own trace says was refused, and one
-//! whose calls fell short of the count refuses nothing. Each such miss is
-//! named, with its front, on the process's stderr, which libtest doesn't
-//! capture, so a passing run shows it too; its line begins with the call,
-//! never with the error, so no expect of `faults.json` can match it. Each
-//! call's count must be refused with at least one of [`ERRORS`], since a
-//! call never refused is untested, and misses of one in a hundred or more
-//! fail.
+//! whose calls fell short of the count refuses nothing, so what it shows is
+//! no fault. One such miss fails, named before any fault is; its line begins
+//! with the call, never with the error, so no expect of `faults.json` can
+//! match it.
 //!
 //! The run's code prints a line, then what each wall of its own box does,
 //! one write its grants allow and the box alone refuses among them, then
@@ -45,7 +42,6 @@
 mod support;
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -440,39 +436,19 @@ fn refuse_each(name: &str, args: &[&str]) {
             .flat_map(|worker| worker.join().unwrap())
             .collect()
     });
-    // a run whose calls fell short of the count refused nothing, and is
-    // judged by the planned call's text: each named, and each call refused
-    // at least once, since a call never refused is untested, before a fault
-    // judged of a run that may have refused nothing
-    let mut made = vec![false; calls.len()];
-    let mut missed = Vec::new();
-    for &(index, injected, _) in &judged {
-        let (call, error) = refusals[index];
-        if injected {
-            made[index / ERRORS.len()] = true;
-        } else {
-            missed.push(format!("{} not reached to answer {error}", call.text));
-        }
-    }
-    missed.sort();
-    let mut stderr = std::io::stderr().lock();
-    for missed in &missed {
-        writeln!(stderr, "refused nothing in {name}: {missed}").unwrap();
-    }
-    drop(stderr);
-    let untested: Vec<&str> = calls
+    // a run whose calls fell short of the count refused nothing, and was
+    // judged by the planned call's text, so what it shows is no fault
+    let mut missed: Vec<String> = judged
         .iter()
-        .zip(&made)
-        .filter(|&(_, made)| !made)
-        .map(|(call, _)| call.text.as_str())
+        .filter(|(_, injected, _)| !injected)
+        .map(|&(index, ..)| {
+            let (call, error) = refusals[index];
+            format!("{} not reached to answer {error}", call.text)
+        })
         .collect();
+    missed.sort();
     assert!(
-        untested.is_empty(),
-        "no error of {ERRORS:?} was made for:\n{}",
-        untested.join("\n")
-    );
-    assert!(
-        missed.len() * 100 < refusals.len(),
+        missed.is_empty(),
         "{} of {} refused nothing:\n{}",
         missed.len(),
         refusals.len(),
