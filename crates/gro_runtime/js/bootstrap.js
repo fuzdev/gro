@@ -1259,11 +1259,9 @@ for (const [name, value] of Object.entries(globals)) {
 // no builder reaches JS as a plain `Error` named `DOMException<name>`, not a
 // `DOMException`. The list is every such class deno_web's ops raise (`atob`'s
 // `InvalidCharacterError` among them) and deno_core's own (`OperationError`,
-// from structured serialization, and `DataCloneError`, from gro's patch of it);
-// each builds the `DOMException` of that name, as Deno's runtime registers
-// them.
+// from structured serialization); each builds the `DOMException` of that
+// name, as Deno's runtime registers them.
 for (const name of [
-	'DataCloneError',
 	'IndexSizeError',
 	'InvalidCharacterError',
 	'InvalidStateError',

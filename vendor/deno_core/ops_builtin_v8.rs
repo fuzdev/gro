@@ -655,30 +655,6 @@ struct SerializeDeserialize<'a> {
   // indexes into this list.
   broadcast_shared_array_buffers:
     Option<Rc<RefCell<Vec<v8::SharedRef<v8::BackingStore>>>>>,
-  // gro patch: the ids a serialization inserts into the store, so one that fails takes them back
-  inserted_ids: Option<Rc<RefCell<Vec<u32>>>>,
-}
-
-// gro patch: the store entries one serialization inserted, taken back when dropped unless kept, so a failed one leaves none
-struct InsertedIds {
-  store: Option<crate::SharedArrayBufferStore>,
-  ids: Rc<RefCell<Vec<u32>>>,
-}
-
-impl InsertedIds {
-  fn keep(&self) {
-    self.ids.borrow_mut().clear();
-  }
-}
-
-impl Drop for InsertedIds {
-  fn drop(&mut self) {
-    if let Some(store) = &self.store {
-      for id in self.ids.borrow_mut().drain(..) {
-        store.take(id);
-      }
-    }
-  }
 }
 
 impl v8::ValueSerializerImpl for SerializeDeserialize<'_> {
@@ -724,10 +700,6 @@ impl v8::ValueSerializerImpl for SerializeDeserialize<'_> {
       Some(shared_array_buffer_store) => {
         let backing_store = shared_array_buffer.get_backing_store();
         let id = shared_array_buffer_store.insert(backing_store);
-        // gro patch: recorded, so a serialization that fails takes it back
-        if let Some(ids) = &self.inserted_ids {
-          ids.borrow_mut().push(id);
-        }
         Some(id)
       }
       _ => None,
@@ -867,13 +839,12 @@ impl v8::ValueDeserializerImpl for SerializeDeserialize<'_> {
           .v8_string(scope)
           .unwrap();
         let ty = object.get(scope, key.into())?;
-        // gro patch: a type with no deserializing function, as a forged brand's, returns no object, failing the deserialization, where a cast panicked
-        let func = deserializers.get(scope, ty)?.try_cast::<v8::Function>().ok()?;
+        let func = deserializers.get(scope, ty)?;
         let recv = v8::null(scope).into();
         let scope =
           std::pin::pin!(v8::AllowJavascriptExecutionScope::new(scope));
         let scope = &mut scope.init();
-        let res = func.call(scope, recv, &[value])?;
+        let res = func.cast::<v8::Function>().call(scope, recv, &[value])?;
         return res.to_object(scope);
       }
     } else if let Some(host_objects) = self.host_objects {
@@ -928,11 +899,6 @@ pub fn op_serialize<'s, 'i>(
   let symbol = v8::Symbol::for_key(scope, key);
   let host_object_brand = Some(symbol);
 
-  // gro patch: every store entry this serialization inserts, taken back unless it succeeds
-  let inserted = InsertedIds {
-    store: JsRuntime::state_from(scope).shared_array_buffer_store.clone(),
-    ids: Rc::default(),
-  };
   let serialize_deserialize = Box::new(SerializeDeserialize {
     host_objects,
     error_callback,
@@ -940,8 +906,6 @@ pub fn op_serialize<'s, 'i>(
     host_object_brand,
     deserializers: None,
     broadcast_shared_array_buffers: None,
-    // gro patch: recorded in `inserted`
-    inserted_ids: Some(inserted.ids.clone()),
   });
   let value_serializer = v8::ValueSerializer::new(scope, serialize_deserialize);
   value_serializer.write_header();
@@ -969,10 +933,8 @@ pub fn op_serialize<'s, 'i>(
       if let Some(shared_array_buffer_store) = &state.shared_array_buffer_store
       {
         if !buf.is_detachable() {
-          // gro patch: Node's class and text, where a `WebAssembly.Memory`'s buffer is refused
-          return Err(JsErrorBox::new(
-            "DOMExceptionDataCloneError",
-            "Cannot transfer object of unsupported type.",
+          return Err(JsErrorBox::type_error(
+            "item in transferredArrayBuffers is not transferable",
           ));
         }
 
@@ -985,8 +947,6 @@ pub fn op_serialize<'s, 'i>(
 
         let backing_store = buf.get_backing_store();
         let id = shared_array_buffer_store.insert(backing_store);
-        // gro patch: recorded, so a serialization that fails takes it back
-        inserted.ids.borrow_mut().push(id);
         value_serializer.transfer_array_buffer(id, buf);
         buffers_to_detach.push(buf);
         let id = v8::Number::new(scope, id as f64).into();
@@ -999,24 +959,16 @@ pub fn op_serialize<'s, 'i>(
 
   let ret = value_serializer.write_value(scope.get_current_context(), value);
 
+  // Detach the transferred buffers now that serialization has read them.
+  for buf in buffers_to_detach {
+    buf.detach(None);
+  }
+
   if scope.has_caught() || scope.has_terminated() {
     scope.rethrow();
     // Dummy value, this result will be discarded because an error was thrown.
     Ok(vec![].into())
   } else if let Some(true) = ret {
-    // gro patch: a buffer the value's own code detached while it serialized is refused, since the store holds its bytes and the clone would share them
-    if buffers_to_detach.iter().any(|buf| buf.was_detached()) {
-      return Err(JsErrorBox::new(
-        "DOMExceptionDataCloneError",
-        "An ArrayBuffer is detached and could not be cloned.",
-      ));
-    }
-    // gro patch: detached only once serialization succeeded, so a failed one leaves the caller's buffers attached
-    for buf in buffers_to_detach {
-      buf.detach(None);
-    }
-    // gro patch: kept for the deserialization to take
-    inserted.keep();
     let vector = value_serializer.release();
     Ok(vector.into())
   } else {
@@ -1067,8 +1019,6 @@ pub fn op_deserialize<'s, 'i>(
     host_object_brand,
     deserializers,
     broadcast_shared_array_buffers: None,
-    // gro patch: a deserialization inserts nothing into the store
-    inserted_ids: None,
   });
   let value_deserializer =
     v8::ValueDeserializer::new(scope, serialize_deserialize, &zero_copy);
@@ -1140,8 +1090,6 @@ pub fn serialize_broadcast<'s, 'i>(
     host_object_brand: Some(symbol),
     deserializers: None,
     broadcast_shared_array_buffers: Some(broadcast.clone()),
-    // gro patch: broadcast inserts nothing into the store
-    inserted_ids: None,
   });
   let value_serializer = v8::ValueSerializer::new(scope, serialize_deserialize);
   value_serializer.write_header();
@@ -1187,8 +1135,6 @@ pub fn deserialize_broadcast<'s, 'i>(
     broadcast_shared_array_buffers: Some(Rc::new(RefCell::new(
       shared_array_buffers,
     ))),
-    // gro patch: a deserialization inserts nothing into the store
-    inserted_ids: None,
   });
   let value_deserializer =
     v8::ValueDeserializer::new(scope, serialize_deserialize, data);
@@ -1217,11 +1163,6 @@ pub fn op_structured_clone<'s, 'i>(
   let symbol = v8::Symbol::for_key(scope, key);
   let host_object_brand = Some(symbol);
 
-  // gro patch: every store entry this clone inserts, taken back when it returns: the deserialization below took each one it read
-  let inserted = InsertedIds {
-    store: JsRuntime::state_from(scope).shared_array_buffer_store.clone(),
-    ids: Rc::default(),
-  };
   let serialize_deserialize = Box::new(SerializeDeserialize {
     host_objects: None,
     error_callback: None,
@@ -1229,8 +1170,6 @@ pub fn op_structured_clone<'s, 'i>(
     host_object_brand,
     deserializers: None,
     broadcast_shared_array_buffers: None,
-    // gro patch: recorded in `inserted`
-    inserted_ids: Some(inserted.ids.clone()),
   });
   let value_serializer = v8::ValueSerializer::new(scope, serialize_deserialize);
   value_serializer.write_header();
@@ -1258,8 +1197,6 @@ pub fn op_structured_clone<'s, 'i>(
     host_object_brand,
     deserializers,
     broadcast_shared_array_buffers: None,
-    // gro patch: a deserialization inserts nothing into the store
-    inserted_ids: None,
   });
   let value_deserializer =
     v8::ValueDeserializer::new(scope, serialize_deserialize, &vector);

@@ -107,8 +107,9 @@ use crate::engine::Engine;
 /// embedded. The tests of `bootstrap::web_scripts` walk the scripts from
 /// the bootstrap and hold the walk to this list: a script it names that the
 /// list lacks fails the walk, and one on the list it doesn't reach fails
-/// the comparison.
-pub const DENO_WEB_SCRIPTS: [&str; 17] = [
+/// the comparison. `02_structured_clone.js` is named and not among them:
+/// the bootstrap's loader answers for it with gro's own `structuredClone`.
+pub const DENO_WEB_SCRIPTS: [&str; 16] = [
     "00_infra.js",
     "00_url.js",
     "01_console.js",
@@ -116,7 +117,6 @@ pub const DENO_WEB_SCRIPTS: [&str; 17] = [
     "01_mimesniff.js",
     "01_urlpattern.js",
     "02_event.js",
-    "02_structured_clone.js",
     "02_timers.js",
     "03_abort_signal.js",
     "05_base64.js",

@@ -38,6 +38,10 @@ fn gro_sources() -> Vec<String> {
         .collect()
 }
 
+/// The one script of `deno_web`'s a web script names and no run loads: the
+/// bootstrap's loader answers for it with gro's own `structuredClone`.
+const ANSWERED: &str = "ext:deno_web/02_structured_clone.js";
+
 /// The `ext:` specifiers `source` writes as string literals.
 fn ext_literals(source: &str) -> Vec<&str> {
     let mut literals = Vec::new();
@@ -68,7 +72,7 @@ fn declared_scripts() -> BTreeMap<&'static str, &'static str> {
 }
 
 /// The source of each script of the web extensions the runtime can load, by
-/// specifier.
+/// specifier, [`ANSWERED`] left out.
 pub fn loadable() -> BTreeMap<&'static str, String> {
     let declared = declared_scripts();
     let web: Vec<String> = declared_extensions(Some(crate::test_support::web_scripts()))
@@ -83,7 +87,7 @@ pub fn loadable() -> BTreeMap<&'static str, String> {
         .map(ToOwned::to_owned)
         .collect();
     while let Some(specifier) = named.pop() {
-        if !web.iter().any(|prefix| specifier.starts_with(prefix)) {
+        if specifier == ANSWERED || !web.iter().any(|prefix| specifier.starts_with(prefix)) {
             continue;
         }
         let (specifier, path) = declared
@@ -182,11 +186,14 @@ fn the_walk_follows_the_scripts_a_script_names() {
     for specifier in [
         "ext:deno_web/01_console.js",
         "ext:deno_web/00_infra.js",
-        "ext:deno_web/02_structured_clone.js",
+        "ext:deno_web/06_streams.js",
     ] {
         assert!(loadable.contains_key(specifier), "{specifier}");
     }
     assert!(!BOOTSTRAP.contains("00_infra.js"));
+    // named by a script a run loads, and by the bootstrap, to answer for it
+    assert!(loadable["ext:deno_web/06_streams.js"].contains(ANSWERED));
+    assert!(BOOTSTRAP.contains(&format!("STRUCTURED_CLONE = '{ANSWERED}'")));
 }
 
 /// The web scripts the runtime declares (`deno_web`'s from
