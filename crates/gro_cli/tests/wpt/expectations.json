@@ -125,5 +125,34 @@
 			"Getting a body reader after consuming as json (body source: fetch)": "needs `fetch`, which gro has no global for",
 			"Getting a body reader after consuming as text (body source: fetch)": "needs `fetch`, which gro has no global for"
 		}
+	},
+	"streams/piping/general-addition.any.js": {
+		"cases": {
+			"enqueue() must not synchronously call write algorithm": "`deno_web`'s `pipeTo` writes a chunk in the `enqueue()` that delivers it, where Node writes it later"
+		}
+	},
+	"streams/readable-byte-streams/patched-global.any.js": {
+		"cases": {
+			"Patched then() sees byobRequest after filling all pending pull-into descriptors": "`deno_web` settles each `read(view)` a chunk fills before it fills the next, where Node fills them all first"
+		}
+	},
+	"streams/readable-streams/from.any.js": {
+		"cases": {
+			"ReadableStream.from accepts a string": "`deno_webidl` takes only an object as an async sequence, where Node takes a string too"
+		}
+	},
+	"streams/readable-streams/owning-type-message-port.tentative.any.js": {
+		"every_case": "needs `MessageChannel`, which gro doesn't have, and a proposal's `owning` type, which gro's streams don't have"
+	},
+	"streams/readable-streams/owning-type-video-frame.tentative.any.js": {
+		"every_case": "needs `VideoFrame`, which gro doesn't have, and a proposal's `owning` type, which gro's streams don't have"
+	},
+	"streams/readable-streams/owning-type.tentative.any.js": {
+		"every_case": "each needs a proposal's `owning` type or its `transfer` option of `enqueue()`, which gro's streams don't have"
+	},
+	"streams/transform-streams/cancel.any.js": {
+		"cases": {
+			"readable.cancel() and a parallel writable.close() should reject if a transformer.cancel() calls controller.error()": "`deno_web` resolves the `cancel()`, since the writable side is still erroring as `transformer.cancel()` finishes, where Node rejects it"
+		}
 	}
 }

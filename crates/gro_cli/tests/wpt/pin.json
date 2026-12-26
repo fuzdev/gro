@@ -1,12 +1,24 @@
 {
 	"url": "https://github.com/web-platform-tests/wpt",
 	"commit": "c331d056e3065d8fa4dbc93a073da2c4afed1d27",
-	"dirs": ["fetch/api/headers", "fetch/api/response"],
+	"dirs": [
+		"fetch/api/headers",
+		"fetch/api/response",
+		"streams/piping",
+		"streams/readable-byte-streams",
+		"streams/readable-streams",
+		"streams/transform-streams"
+	],
 	"files": [
+		"common/gc.js",
 		"fetch/api/body/textstream.any.js",
 		"fetch/api/resources/utils.js",
 		"fetch/api/response/response-stream-disturbed-util.js",
 		"resources/testharness.js",
+		"streams/resources/recording-streams.js",
+		"streams/resources/rs-test-templates.js",
+		"streams/resources/rs-utils.js",
+		"streams/resources/test-utils.js",
 		"wasm/jsapi/assertions.js",
 		"wasm/jsapi/bad-imports.js",
 		"wasm/jsapi/instanceTestFactory.js",
