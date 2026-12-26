@@ -464,6 +464,30 @@ try {
 	const clone = structuredClone(/** @type {any} */ (error));
 	check('quota_exceeded', `${clone.constructor.name} ${clone.name} ${clone.code} ${clone.quota}`);
 }
+/** @type {any} */
+let default_controller;
+new ReadableStream({ start: (controller) => void (default_controller = controller) });
+/** @type {any} */
+let byte_controller;
+/** @type {any} */
+let byob_request;
+{
+	const stream = new ReadableStream({
+		type: 'bytes',
+		start: (controller) => void (byte_controller = controller),
+		pull(controller) {
+			byob_request = controller.byobRequest;
+			byob_request.respond(1);
+		}
+	});
+	await stream.getReader({ mode: 'byob' }).read(new Uint8Array(1));
+}
+/** @type {any} */
+let writable_controller;
+new WritableStream({ start: (controller) => void (writable_controller = controller) });
+/** @type {any} */
+let transform_controller;
+new TransformStream({ start: (controller) => void (transform_controller = controller) });
 /** @type {Record<string, () => object>} */
 const platform = {
 	url: () => new URL('https://example.test/'),
@@ -476,6 +500,18 @@ const platform = {
 	readable: () => new ReadableStream(),
 	writable: () => new WritableStream(),
 	transform: () => new TransformStream(),
+	readable_reader: () => new ReadableStream().getReader(),
+	readable_byob_reader: () => new ReadableStream({ type: 'bytes' }).getReader({ mode: 'byob' }),
+	readable_byob_request: () => byob_request,
+	readable_controller: () => default_controller,
+	readable_byte_controller: () => byte_controller,
+	writable_writer: () => new WritableStream().getWriter(),
+	writable_controller: () => writable_controller,
+	transform_controller: () => transform_controller,
+	byte_length_strategy: () => new ByteLengthQueuingStrategy({ highWaterMark: 1 }),
+	count_strategy: () => new CountQueuingStrategy({ highWaterMark: 1 }),
+	compression: () => new CompressionStream('gzip'),
+	decompression: () => new DecompressionStream('gzip'),
 	event: () => new Event('a'),
 	error_event: () => new ErrorEvent('a', { message: 'b' }),
 	event_target: () => new EventTarget(),

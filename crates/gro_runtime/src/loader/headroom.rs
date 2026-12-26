@@ -77,19 +77,15 @@ pub const BUILTIN_IMPORT_STACK: usize = 96 * 1024;
 /// value in the call, nor can a web script's own load inside a call.
 ///
 /// What a load needs: the script's top level and those of the scripts it
-/// loads in turn, which run on the user's stack, and, at a run's first
-/// load, `deno_core`'s pass that gives the ops their fast calls, which ends
-/// the process when a call it makes into JS fails for want of stack. A top
-/// level cut short would leave its script half run, to run again at the
-/// next load. Measured from the frame the check reads, each first load
-/// started a frame apart up from the limit, with the amount swept in steps
-/// of 1 KiB: the compression streams' first use needs most, their script
-/// loading the streams'. The sweep named below fails at 69,632 bytes in a
-/// debug build and passes at 70,656, and in the release build fails at
-/// 46,080 and passes at 47,104, alike in a run, an eval, and an eval with
-/// the JIT; below about 41 KiB in the release build the fast-call pass, not
-/// a top level, is cut short, and the process ends. 128 KiB leaves 59 KiB
-/// over the debug build's need and 82 KiB over the release build's. The
+/// loads in turn, which run on the user's stack. A top level cut short would
+/// leave its script half run, to run again at the next load. Measured from
+/// the frame the check reads, each first load started a frame apart up from
+/// the limit, with the amount swept in steps of 1 KiB: the compression
+/// streams' first use needs most, their script loading the streams'. The
+/// sweep named below fails at 49,152 bytes in a debug build and passes at
+/// 50,176, and in the release build fails at 45,056 and passes at 46,080,
+/// alike in a run, an eval, and an eval with the JIT. 128 KiB leaves 79 KiB
+/// over the debug build's need and 83 KiB over the release build's. The
 /// sweep, `gro_cli`'s tests
 /// `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works`
 /// (one in `run`, one in `eval`), starts every case's first load a frame

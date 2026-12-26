@@ -175,7 +175,7 @@ fn caller<'s>(
     }
 }
 
-/// Runs `code` as `deno_core` loads a lazy script at `specifier`, handed
+/// Runs `code` as a run loads a lazy script at `specifier`, handed
 /// `cache`, with a bootstrap object whose namespace op returns its caller's
 /// script name: whether V8 rejected the cache, and the name.
 fn run_cached(
@@ -185,39 +185,8 @@ fn run_cached(
     cache: &[u8],
 ) -> (bool, String) {
     v8::tc_scope!(let scope, scope);
-    let name = v8::String::new(scope, specifier).unwrap();
-    let source = v8::String::new(scope, code).unwrap();
-    let parameter = v8::String::new(scope, BOOTSTRAP_PARAMETER).unwrap();
-    let origin = v8::ScriptOrigin::new(
-        scope,
-        name.into(),
-        0,
-        0,
-        false,
-        -1,
-        None,
-        false,
-        false,
-        false,
-        None,
-    );
-    let mut source = v8::script_compiler::Source::new_with_cached_data(
-        source,
-        Some(&origin),
-        v8::CachedData::new(cache),
-    );
-    let function = v8::script_compiler::compile_function(
-        scope,
-        &mut source,
-        &[parameter],
-        &[],
-        v8::script_compiler::CompileOptions::ConsumeCodeCache,
-        v8::script_compiler::NoCacheReason::NoReason,
-    )
-    .unwrap();
-    let rejected = source
-        .get_cached_data()
-        .is_none_or(v8::CachedData::rejected);
+    let source = Cow::Owned(code.to_owned());
+    let compiled = web_script::compile(scope, specifier, source, Compile::Cached(cache)).unwrap();
     let op = v8::Function::new(scope, caller).unwrap();
     let ops = v8::Object::new(scope);
     let key = v8::String::new(scope, "op_gro_namespace").unwrap();
@@ -234,10 +203,14 @@ fn run_cached(
         .set(scope, key.into(), primordials.into())
         .unwrap();
     let undefined = v8::undefined(scope).into();
-    let called = function
+    let called = compiled
+        .function
         .call(scope, undefined, &[bootstrap.into()])
         .unwrap();
-    (rejected, called.to_rust_string_lossy(scope))
+    (
+        compiled.is_cache_rejected,
+        called.to_rust_string_lossy(scope),
+    )
 }
 
 /// A template's cache made under one row's name and handed to another

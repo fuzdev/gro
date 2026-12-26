@@ -23,6 +23,7 @@ use crate::prices::{self, EvalDefault};
 use crate::report::{report, report_js};
 use crate::snapshot::{StartupSnapshot, WebScripts};
 use crate::stack;
+use crate::web_script::WebScriptSources;
 use crate::{Authority, ConsoleOptions, StartError, eval};
 
 /// What kind of runtime to build: `gro run`'s, or eval's.
@@ -253,9 +254,15 @@ fn new_runtime(
         (None, None) => return Err(NO_WEB_SCRIPTS.to_owned()),
     };
     let instances = loader.instances();
-    if let Some(snapshot) = snapshot {
-        loader.hand_script_cache(script_cache(snapshot.script_caches));
-    }
+    let cache = snapshot.map_or(&[][..], |snapshot| script_cache(snapshot.script_caches));
+    loader.hand_script_cache(cache);
+    // the scripts no snapshot holds, gro's own among them: a snapshot's own
+    // table, made with it, or the one this process makes, once
+    let table = instances.residual(
+        snapshot.map_or_else(bootstrap::source_residual_scripts, |snapshot| {
+            snapshot.residual_lazy_js
+        }),
+    );
     let mut runtime = JsRuntime::try_new(deno_core::RuntimeOptions {
         module_loader: Some(loader),
         // the same list the snapshot was made from, in the same order, with
@@ -269,14 +276,9 @@ fn new_runtime(
             web_scripts,
         )),
         startup_snapshot: snapshot.map(|snapshot| snapshot.bytes),
-        // the scripts no snapshot holds, gro's own among
-        // them: a snapshot's own table, made with it, or the one this
-        // process makes, once
-        residual_lazy_js_sources: instances.residual(
-            snapshot.map_or_else(bootstrap::source_residual_scripts, |snapshot| {
-                snapshot.residual_lazy_js
-            }),
-        ),
+        // for the builtins' backing scripts: a web script is loaded by
+        // `web_script`, from the same table
+        residual_lazy_js_sources: table,
         // a snapshot holds every op's function already, and each calls this
         // runtime's implementation of its op and reads this runtime's
         // `OpState`: V8 resolves an op's implementation and its context
@@ -292,6 +294,11 @@ fn new_runtime(
         ..Default::default()
     })
     .map_err(|error| report(&error))?;
+    runtime.op_state().borrow_mut().put(WebScriptSources {
+        table,
+        files: web_scripts,
+        cache,
+    });
     // the isolate's own settings, never the snapshot's
     stack::install(runtime.v8_isolate());
     Ok(runtime)

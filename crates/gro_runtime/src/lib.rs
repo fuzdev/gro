@@ -69,6 +69,8 @@
 //!   random bytes `getRandomValues` and `randomUUID` draw
 //! - `structured_clone`: `structuredClone`'s native half, one call that
 //!   writes a value with V8's serializer and reads the copy back
+//! - `web_script`: the load of a web script no snapshot holds, at a run's
+//!   first use of what it makes
 //! - `host`: the native half of the builtins, their members, each declared
 //!   through the one choke point that checks the run's [`Grants`] first, or,
 //!   for a grant-free builtin's, that the runtime holds an [`Authority`],
@@ -198,6 +200,7 @@ mod test_support;
 pub mod trust_store;
 pub mod verb;
 mod web_crypto;
+mod web_script;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

@@ -247,66 +247,6 @@ Node puts the module's path ahead of the message, `<path>: <message>`.
 
 Reportable upstream: yes, as an error naming the file it's about.
 
-### A lazily loaded script's throw, rethrown
-
-`op_load_ext_script`, behind `loadExtScript`, runs a lazily loaded
-script's top level the first time it's asked for, and a throw there came
-back converted: `deno_core` read the value into a `JsError`, calling
-whatever getters its `cause`, `name`, `message`, and `stack` have, and the
-op's error path built a new error from its class and message, the whole
-stack. A throw there can be a program's, since a script that loads after
-the program's code has run can reach that code (a setter on
-`Object.prototype` it assigns through), and the program caught a plain
-`Error` whose message was its error's stack, `undefined` for an error
-whose name is its own class's, or `Error('Uncaught 42')` for `42`.
-
-- `modules/map/ext_script.rs`, `ModuleMap::load_ext_script`: a top level
-  that throws returns what it threw, untouched, beside its result, the
-  script taken out of the set of loading scripts first as before, so a
-  later load runs it again; a terminating isolate's error converts, as
-  `deno_core` converts it, and the op throws nothing for it (the next
-  section)
-- `ops_builtin_v8.rs`, `op_load_ext_script`: throws that value, as
-  `op_serialize` rethrows a failed serialization's
-- `modules/map/ext_script.rs`, `ModuleMap::build_synthetic_esm_module`:
-  converts a backing script's throw as before, since a module load has no
-  caller in JS to throw it to
-
-A script that fails to compile, one not in the binary, and a circular
-load still throw `deno_core`'s errors. `gro_cli`'s
-`a_throw_a_lazy_load_reaches_is_caught_as_thrown` holds it.
-
-Reportable upstream: yes, as an error reaching its catch unchanged.
-
-### A termination inside a lazy load, kept
-
-A run is stopped by terminating its isolate: `gro eval`'s timeout and heap
-cap, and `deno_core`'s report of an uncaught error, which a listener's
-throw reaches at once only when its report nests inside another's
-(`reportException`'s own recursion guard), a getter run by the outer report
-dispatching. A termination while a lazily loaded script's top level runs (a
-program's setter that the script reaches, looping or reporting) came back
-from
-`ModuleMap::load_ext_script` as an error, `Uncaught null`, and the op
-threw it: V8's `ThrowException` clears the pending exception before it
-throws, so the termination was gone, and the program's `catch` and
-`finally` around the use ran, a loop there outliving the timeout.
-
-- `ops_builtin_v8.rs`, `op_load_ext_script`: an error while the isolate is
-  terminating throws nothing, so the termination goes on and the run ends
-  as one stopped anywhere else does
-
-A load from Rust, a builtin's backing script, still converts: none of a
-program's code runs in one, and `gro eval`, the run with a timeout and a
-heap cap, imports no builtin. `gro_cli`'s
-`the_timeout_stops_a_run_inside_a_lazy_load` and
-`a_stop_inside_a_lazy_load_stays_a_stop` hold it, and
-`a_circular_lazy_load_throws_its_error` that a load failing while the
-isolate isn't terminating still throws.
-
-Reportable upstream: yes, as a termination a lazy load turns into an
-error a program can catch.
-
 ### An internal specifier, told without a URL parse
 
 `is_internal_module_specifier` parsed the whole name as a URL to read its

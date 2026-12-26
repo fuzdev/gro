@@ -57,7 +57,7 @@ use crate::resolver::Builtin;
 /// body, and takes a script that starts with [`WRAP_OPEN`] to be wrapped
 /// in already, compiling it as it is, an external string V8 never copies.
 /// A test holds the two to `deno_core`'s own wrapping.
-const WRAP_OPEN: &str = "\"use strict\"; return (";
+pub const WRAP_OPEN: &str = "\"use strict\"; return (";
 
 /// The end of the wrapping [`WRAP_OPEN`] starts.
 const WRAP_CLOSE: &str = ");";

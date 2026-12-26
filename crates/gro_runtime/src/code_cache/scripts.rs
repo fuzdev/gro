@@ -1,21 +1,19 @@
 //! The lazily loaded scripts' code cache: V8's bytecode of each script
-//! `deno_core` loads after a run has started, made at build time beside the
+//! that loads after a run has started, made at build time beside the
 //! embed's ([`super`]), one blob per engine.
 //!
 //! The scripts are the snapshot's residual web scripts, the ones of
 //! `deno_webidl` and `deno_web` it doesn't carry ([`is_cached`]), each one
 //! a run can load, since the runtime declares no other
 //! (`crate::snapshot::DENO_WEB_SCRIPTS`), which a run's first
-//! `core.loadExtScript` of each compiles (`deno_core`'s `load_ext_script`):
-//! the source wrapped as the body of a function of one parameter,
-//! `__bootstrap`, compiled by `compile_function` at an origin named by its
-//! specifier. Before it compiles, `deno_core` asks the loader for a cache
-//! (`ModuleLoader::get_code_cache`), and the loader hands one only when the
-//! run's engine has a blob and an entry of the blob matches the script by
-//! its specifier and the BLAKE3 of its source ([`ScriptCache::find`]):
+//! `core.loadExtScript` of each compiles (`crate::web_script`), from a cache only
+//! when the run's engine has a blob and an entry of the blob matches the
+//! script by its specifier and the BLAKE3 of its source ([`ScriptCache::find`]):
 //! anything unmatched compiles from its source.
 //!
-//! A builtin's backing script loads through the same path. Every row's
+//! A builtin's backing script is `deno_core`'s to compile, which asks the
+//! loader for its cache (`ModuleLoader::get_code_cache`), matched the same
+//! way. Every row's
 //! script is one of two templates (`bootstrap/template.rs`), so a run's
 //! blob holds a cache of each template once, compiled under
 //! `bootstrap::BACKING_PREFIX`, the start of every backing script's name and no
@@ -34,8 +32,8 @@
 //! the flags of the engine it is for ([`ScriptEngine`]): V8 rejects a cache
 //! made under other flags, and a run (`gro run` and a command of Gro's),
 //! eval, and eval with `--jit` each set others. A runtime started from the
-//! startup snapshot the binary embeds compiles each script as
-//! `load_ext_script` does, lazily, so the cache holds the functions V8
+//! startup snapshot the binary embeds compiles each script as a run does,
+//! lazily, so the cache holds the functions V8
 //! compiles before the first call and none it would compile later, and
 //! serializes it. A cache compiled eagerly would hold every function and
 //! cost several times the bytes, past the binary's size budgets. The fetch
@@ -52,9 +50,10 @@
 //! sources are the binary's own as well.
 //!
 //! A blob is in the peers' format ([`super::peers`]), each entry's hash the
-//! BLAKE3 of the script's specifier, a NUL, and its source as `deno_core`
-//! hands it to the loader ([`script_hash`]), its length the source's.
+//! BLAKE3 of the script's specifier, a NUL, and its source as the table
+//! of scripts holds it, wrapped or not ([`script_hash`]), its length the source's.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use deno_core::{JsRuntime, v8};
@@ -66,14 +65,7 @@ use crate::confine::Jit;
 use crate::engine::{Engine, EngineOptions};
 use crate::report::report;
 use crate::snapshot::{RESIDUAL_LIST_FILE, WebScripts};
-
-/// The parameter `deno_core` compiles a lazily loaded script's body with,
-/// which it calls with its bootstrap object.
-const BOOTSTRAP_PARAMETER: &str = "__bootstrap";
-
-/// The prefix of a script's source `deno_core` compiles as it is, wrapped
-/// already; any other it wraps first (`deno_core::wrap_lazy_ext_script`).
-const WRAPPED_PREFIX: &str = "\"use strict\"; return (";
+use crate::web_script::{self, Compile};
 
 /// The engines a run or an eval sets up, each of which a blob is made for:
 /// V8 hashes its flags into a cache and rejects one made under others.
@@ -176,8 +168,7 @@ impl ScriptCaches {
     }
 }
 
-/// A script as `deno_core` hands its source to the loader: its specifier,
-/// and its source, wrapped or not.
+/// A lazily loaded script: its specifier, and its source, wrapped or not.
 #[derive(Debug)]
 pub struct ScriptSource {
     /// Its specifier, such as `ext:deno_web/06_streams.js`.
@@ -396,68 +387,32 @@ pub fn make_script_cache(
 }
 
 /// The code cache of the script `specifier` with `code`, compiled in
-/// `scope` as `deno_core`'s `load_ext_script` compiles it: wrapped unless it
-/// is already, the body of a function of [`BOOTSTRAP_PARAMETER`], at a
-/// classic script's origin named by the specifier, lazily, but for the fetch
-/// classes', whose every function the cache holds.
+/// `scope` as a run compiles it ([`web_script::compile`]), lazily, but for the
+/// fetch classes', whose every function the cache holds.
 fn compile(
     scope: &mut v8::PinScope<'_, '_>,
     specifier: &str,
     code: &str,
 ) -> Result<Vec<u8>, CodeCacheError> {
-    let fault = |message: &str| CodeCacheError::Compile {
-        path: specifier.to_owned(),
-        message: message.to_owned(),
-    };
-    let wrapped;
-    let body = if code.starts_with(WRAPPED_PREFIX) {
-        code
+    let how = if specifier == FETCH_CLASSES_SPECIFIER {
+        Compile::Eagerly
     } else {
-        wrapped = deno_core::wrap_lazy_ext_script(code);
-        &wrapped
-    };
-    let options = if specifier == FETCH_CLASSES_SPECIFIER {
-        v8::script_compiler::CompileOptions::EagerCompile
-    } else {
-        v8::script_compiler::CompileOptions::NoCompileOptions
+        Compile::Lazily
     };
     v8::tc_scope!(let scope, scope);
-    let name =
-        v8::String::new(scope, specifier).ok_or_else(|| fault("its specifier is no V8 string"))?;
-    let source = v8::String::new(scope, body).ok_or_else(|| fault("its code is no V8 string"))?;
-    let parameter = v8::String::new(scope, BOOTSTRAP_PARAMETER)
-        .ok_or_else(|| fault("the parameter's name is no V8 string"))?;
-    // the origin `load_ext_script` gives: V8 keys a cache by the source's
-    // length and the origin's options
-    let origin = v8::ScriptOrigin::new(
-        scope,
-        name.into(),
-        0,
-        0,
-        false,
-        -1,
-        None,
-        false,
-        false,
-        false,
-        None,
-    );
-    let mut source = v8::script_compiler::Source::new(source, Some(&origin));
-    let Some(function) = v8::script_compiler::compile_function(
-        scope,
-        &mut source,
-        &[parameter],
-        &[],
-        options,
-        v8::script_compiler::NoCacheReason::NoReason,
-    ) else {
+    let source = Cow::Owned(code.to_owned());
+    let Some(compiled) = web_script::compile(scope, specifier, source, how) else {
         let message = scope.exception().map_or_else(
             || "V8 threw nothing".to_owned(),
             |exception| exception.to_rust_string_lossy(scope),
         );
-        return Err(fault(&message));
+        return Err(CodeCacheError::Compile {
+            path: specifier.to_owned(),
+            message,
+        });
     };
-    let cache = function
+    let cache = compiled
+        .function
         .create_code_cache()
         .ok_or_else(|| CodeCacheError::Uncached(specifier.to_owned()))?;
     Ok(cache.to_vec())

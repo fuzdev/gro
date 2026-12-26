@@ -21,6 +21,7 @@ import {
 	op_gro_console_stderr,
 	op_gro_deny,
 	op_gro_digest,
+	op_gro_load_script,
 	op_gro_print,
 	op_gro_random_fill,
 	op_gro_structured_clone,
@@ -33,6 +34,7 @@ const {
 	ArrayIteratorPrototype,
 	ArrayPrototypePush,
 	DataViewPrototypeGetBuffer,
+	Error: IntrinsicError,
 	MathMin,
 	MathTrunc,
 	ObjectAssign,
@@ -67,29 +69,33 @@ const {
 // patch of them.
 void primordials.SharedArrayBuffer;
 
-// The one way a web script loads after the snapshot: `deno_core` hands
-// each lazily loaded script the bootstrap object set here, so the script's
-// `core.loadExtScript`, whenever it runs, is `load`, as the bootstrap's own
-// loads are, and every web script a run loads, by whatever path (a lazily
-// loaded global's first use, a blob's stream, a response's body), loads
-// through it. Set before the bootstrap loads any script, so no script holds
-// `deno_core`'s own. The first load of a script not yet loaded, unless it's
-// nested in another's, checks the stack left first: a run's first load makes
-// `deno_core` give the ops their fast calls, which ends the process when a
-// call it makes into JS fails for want of stack, and a script cut short is
-// left half run, so a load too near V8's limit throws V8's own `RangeError`
-// first, with nothing run. The outermost load's check covers the loads nested
-// in it, so a nested one makes none, which would throw with the outer script
-// half run (`loader/headroom.rs` has the measurement). Fidelity, not a
-// boundary: the object is the bootstrap's alone, no program's code reaches it.
+// The one way a web script loads: each script is called with the bootstrap
+// object set here, so its `core.loadExtScript`, whenever it runs, is `load`,
+// as the bootstrap's own loads are, and every web script a run loads, by
+// whatever path (a lazily loaded global's first use, a blob's stream, a
+// response's body), loads through it. Set before the bootstrap loads any
+// script, so no script holds `deno_core`'s own. The first load of a script,
+// unless it's nested in another's, checks the stack left first: a script cut
+// short is left half run, so a load too near V8's limit throws V8's own
+// `RangeError` first, with nothing run. The outermost load's check covers the
+// loads nested in it, so a nested one makes none, which would throw with the
+// outer script half run (`loader/headroom.rs` has the measurement). Fidelity,
+// not a boundary: the object is the bootstrap's alone, no program's code
+// reaches it.
 
-/** The scripts loaded through `load`, by specifier. */
-const loaded = /** @type {Record<string, true>} */ (/** @type {unknown} */ ({ __proto__: null }));
+/**
+ * The load running, linked to the one it's nested in.
+ * @type {{specifier: string, outer: any} | undefined}
+ */
+let loading;
 
-/** How many loads through `load` are running, each nested in the last. */
-let loading = 0;
-
-const load_ext_script = core.loadExtScript;
+/**
+ * Runs the script `specifier` and returns its exports: `deno_core`'s own
+ * loader until the bootstrap's end, since a snapshot keeps the source of the
+ * scripts `deno_core` ran and its maker embeds the rest, and gro's after it
+ * (`web_script.rs`), set by this file's last line.
+ */
+let run_script = core.loadExtScript;
 
 /**
  * The namespace a load of a script already loaded gets in place of the
@@ -101,7 +107,7 @@ let stand_in;
 
 /**
  * The script deno_web's own scripts take their clone from (`performance`'s
- * `detail`, a cloned response's chunks), whose namespace is gro's `structuredClone`.
+ * `detail`, a cloned response's chunks), answered with gro's `structuredClone`.
  */
 const STRUCTURED_CLONE = 'ext:deno_web/02_structured_clone.js';
 
@@ -119,31 +125,43 @@ const MESSAGE_PORT = 'ext:deno_web/13_message_port.js';
 const FILE = 'ext:deno_web/09_file.js';
 
 /**
+ * The namespace of each script loaded, by specifier, and of the two gro
+ * answers for, which no run loads.
+ * @type {Record<string, any>}
+ */
+const loaded = {
+	__proto__: null,
+	[STRUCTURED_CLONE]: { __proto__: null, structuredClone },
+	[MESSAGE_PORT]: { __proto__: null, markNotSerializable: () => {} }
+};
+
+/**
  * The namespace of the web script `specifier`, loaded the first time it's
  * asked for, after the check of the stack left when no other load is
  * running; or the stand-in's, when it names `specifier`. The blobs' script
  * assigns statics as it loads, so whatever loads it first does so through
- * its group.
+ * its group. A script asked for while it loads throws. One whose load throws
+ * isn't loaded, and its next load runs it from the start.
  * @param {string} specifier
  * @returns {any}
  */
 const load = (specifier) => {
-	if (specifier === STRUCTURED_CLONE) return { __proto__: null, structuredClone };
-	if (specifier === MESSAGE_PORT) return { __proto__: null, markNotSerializable: () => {} };
 	if (stand_in !== undefined && stand_in.specifier === specifier) return stand_in.namespace;
-	if (specifier === FILE && !file_group.loading) {
-		return settle(file_group, 'Blob');
+	if (specifier in loaded) return loaded[specifier];
+	if (specifier === FILE && !file_group.loading) return settle(file_group, 'Blob');
+	const outer = loading;
+	if (outer === undefined) op_gro_check_headroom();
+	for (let running = outer; running !== undefined; running = running.outer) {
+		if (running.specifier === specifier) {
+			throw new IntrinsicError(`Circular dependency detected when loading script "${specifier}"`);
+		}
 	}
-	if (loading === 0 && !(specifier in loaded)) op_gro_check_headroom();
-	loading++;
-	let namespace;
+	loading = { specifier, outer };
 	try {
-		namespace = load_ext_script(specifier);
+		return (loaded[specifier] = run_script(specifier));
 	} finally {
-		loading--;
+		loading = outer;
 	}
-	loaded[specifier] = true;
-	return namespace;
 };
 
 /** @type {any} */
@@ -152,10 +170,10 @@ const captured_core = ObjectAssign({ __proto__: null }, core, {
 	loadExtScript: load,
 	// the namespace of a script already loaded, for one that asks whether a
 	// value is of a class of its, which none is until it loads
-	loadedExtScript: (/** @type {string} */ specifier) =>
-		specifier in loaded ? load(specifier) : undefined
+	loadedExtScript: (/** @type {string} */ specifier) => loaded[specifier]
 });
-op_set_captured_bootstrap({ __proto__: null, primordials, core: captured_core, internals });
+const captured_bootstrap = { __proto__: null, primordials, core: captured_core, internals };
+op_set_captured_bootstrap(captured_bootstrap);
 
 const console_ns = load('ext:deno_web/01_console.js');
 const url_ns = load('ext:deno_web/00_url.js');
@@ -261,17 +279,29 @@ ObjectSetPrototypeOf(internals, null);
 // runs: fidelity, not a boundary, as the rest of the realm.
 
 /**
- * A group of globals one script backs, the statics it assigns as it loads,
- * the export of an already loaded script it reads their owner from, and its
- * state in the run: each member's accessor by name, recorded so a load tells
- * it from what the program put in its place, the value each member that
+ * How `structuredClone` takes an object of a class: `refused`, with a
+ * `DataCloneError`; `copied`, as another of its class, by `copy_ours`; or
+ * `plain`, as the own properties it has, as an object of any class V8 doesn't
+ * know is. Each class of a group states its own, as Node has it. Only
+ * `refused` is read: a class that is `copied` needs its case in `copy_ours`.
+ * @typedef {'refused' | 'copied' | 'plain'} Cloned
+ */
+
+/**
+ * A group of globals one script backs, those `structuredClone` refuses, the
+ * statics the script assigns as it loads, the export of an already loaded
+ * script it reads their owner from, and its state in the run: each member's
+ * accessor by name, recorded so a load tells it from what the program put in
+ * its place, the value each member that
  * stays an accessor holds (the statics' are the script's assignments),
- * whether its script is loading, and the script's namespace once loaded. What runs after the program's code
- * reads only own properties and null-prototype objects, so no change to an
- * intrinsic's prototype reaches a decision here.
+ * whether its script is loading, and the script's namespace once loaded. What
+ * runs after the program's code reads only own properties, by index in an
+ * array and never its iterator, and null-prototype objects, so no change to
+ * an intrinsic's prototype reaches a decision here.
  * @typedef {{
  *   specifier: string,
  *   names: Array<string>,
+ *   refused: Array<string>,
  *   statics: Array<[any, string]>,
  *   owner: [string, string] | undefined,
  *   accessors: Record<string, PropertyDescriptor>,
@@ -283,14 +313,15 @@ ObjectSetPrototypeOf(internals, null);
 
 /**
  * @param {string} specifier
- * @param {Array<string>} names
+ * @param {Record<string, Cloned>} classes
  * @param {Array<[any, string]>} [statics]
  * @param {[string, string]} [owner]
  * @returns {LazyGroup}
  */
-const lazy_group = (specifier, names, statics = [], owner = undefined) => ({
+const lazy_group = (specifier, classes, statics = [], owner = undefined) => ({
 	specifier,
-	names,
+	names: Object.keys(classes),
+	refused: Object.keys(classes).filter((name) => classes[name] === 'refused'),
 	statics,
 	owner,
 	accessors: /** @type {any} */ ({ __proto__: null }),
@@ -299,37 +330,42 @@ const lazy_group = (specifier, names, statics = [], owner = undefined) => ({
 	namespace: undefined
 });
 
-const url_pattern_group = lazy_group('ext:deno_web/01_urlpattern.js', ['URLPattern']);
-const streams_group = lazy_group('ext:deno_web/06_streams.js', [
-	'ReadableStream',
-	'ReadableStreamDefaultReader',
-	'ReadableStreamBYOBReader',
-	'ReadableStreamBYOBRequest',
-	'ReadableByteStreamController',
-	'ReadableStreamDefaultController',
-	'TransformStream',
-	'TransformStreamDefaultController',
-	'WritableStream',
-	'WritableStreamDefaultWriter',
-	'WritableStreamDefaultController',
-	'ByteLengthQueuingStrategy',
-	'CountQueuingStrategy'
-]);
+const url_pattern_group = lazy_group('ext:deno_web/01_urlpattern.js', { URLPattern: 'refused' });
+const streams_group = lazy_group('ext:deno_web/06_streams.js', {
+	ReadableStream: 'refused',
+	ReadableStreamDefaultReader: 'plain',
+	ReadableStreamBYOBReader: 'plain',
+	ReadableStreamBYOBRequest: 'plain',
+	ReadableByteStreamController: 'plain',
+	ReadableStreamDefaultController: 'plain',
+	TransformStream: 'refused',
+	TransformStreamDefaultController: 'plain',
+	WritableStream: 'refused',
+	WritableStreamDefaultWriter: 'plain',
+	WritableStreamDefaultController: 'plain',
+	ByteLengthQueuingStrategy: 'plain',
+	CountQueuingStrategy: 'plain'
+});
 const file_group = lazy_group(
 	FILE,
-	['Blob', 'File'],
+	{ Blob: 'copied', File: 'copied' },
 	[
 		[url_ns.URL, 'createObjectURL'],
 		[url_ns.URL, 'revokeObjectURL']
 	],
 	['ext:deno_web/00_url.js', 'URL']
 );
-const compression_group = lazy_group('ext:deno_web/14_compression.js', [
-	'CompressionStream',
-	'DecompressionStream'
-]);
+const compression_group = lazy_group('ext:deno_web/14_compression.js', {
+	CompressionStream: 'plain',
+	DecompressionStream: 'plain'
+});
 const FETCH_CLASSES = 'ext:gro/fetch_classes.js';
-const fetch_classes_group = lazy_group(FETCH_CLASSES, ['Headers', 'Response']);
+// whose objects have no brand of deno_web's, so a clone finds one by its
+// prototype and asks the script whether it is one (`is_uncloneable`)
+const fetch_classes_group = lazy_group(FETCH_CLASSES, {
+	Headers: 'refused',
+	Response: 'refused'
+});
 const LAZY_GROUPS = [
 	url_pattern_group,
 	streams_group,
@@ -387,7 +423,8 @@ const settle = /** @type {(group: LazyGroup, name: string) => any} */ (
 		// another group's load may be running, its stand-in put back after
 		const previous = stand_in;
 		if (group.owner !== undefined) {
-			const [specifier, owner] = group.owner;
+			const specifier = group.owner[0];
+			const owner = group.owner[1];
 			stand_in = {
 				specifier,
 				namespace: ObjectAssign({ __proto__: null }, load(specifier), {
@@ -409,7 +446,9 @@ const settle = /** @type {(group: LazyGroup, name: string) => any} */ (
 			).get;
 		}
 		for (let i = 0; i < group.statics.length; i++) {
-			const [owner, name] = /** @type {[any, string]} */ (group.statics[i]);
+			const pair = /** @type {[any, string]} */ (group.statics[i]);
+			const owner = pair[0];
+			const name = pair[1];
 			const descriptor = ObjectGetOwnPropertyDescriptor(owner, name);
 			if (
 				descriptor === undefined ||
@@ -700,31 +739,39 @@ const to_transfer_list = (options, data_clone_error) => {
 /**
  * Makes `copy_ours`'s body, at the first object it's asked about.
  * @param {(message: string) => DOMException} data_clone_error
- * @param {(specifier: string, names: Array<string>) => Array<object>} prototypes_of
  * @returns {(object: any) => object | undefined | [copy: object, stack: unknown]}
  */
-const create_copy_ours = (data_clone_error, prototypes_of) => {
+const create_copy_ours = (data_clone_error) => {
 	const UNCLONEABLE_OBJECT = 'Cannot clone object of unsupported type.';
 
 	/**
-	 * The classes whose objects have no clone, by the script that makes them,
-	 * and their prototypes, read once a clone finds the script loaded: until
-	 * then no object of theirs exists.
-	 * @type {Array<{specifier: string, names: Array<string>, prototypes: Array<object> | undefined}>}
+	 * Whether `object`, one with deno_web's brand, is of a class with no clone:
+	 * `URL` or `URLSearchParams`, or one a lazy group refuses, whose script the
+	 * run has loaded, since until then no object of its is made.
+	 * @param {object} object
 	 */
-	const UNCLONEABLE = [
-		{
-			specifier: 'ext:deno_web/00_url.js',
-			names: ['URL', 'URLSearchParams'],
-			prototypes: [url_ns.URLPrototype, url_ns.URLSearchParamsPrototype]
-		},
-		{ specifier: 'ext:deno_web/01_urlpattern.js', names: ['URLPattern'], prototypes: undefined },
-		{
-			specifier: 'ext:deno_web/06_streams.js',
-			names: ['ReadableStream', 'WritableStream', 'TransformStream'],
-			prototypes: undefined
+	const is_refused = (object) => {
+		if (
+			ObjectPrototypeIsPrototypeOf(url_ns.URLPrototype, object) ||
+			ObjectPrototypeIsPrototypeOf(url_ns.URLSearchParamsPrototype, object)
+		) {
+			return true;
 		}
-	];
+		for (let i = 0; i < LAZY_GROUPS.length; i++) {
+			const group = /** @type {LazyGroup} */ (LAZY_GROUPS[i]);
+			const namespace = loaded[group.specifier];
+			if (namespace === undefined) continue;
+			if (group === fetch_classes_group) {
+				if (namespace.is_uncloneable(object)) return true;
+				continue;
+			}
+			for (let j = 0; j < group.refused.length; j++) {
+				const { prototype } = namespace[/** @type {string} */ (group.refused[j])];
+				if (ObjectPrototypeIsPrototypeOf(prototype, object)) return true;
+			}
+		}
+		return false;
+	};
 
 	/** A list of no parts for a new blob, no array, whose iterator a program can replace. */
 	const NO_PARTS = ObjectFreeze({
@@ -781,7 +828,7 @@ const create_copy_ours = (data_clone_error, prototypes_of) => {
 			return copy;
 		}
 		if (FILE in loaded) {
-			const { Blob, BlobPrototype, File, FilePrototype } = load(FILE);
+			const { Blob, BlobPrototype, File, FilePrototype } = loaded[FILE];
 			if (ObjectPrototypeIsPrototypeOf(FilePrototype, object)) {
 				return copy_blob(object, new File(NO_PARTS, '', FILE_OPTIONS));
 			}
@@ -789,21 +836,7 @@ const create_copy_ours = (data_clone_error, prototypes_of) => {
 				return copy_blob(object, new Blob(NO_PARTS));
 			}
 		}
-		for (let i = 0; i < UNCLONEABLE.length; i++) {
-			const made = /** @type {(typeof UNCLONEABLE)[number]} */ (UNCLONEABLE[i]);
-			if (made.prototypes === undefined) {
-				if (!(made.specifier in loaded)) continue;
-				made.prototypes = prototypes_of(made.specifier, made.names);
-			}
-			for (let j = 0; j < made.prototypes.length; j++) {
-				if (ObjectPrototypeIsPrototypeOf(/** @type {object} */ (made.prototypes[j]), object)) {
-					throw data_clone_error(UNCLONEABLE_OBJECT);
-				}
-			}
-		}
-		if (FETCH_CLASSES in loaded && load(FETCH_CLASSES).is_uncloneable(object)) {
-			throw data_clone_error(UNCLONEABLE_OBJECT);
-		}
+		if (is_refused(object)) throw data_clone_error(UNCLONEABLE_OBJECT);
 		return undefined;
 	};
 };
@@ -816,21 +849,6 @@ const create_copy_ours = (data_clone_error, prototypes_of) => {
 const create_clone = () => {
 	/** @param {string} message */
 	const data_clone_error = (message) => new DOMException(message, 'DataCloneError');
-
-	/**
-	 * The prototypes of the classes `names` that `specifier`'s script exports, in
-	 * an array with no prototype.
-	 * @param {string} specifier
-	 * @param {Array<string>} names
-	 */
-	const prototypes_of = (specifier, names) => {
-		const namespace = load(specifier);
-		const prototypes = /** @type {Array<object>} */ (ObjectSetPrototypeOf([], null));
-		for (let i = 0; i < names.length; i++) {
-			prototypes[i] = namespace[/** @type {string} */ (names[i])].prototype;
-		}
-		return prototypes;
-	};
 
 	/** @type {ReturnType<typeof create_copy_ours> | undefined} */
 	let copy;
@@ -845,12 +863,11 @@ const create_clone = () => {
 	 * @param {any} object
 	 * @returns {object | undefined | [copy: object, stack: unknown]}
 	 */
-	const copy_ours = (object) =>
-		(copy ??= create_copy_ours(data_clone_error, prototypes_of))(object);
+	const copy_ours = (object) => (copy ??= create_copy_ours(data_clone_error))(object);
 
 	/**
-	 * The prototypes of `Headers` and `Response`, whose objects have no brand,
-	 * once a clone finds their script loaded.
+	 * The prototypes of the fetch classes, whose objects have no brand, in an
+	 * array with no prototype, once a clone finds their script loaded.
 	 * @type {Array<object> | undefined}
 	 */
 	let fetch_prototypes;
@@ -859,7 +876,11 @@ const create_clone = () => {
 		const transfer =
 			options === undefined ? undefined : to_transfer_list(options, data_clone_error);
 		if (fetch_prototypes === undefined && FETCH_CLASSES in loaded) {
-			fetch_prototypes = prototypes_of(FETCH_CLASSES, ['Headers', 'Response']);
+			fetch_prototypes = /** @type {Array<object>} */ (ObjectSetPrototypeOf([], null));
+			const { refused } = fetch_classes_group;
+			for (let i = 0; i < refused.length; i++) {
+				fetch_prototypes[i] = loaded[FETCH_CLASSES][/** @type {string} */ (refused[i])].prototype;
+			}
 		}
 		return op_gro_structured_clone(
 			value,
@@ -1245,7 +1266,7 @@ const globals = {
 	const printer = /** @type {any} */ (globals.console);
 	const print_table = printer.table;
 	const table = (/** @type {unknown} */ data = undefined, properties = undefined) => {
-		const rows = FETCH_CLASSES in loaded ? load(FETCH_CLASSES).table_data(data) : undefined;
+		const rows = loaded[FETCH_CLASSES]?.table_data(data);
 		print_table(rows ?? data, properties);
 	};
 	printer.table = table;
@@ -1693,3 +1714,6 @@ const deny = () => {
 	delete global.Headers;
 	delete global.Response;
 };
+
+// every script loaded from here on is one no snapshot holds
+run_script = (specifier) => op_gro_load_script(specifier, captured_bootstrap);

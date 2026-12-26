@@ -89,8 +89,10 @@
 //! a synthetic module by the raw specifier an import writes, so a facade's
 //! name must be one user code can't resolve, which the `builtin:` scheme is.
 //!
-//! `deno_webidl` and `deno_web`'s own sources aren't embedded: `deno_core` reads them
-//! from their crates' paths on the build machine when they first load. A
+//! `deno_webidl` and `deno_web`'s own sources aren't embedded: they're read
+//! from their crates' paths on the build machine, every one by `deno_core` as
+//! a runtime starts without a snapshot, and again by `crate::web_script` for
+//! one that loads after the bootstrap. A
 //! startup snapshot carries the ones the bootstrap loads, and the binary that
 //! starts from it embeds the rest ([`crate::snapshot`]); without one, the
 //! runtime runs only from its build tree.
@@ -117,23 +119,21 @@
 //! `URLPattern`, the streams, `Blob` and `File`, the compression streams,
 //! and `Headers` and `Response`, whose script is gro's own
 //! (`js/fetch_classes.js`): each group's globals are accessors until a run
-//! first gets or sets one, which loads the group's script, its code cache
-//! handed by the loader (`crate::code_cache::scripts`), and makes each global
-//! of the group the data property an eager global is (`js/bootstrap.js` has
-//! the rules).
+//! first gets or sets one, which loads the group's script
+//! (`crate::web_script`) and makes each global of the group the data property
+//! an eager global is (`js/bootstrap.js` has the rules).
 //!
-//! **Every web script a run loads after the start goes through one function**,
-//! the bootstrap's `load`: `deno_core` hands each lazily loaded script the
-//! bootstrap object it was given last, and the bootstrap gives it one whose
-//! `core.loadExtScript` is `load` before it loads any script, so a global's
-//! first use and a web script's own load inside a function (a blob's stream, a
-//! response's body) both reach it. A run's first load is `deno_core`'s first
-//! call of `op_load_ext_script` since the start, which gives the ops their
-//! fast calls and ends the process when a call it makes into JS fails for want
-//! of stack, and a script cut short is left half run, so the outermost load of
-//! a script not yet loaded asks [`op_gro_check_headroom`] first, which throws
-//! V8's stack-overflow `RangeError` with too little stack left, before
-//! anything loads.
+//! **Every web script loads through one function**, the bootstrap's `load`:
+//! each script is called with the bootstrap object the bootstrap made, whose
+//! `core.loadExtScript` is `load`, so a global's first use and a web script's
+//! own load inside a function (a blob's stream, a response's body) both reach
+//! it. `load` keeps each script's exports and refuses a script's load inside
+//! its own. While the bootstrap runs, `deno_core` runs the script, as a
+//! snapshot is made of what it ran; from the bootstrap's end on
+//! [`op_gro_load_script`] does (`crate::web_script`). A script cut short is
+//! left half run, so the outermost load of a script not yet loaded asks
+//! [`op_gro_check_headroom`] first, which throws V8's stack-overflow
+//! `RangeError` with too little stack left, before anything loads.
 //!
 //! The console's choices are the run's, never the snapshot's: which stream
 //! each level writes to and whether each stream is colored come from the
@@ -175,6 +175,7 @@ use crate::resolver::{BUILTINS, builtin_rows, builtin_url};
 use crate::snapshot::WebScripts;
 use crate::structured_clone::op_gro_structured_clone;
 use crate::web_crypto::{op_gro_digest, op_gro_random_fill};
+use crate::web_script::op_gro_load_script;
 use crate::{Authority, ConsoleOptions, ConsoleRouting};
 
 /// The bootstrap module's specifier.
@@ -247,8 +248,9 @@ pub fn backing_scripts() -> Vec<(&'static str, String)> {
 /// The lazily loaded scripts of gro's own: each builtin's backing script
 /// ([`backing_scripts`]) and the fetch classes', wrapped as `deno_core`
 /// compiles it, by specifier, sorted by it. No extension declares them, so
-/// no start registers one: `deno_core` finds each in its table of residual
-/// lazy scripts.
+/// no start registers one: `deno_core` finds a backing script, and
+/// `crate::web_script` the fetch classes', in the table of residual lazy
+/// scripts.
 pub fn residual_scripts() -> Vec<(&'static str, String)> {
     let mut scripts = backing_scripts();
     scripts.push((
@@ -492,9 +494,8 @@ fn op_gro_deny(state: &OpState) -> bool {
 /// [`LAZY_SCRIPT_STACK`] is left above V8's limit: what the bootstrap's
 /// load of a web script not yet loaded asks first, outside any other load
 /// (`js/bootstrap.js`), so a load too near the limit fails with nothing
-/// run, where it would end the process or leave its script half run
-/// (`loader/headroom.rs` has why and the measurement). Off glibc, where the limit isn't read, it never
-/// throws.
+/// run, where it would leave its script half run (`loader/headroom.rs` has the
+/// measurement). Off glibc, where the limit isn't read, it never throws.
 #[op2]
 fn op_gro_check_headroom(scope: &v8::PinScope<'_, '_>) {
     if Headroom::default().is_short_of(LAZY_SCRIPT_STACK)
@@ -514,13 +515,14 @@ const STACK_OVERFLOW: &str = "Maximum call stack size exceeded";
 /// refuse, `crypto.subtle.digest`'s, which hashes the bytes it's handed
 /// (`crate::web_crypto`), the check of the stack left before a web
 /// script loads, the read of a blob's bytes, which the run made
-/// (`crate::blob`), and `structuredClone`'s, which copies what it's handed
-/// (`crate::structured_clone`).
+/// (`crate::blob`), `structuredClone`'s, which copies what it's handed
+/// (`crate::structured_clone`), and the load of a web script, one of the
+/// binary's own (`crate::web_script`).
 /// Every other op the extension registers, whatever its name, is a host op,
 /// declared through the choke point (`crate::host`); a test fails on one
 /// that is neither.
 #[cfg(test)]
-pub const UNGATED_OPS: [&str; 10] = [
+pub const UNGATED_OPS: [&str; 11] = [
     "op_gro_color",
     "op_gro_console_stderr",
     "op_gro_print",
@@ -531,6 +533,7 @@ pub const UNGATED_OPS: [&str; 10] = [
     "op_gro_check_headroom",
     "op_gro_blob_bytes",
     "op_gro_structured_clone",
+    "op_gro_load_script",
 ];
 
 /// What [`op_gro_refused`] throws.
@@ -682,7 +685,8 @@ deno_core::extension!(
         op_gro_refused,
         op_gro_check_headroom,
         op_gro_blob_bytes,
-        op_gro_structured_clone
+        op_gro_structured_clone,
+        op_gro_load_script
     ],
     customizer = |extension: &mut Extension| {
         // the macro's own `esm` list reads files from the build tree at runtime
@@ -793,7 +797,7 @@ pub fn start(runtime: &mut JsRuntime) -> Result<(), Box<JsError>> {
         .map(drop)
 }
 
-mod template;
+pub mod template;
 #[cfg(test)]
 pub mod web_scripts;
 

@@ -6,7 +6,7 @@
 //! loads get a cache of their own, made by the same runtime and handed by
 //! content ([`peers`]).
 //!
-//! The scripts `deno_core` loads lazily, after a run has started, get a
+//! The scripts that load lazily, after a run has started, get a
 //! cache of their own per engine ([`scripts`]).
 //!
 //! [`make_code_cache`] makes it in a process of its own, as the snapshot is
@@ -507,7 +507,7 @@ pub const fn read_testing_env() {}
 /// handed its engine's cache or none: only with the `testing` feature,
 /// which only tests enable, and only when the variable `REPORT_ENV` is set,
 /// one line to stderr per event. `ENGINE_ENV` names the engine whose
-/// script cache the loader hands in place of the run's own, so a test sees
+/// script cache is used in place of the run's own, so a test sees
 /// V8 reject another engine's.
 #[cfg(feature = "testing")]
 pub mod testing {
@@ -547,7 +547,7 @@ pub mod testing {
         read().0
     }
 
-    /// The engine [`ENGINE_ENV`] names, whose script cache the loader hands.
+    /// The engine [`ENGINE_ENV`] names, whose script cache the run uses.
     pub(crate) fn engine() -> Option<ScriptEngine> {
         read().1
     }
@@ -578,7 +578,7 @@ pub mod testing {
     }
 
     /// V8 rejected the cache a module or a lazily loaded script was
-    /// handed, and `deno_core` made another.
+    /// handed, and compiled it from its source.
     pub(crate) fn rejected(specifier: &str) {
         if enabled() {
             eprintln!("{REPORT_PREFIX} rejected {specifier}");

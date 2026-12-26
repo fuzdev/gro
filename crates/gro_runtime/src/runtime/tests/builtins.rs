@@ -8,8 +8,8 @@ use super::*;
 /// start and the module's load, so the module tells a script run by its
 /// import from one the start ran. With it, whether the import made an op's
 /// function again: `deno_core` remakes each op that has a fast call the
-/// first time code calls `core.loadExtScript` for a script the snapshot
-/// lacks, and a builtin's first import doesn't go through that call.
+/// first time JS calls `op_load_ext_script` after a start from a snapshot,
+/// and a builtin's first import doesn't go through that op.
 pub(super) fn builtin_imports(start: Start) -> Value {
     use crate::resolver::DiskTree;
 

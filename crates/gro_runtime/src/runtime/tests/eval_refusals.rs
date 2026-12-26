@@ -131,7 +131,7 @@ fn eval_refuses_the_refused_ops_on_its_engines() {
 /// one eval keeps, or the other way. The runtimes start with the
 /// residual web scripts the build's `residual.txt` names, which a probe
 /// of the blob ops loads, so a refusal holds past the first load of a
-/// run, which makes the ops' fast calls again.
+/// run.
 #[test]
 #[ignore = "needs the snapshot `cargo xtask build` made, in the directory GRO_SNAPSHOT_DIR \
                 names: `cargo xtask build --verify` runs it"]

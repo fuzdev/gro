@@ -740,9 +740,10 @@ fn a_lazy_script_s_load_leaves_what_the_program_changed() {
 /// named as a web accessor's are, and a set through one lands on its
 /// receiver, a function receiver named by its own `name` data property and
 /// never by a getter or a proxy's trap; the program's code a load reaches
-/// can't use the group it loads; and no
-/// setter on `Object.prototype` or `Array.prototype` hears what a script
-/// assigns to webidl's converters or the internals.
+/// can't use the group it loads; no setter on `Object.prototype` or
+/// `Array.prototype` hears what a script assigns to webidl's converters or
+/// the internals; and no array iterator the program patched runs over a
+/// group's own lists.
 #[test]
 fn a_hardened_realm_keeps_the_lazy_globals_working() {
     let cases = [
@@ -829,10 +830,8 @@ fn a_hardened_realm_keeps_the_lazy_globals_working() {
 /// trapping proxy, a revoked one) never read, each throw leaving the script to
 /// load at a later use, which works. A first use of `URLPattern` swept up from
 /// the stack's limit inside that setter, nested in the streams' load, throws
-/// only V8's own `RangeError` (`nested_stack.js`). Both run in a snapshot
-/// build, the only one that keeps a script's source past its first load.
-/// Uncaught, the program's error is reported as thrown, its frames once
-/// (`uncaught.js`).
+/// only V8's own `RangeError` (`nested_stack.js`). Uncaught, the program's
+/// error is reported as thrown, its frames once (`uncaught.js`).
 #[test]
 fn a_throw_a_lazy_load_reaches_is_caught_as_thrown() {
     let cases = [
@@ -854,16 +853,10 @@ fn a_throw_a_lazy_load_reaches_is_caught_as_thrown() {
             ),
         ),
     ];
-    // a build with no snapshot holds a lazily loaded script's source only
-    // until its first load, so a load a throw cut short (each of
-    // `thrown.js`'s, and a stack overflow in `nested_stack.js`'s top level)
-    // can't run again there
-    if cfg!(feature = "snapshot") {
-        for (case, expected) in cases {
-            let run = run(&format!("lazy_hardened/{case}"));
-            assert_eq!(run.code, 0, "{case}: {}", run.stderr);
-            assert_eq!(run.stdout, format!("{expected}\n"), "{case}");
-        }
+    for (case, expected) in cases {
+        let run = run(&format!("lazy_hardened/{case}"));
+        assert_eq!(run.code, 0, "{case}: {}", run.stderr);
+        assert_eq!(run.stdout, format!("{expected}\n"), "{case}");
     }
     let run = run("lazy_hardened/uncaught.js");
     assert_eq!(run.code, 1, "{}", run.stderr);
@@ -919,7 +912,7 @@ fn a_stop_inside_a_lazy_load_stays_a_stop() {
 }
 
 /// A load that fails while the isolate isn't stopping still throws
-/// `deno_core`'s error: the streams' script loaded again from inside its
+/// its own error: the streams' script loaded again from inside its
 /// own top level, through a setter on `Object.prototype` it reaches and a
 /// `CompressionStream`, whose script loads the streams
 /// (`lazy_hardened/circular.js`), throws the circular load's error, which
@@ -939,12 +932,10 @@ fn a_circular_lazy_load_throws_its_error() {
 /// (a blob's stream, a text encoder stream, a response's body), a first use
 /// started in each frame a frame apart up from the stack's limit
 /// (`lazy_stack/sweep.js`) throws the engine's own `RangeError` nearest the
-/// limit, where loading the script would end the process (the first load of
-/// a run makes the ops' fast calls and fails hard for want of stack) or cut
-/// its top level short, and works above, each script compiled once, the run
-/// ending with 0. The sweep starts a first use with every amount of stack
-/// left a frame apart, so a build whose scripts need more than
-/// `LAZY_SCRIPT_STACK` fails here.
+/// limit, where loading the script would cut its top level short, and works
+/// above, each script compiled once, the run ending with 0. The sweep starts
+/// a first use with every amount of stack left a frame apart, so a build
+/// whose scripts need more than `LAZY_SCRIPT_STACK` fails here.
 #[test]
 fn a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works() {
     let report = gro_runtime::code_cache::testing::REPORT_ENV;

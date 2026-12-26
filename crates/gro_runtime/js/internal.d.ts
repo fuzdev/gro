@@ -53,6 +53,7 @@ declare module 'ext:core/mod.js' {
 		DataViewPrototypeGetBuffer: (view: DataView) => ArrayBuffer;
 		DataViewPrototypeGetByteLength: (view: DataView) => number;
 		DataViewPrototypeGetByteOffset: (view: DataView) => number;
+		Error: ErrorConstructor;
 		/** `Error.captureStackTrace`: sets `error`'s stack to the current one, less `above` and the frames it called. */
 		ErrorCaptureStackTrace: (error: Error, above?: Function) => void;
 		JSONParse: typeof JSON.parse;
@@ -114,8 +115,8 @@ declare module 'ext:core/mod.js' {
 }
 
 /**
- * What `deno_core` calls each lazily loaded script with: the bootstrap object
- * `bootstrap.js` gave it.
+ * What a lazily loaded script is called with: the bootstrap object
+ * `bootstrap.js` made.
  */
 declare const __bootstrap: {
 	core: typeof import('ext:core/mod.js').core & {
@@ -153,6 +154,11 @@ declare module 'ext:core/ops' {
 		algorithm: number,
 		data: ArrayBuffer | ArrayBufferView
 	) => ArrayBuffer;
+	/**
+	 * Runs the web script `specifier` with `bootstrap` and returns its exports. What its top level
+	 * throws is thrown as it is, and each call runs it again.
+	 */
+	export const op_gro_load_script: (specifier: string, bootstrap: object) => any;
 	/** Writes a console message to stdout, or to stderr when `stderr` is true or the run sends every level there. */
 	export const op_gro_print: (message: string, stderr: boolean) => void;
 	/** Fills `data`'s bytes from the operating system's random source. */

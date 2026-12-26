@@ -176,4 +176,5 @@ op_gro_refused
 op_gro_check_headroom
 op_gro_blob_bytes
 op_gro_structured_clone
+op_gro_load_script
 op_gro_namespace

@@ -67,9 +67,8 @@
 //! read graph, is handed the code cache of a peer file of Gro's whose code
 //! it is byte for byte, once the run has loaded Gro's library, which holds
 //! that cache (`code_cache::peers`); one loaded before, and any other,
-//! compiles from its source. A script `deno_core` loads lazily is handed
-//! the code cache the run's engine's blob holds of it, matched by its
-//! specifier and source, a builtin's backing script by its template's
+//! compiles from its source. A builtin's backing script is handed the code
+//! cache the run's engine's blob holds of its template, matched by its
 //! source (`code_cache::scripts`), which the runtime hands the loader as it
 //! starts; anything unmatched compiles from its source.
 //!
@@ -969,12 +968,11 @@ impl ModuleLoader for Loader {
         ))
     }
 
-    /// The cache of the script `deno_core` loads lazily at `specifier`,
-    /// whose source is `source` as `deno_core` keeps it, when the run's
-    /// engine's blob holds one for that specifier and source, byte for byte,
-    /// a builtin's backing script found by its template's source
+    /// The cache of the script `deno_core` loads lazily at `specifier`, a
+    /// builtin's backing script, whose source is `source`, when the run's
+    /// engine's blob holds one of that source, byte for byte
     /// (`code_cache::scripts`); none for anything unmatched, which compiles
-    /// from its source.
+    /// from its source. A web script's is `crate::web_script`'s to find.
     fn get_code_cache(
         &self,
         specifier: &ModuleSpecifier,
@@ -995,7 +993,7 @@ impl ModuleLoader for Loader {
     }
 
     /// V8 rejected the code cache a module was handed, an embedded module's,
-    /// a peer file's, or a lazily loaded script's, and `deno_core` made
+    /// a peer file's, or a backing script's, and `deno_core` made
     /// `_code_cache` in its place, which nothing keeps. Only the `testing`
     /// feature's report hears of it; without it, `deno_core`'s default
     /// drops the cache too.

@@ -155,8 +155,9 @@ break without noticing, each with the file that owns it.
   to the build machine's kernel headers, so a new call fails them until it's
   classified. A change to eval's allowlist reruns the census
   ([below](#evals-seccomp-allowlist)).
-- A start from the snapshot binds no op again, and `op_load_ext_script` is
-  called only through the bootstrap's `load`. No snapshot is made of ops whose
+- A start from the snapshot binds no op again, and every web script loads
+  through the bootstrap's `load`, a run's by gro's own op (`web_script.rs`),
+  never by `deno_core`'s `op_load_ext_script`. No snapshot is made of ops whose
   functions share an address with a refused one's (`snapshot.rs`'s module doc
   has both).
 - Every command exits through `end` in `gro_cli/src/main.rs`, a program's

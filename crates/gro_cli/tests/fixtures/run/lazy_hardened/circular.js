@@ -1,6 +1,6 @@
 // A load of the streams' script from inside its own top level, through a setter on
 // `Object.prototype` that script reaches and a `CompressionStream`, whose script loads the streams:
-// the isolate isn't terminating, so the inner use throws `deno_core`'s error for the circular load,
+// the isolate isn't terminating, so the inner use throws gro's error for the circular load,
 // which the program catches.
 let caught = 'none';
 let once = true;

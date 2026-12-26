@@ -12,7 +12,8 @@
 //! gro's own, the fetch classes' and the builtins' backing scripts, these made
 //! each from its row (`bootstrap::residual_scripts`), all of them by their
 //! text. The binary that starts from the snapshot embeds them as a table
-//! ([`StartupSnapshot`]) `deno_core` reads on a script's first load, so a
+//! ([`StartupSnapshot`]) read on a script's first load, a web script's by
+//! `crate::web_script` and a backing script's by `deno_core`, so a
 //! start registers no script and makes none; the rest of the extensions' JS
 //! lives only in the snapshot. The extension list declares no lazy ES modules
 //! (see `bootstrap::extensions`), so there is no table of those.
@@ -53,15 +54,10 @@
 //! (`skip_op_registration`, set in `runtime::new_runtime`): the snapshot's op
 //! functions, each without its fast call, are the only ones for the run (a
 //! builtin's backing script takes its op from the bootstrap object, which
-//! holds them). `deno_core` makes each op that has a fast call again at a
-//! run's first call of `op_load_ext_script`, from the runtime's own ops,
-//! writing it where the lazily loaded scripts read their ops: an op eval
-//! refuses has no fast call, so it stays its refusal. That first call is
-//! the first load of a web script the snapshot doesn't hold, a lazily
-//! loaded global's first use or a web script's own load inside a function
-//! (a blob's stream, a response's body), each through the bootstrap's `load` (`js/bootstrap.js`). The
-//! pass ends the process when a call it makes into JS fails for want of
-//! stack, so `load` checks the stack left first (`loader/headroom.rs`).
+//! holds them). `deno_core` would make each op that has a fast call again at
+//! the first call of `op_load_ext_script`, which no run calls: a web script
+//! the snapshot doesn't hold is loaded by gro's own op (`crate::web_script`),
+//! and calls the ops as the snapshot holds them.
 //! Nothing calls `op_lazy_load_esm`. Each op function reaches the
 //! starting runtime's implementation of its op, eval's refusal included, and
 //! that runtime's `OpState`, through the external-reference table
@@ -171,6 +167,13 @@ impl WebScripts {
             dir,
             files: files.leak(),
         }
+    }
+
+    /// The source of the script `specifier`, read from its file, or `None`
+    /// for one it doesn't name or can't read.
+    pub(crate) fn read(self, specifier: &str) -> Option<String> {
+        let file = self.files.iter().find(|file| file.specifier == specifier)?;
+        Some(file.load().ok()?.as_str().to_owned())
     }
 
     /// Opens each script and checks it's a regular file, so a start
