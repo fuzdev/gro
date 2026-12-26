@@ -13,9 +13,8 @@ use crate::{driven, eval, eval_with, parse, spawn, wrapped_command};
 /// descriptor, its prototype or constructor, `Reflect`, a subclass,
 /// deleting the replacement, or (for the formatters) passing `undefined`
 /// for the date. `Blob`, `File`, the object URLs, `Headers`, and `Response`
-/// are absent. What's
-/// kept still works, with each replaced member's attributes, and the
-/// stand-ins are inert.
+/// are absent. What's kept still works, with each replaced member's
+/// attributes, and the stand-ins are inert.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),

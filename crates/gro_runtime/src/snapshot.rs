@@ -3,20 +3,19 @@
 //! evaluating their JS, and runs off its build tree.
 //!
 //! Two stages. [`make_snapshot`] builds the snapshot in a process of its own
-//! (V8 initializes once per process, in snapshotting mode or not) from the same
-//! extension list the runtime uses. Its output also names the residual lazy
-//! scripts, the ones a start from the snapshot can still load, of which the
-//! snapshot holds no copy: the `deno_web` and `deno_webidl` scripts that
+//! (V8 initializes once per process, in snapshotting mode or not) from the
+//! same extension list the runtime uses. Its output also names the residual
+//! lazy scripts, the ones a start from the snapshot can still load, of which
+//! the snapshot holds no copy: the `deno_web` and `deno_webidl` scripts that
 //! load on demand and weren't loaded while the snapshot was made, each read
 //! from its file on the build machine ([`WebScripts`] for `deno_web`'s), and
-//! gro's own, the fetch classes' and the builtins' backing scripts, each made
-//! from its row (`bootstrap::residual_scripts`), all of them by their text. The
-//! binary that starts from the snapshot embeds them as a table
+//! gro's own, the fetch classes' and the builtins' backing scripts, these made
+//! each from its row (`bootstrap::residual_scripts`), all of them by their
+//! text. The binary that starts from the snapshot embeds them as a table
 //! ([`StartupSnapshot`]) `deno_core` reads on a script's first load, so a
 //! start registers no script and makes none; the rest of the extensions' JS
-//! lives only in the snapshot. The
-//! extension list declares no lazy ES modules (see `bootstrap::extensions`),
-//! so there is no table of those.
+//! lives only in the snapshot. The extension list declares no lazy ES modules
+//! (see `bootstrap::extensions`), so there is no table of those.
 //!
 //! [`Snapshot::write_to`] writes a made snapshot as the two files the binary
 //! embeds, `snapshot.bin` and `residual.rs`, and `residual.txt`, the
@@ -101,13 +100,13 @@ use crate::engine::Engine;
 
 /// The scripts of `deno_web` a run can load, by file name, sorted.
 ///
-/// They're the ones the bootstrap names and each one a script among them
-/// names, the only way a script loads one. The runtime declares these and
-/// no other of the crate's, so no other is read, held in a snapshot, or
-/// embedded. The tests of `bootstrap::web_scripts` walk the scripts from
-/// the bootstrap and hold the walk to this list: a script it names that the
-/// list lacks fails the walk, and one on the list it doesn't reach fails
-/// the comparison. `02_structured_clone.js` is named and not among them:
+/// They're the ones the bootstrap and the fetch classes name and each one a
+/// script among them names, the only way a script loads one. The runtime
+/// declares these and no other of the crate's, so no other is read, held in a
+/// snapshot, or embedded. The tests of `bootstrap::web_scripts` walk the
+/// scripts from those two and hold the walk to this list: a script it names
+/// that the list lacks fails the walk, and one on the list it doesn't reach
+/// fails the comparison. `02_structured_clone.js` is named and not among them:
 /// the bootstrap's loader answers for it with gro's own `structuredClone`.
 pub const DENO_WEB_SCRIPTS: [&str; 16] = [
     "00_infra.js",

@@ -204,9 +204,10 @@
 		return `character ${at + 1} is "${shown}"`;
 	};
 
-	// The errors of a bad name or value print neither: either can hold a
-	// credential, a value by its nature and a name by a mistake such as
-	// `'authorization: ...'`. A name's says where it broke.
+	// The errors of a bad name or value never print the bad text: it can hold
+	// a credential, a value by its nature and a name by a mistake such as
+	// `'authorization: ...'`. A name's says where it broke, and a value's
+	// names its header.
 
 	/**
 	 * @param {string} prefix
@@ -949,9 +950,10 @@
 	// Bodies.
 	//
 	// A body is its source, what the program gave, until something reads
-	// `.body`: only then is there a stream, whose own state decides from there
-	// on whether the body is used. So a body no one streams never loads the
-	// streams' script.
+	// `.body` or calls `textStream()`: only then is there a stream, whose own
+	// state decides from there on whether the body is used. So a body no one
+	// streams never loads the streams' script. One given as a stream has it
+	// from the start.
 
 	/** A string, made well-formed when it's read. */
 	const TEXT = 0;
@@ -1540,7 +1542,8 @@
 
 	/**
 	 * A read of `response`'s `body`: a promise of what `convert` makes of it,
-	 * settled already when the body is in memory.
+	 * settled already when the body is in memory, unless `convert` returns a
+	 * promise.
 	 * @template T
 	 * @param {Response} response
 	 * @param {Body | null} body

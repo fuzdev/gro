@@ -283,7 +283,7 @@
 					]
 				},
 				{
-					"what": "`Request` as a pure global",
+					"what": "`Request`, and `FormData` with `formData()`, as pure globals",
 					"state": "designed",
 					"docs": [
 						"run.md#designed"

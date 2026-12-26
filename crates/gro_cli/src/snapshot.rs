@@ -115,13 +115,13 @@ pub fn make_snapshot(web_scripts: &str, dir: &Path) -> Result<(), CliError> {
 }
 
 /// Writes `engine`'s code cache of the snapshot's residual web scripts, and
-/// for a run's engine the builtins' backing templates, into `dir`, creating
-/// it first: made on that engine's flags, set up here, by a runtime started
-/// from the startup snapshot this binary embeds or, for a binary that
-/// embeds none, from the `snapshot.bin` `make-snapshot` wrote into `dir`,
-/// its scripts the ones its table holds or `residual.txt` there names, read
-/// from the build tree as such a binary reads them, and gro's own
-/// scripts, which its own table or a source start's holds
+/// for a run's engine gro's own scripts, the fetch classes' and the builtins'
+/// backing templates, into `dir`, creating it first: made on that engine's
+/// flags, set up here, by a runtime started from the startup snapshot this
+/// binary embeds or, for a binary that embeds none, from the `snapshot.bin`
+/// `make-snapshot` wrote into `dir`, its scripts the ones its table holds or
+/// `residual.txt` there names, read from the build tree as such a binary reads
+/// them, and gro's own scripts, which its own table or a source start's holds
 /// (`gro_runtime::code_cache::scripts`). The file is left as it is when it
 /// holds the bytes already.
 ///

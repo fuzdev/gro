@@ -829,8 +829,8 @@ const create_clone = () => {
 	 * prototype of gro's fetch classes: a new `Blob`, `File`, or `DOMException`,
 	 * the last in an array with its stack when that isn't a string; nothing for
 	 * an object that clones as the plain data it holds, as a `TextDecoder` does;
-	 * and a throw for one of a class that has no clone. A class whose script no
-	 * run has loaded has no object.
+	 * and a throw for one of a class that has no clone. A class whose script
+	 * this run hasn't loaded has no object.
 	 * @param {any} object
 	 * @returns {object | undefined | [copy: object, stack: unknown]}
 	 */
@@ -870,7 +870,7 @@ let clone;
  */
 function structuredClone(value, options) {
 	if (options === undefined) {
-		// what a clone is the value itself of; a symbol has none
+		// a primitive is its own clone, but for a symbol, which has none
 		if (arguments.length === 0) webidl.requiredArguments(0, 1, CLONE_PREFIX);
 		if (value === null) return value;
 		const type = typeof value;
@@ -1432,9 +1432,10 @@ const replace_member = (owner, name, replace) => {
  * throws a refusal naming it and the reason; the garbage collector is made
  * unobservable; and the timers, `Blob`, `File`, `Headers`, and `Response`
  * are absent. Runs once per run, before any user or driver code, after the
- * time origin is set. The originals are replaced where they live, so no global or member user
- * code can name leads to one: they survive in this function's closures and
- * in the web classes' own module scopes, which no code in the run can read.
+ * time origin is set. The originals are replaced where they live, so no
+ * global or member user code can name leads to one: they survive in this
+ * function's closures and in the web classes' own module scopes, which no
+ * code in the run can read.
  *
  * `Blob` and `File` are absent rather than refused member by member: a
  * `File` keeps the time it was made in a symbol-keyed field (which

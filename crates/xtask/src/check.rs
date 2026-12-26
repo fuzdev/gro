@@ -9,7 +9,7 @@
 //!
 //! 1. the text the binary carries from the checkout, holding none of the
 //!    roots the release's builder-path check refuses
-//!    ([`crate::builder_paths`]), the V8 archive, as `fetch-v8`, and the
+//!    ([`crate::builder_paths`]), the V8 archive, as `fetch-v8`, the
 //!    vendored crates, each its published crate plus its patch
 //!    ([`crate::vendor::check`]), and the web-platform-tests files the tests
 //!    run ([`crate::wpt`])

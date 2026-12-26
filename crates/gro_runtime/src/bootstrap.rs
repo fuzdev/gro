@@ -122,18 +122,18 @@
 //! of the group the data property an eager global is (`js/bootstrap.js` has
 //! the rules).
 //!
-//! **Every web script a run loads after the start goes through one
-//! function**, the bootstrap's `load`: `deno_core` hands each lazily loaded
-//! script the bootstrap object it was given last, and the bootstrap gives it
-//! one whose `core.loadExtScript` is `load` before it loads any script, so a
-//! global's first use and a web script's own load inside a function
-//! (a blob's stream, a response's body) both reach it. A run's first load is `deno_core`'s first call of
-//! `op_load_ext_script` since the start, which gives the ops their fast
-//! calls and ends the process when a call it makes into JS fails for want
-//! of stack, and a script cut short is left half run, so the outermost load
-//! of a script not yet loaded asks [`op_gro_check_headroom`] first, which
-//! throws V8's stack-overflow `RangeError` with too little stack left,
-//! before anything loads.
+//! **Every web script a run loads after the start goes through one function**,
+//! the bootstrap's `load`: `deno_core` hands each lazily loaded script the
+//! bootstrap object it was given last, and the bootstrap gives it one whose
+//! `core.loadExtScript` is `load` before it loads any script, so a global's
+//! first use and a web script's own load inside a function (a blob's stream, a
+//! response's body) both reach it. A run's first load is `deno_core`'s first
+//! call of `op_load_ext_script` since the start, which gives the ops their
+//! fast calls and ends the process when a call it makes into JS fails for want
+//! of stack, and a script cut short is left half run, so the outermost load of
+//! a script not yet loaded asks [`op_gro_check_headroom`] first, which throws
+//! V8's stack-overflow `RangeError` with too little stack left, before
+//! anything loads.
 //!
 //! The console's choices are the run's, never the snapshot's: which stream
 //! each level writes to and whether each stream is colored come from the

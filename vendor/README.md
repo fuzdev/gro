@@ -780,9 +780,10 @@ a read was pending. Making an error captures a stack, most of what a short
   `readableStreamBYOBReaderRelease`: make no error when no read is pending
 
 A program sees one difference: the `stack` of an error made by a read of
-`closed` names that read, not the release. The same test holds what a
-release does, and `a_reader_s_release_cut_short_of_stack_leaves_it_working`
-one that runs out of stack.
+`closed` names that read, not the release. `gro_cli`'s
+`a_stream_reader_s_release_is_nodes_but_where_it_says` holds what a release
+does, and `a_reader_s_release_cut_short_of_stack_leaves_it_working` one that
+runs out of stack.
 
 Reportable upstream: yes.
 

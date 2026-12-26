@@ -119,7 +119,7 @@ declare module 'ext:core/mod.js' {
  */
 declare const __bootstrap: {
 	core: typeof import('ext:core/mod.js').core & {
-		/** The exports of the script `specifier` when it has loaded, which this never does. */
+		/** The exports of the script `specifier`, or `undefined` when it hasn't loaded: this never loads it. */
 		loadedExtScript: (specifier: string) => any;
 		/** `%ArrayIteratorPrototype%.next`, as the realm had it. */
 		array_iterator_next: () => IteratorResult<unknown>;

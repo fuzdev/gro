@@ -57,13 +57,13 @@
 //!   modules, the files consulted, and what failed; and lists the
 //!   `import()`s gro's rules refused
 //! - `bootstrap`: the extension that installs the pure web globals from
-//!   `deno_web` (console, URL, encoding, timers, streams,
-//!   `AbortController`, `performance`, and the rest) and `crypto`, with
-//!   `getRandomValues`, `randomUUID`, and `subtle.digest` alone, serves the builtins
-//!   (the host modules the runtime implements, each a synthetic module over
-//!   a script made from its row, which no snapshot holds, run when a run
-//!   first imports it), and removes `Deno` and `__bootstrap` from the
-//!   global object
+//!   `deno_web` (console, URL, encoding, timers, streams, `AbortController`,
+//!   `performance`, and the rest) and gro's own, `structuredClone`, `Headers`,
+//!   `Response`, and `crypto`, with `getRandomValues`, `randomUUID`, and
+//!   `subtle.digest` alone, serves the builtins (the host modules the runtime
+//!   implements, each a synthetic module over a script made from its row,
+//!   which no snapshot holds, run when a run first imports it), and removes
+//!   `Deno` and `__bootstrap` from the global object
 //! - `web_crypto`: `crypto`'s native half, the SHA-1 and SHA-2 digests of
 //!   the bytes a run hands `subtle.digest`, and the operating system's
 //!   random bytes `getRandomValues` and `randomUUID` draw

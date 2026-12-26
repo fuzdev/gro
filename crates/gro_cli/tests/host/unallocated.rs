@@ -141,8 +141,8 @@ struct Filled {
 }
 
 /// Runs `script` after [`FILL`] with `flags`, under a data cap of
-/// [`CAP_MIB`] (`RLIMIT_DATA`, util-linux's `prlimit`), in a project that has `tool`, a
-/// program that reads its stdin to its end, and `out/kept`.
+/// [`CAP_MIB`] (`RLIMIT_DATA`, util-linux's `prlimit`), in a project that has
+/// `tool`, a program that reads its stdin to its end, and `out/kept`.
 fn run_filled(name: &str, flags: &[&str], script: &str) -> Filled {
     let project = Scratch::new(
         name,

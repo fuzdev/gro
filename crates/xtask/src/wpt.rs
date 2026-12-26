@@ -1,5 +1,5 @@
 //! The web-platform-tests the runtime is held to (`gro_cli`'s `tests/wpt.rs`):
-//! upstream's files at a pinned commit, which no copy of is in the repo.
+//! upstream's files at a pinned commit, none of them kept in the repo.
 //!
 //! The pin ([`PIN`]) names the repository, one commit of it, the directories
 //! whose `.any.js` files are run, and the other files those need. [`ensure`]

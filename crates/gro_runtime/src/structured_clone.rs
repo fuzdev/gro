@@ -9,19 +9,19 @@
 //! at any step drops all it took, and no index means anything in another
 //! call.
 //!
-//! The value's own code runs only while it's written: its getters, and the
-//! script's `copy_ours`, which makes the copy of a `Blob`, a `File`, or a
+//! JS runs only while the value is written: its own getters, and the script's
+//! `copy_ours`, which makes the copy of a `Blob`, a `File`, or a
 //! `DOMException` there and refuses what the platform says has no clone. A
-//! copy is whole then, but for an exception's `stack` a program put
-//! something other than a string on. That is written after the value, by the
-//! same serializer, as Node writes it, so an object in both is one object in
-//! the clone and a stack can hold its own exception. V8 allows no JS while
-//! it reads, and none is needed: a copy is handed over as it is, and a stack
+//! copy is whole then, unless a program made an exception's `stack` something
+//! other than a string. Such a stack is written after the value, by the same
+//! serializer, as Node writes it, so an object in both is one object in the
+//! clone and a stack can hold its own exception. V8 allows no JS while it
+//! reads, and none is needed: a copy is handed over as it is, and a stack
 //! defined on its own. So nothing runs between the first byte read and the
 //! return, and the buffers the caller moves are detached last: each one's
 //! memory is in the clone and still in the caller's buffer for that stretch,
-//! which nobody can see, and a clone that fails to read, for want of stack
-//! or memory, leaves the caller's buffers as they were.
+//! which nobody can see, and a clone that fails to read, for want of stack or
+//! memory, leaves the caller's buffers as they were.
 //!
 //! It carries no authority and protects nothing: a clone is made of what its
 //! caller holds. Which object may be the platform's is told by the own
