@@ -1,0 +1,29 @@
+{
+	"name": "calls",
+	"version": 1,
+	"samples": 10,
+	"runtimes": [
+		{"name": "bun", "program": "bun"},
+		{"name": "node", "program": "node", "v8_args": ["-p", "process.versions.v8"]},
+		{
+			"name": "deno",
+			"program": "deno",
+			"args": ["run"],
+			"v8_args": ["eval", "console.log(Deno.version.v8)"],
+			"env": {"DENO_NO_UPDATE_CHECKS": "1"}
+		},
+		{"name": "fgro", "program": "../../../../target/gro_snapshot/release/fgro", "args": ["run"]}
+	],
+	"workloads": [
+		{"name": "clone_small", "script": "clone_small.js", "warmup": 1},
+		{"name": "clone_nested", "script": "clone_nested.js", "warmup": 1},
+		{"name": "clone_numbers", "script": "clone_numbers.js", "warmup": 1},
+		{"name": "clone_error", "script": "clone_error.js", "warmup": 1},
+		{"name": "clone_blob", "script": "clone_blob.js", "warmup": 1},
+		{"name": "clone_transfer", "script": "clone_transfer.js", "warmup": 1},
+		{"name": "headers_record", "script": "headers_record.js", "warmup": 1},
+		{"name": "response_text", "script": "response_text.js", "warmup": 1},
+		{"name": "stream_for_await", "script": "stream_for_await.js", "warmup": 1},
+		{"name": "builtin_text", "script": "builtin_text.js", "warmup": 1, "runtimes": ["fgro"]}
+	]
+}

@@ -328,6 +328,13 @@ suite's `workspace`, `genfiles`, and `genfiles_gen` rows start a
 program (`git`, for `--workspace`), pricing a program's box and its launch, and
 the two `genfiles` rows alone walk an unpinned package's JS (svelte's server
 entry), of which `genfiles_gen` alone loads genfiles.
+For a change to what a web global costs a call (`structuredClone`, `Headers`,
+`Response`, the streams) or to how a string reaches a builtin module, run
+`cargo xtask bench crates/gro_bench/suites/calls/suite.json --counters --base <rev>`
+too, by hand: each row is one such operation in a loop. Read a move under the
+table's 2% flag as noise, since two runs of one build can sit more than 1%
+apart. It isn't one of the perf rule's three, and CI doesn't run it. Its rows
+are for what is being changed: add the ones a change needs before it.
 To profile by hand (`perf record`, `perf report`, `perf annotate`), build with
 `cargo xtask build --profiling` (gro's root `CLAUDE.md`), which makes
 `<target>/gro_snapshot/profiling/fgro`.
