@@ -1,6 +1,7 @@
 //! The web-platform-tests of `Headers`, `Response`, `ReadableStream`,
-//! `TransformStream`, and `WebAssembly`'s streaming functions, upstream's own
-//! files at the commit `wpt/pin.json` names, each run whole by `gro run`.
+//! `TransformStream`, `structuredClone`, and `WebAssembly`'s streaming
+//! functions, upstream's own files at the commit `wpt/pin.json` names, each
+//! run whole by `gro run`.
 //!
 //! None of them is in the repo: `cargo xtask fetch-wpt`, which `check-rust`
 //! and `build --verify` run first, puts them in `target/wpt/`, and without
@@ -39,9 +40,10 @@ const EXPECTATIONS: &str = include_str!("wpt/expectations.json");
 
 /// What runs before the harness: the printers a case can't replace, `self`,
 /// which gro has no global for, what upstream's server defines ahead of an
-/// `.any.js` file, and a stand-in for `FormData`, which gro has none of: it
+/// `.any.js` file, a stand-in for `FormData`, which gro has none of: it
 /// only constructs, so a file that makes one for a few of its cases loads and
-/// those alone fail.
+/// those alone fail; and the global a helper makes by assigning to it with no
+/// declaration, which a module refuses unless it exists.
 const PROLOGUE: &str = "const print = console.log;
 const to_json = JSON.stringify;
 globalThis.self = globalThis;
@@ -52,6 +54,7 @@ self.FormData = class FormData {
 		throw new Error('gro has no FormData');
 	}
 };
+self.structuredCloneBatteryOfTests = undefined;
 ";
 
 /// What runs after the harness: its own timeout off, since `spawn` has one,

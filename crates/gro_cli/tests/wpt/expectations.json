@@ -126,6 +126,17 @@
 			"Getting a body reader after consuming as text (body source: fetch)": "needs `fetch`, which gro has no global for"
 		}
 	},
+	"html/webappapis/structured-clone/structured-clone.any.js": {
+		"cases": {
+			"Growable SharedArrayBuffer": "asserts that a `SharedArrayBuffer` is an `ArrayBuffer`, which fails in Node too",
+			"MessagePort": "needs `MessageChannel`, which gro doesn't have",
+			"ImageBitmap": "needs `OffscreenCanvas`, which gro doesn't have",
+			"OffscreenCanvas": "needs `OffscreenCanvas`, which gro doesn't have",
+			"A detached platform object cannot be transferred": "needs `MessageChannel`, which gro doesn't have",
+			"An object whose interface is deleted from the global object must still be received": "needs `MessageChannel`, which gro doesn't have",
+			"A subclass instance will be received as its closest transferable superclass": "transfers a `ReadableStream`, which gro doesn't"
+		}
+	},
 	"streams/piping/general-addition.any.js": {
 		"cases": {
 			"enqueue() must not synchronously call write algorithm": "`deno_web`'s `pipeTo` writes a chunk in the `enqueue()` that delivers it, where Node writes it later"
