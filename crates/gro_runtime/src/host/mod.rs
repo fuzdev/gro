@@ -31,6 +31,7 @@
 //! a member past the loader.
 
 pub mod blake3;
+pub mod copied;
 pub mod env;
 pub mod error_class;
 pub mod exit;
@@ -46,6 +47,7 @@ pub mod tsv;
 use deno_core::error::ModuleLoaderError as JsErrorBox;
 use deno_core::{OpDecl, OpState, op2, v8};
 
+use copied::{Unallocated, bytes_of, well_formed_of};
 use error_class::{ENV_ERROR, FS_ERROR, NET_ERROR, SPAWN_ERROR, STDIO_ERROR};
 use exit::{ExitState, NOT_A_CODE, to_exit_code};
 use grant::require_authority;
@@ -207,6 +209,21 @@ fn name<'s>(scope: &v8::PinScope<'s, '_>, text: &str) -> Option<v8::Local<'s, v8
     v8::String::new(scope, text).map(Into::into)
 }
 
+/// Throws `unallocated`, a copy of what the program passed that memory has
+/// no room for, as a `RangeError` through `scope`.
+fn throw_unallocated(scope: &v8::PinScope<'_, '_>, unallocated: Unallocated) {
+    throw_range_error(scope, unallocated.message());
+}
+
+/// Why [`read_chunk`] read no bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unread {
+    /// The data is refused with a `TypeError` of this message.
+    Refused(&'static str),
+    /// Its copy's memory can't be had.
+    Unallocated(Unallocated),
+}
+
 /// What a write refuses its data for, by its module's messages.
 struct ChunkMessages {
     /// Data that's neither a string nor a `Uint8Array`.
@@ -219,33 +236,32 @@ struct ChunkMessages {
 
 /// `data` as the bytes a write sends, copied now, so a later change to the
 /// caller's array changes nothing sent: a primitive string as UTF-8, or a
-/// `Uint8Array`, a subclass's included, read as it is; or the message of
-/// the `TypeError` it's refused with, from `messages`, for a string that
-/// isn't well-formed, a view of a detached buffer, and anything else, a
-/// boxed string and a proxy of an array among them, which V8 tells by the
-/// value's own type, so reading it runs no code of a caller's. A fixed-length
+/// `Uint8Array`, a subclass's included, read as it is; or why not: the
+/// message of the `TypeError` it's refused with, from `messages`, for a
+/// string that isn't well-formed, a view of a detached buffer, and anything
+/// else, a boxed string and a proxy of an array among them, which V8 tells
+/// by the value's own type, so reading it runs no code of a caller's; or a
+/// copy that can't be allocated ([`copied`]). A fixed-length
 /// view a resize left out of its buffer's bounds reads as empty: V8's API
 /// reports a view's length as zero then and says nothing of its bounds.
 fn read_chunk(
     scope: &v8::PinScope<'_, '_>,
     data: v8::Local<'_, v8::Value>,
     messages: &ChunkMessages,
-) -> Result<Vec<u8>, &'static str> {
+) -> Result<Vec<u8>, Unread> {
     if let Ok(text) = v8::Local::<v8::String>::try_from(data) {
-        return String::from_utf16(&utf16_of(scope, text))
+        return well_formed_of(scope, text)
+            .map_err(Unread::Unallocated)?
             .map(String::into_bytes)
-            .map_err(|_| messages.not_well_formed);
+            .map_err(|_| Unread::Refused(messages.not_well_formed));
     }
     let Ok(view) = v8::Local::<v8::Uint8Array>::try_from(data) else {
-        return Err(messages.not_data);
+        return Err(Unread::Refused(messages.not_data));
     };
     if is_detached(scope, view) {
-        return Err(messages.detached);
+        return Err(Unread::Refused(messages.detached));
     }
-    let mut bytes = vec![0; view.byte_length()];
-    let copied = view.copy_contents(&mut bytes);
-    bytes.truncate(copied);
-    Ok(bytes)
+    bytes_of(view).map_err(Unread::Unallocated)
 }
 
 /// Whether `view`'s buffer was detached. A view with no buffer yet holds
@@ -256,13 +272,6 @@ fn is_detached(scope: &v8::PinScope<'_, '_>, view: v8::Local<'_, v8::Uint8Array>
         && view
             .buffer(scope)
             .is_some_and(|buffer| buffer.was_detached())
-}
-
-/// The UTF-16 code units of `string`.
-fn utf16_of(scope: &v8::PinScope<'_, '_>, string: v8::Local<'_, v8::String>) -> Vec<u16> {
-    let mut units = vec![0; string.length()];
-    string.write_v2(scope, 0, &mut units, v8::WriteFlags::empty());
-    units
 }
 
 /// A read that threw, its exception pending.

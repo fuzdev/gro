@@ -374,6 +374,8 @@ The runtime's, op by op.
   and it never waits on its target, refusing anything but a regular file:
   a directory is `is_a_directory`, as on Node, and a FIFO or a device is `io_error`, where the Node module waits on a FIFO's reader and writes to a device.
   The file is emptied as it opens, before the write, so a write that fails can leave it empty or short, as Node's `writeFile` can, but for one with `atomic`.
+  Data whose copy can't be allocated rejects as the Node module's does, a string with `io_error`, its cause Node's message, and a `Uint8Array` with a `RangeError`,
+  and so does an open file's `write`. `write` makes its copy before it opens the file, as Node does, so the file is as it was.
 - `write` with `atomic` replaces a file whole or not at all, the same on Node and on gro:
   a fresh file beside it, named `.`, the name cut to 200 bytes, `.`, six random letters or digits, and `.tmp`, made exclusively with no symlink followed, is written, flushed to storage, and renamed over it,
   then the directory is flushed, so a reader, and the file after a crash, sees the old contents or the new. A step that fails removes the fresh file, best effort.

@@ -165,6 +165,7 @@ use deno_core::{
 };
 
 use crate::blob::op_gro_blob_bytes;
+use crate::host::copied::utf8_of;
 use crate::host::host_ops;
 use crate::host::native::Holder;
 use crate::host::stdio;
@@ -432,15 +433,34 @@ fn op_gro_console_stderr(state: &OpState) -> bool {
 /// end with its own exit code, as Gro's own writes to a closed stream do;
 /// any other failure, a full disk or a descriptor open only for reading
 /// among them, throws an `Error` naming the stream and the system's error.
+///
+/// An ASCII message is written from V8's own bytes, and any other from its
+/// UTF-8, a `RangeError` when that can't be allocated.
 #[op2(fast)]
-fn op_gro_print(state: &OpState, #[string] message: &str, stderr: bool) -> Result<(), JsErrorBox> {
+fn op_gro_print(
+    state: &OpState,
+    scope: &mut v8::PinScope<'_, '_>,
+    message: v8::Local<'_, v8::String>,
+    stderr: bool,
+) -> Result<(), JsErrorBox> {
     let stderr = stderr || state.borrow::<ConsoleOptions>().routing == ConsoleRouting::Stderr;
     let stream = if stderr {
         stdio::Stream::Stderr
     } else {
         stdio::Stream::Stdout
     };
-    match stdio::write_all(stream, message.as_bytes()) {
+    // no call into V8 is made while the view lives, which may move the string
+    let ascii = v8::ValueView::new(scope, message)
+        .as_str()
+        .map(|message| stdio::write_all(stream, message.as_bytes()));
+    let written = if let Some(written) = ascii {
+        written
+    } else {
+        let message = utf8_of(scope, message)
+            .map_err(|unallocated| JsErrorBox::range_error(unallocated.message()))?;
+        stdio::write_all(stream, &message)
+    };
+    match written {
         Err(error) if !stdio::is_reader_gone(&error) => Err(JsErrorBox::generic(format!(
             "failed to write to {}: {error}",
             stream.name()

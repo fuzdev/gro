@@ -32,6 +32,9 @@ fn a_path_leaving_a_handle_names_its_absolute_path() {
 pub(super) fn shown(failure: Failure) -> (String, String) {
     match failure {
         Failure::Type(message) => ("TypeError".to_owned(), message),
+        Failure::Unallocated(unallocated) => {
+            ("RangeError".to_owned(), unallocated.message().to_owned())
+        }
         Failure::Fs { kind, path, .. } => (kind.as_str().to_owned(), path),
         Failure::Mount { path, .. } => ("io_error mount".to_owned(), path),
         Failure::OutsideGranted { path, .. } => ("outside_root granted".to_owned(), path),

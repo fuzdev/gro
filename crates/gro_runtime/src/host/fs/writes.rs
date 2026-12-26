@@ -77,11 +77,11 @@ use super::{
     gains_scope_failure, holds_a_root_failure, integer_in, is_missing, read_flag, read_follow,
     read_integer, read_option, sys,
 };
+use crate::host::copied::{TextFault, bytes_of, nul_free_of, utf8_of};
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::FS_DIR;
 use crate::host::is_detached;
 use crate::host::string;
-use crate::host::utf16_of;
 
 /// The permission bits a file `write` or `open_write` makes gets when its
 /// options name none, less the process's umask, as Node's `writeFile`
@@ -137,7 +137,7 @@ pub fn write<'s>(
     let result = (|| {
         let op = Op::new(state, scope, &FS_DIR, receiver)?;
         let end = op.path(scope, path, Access::Write)?;
-        let bytes = data_bytes(scope, data)?;
+        let data = write_data(scope, data)?;
         let create_new = read_flag(scope, options, "create_new")?;
         let atomic = read_flag(scope, options, "atomic")?;
         // an atomic write makes its fresh file in the entry's directory,
@@ -156,6 +156,7 @@ pub fn write<'s>(
         let given = given_mode(scope, options, "write")?;
         let follow = read_follow(scope, options, false)?;
         op.check_creating(Access::Write, &[&end], false, Some(&end))?;
+        let bytes = data.copied(scope, &end.target)?;
         let (fd, dir, rel) = op.call(&end)?;
         if atomic {
             sys::write_atomic(fd, dir, rel, bytes, given)
@@ -190,17 +191,50 @@ pub fn write<'s>(
     finish_write(state, scope, Some(errors), result, &written)
 }
 
-/// `data` as the bytes `write` writes: a string as UTF-8, each lone
-/// surrogate a U+FFFD, or a `Uint8Array`'s bytes, copied, so the write owns
-/// them; a `TypeError` for a view of a detached buffer, before anything is
-/// opened or truncated, and for anything else, read without running any of
-/// its code.
-pub(super) fn data_bytes(
-    scope: &v8::PinScope<'_, '_>,
-    data: v8::Local<'_, v8::Value>,
-) -> Result<Vec<u8>, Failure> {
+/// What a write writes, checked, not yet copied: reading the options
+/// between runs none of the program's code ([`read_option`]), so a view the
+/// check passed is as it was when it's copied.
+#[derive(Clone, Copy)]
+pub(super) enum WriteData<'s> {
+    /// A string, written as UTF-8.
+    Text(v8::Local<'s, v8::String>),
+    /// A `Uint8Array`, of no detached buffer.
+    Bytes(v8::Local<'s, v8::Uint8Array>),
+}
+
+impl WriteData<'_> {
+    /// The bytes to write to `path`, copied, so the write owns them: a
+    /// string's UTF-8, each lone surrogate a U+FFFD, or the view's.
+    ///
+    /// A copy that can't be allocated fails as the Node module's does: a
+    /// string's as `io_error` about `path`, Node's own message its cause,
+    /// and a view's as a `RangeError`. A write copies before it opens its
+    /// file, as Node does, so the file is as it was.
+    pub(super) fn copied(
+        self,
+        scope: &v8::PinScope<'_, '_>,
+        path: &str,
+    ) -> Result<Vec<u8>, Failure> {
+        match self {
+            Self::Text(text) => utf8_of(scope, text).map_err(|unallocated| Failure::Fs {
+                kind: FsErrorKind::IoError,
+                path: path.to_owned(),
+                cause: Some(unallocated.message().to_owned()),
+            }),
+            Self::Bytes(view) => Ok(bytes_of(view)?),
+        }
+    }
+}
+
+/// `data` as what `write` writes, a string or a `Uint8Array`; a `TypeError`
+/// for a view of a detached buffer, before anything is opened or truncated,
+/// and for anything else, read without running any of its code.
+pub(super) fn write_data<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    data: v8::Local<'s, v8::Value>,
+) -> Result<WriteData<'s>, Failure> {
     if let Ok(text) = v8::Local::<v8::String>::try_from(data) {
-        return Ok(text.to_rust_string_lossy(scope).into_bytes());
+        return Ok(WriteData::Text(text));
     }
     if let Ok(view) = v8::Local::<v8::Uint8Array>::try_from(data) {
         if is_detached(scope, view) {
@@ -208,10 +242,7 @@ pub(super) fn data_bytes(
                 "fs can't write a view of a detached buffer".to_owned(),
             ));
         }
-        let mut bytes = vec![0; view.byte_length()];
-        let copied = view.copy_contents(&mut bytes);
-        bytes.truncate(copied);
-        return Ok(bytes);
+        return Ok(WriteData::Bytes(view));
     }
     Err(Failure::Type(
         "fs write data is a string or a Uint8Array".to_owned(),
@@ -579,7 +610,8 @@ pub fn symlink<'s>(
 
 /// `value` as a symlink's target, as the Node module's `assert_link_target`
 /// checks one: a string, not empty, with no NUL byte, and well-formed
-/// Unicode, so it stores the target it spells, else a `TypeError`.
+/// Unicode, so it stores the target it spells, else a `TypeError`; or a
+/// `RangeError` when it can't be allocated.
 fn link_target(
     scope: &v8::PinScope<'_, '_>,
     value: v8::Local<'_, v8::Value>,
@@ -587,17 +619,17 @@ fn link_target(
     let Ok(text) = v8::Local::<v8::String>::try_from(value) else {
         return Err(Failure::Type("fs symlink targets are strings".to_owned()));
     };
-    let units = utf16_of(scope, text);
-    if units.is_empty() {
+    let target = nul_free_of(scope, text).map_err(|fault| match fault {
+        TextFault::Nul => Failure::Type("fs symlink targets hold no NUL byte".to_owned()),
+        TextFault::IllFormed => {
+            Failure::Type("fs symlink targets are well-formed Unicode".to_owned())
+        }
+        TextFault::Unallocated(unallocated) => unallocated.into(),
+    })?;
+    if target.is_empty() {
         return Err(Failure::Type("fs symlink targets are not empty".to_owned()));
     }
-    if units.contains(&0) {
-        return Err(Failure::Type(
-            "fs symlink targets hold no NUL byte".to_owned(),
-        ));
-    }
-    String::from_utf16(&units)
-        .map_err(|_| Failure::Type("fs symlink targets are well-formed Unicode".to_owned()))
+    Ok(target)
 }
 
 /// `copy(from, to, options?)` called on `receiver`: copies the entry at

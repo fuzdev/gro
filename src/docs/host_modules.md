@@ -465,6 +465,13 @@ taken before any user code ran, and hands on only what the host made natively.
 So code that patches an intrinsic changes nothing a builtin module holds.
 It shares no source with the Node implementation: the cases run under both runtimes hold the two to one behavior.
 
+Where the host copies a string or a `Uint8Array` handed to a builtin module before it acts on it,
+a copy whose memory can't be had throws or rejects with a `RangeError` the program can catch, and the run goes on
+(a string `fs` writes is an `io_error`, [case by case](fs.md#case-by-case)).
+That holds where memory is refused, at a data limit (`ulimit -d`), and it's no bound on what a run takes:
+a kernel that grants more memory than there is ends the process as it's used,
+and what else an operation allocates, a formatter's output or the text of what a program printed among it, can end the process when it can't be had.
+
 ### How a builtin module is made
 
 A builtin module is no part of the startup snapshot: its exports are made natively, by a script that only asks the host for them,

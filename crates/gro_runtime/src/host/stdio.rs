@@ -53,7 +53,10 @@ use deno_core::{OpState, v8};
 
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, HandleKind};
-use super::{ChunkMessages, NO_ERROR_CLASSES, read_chunk, string, throw_error, throw_type_error};
+use super::{
+    ChunkMessages, NO_ERROR_CLASSES, Unread, read_chunk, string, throw_error, throw_type_error,
+    throw_unallocated,
+};
 use crate::ConsoleOptions;
 
 /// The first pause before a write the descriptor refused for now is tried
@@ -220,6 +223,7 @@ pub fn output<'s>(
 /// `stream`: `data` written whole, `true` once the kernel took it, `false`
 /// when the reader has gone; a `TypeError` for a receiver that isn't the
 /// handle or data that isn't a well-formed string or a live `Uint8Array`,
+/// a `RangeError` for data whose copy can't be allocated,
 /// and `StdioError` `io_error` from `errors` for any other failure, each
 /// thrown for the member's promise to reject with.
 pub fn write<'s>(
@@ -237,8 +241,12 @@ pub fn write<'s>(
     }
     let bytes = match read_chunk(scope, data, &MESSAGES) {
         Ok(bytes) => bytes,
-        Err(message) => {
+        Err(Unread::Refused(message)) => {
             throw_type_error(scope, message);
+            return None;
+        }
+        Err(Unread::Unallocated(unallocated)) => {
+            throw_unallocated(scope, unallocated);
             return None;
         }
     };

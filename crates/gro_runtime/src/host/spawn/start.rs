@@ -43,12 +43,16 @@ use super::child::{Child, ChildTask, Chunk, Closed, Pulled, StartedChild};
 use super::launch::{self, Reads, Stream};
 use super::watch::{Capture, Outcome};
 use super::{Failure, HostData, frozen_record, read_handle, run_state, throw};
+use crate::host::copied::word_of;
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::{
     self, HandleKind, SPAWN_CHILD, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR, SPAWN_STDIN,
 };
 use crate::host::later::{self, Deferred};
-use crate::host::{ChunkMessages, name, native, read_chunk, throw_error, throw_type_error};
+use crate::host::{
+    ChunkMessages, Unread, name, native, read_chunk, throw_error, throw_type_error,
+    throw_unallocated,
+};
 
 /// What a stream's second iteration throws, the Node module's message.
 const ONE_READER: &str = "a child output stream has one reader, once";
@@ -400,9 +404,7 @@ pub fn kill<'s>(
         let number = if signal.is_undefined() {
             libc::SIGTERM
         } else {
-            let named = signal
-                .is_string()
-                .then(|| signal.to_rust_string_lossy(scope));
+            let named = word_of(scope, signal);
             SIGNALS
                 .iter()
                 .find(|(name, _)| named.as_deref() == Some(*name))
@@ -435,7 +437,8 @@ pub fn dispose<'s>(
 /// a `Uint8Array`, copied now ([`read_chunk`]), written in order, the
 /// promise settled `true` once the pipe took it, or `false` when it went
 /// nowhere; a `TypeError` rejection for data that's neither, and for a view
-/// of a detached buffer, refused after `close` too, as the Node module's.
+/// of a detached buffer, and a `RangeError` one for data whose copy can't be
+/// allocated, each refused after `close` too, as the Node module's.
 pub fn write<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
@@ -444,8 +447,10 @@ pub fn write<'s>(
 ) -> Option<Deferred<'s>> {
     let read = (|| {
         let (child, _) = read_child(state, scope, &SPAWN_STDIN, receiver)?;
-        let bytes = read_chunk(scope, data, &MESSAGES)
-            .map_err(|message| Failure::Type(message.to_owned()))?;
+        let bytes = read_chunk(scope, data, &MESSAGES).map_err(|unread| match unread {
+            Unread::Refused(message) => Failure::Type(message.to_owned()),
+            Unread::Unallocated(unallocated) => unallocated.into(),
+        })?;
         Ok((child, bytes))
     })();
     let (child, bytes) = match read {
@@ -560,10 +565,11 @@ fn plain_finish<'s>(
 }
 
 /// Throws `failure`, of a member that throws no `SpawnError`: a
-/// `TypeError` or a plain `Error`.
+/// `TypeError`, a `RangeError`, or a plain `Error`.
 fn plain_throw<T>(scope: &v8::PinScope<'_, '_>, failure: Failure) -> Option<T> {
     match failure {
         Failure::Type(message) => throw_type_error(scope, &message),
+        Failure::Unallocated(unallocated) => throw_unallocated(scope, unallocated),
         Failure::Plain(message) => throw_error(scope, &message),
         Failure::Thrown => {}
         // no member here makes a `SpawnError`

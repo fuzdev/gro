@@ -48,13 +48,18 @@
 use std::cell::OnceCell;
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::string::FromUtf8Error;
 
 use deno_core::{OpState, v8};
 use tsv_ignore::{IgnoreStack, PathKind};
 use tsv_ts::{Error, FormatOptions, Goal, ImportPhase, Imports, ImportsOptions, TypeOnly};
 
+use super::copied::{UNALLOCATED_MEMORY, text_of, well_formed_of, word_of};
 use super::handle::{self, NativeTable, TSV_IGNORE_STACK};
-use super::{Thrown, native, own_data, string, throw_error, throw_type_error, utf16_of};
+use super::{
+    Thrown, native, own_data, string, throw_error, throw_range_error, throw_type_error,
+    throw_unallocated,
+};
 
 /// What a stack's method called on anything but a stack throws.
 pub const NOT_A_STACK: &str =
@@ -175,7 +180,10 @@ pub fn parse_imports<'s>(
     };
     match parsed {
         Ok(imports) => {
-            let offsets = Utf16Offsets::new(&text, svelte);
+            let Some(offsets) = Utf16Offsets::new(&text, svelte) else {
+                throw_range_error(scope, UNALLOCATED_MEMORY);
+                return None;
+            };
             imports_result(scope, &imports, &text, &offsets)
         }
         Err(error) => failure(scope, &error),
@@ -323,17 +331,19 @@ struct Utf16Offsets {
 
 impl Utf16Offsets {
     /// The offsets of `source`, its leading byte-order mark removed when
-    /// `elide_bom`.
-    fn new(source: &str, elide_bom: bool) -> Self {
+    /// `elide_bom`, or `None` when their table, four bytes to each of the
+    /// source's, can't be allocated.
+    fn new(source: &str, elide_bom: bool) -> Option<Self> {
         if source.is_ascii() {
-            return Self { table: None };
+            return Some(Self { table: None });
         }
         let skip = if elide_bom && source.starts_with('\u{feff}') {
             '\u{feff}'.len_utf8()
         } else {
             0
         };
-        let mut table = Vec::with_capacity(source.len() + 1);
+        let mut table = Vec::new();
+        table.try_reserve_exact(source.len() + 1).ok()?;
         let mut at: u32 = 0;
         for (byte, ch) in source.char_indices() {
             // a byte inside a character reads as its start, never named by a
@@ -346,7 +356,7 @@ impl Utf16Offsets {
         }
         table.resize(source.len(), at);
         table.push(at);
-        Self { table: Some(table) }
+        Some(Self { table: Some(table) })
     }
 
     /// The UTF-16 offset of `byte`.
@@ -362,7 +372,8 @@ impl Utf16Offsets {
 }
 
 /// `value` as the source of a member of `noun`'s family, or `None` with a
-/// `TypeError` thrown when it isn't a string or holds a lone surrogate.
+/// `TypeError` thrown when it isn't a string or holds a lone surrogate, or
+/// a `RangeError` when it can't be allocated.
 fn read_source(
     scope: &v8::PinScope<'_, '_>,
     value: v8::Local<'_, v8::Value>,
@@ -381,14 +392,10 @@ fn read_source(
         );
         return None;
     };
-    // a one-byte string holds no surrogate
-    if source.is_onebyte() {
-        return Some(source.to_rust_string_lossy(scope));
-    }
-    let units = utf16_of(scope, source);
-    String::from_utf16(&units).map_or_else(
-        |_| {
-            let offset = lone_surrogate_offset(&units);
+    match well_formed_of(scope, source) {
+        Ok(Ok(source)) => Some(source),
+        Ok(Err(error)) => {
+            let offset = lone_surrogate_offset(&error);
             throw_type_error(
                 scope,
                 &format!(
@@ -396,29 +403,27 @@ fn read_source(
                 ),
             );
             None
-        },
-        Some,
-    )
-}
-
-/// The offset of the first lone surrogate in `units`, or their length when
-/// they hold none.
-fn lone_surrogate_offset(units: &[u16]) -> usize {
-    let mut at = 0;
-    while let Some(&unit) = units.get(at) {
-        if is_high_surrogate(unit)
-            && units
-                .get(at + 1)
-                .is_some_and(|&next| is_low_surrogate(next))
-        {
-            at += 2;
-        } else if is_high_surrogate(unit) || is_low_surrogate(unit) {
-            return at;
-        } else {
-            at += 1;
+        }
+        Err(unallocated) => {
+            throw_unallocated(scope, unallocated);
+            None
         }
     }
-    at
+}
+
+/// The UTF-16 offset of the first lone surrogate of a string
+/// [`well_formed_of`] refused with `error`.
+fn lone_surrogate_offset(error: &FromUtf8Error) -> usize {
+    let (before, _) = error.as_bytes().split_at(error.utf8_error().valid_up_to());
+    std::str::from_utf8(before).map_or(0, |before| before.encode_utf16().count())
+}
+
+/// The first [`QUOTED_MAX`] UTF-16 units of `string` and the one after,
+/// enough to quote it ([`quote`]) however long it is.
+fn first_units(scope: &v8::PinScope<'_, '_>, string: v8::Local<'_, v8::String>) -> Vec<u16> {
+    let mut units = vec![0; string.length().min(QUOTED_MAX + 1)];
+    string.write_v2(scope, 0, &mut units, v8::WriteFlags::empty());
+    units
 }
 
 const fn is_high_surrogate(unit: u16) -> bool {
@@ -473,7 +478,7 @@ fn read_options(
     for index in 0..keys.length() {
         let key = keys.get_index(scope, index).ok_or(Thrown)?;
         let key = v8::Local::<v8::String>::try_from(key).map_err(|_| Thrown)?;
-        let units = utf16_of(scope, key);
+        let units = first_units(scope, key);
         if units != "sourceType".encode_utf16().collect::<Vec<_>>() {
             let expected = if typescript {
                 "expected 'sourceType'"
@@ -504,10 +509,7 @@ fn read_options(
             );
             return Err(Thrown);
         }
-        let named = v8::Local::<v8::String>::try_from(value)
-            .ok()
-            .map(|named| named.to_rust_string_lossy(scope));
-        goal = Some(match named.as_deref() {
+        goal = Some(match word_of(scope, value).as_deref() {
             Some("script") => Goal::Script,
             Some("module") => Goal::Module,
             _ => {
@@ -529,7 +531,7 @@ fn read_options(
 /// a primitive number or boolean is written by V8 alone.
 fn describe(scope: &v8::PinScope<'_, '_>, value: v8::Local<'_, v8::Value>) -> String {
     if let Ok(text) = v8::Local::<v8::String>::try_from(value) {
-        return quote(&utf16_of(scope, text));
+        return quote(&first_units(scope, text));
     }
     if value.is_number() || value.is_boolean() {
         return value
@@ -547,7 +549,8 @@ fn describe(scope: &v8::PinScope<'_, '_>, value: v8::Local<'_, v8::Value>) -> St
 /// `'` escaped, each character JSON leaves raw that a terminal reads as a
 /// line break, a control, or a reordering written `\uXXXX`, and cut past
 /// [`QUOTED_MAX`] units, one sooner where the cut would split a surrogate
-/// pair, with a `…` inside the quotes.
+/// pair, with a `…` inside the quotes, so it reads no unit past the one
+/// after the cut.
 fn quote(units: &[u16]) -> String {
     let mut cut = units.len();
     if cut > QUOTED_MAX {
@@ -646,7 +649,8 @@ pub fn create_ignore_stack<'s>(
 
 /// `stack.push_<layer>(anchor, content)` called on `receiver`: the layer
 /// pushed, or a `TypeError` thrown when the receiver is no stack or the
-/// anchor or content isn't a string, the receiver checked first.
+/// anchor or content isn't a string, the receiver checked first, or a
+/// `RangeError` when either can't be allocated.
 pub fn push(
     state: &OpState,
     scope: &mut v8::PinScope<'_, '_>,
@@ -665,8 +669,15 @@ pub fn push(
         throw_type_error(scope, NOT_A_LAYER);
         return;
     };
-    let anchor = anchor.to_rust_string_lossy(scope);
-    let content = content.to_rust_string_lossy(scope);
+    let layer_text = text_of(scope, anchor)
+        .and_then(|anchor| text_of(scope, content).map(|content| (anchor, content)));
+    let (anchor, content) = match layer_text {
+        Ok(layer_text) => layer_text,
+        Err(unallocated) => {
+            throw_unallocated(scope, unallocated);
+            return;
+        }
+    };
     let Some(stacks) = stacks(state) else {
         throw_error(scope, NO_TSV_STATE);
         return;
@@ -709,7 +720,7 @@ pub fn pop(
 /// `stack.is_ignored(path, is_dir)` called on `receiver`: whether `path`
 /// is ignored, or a `TypeError` thrown when the receiver is no stack, the
 /// path isn't a string, or `is_dir` isn't a boolean, the receiver checked
-/// first.
+/// first, or a `RangeError` when the path can't be allocated.
 pub fn is_ignored<'s>(
     state: &OpState,
     scope: &v8::PinScope<'s, '_>,
@@ -727,7 +738,13 @@ pub fn is_ignored<'s>(
         return None;
     }
     let kind = PathKind::from_is_dir(is_dir.boolean_value(scope));
-    let path = path.to_rust_string_lossy(scope);
+    let path = match text_of(scope, path) {
+        Ok(path) => path,
+        Err(unallocated) => {
+            throw_unallocated(scope, unallocated);
+            return None;
+        }
+    };
     let Some(ignored) =
         stacks(state).and_then(|stacks| stacks.with(id, |stack| stack.is_ignored(&path, kind)))
     else {
@@ -786,20 +803,23 @@ mod tests {
 
     #[test]
     fn a_lone_surrogate_is_found_where_it_is() {
-        assert_eq!(lone_surrogate_offset(&[0x61, 0xd83d, 0xde00, 0xdc00]), 3);
-        assert_eq!(lone_surrogate_offset(&[0xd800]), 0);
-        assert_eq!(lone_surrogate_offset(&[0x61, 0x62]), 2);
+        // each as V8 writes it, a lone surrogate in UTF-8's form
+        let offset =
+            |bytes: &[u8]| lone_surrogate_offset(&String::from_utf8(bytes.to_vec()).unwrap_err());
+        assert_eq!(offset(b"a\xf0\x9f\x98\x80\xed\xb0\x80"), 3);
+        assert_eq!(offset(b"\xed\xa0\x80"), 0);
+        assert_eq!(offset(b"\xc3\xa9\xe2\x82\xac\xed\xa0\x80z"), 2);
     }
 
     #[test]
     fn byte_offsets_become_utf16_ones() {
         let source = "\u{feff}a\u{e9}\u{1f600}b";
-        let counted = Utf16Offsets::new(source, false);
-        let elided = Utf16Offsets::new(source, true);
+        let counted = Utf16Offsets::new(source, false).unwrap();
+        let elided = Utf16Offsets::new(source, true).unwrap();
         // the BOM, `a`, `é` (two bytes), the emoji (four bytes, two units), `b`
         let starts = [0, 3, 4, 6, 10, 11];
         assert_eq!(starts.map(|byte| counted.at(byte)), [0, 1, 2, 3, 5, 6]);
         assert_eq!(starts.map(|byte| elided.at(byte)), [0, 0, 1, 2, 4, 5]);
-        assert_eq!(Utf16Offsets::new("abc", true).at(2), 2);
+        assert_eq!(Utf16Offsets::new("abc", true).unwrap().at(2), 2);
     }
 }

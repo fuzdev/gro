@@ -36,6 +36,9 @@
 //! scope, and a copy's read judged by the handle's; and what no committed
 //! tree or Node run can show: a FIFO's read refused at once, where Node's
 //! waits, a name that isn't UTF-8, and listings holding no descriptor.
+//!
+//! And every copy a builtin makes of what a program passes, where memory
+//! has no room for it, which Node shows only at sizes no case is run at.
 
 // clippy's test allowance covers `#[test]` functions, not their helpers
 #![expect(
@@ -57,6 +60,7 @@ mod fs_temp;
 mod imports;
 mod patched;
 mod spawn;
+mod unallocated;
 
 use std::path::PathBuf;
 

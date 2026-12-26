@@ -373,7 +373,7 @@ A script reached by any other name, a bare name on `PATH` like `npm` among them,
 - Each option's value is read once and checked, before the name resolves, then only the checked copy is used.
   Only own properties count as options, so a polluted `Object.prototype.pass_env` sets nothing on a plain `{}`.
 - Every array argument (`args`, `narrow`'s names, `pass_env`, `omit_env`) is read by index with its length read once.
-- `stdin` data is copied when the option is read, a plain `Uint8Array` only the call holds, so no later write to the caller's array reaches the child.
+- `stdin` data is copied when the option is read, a plain `Uint8Array` only the call holds, so no later write to the caller's array reaches the child; one that can't be allocated is a `RangeError`, and nothing is launched.
 - `out_bytes`'s `stdout` and `stderr` are plain `Uint8Array`s of their own, copied out of the chunks into memory of their exact length,
   so no `Buffer` or view of memory Node reuses reaches a caller, and they reach it inside a null-prototype record.
 

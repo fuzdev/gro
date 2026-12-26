@@ -73,6 +73,7 @@ use std::cell::RefCell;
 
 use deno_core::{OpState, v8};
 
+use super::copied::word_of;
 use super::{
     NO_ERROR_CLASSES, Thrown, name, own_data, throw_error, throw_range_error, throw_type_error,
 };
@@ -560,8 +561,7 @@ fn is_of_family(
         if let Some(constructor) = own_data(scope, prototype, constructor_key)?
             && let Ok(constructor) = v8::Local::<v8::Object>::try_from(constructor)
             && let Some(class_name) = data_property(scope, constructor, name_key)?
-            && class_name.is_string()
-            && class_name.to_rust_string_lossy(scope) == family.name
+            && word_of(scope, class_name).as_deref() == Some(family.name)
         {
             if kind.is_undefined() {
                 return Ok(true);

@@ -20,6 +20,7 @@ use super::{
     Access, Failure, FsErrorKind, Op, file_kind_name, finish, is_missing, path_text, read_follow,
     sys,
 };
+use crate::host::copied::UNALLOCATED_MEMORY;
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::FS_READ_DIR;
 use crate::host::{name, string};
@@ -197,17 +198,14 @@ fn allocated(isolate: &mut v8::Isolate, len: usize) -> std::io::Result<PendingAr
         .ok_or_else(|| unallocated(std::io::ErrorKind::OutOfMemory.into()))
 }
 
-/// The cause of a read whose buffer can't be allocated, Node's message for
-/// it (`ERR_MEMORY_ALLOCATION_FAILED`).
-const UNALLOCATED: &str = "Failed to allocate memory";
-
 /// `error`, but a read's buffer that couldn't be allocated
 /// ([`ErrorKind::OutOfMemory`](std::io::ErrorKind::OutOfMemory)) worded as
-/// Node's [`UNALLOCATED`], so the read is the `io_error` the Node module
-/// gives for the `RangeError` Node's read throws, its cause that message.
+/// Node's [`UNALLOCATED_MEMORY`], so the read is the `io_error` the Node
+/// module gives for the `RangeError` Node's read throws, its cause that
+/// message.
 fn unallocated(error: std::io::Error) -> std::io::Error {
     if error.kind() == std::io::ErrorKind::OutOfMemory {
-        std::io::Error::new(std::io::ErrorKind::OutOfMemory, UNALLOCATED)
+        std::io::Error::new(std::io::ErrorKind::OutOfMemory, UNALLOCATED_MEMORY)
     } else {
         error
     }

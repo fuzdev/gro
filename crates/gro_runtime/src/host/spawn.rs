@@ -100,11 +100,13 @@ use std::sync::Arc;
 use deno_core::{OpState, v8};
 use gro_v8::PendingArrayBuffer;
 
+use super::copied::{TextFault, UNALLOCATED_BUFFER, Unallocated, nul_free_of};
 use super::error_class::{DeclaredFamily, ErrorClasses};
+use super::fs::HandleDirFault;
 use super::handle::{self, FS_READ_DIR, HandleKind, SPAWN, SPAWN_PROGRAM};
 use super::{
     HostData, NO_ERROR_CLASSES, name, native, own_data, string, throw_error, throw_range_error,
-    throw_type_error, utf16_of,
+    throw_type_error, throw_unallocated,
 };
 use crate::confine::plan::ProgramFile;
 use crate::confine::program::{ProgramBox, ProgramBoxes, ProgramRules, ProgramWrites};
@@ -546,10 +548,18 @@ enum Failure {
         cause: String,
         needed: Option<SpawnNeed>,
     },
+    /// A `RangeError`: a copy of what the call passed can't be allocated.
+    Unallocated(Unallocated),
     /// A plain `Error` of this message: what isn't the call's to fix.
     Plain(String),
     /// What V8 threw, already pending.
     Thrown,
+}
+
+impl From<Unallocated> for Failure {
+    fn from(unallocated: Unallocated) -> Self {
+        Self::Unallocated(unallocated)
+    }
 }
 
 impl Failure {
@@ -591,6 +601,7 @@ fn throw(state: &OpState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily, 
     let (kind, program, cause) = match failure {
         Failure::Thrown => return,
         Failure::Type(message) => return throw_type_error(scope, &message),
+        Failure::Unallocated(unallocated) => return throw_unallocated(scope, unallocated),
         Failure::Plain(message) => return throw_error(scope, &message),
         Failure::Spawn {
             kind,
@@ -724,10 +735,6 @@ fn make_root<'s>(
     handle::make(scope, &SPAWN, prototype, held.into(), &[])
 }
 
-/// What a capture or a chunk whose buffer can't be allocated throws, V8's
-/// message for an `ArrayBuffer` it can't allocate.
-const UNALLOCATED: &str = "Array buffer allocation failed";
-
 /// `bytes` copied into a `Uint8Array` of its own buffer, from the isolate's
 /// allocator, none when V8 makes none, with a `RangeError` pending when the
 /// buffer can't be allocated.
@@ -736,7 +743,7 @@ fn bytes_value<'s>(
     bytes: &[u8],
 ) -> Option<v8::Local<'s, v8::Uint8Array>> {
     let Some(mut buffer) = PendingArrayBuffer::new(scope, bytes.len()) else {
-        throw_range_error(scope, UNALLOCATED);
+        throw_range_error(scope, UNALLOCATED_BUFFER);
         return None;
     };
     buffer.bytes_mut().copy_from_slice(bytes);
@@ -914,8 +921,14 @@ pub fn program_in<'s>(
         }
         // the directory's real path, read across rows from the fs handle's
         // state
-        let dir_path = super::fs::handle_dir_path(state, scope, &FS_READ_DIR, dir)
-            .map_err(|_| Failure::Type(NOT_AN_FS_HANDLE.to_owned()))?;
+        let dir_path = super::fs::handle_dir_path(state, scope, &FS_READ_DIR, dir).map_err(
+            |fault| match fault {
+                HandleDirFault::Unallocated(unallocated) => unallocated.into(),
+                HandleDirFault::NotAHandle | HandleDirFault::Unopened(..) => {
+                    Failure::Type(NOT_AN_FS_HANDLE.to_owned())
+                }
+            },
+        )?;
         let held = run.scope(&root)?;
         let Some(exec_root) = exec_roots::holding(&held.exec_roots, &dir_path) else {
             return Err(Failure::NotGranted {
@@ -1060,7 +1073,7 @@ fn program_name(
 
 /// `value` as text, as the Node module's `check_text` checks it, `what`
 /// naming it: a string, no NUL byte, well-formed Unicode, else a
-/// `TypeError`.
+/// `TypeError`; or a `RangeError` when it can't be allocated.
 fn checked_text(
     scope: &v8::PinScope<'_, '_>,
     value: v8::Local<'_, v8::Value>,
@@ -1069,12 +1082,11 @@ fn checked_text(
     let Ok(text) = v8::Local::<v8::String>::try_from(value) else {
         return Err(Failure::Type(format!("{what} must be a string")));
     };
-    let units = utf16_of(scope, text);
-    if units.contains(&0) {
-        return Err(Failure::Type(format!("{what} holds a NUL byte")));
-    }
-    String::from_utf16(&units)
-        .map_err(|_| Failure::Type(format!("{what} isn't well-formed Unicode")))
+    nul_free_of(scope, text).map_err(|fault| match fault {
+        TextFault::Nul => Failure::Type(format!("{what} holds a NUL byte")),
+        TextFault::IllFormed => Failure::Type(format!("{what} isn't well-formed Unicode")),
+        TextFault::Unallocated(unallocated) => unallocated.into(),
+    })
 }
 
 /// `value` as a variable's name, as the Node module's `check_env_name`
@@ -1086,20 +1098,13 @@ fn env_name(
     value: v8::Local<'_, v8::Value>,
     what: &str,
 ) -> Result<String, Failure> {
-    let Ok(text) = v8::Local::<v8::String>::try_from(value) else {
-        return Err(Failure::Type(format!("{what} must be a string")));
-    };
-    let units = utf16_of(scope, text);
-    let message = if units.is_empty() {
+    let name = checked_text(scope, value, what)?;
+    let message = if name.is_empty() {
         "is empty"
-    } else if units.contains(&0) {
-        "holds a NUL byte"
+    } else if name.contains('=') {
+        "holds a `=`"
     } else {
-        match String::from_utf16(&units) {
-            Err(_) => "isn't well-formed Unicode",
-            Ok(name) if name.contains('=') => "holds a `=`",
-            Ok(name) => return Ok(name),
-        }
+        return Ok(name);
     };
     Err(Failure::Type(format!("{what} {message}")))
 }

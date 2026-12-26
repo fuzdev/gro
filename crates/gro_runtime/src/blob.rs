@@ -13,6 +13,8 @@ use deno_core::futures::FutureExt as _;
 use deno_core::{OpState, op2};
 use deno_web::BlobStoreTrait;
 
+use crate::host::copied::{UNALLOCATED_BUFFER, with_room};
+
 /// The bytes of the parts `ids` name, in order, as one new `Uint8Array`. An
 /// id that names no part throws, which only a script out of step with
 /// `deno_web`'s blobs could pass, and so does a part whose bytes aren't in
@@ -35,9 +37,9 @@ pub fn op_gro_blob_bytes(
     let size = parts
         .iter()
         .try_fold(0_usize, |size, part| size.checked_add(part.size()));
-    let mut bytes = Vec::new();
-    size.and_then(|size| bytes.try_reserve_exact(size).ok())
-        .ok_or_else(|| JsErrorBox::range_error("Array buffer allocation failed"))?;
+    let mut bytes = size
+        .and_then(with_room)
+        .ok_or_else(|| JsErrorBox::range_error(UNALLOCATED_BUFFER))?;
     for part in &parts {
         let read = part.read().now_or_never();
         bytes.extend_from_slice(

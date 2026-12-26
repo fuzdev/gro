@@ -84,12 +84,13 @@ use tokio::net::unix::pipe;
 use super::pins::{Pin, PinKind};
 use super::watch::{Capture, Guard, Held, Outcome, Started, Stop, Watch};
 use super::{
-    Failure, MODULE, NOT_AN_FS_HANDLE, SpawnErrorKind, SpawnRun, UNALLOCATED, array, checked_text,
-    element, own_option, read_handle, run_state, throw,
+    Failure, MODULE, NOT_AN_FS_HANDLE, SpawnErrorKind, SpawnRun, array, checked_text, element,
+    own_option, read_handle, run_state, throw,
 };
 use crate::BINARY_NAME;
 use crate::confine::program::{ProgramBox, ProgramBoxError, REDIRECTED, Redirect};
 use crate::error_chain::with_causes;
+use crate::host::copied::{UNALLOCATED_BUFFER, bytes_of, text_of, word_of};
 use crate::host::error_class::DeclaredFamily;
 use crate::host::fs::{HandleDirFault, open_handle_dir};
 use crate::host::handle::{FS_READ_DIR, SPAWN_PROGRAM};
@@ -225,7 +226,11 @@ pub(super) fn read_program<'s>(
             .map_err(|_| Failure::Thrown)?
             .ok_or(Failure::Thrown)
     };
-    let program_name = field(object, "name")?.to_rust_string_lossy(scope);
+    let text = |value: v8::Local<'s, v8::Value>| -> Result<String, Failure> {
+        let text = v8::Local::<v8::String>::try_from(value).map_err(|_| Failure::Thrown)?;
+        Ok(text_of(scope, text)?)
+    };
+    let program_name = text(field(object, "name")?)?;
     let place = |key: &str| {
         v8::Local::<v8::Integer>::try_from(field(held, key)?)
             .ok()
@@ -243,10 +248,7 @@ pub(super) fn read_program<'s>(
     for index in 0..keys.length() {
         let key = keys.get_index(scope, index).ok_or(Failure::Thrown)?;
         let value = record.get(scope, key).ok_or(Failure::Thrown)?;
-        env.push((
-            key.to_rust_string_lossy(scope),
-            value.to_rust_string_lossy(scope),
-        ));
+        env.push((text(key)?, text(value)?));
     }
     Ok(Program {
         name: program_name,
@@ -315,6 +317,7 @@ pub(super) fn read_call_options(
             Err(HandleDirFault::NotAHandle) => {
                 return Err(Failure::Type(NOT_AN_FS_HANDLE.to_owned()));
             }
+            Err(HandleDirFault::Unallocated(unallocated)) => return Err(unallocated.into()),
             Err(HandleDirFault::Unopened(path, why)) => Err((path, why)),
         });
     }
@@ -364,8 +367,7 @@ pub(super) fn read_call_options(
         read.max_bytes = max_bytes;
     }
     if let Some(stdin) = given("stdin")? {
-        let mode = stdin.is_string().then(|| stdin.to_rust_string_lossy(scope));
-        read.stdin = match mode.as_deref() {
+        read.stdin = match word_of(scope, stdin).as_deref() {
             Some("inherit") => StdinOption::Inherit,
             Some("ignore") => StdinOption::Ignore,
             _ => {
@@ -379,10 +381,7 @@ pub(super) fn read_call_options(
                 }
                 // a copy, as the Node module's, so a later change to the
                 // array changes nothing sent
-                let mut data = vec![0; view.byte_length()];
-                let copied = view.copy_contents(&mut data);
-                data.truncate(copied);
-                StdinOption::Data(data)
+                StdinOption::Data(bytes_of(view)?)
             }
         };
     }
@@ -395,16 +394,13 @@ fn read_stdio(
     scope: &v8::PinScope<'_, '_>,
     raw: v8::Local<'_, v8::Value>,
 ) -> Result<[Stream; 3], Failure> {
-    let one = |value: v8::Local<'_, v8::Value>| {
-        let mode = value.is_string().then(|| value.to_rust_string_lossy(scope));
-        match mode.as_deref() {
-            Some("inherit") => Ok(Stream::Inherit),
-            Some("pipe") => Ok(Stream::Pipe),
-            Some("ignore") => Ok(Stream::Ignore),
-            _ => Err(Failure::Type(
-                "a `stdio` value is 'inherit', 'pipe', or 'ignore'".to_owned(),
-            )),
-        }
+    let one = |value: v8::Local<'_, v8::Value>| match word_of(scope, value).as_deref() {
+        Some("inherit") => Ok(Stream::Inherit),
+        Some("pipe") => Ok(Stream::Pipe),
+        Some("ignore") => Ok(Stream::Ignore),
+        _ => Err(Failure::Type(
+            "a `stdio` value is 'inherit', 'pipe', or 'ignore'".to_owned(),
+        )),
     };
     if raw.is_string() {
         return one(raw).map(|stream| [stream; 3]);
@@ -980,7 +976,7 @@ pub(super) fn finish<'s>(
         }
     };
     if unallocated {
-        throw_range_error(scope, UNALLOCATED);
+        throw_range_error(scope, UNALLOCATED_BUFFER);
         return None;
     }
     let (code, signal) = match ended {
@@ -1033,7 +1029,7 @@ pub(super) fn finish<'s>(
         Capture::Bytes => {
             for (key, bytes) in [("stdout", &stdout), ("stderr", &stderr)] {
                 if bytes.len() > MAX_BUFFER {
-                    throw_range_error(scope, UNALLOCATED);
+                    throw_range_error(scope, UNALLOCATED_BUFFER);
                     return None;
                 }
                 entries.push((key, super::bytes_value(scope, bytes)?.into()));

@@ -37,11 +37,12 @@ use gro_sys::beneath::{Create, Links, OpenAs, READ_LIMIT, Reading};
 use gro_v8::{Unfillable, read_into_view};
 
 use super::reads::{file_info, read_bytes, to_bytes};
-use super::writes::{FILE_MODE, create_mode, data_bytes};
+use super::writes::{FILE_MODE, create_mode, write_data};
 use super::{
     Access, Failure, FsErrorKind, Op, Resolve, finish, finish_write, read_follow, read_integer,
     read_option, run_state, sys,
 };
+use crate::host::copied::word_of;
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::{
     self, FS_DIR, FS_READ_DIR, FS_READ_FILE, FS_WRITE_FILE, HandleKind, NativeTable,
@@ -191,7 +192,7 @@ fn read_create(
     if create.is_false() {
         return Ok(Create::Never);
     }
-    if create.is_string() && create.to_rust_string_lossy(scope) == "new" {
+    if word_of(scope, create).as_deref() == Some("new") {
         return Ok(Create::New);
     }
     Err(Failure::Type(NOT_A_CREATE.to_owned()))
@@ -350,7 +351,7 @@ pub fn stat<'s>(
 }
 
 /// `file.write(data)` called on `receiver`: writes all of `data`, a string
-/// as UTF-8 or a `Uint8Array`'s bytes ([`data_bytes`]), where the file is,
+/// as UTF-8 or a `Uint8Array`'s bytes ([`write_data`]), where the file is,
 /// or at its end when opened to append. A write the disk has no room for
 /// is `no_space`, and a write that fails partway may leave part written.
 pub fn write<'s>(
@@ -362,7 +363,7 @@ pub fn write<'s>(
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
         let (file, path) = held_file(state, scope, &FS_WRITE_FILE, receiver)?;
-        let bytes = data_bytes(scope, data)?;
+        let bytes = write_data(scope, data)?.copied(scope, &path)?;
         (&*file)
             .write_all(&bytes)
             .map_err(|error| Failure::io(&path, &error))?;

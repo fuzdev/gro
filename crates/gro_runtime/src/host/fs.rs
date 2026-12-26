@@ -94,10 +94,13 @@ use std::sync::Arc;
 use deno_core::{OpState, v8};
 use gro_sys::beneath::FileKind;
 
+use super::copied::{TextFault, Unallocated, nul_free_of, text_of};
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, HandleKind};
 use super::native::Holder;
-use super::{HostData, NO_ERROR_CLASSES, name, string, throw_error, throw_type_error, utf16_of};
+use super::{
+    HostData, NO_ERROR_CLASSES, name, string, throw_error, throw_type_error, throw_unallocated,
+};
 use crate::loader::RefusalLog;
 use crate::loader::refused::{FsHolder, NOT_GRANTED, NotGranted};
 use crate::{Authority, FsNeed};
@@ -289,6 +292,8 @@ impl FsState {
 enum Failure {
     /// A `TypeError` of this message: an argument or receiver that's none.
     Type(String),
+    /// A `RangeError`: a copy of what the call passed can't be allocated.
+    Unallocated(Unallocated),
     /// An `FsError` of `kind` about `path`, with the OS's account of it as
     /// its `cause` when there is one.
     Fs {
@@ -331,6 +336,12 @@ enum Failure {
     Plain(String),
     /// What V8 threw, already pending.
     Thrown,
+}
+
+impl From<Unallocated> for Failure {
+    fn from(unallocated: Unallocated) -> Self {
+        Self::Unallocated(unallocated)
+    }
 }
 
 impl Failure {
@@ -404,6 +415,7 @@ fn throw(
     let (kind, path, cause) = match failure {
         Failure::Thrown => return,
         Failure::Type(message) => return throw_type_error(scope, &message),
+        Failure::Unallocated(unallocated) => return throw_unallocated(scope, unallocated),
         Failure::Plain(message) => return throw_error(scope, &message),
         Failure::Fs { kind, path, cause } => (kind, path, cause),
         Failure::Mount { path, cause } => (FsErrorKind::IoError, path, Some(cause)),
@@ -1011,7 +1023,8 @@ fn read_handle<'s>(
             .ok_or(Failure::Thrown)
     };
     let root = v8::Local::<v8::Integer>::try_from(field(ROOT)?).map_err(|_| not_a_handle())?;
-    let beneath = field(BENEATH)?.to_rust_string_lossy(scope);
+    let beneath = v8::Local::<v8::String>::try_from(field(BENEATH)?).map_err(|_| not_a_handle())?;
+    let beneath = text_of(scope, beneath)?;
     let access = Scope {
         read: field(READ)?.is_true(),
         write: field(WRITE)?.is_true(),
@@ -1031,9 +1044,21 @@ pub(in crate::host) enum HandleDirFault {
     /// The value is no fs handle of the kind asked for, or none of this
     /// run's.
     NotAHandle,
+    /// The path it names can't be allocated.
+    Unallocated(Unallocated),
     /// The handle's directory, at this path, couldn't be opened, as this
     /// says.
     Unopened(String, String),
+}
+
+impl From<Failure> for HandleDirFault {
+    /// What [`read_handle`]'s failure is to another host module.
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Unallocated(unallocated) => Self::Unallocated(unallocated),
+            _ => Self::NotAHandle,
+        }
+    }
 }
 
 /// The directory `value`, an fs handle of `kind` or a kind extending it,
@@ -1048,7 +1073,7 @@ pub(in crate::host) fn open_handle_dir(
     kind: &HandleKind,
     value: v8::Local<'_, v8::Value>,
 ) -> Result<(OwnedFd, String), HandleDirFault> {
-    let handle = read_handle(scope, kind, value).map_err(|_| HandleDirFault::NotAHandle)?;
+    let handle = read_handle(scope, kind, value)?;
     let table = run_roots(state).map_err(|_| HandleDirFault::NotAHandle)?;
     let root = table
         .roots()
@@ -1074,7 +1099,7 @@ pub(in crate::host) fn handle_dir_path(
     kind: &HandleKind,
     value: v8::Local<'_, v8::Value>,
 ) -> Result<String, HandleDirFault> {
-    let handle = read_handle(scope, kind, value).map_err(|_| HandleDirFault::NotAHandle)?;
+    let handle = read_handle(scope, kind, value)?;
     let table = run_roots(state).map_err(|_| HandleDirFault::NotAHandle)?;
     let root = table
         .roots()
@@ -1159,7 +1184,8 @@ fn beneath_of(root_path: &str, found: Option<OsString>) -> Result<String, String
 }
 
 /// `value` as a path, as the Node module checks one: a string, no NUL
-/// byte, well-formed Unicode, else a `TypeError`.
+/// byte, well-formed Unicode, else a `TypeError`; or a `RangeError` when it
+/// can't be allocated.
 fn path_text(
     scope: &v8::PinScope<'_, '_>,
     value: v8::Local<'_, v8::Value>,
@@ -1167,12 +1193,11 @@ fn path_text(
     let Ok(text) = v8::Local::<v8::String>::try_from(value) else {
         return Err(Failure::Type("fs paths are strings".to_owned()));
     };
-    let units = utf16_of(scope, text);
-    if units.contains(&0) {
-        return Err(Failure::Type("fs paths hold no NUL byte".to_owned()));
-    }
-    String::from_utf16(&units)
-        .map_err(|_| Failure::Type("fs paths are well-formed Unicode".to_owned()))
+    nul_free_of(scope, text).map_err(|fault| match fault {
+        TextFault::Nul => Failure::Type("fs paths hold no NUL byte".to_owned()),
+        TextFault::IllFormed => Failure::Type("fs paths are well-formed Unicode".to_owned()),
+        TextFault::Unallocated(unallocated) => unallocated.into(),
+    })
 }
 
 /// The value of `options`' `key`, as the Node module reads `options?.[key]`:

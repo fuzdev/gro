@@ -6,7 +6,8 @@
 //! `Uint8Array`, its subclasses included, never a proxy, an array of
 //! numbers, a string, or another view, whose contents it reads natively,
 //! running no code of a caller's; a context is a string, encoded as UTF-8
-//! with each lone surrogate replaced, as `TextEncoder` encodes it; a key is
+//! with each lone surrogate replaced, as `TextEncoder` encodes it, a
+//! `RangeError` when the encoding can't be allocated; a key is
 //! 32 bytes. A view's contents are read as they are when the call runs: a
 //! view of a detached buffer is a `TypeError`, as it is to the WASM package
 //! on Node, one tracking a resizable buffer's length is read to the length
@@ -32,8 +33,11 @@ use std::rc::Rc;
 
 use deno_core::{OpState, v8};
 
+use super::copied::text_of;
 use super::handle::{self, BLAKE3_HASHER, NativeTable};
-use super::{is_detached, native, throw_error, throw_range_error, throw_type_error};
+use super::{
+    is_detached, native, throw_error, throw_range_error, throw_type_error, throw_unallocated,
+};
 
 /// What a member throws for bytes that aren't a `Uint8Array`.
 pub const NOT_BYTES: &str = "blake3 hashes a Uint8Array";
@@ -130,7 +134,13 @@ pub fn hasher<'s>(
                 throw_type_error(scope, NOT_A_CONTEXT);
                 return None;
             };
-            blake3::Hasher::new_derive_key(&context.to_rust_string_lossy(scope))
+            match text_of(scope, context) {
+                Ok(context) => blake3::Hasher::new_derive_key(&context),
+                Err(unallocated) => {
+                    throw_unallocated(scope, unallocated);
+                    return None;
+                }
+            }
         }
     };
     let Some(blake3) = state.try_borrow::<Blake3State>() else {

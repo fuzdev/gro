@@ -25,9 +25,10 @@
 
 use deno_core::{OpState, v8};
 
+use super::copied::{TextFault, nul_free_of};
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, ENV_HANDLE};
-use super::{HostData, native, own_data, string, throw_error, throw_type_error, utf16_of};
+use super::{HostData, native, own_data, string, throw_error, throw_type_error, throw_unallocated};
 use crate::loader::RefusalLog;
 use crate::loader::refused::{NOT_GRANTED, NotGranted};
 use crate::{Authority, EnvNameFault, Grants, env_name_fault};
@@ -291,7 +292,7 @@ const NO_REFUSAL_STATE: &str = "env refused a name, but this runtime was started
 /// `what` naming it in a refusal's message, a `*` refused unless `glob`:
 /// the name and its text. `None` with a `TypeError` thrown when it's no
 /// name: one that holds a `=` isn't echoed, since what follows it can be a
-/// value.
+/// value; or with a `RangeError` when its text can't be allocated.
 fn check_name<'s>(
     scope: &v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
@@ -302,20 +303,21 @@ fn check_name<'s>(
         throw_type_error(scope, &format!("{what} must be a string"));
         return None;
     };
-    let units = utf16_of(scope, name);
-    // a lone surrogate decodes as U+FFFD, which keeps an empty name empty
-    // and a NUL a NUL, the two faults checked before well-formedness
-    let (text, well_formed) = String::from_utf16(&units).map_or_else(
-        |_| (String::from_utf16_lossy(&units), false),
-        |text| (text, true),
-    );
-    let message = match env_name_fault(&text, glob) {
-        Some(EnvNameFault::Empty) => format!("{what} is empty"),
-        Some(EnvNameFault::Nul) => format!("{what} holds a NUL byte"),
-        _ if !well_formed => format!("{what} isn't well-formed Unicode"),
-        None => return Some((name, text)),
-        Some(EnvNameFault::Equals) => format!("{what} holds a `=`"),
-        Some(EnvNameFault::Glob) => format!("a `narrow` name is exact, never a glob: {text}"),
+    let nul = || format!("{what} holds a NUL byte");
+    let message = match nul_free_of(scope, name) {
+        Err(TextFault::Unallocated(unallocated)) => {
+            throw_unallocated(scope, unallocated);
+            return None;
+        }
+        Err(TextFault::Nul) => nul(),
+        Err(TextFault::IllFormed) => format!("{what} isn't well-formed Unicode"),
+        Ok(text) => match env_name_fault(&text, glob) {
+            None => return Some((name, text)),
+            Some(EnvNameFault::Empty) => format!("{what} is empty"),
+            Some(EnvNameFault::Nul) => nul(),
+            Some(EnvNameFault::Equals) => format!("{what} holds a `=`"),
+            Some(EnvNameFault::Glob) => format!("a `narrow` name is exact, never a glob: {text}"),
+        },
     };
     throw_type_error(scope, &message);
     None

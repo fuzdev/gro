@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use deno_core::v8;
 
 use super::{Failure, Root, SpawnNeed, array, checked_text, element, env_name, own_option, plain};
+use crate::host::copied::word_of;
 use crate::host::own_data;
 use crate::prose::{Conjunction, prose_list};
 use crate::{CHILD_BASE_ENV, EnvPattern, EnvPatternFault, EnvVars, PassEnvGrant, ProgramGrant};
@@ -64,7 +65,7 @@ fn read_pass_env(
     let Some(raw) = raw.filter(|raw| !raw.is_undefined()) else {
         return Ok(PassEnv::Patterns(Vec::new()));
     };
-    if raw.is_string() && raw.to_rust_string_lossy(scope) == "all" {
+    if word_of(scope, raw).as_deref() == Some("all") {
         return Ok(PassEnv::All(BTreeSet::new()));
     }
     let list = array(raw)
