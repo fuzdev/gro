@@ -1,0 +1,34 @@
+// Responses kept after their bodies' streams are done with, each way in turn, whose bodies add up
+// to more than the test lets the process have.
+const SIZE = 16 << 20;
+/** @type {Record<string, (response: Response) => Promise<unknown>>} */
+const ways = {
+	async read(response) {
+		void response.body;
+		await response.bytes();
+	},
+	cancelled: async (response) => response.body?.cancel(),
+	async drained(response) {
+		for await (const _ of /** @type {ReadableStream} */ (response.body));
+	},
+	// both hold the same bytes until each has given them
+	async drained_with_a_clone(response) {
+		const clone = response.clone();
+		kept.push(clone);
+		for (const each of [response, clone]) {
+			for await (const _ of /** @type {ReadableStream} */ (each.body));
+		}
+	},
+	read_by_another: (response) => new Response(response.body).bytes()
+};
+/** @type {Array<Response>} */
+const kept = [];
+for (const [name, way] of Object.entries(ways)) {
+	for (let i = 0; i < 96; i++) {
+		const response = new Response(new Uint8Array(SIZE).fill(1));
+		kept.push(response);
+		await way(response);
+	}
+	console.log(name);
+	kept.length = 0;
+}

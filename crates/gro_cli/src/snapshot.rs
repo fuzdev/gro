@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use gro_runtime::code_cache::scripts::{
-    ScriptCache, ScriptEngine, ScriptSource, backing_templates, is_cached,
+    ScriptCache, ScriptEngine, ScriptSource, gro_scripts, is_cached,
     make_script_cache as make_blob, read_listed_scripts,
 };
 use gro_runtime::confine::Confinement;
@@ -120,8 +120,8 @@ pub fn make_snapshot(web_scripts: &str, dir: &Path) -> Result<(), CliError> {
 /// from the startup snapshot this binary embeds or, for a binary that
 /// embeds none, from the `snapshot.bin` `make-snapshot` wrote into `dir`,
 /// its scripts the ones its table holds or `residual.txt` there names, read
-/// from the build tree as such a binary reads them, and the backing
-/// templates its own table or a source start's holds
+/// from the build tree as such a binary reads them, and gro's own
+/// scripts, which its own table or a source start's holds
 /// (`gro_runtime::code_cache::scripts`). The file is left as it is when it
 /// holds the bytes already.
 ///
@@ -149,7 +149,7 @@ pub fn make_script_cache(engine: ScriptEngine, dir: &Path) -> Result<(), CliErro
                 code: (*code).to_owned(),
             })
             .collect();
-        scripts.extend(backing_templates(engine, Some(table)));
+        scripts.extend(gro_scripts(engine, Some(table)));
         (snapshot.bytes, scripts)
     } else {
         let path = dir.join(SNAPSHOT_FILE);
@@ -158,7 +158,7 @@ pub fn make_script_cache(engine: ScriptEngine, dir: &Path) -> Result<(), CliErro
         // held for the rest of the process, as an embedded one is
         let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
         let mut scripts = read_listed_scripts(dir, build_web_scripts())?;
-        scripts.extend(backing_templates(engine, None));
+        scripts.extend(gro_scripts(engine, None));
         (bytes, scripts)
     };
     let made = make_blob(set_up, engine, snapshot, &scripts)?;

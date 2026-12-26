@@ -202,6 +202,16 @@ check(
 
 performance.mark('a');
 performance.measure('m', 'a');
+const response = new Response(new Blob(['body']), { status: 201, headers: { a: '1' } });
+const response_clone = response.clone();
+response.headers.append('A', '2');
+check(
+	'Response',
+	`${response.status} ${response.ok} ${await response.text()} ${response.bodyUsed} ` +
+		`${(await response_clone.bytes()).length} ${(await Response.json([1]).json())[0]}`
+);
+check('Headers', `${[...response.headers]} ${response_clone.headers.get('A')}`);
+
 check(
 	'performance',
 	`${performance.getEntriesByName('m').length} ${performance.now() >= 0} ` +

@@ -82,14 +82,15 @@ fn an_engine_is_found_by_its_flags() {
     assert_eq!(files.len(), ScriptEngine::ALL.len());
 }
 
-/// The web extensions' scripts are cached by their source, and a
-/// builtin's backing script not.
+/// The web extensions' scripts are the ones [`is_cached`] takes, and gro's
+/// own not: a builtin's backing script, and the fetch classes'.
 #[test]
-fn the_web_scripts_are_cached_and_a_backing_script_not() {
+fn the_web_scripts_are_cached_and_gro_s_own_apart() {
     assert!(is_cached("ext:deno_web/06_streams.js"));
     assert!(is_cached("ext:deno_webidl/00_webidl.js"));
     assert!(!is_cached("ext:gro/builtin/@fuzdev/gro/args.ts"));
     assert!(!is_cached(BACKING_PREFIX));
+    assert!(!is_cached(FETCH_CLASSES_SPECIFIER));
 }
 
 /// A builtin's backing script, a row's or an instance's, is found by its
@@ -98,16 +99,23 @@ fn the_web_scripts_are_cached_and_a_backing_script_not() {
 /// name without the prefix find none.
 #[test]
 fn a_backing_script_s_cache_is_found_by_its_template() {
-    let templates = backing_templates(ScriptEngine::Run, None);
-    let sources: Vec<(&str, &str)> = templates
+    let scripts = gro_scripts(ScriptEngine::Run, None);
+    let sources: Vec<(&str, &str)> = scripts
         .iter()
         .map(|template| (template.specifier.as_str(), template.code.as_str()))
         .collect();
     let (blob, caches) = blob(&sources);
     let cache = ScriptCache::decode(&blob).unwrap();
-    let [first, second] = &templates[..] else {
-        panic!("{templates:?}");
+    let [first, second, fetch_classes] = &scripts[..] else {
+        panic!("{scripts:?}");
     };
+    // the fetch classes' script is found by its own name alone
+    let code = &fetch_classes.code;
+    assert_eq!(
+        cache.find(FETCH_CLASSES_SPECIFIER, code),
+        Some(&caches[2][..])
+    );
+    assert_eq!(cache.find("ext:gro/builtin/x", code), None);
     for name in [
         "ext:gro/builtin/@fuzdev/gro/args.ts",
         "ext:gro/builtin/@fuzdev/gro/fs.ts?holder=1",
@@ -124,10 +132,13 @@ fn a_backing_script_s_cache_is_found_by_its_template() {
 
 /// A run's engine caches each backing template once, each named
 /// [`BACKING_PREFIX`], the texts of every row's script: the two the
-/// template module shows. An eval, which imports no builtin, caches none.
+/// template module shows; and the fetch classes' script. An eval, which
+/// imports no builtin and has no fetch classes, caches none.
 #[test]
-fn a_run_caches_each_backing_template_once() {
-    let templates = backing_templates(ScriptEngine::Run, None);
+fn a_run_caches_each_of_gro_s_scripts_once() {
+    let mut templates = gro_scripts(ScriptEngine::Run, None);
+    let fetch_classes = templates.pop().unwrap();
+    assert_eq!(fetch_classes.specifier, FETCH_CLASSES_SPECIFIER);
     assert_eq!(templates.len(), 2, "{templates:?}");
     assert!(
         templates
@@ -145,7 +156,7 @@ fn a_run_caches_each_backing_template_once() {
         .collect();
     assert_eq!(made, texts);
     for engine in [ScriptEngine::Eval, ScriptEngine::EvalJit] {
-        assert!(backing_templates(engine, None).is_empty(), "{engine:?}");
+        assert!(gro_scripts(engine, None).is_empty(), "{engine:?}");
     }
 }
 
@@ -255,7 +266,8 @@ fn a_template_s_cache_runs_as_the_script_it_is_handed_to() {
                 bootstrap::BACKING_SPECIFIERS[1],
                 "ext:gro/builtin/@fuzdev/gro/fs.ts?holder=1",
             ];
-            let templates = backing_templates(ScriptEngine::Run, None);
+            let mut templates = gro_scripts(ScriptEngine::Run, None);
+            templates.retain(|script| script.specifier == BACKING_PREFIX);
             let caches: Vec<Vec<u8>> = {
                 let mut runtime = JsRuntime::new(deno_core::RuntimeOptions::default());
                 deno_core::scope!(scope, &mut runtime);

@@ -14,6 +14,7 @@ mod support;
 mod basics;
 mod color;
 mod env;
+mod fetch_classes;
 mod policy;
 mod refusals;
 mod reports;
@@ -27,7 +28,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use gro_runtime::BINARY_NAME;
-use support::{Scratch, fgro_command, spawn, version};
+use support::{Scratch, fgro_command, spawn, version, wrapped_fgro_command};
 
 fn fixtures() -> PathBuf {
     support::fixtures("run")
@@ -86,6 +87,17 @@ fn run(file: &str) -> Run {
     assert!(!run.stdout.contains('\x1b'), "{}", run.stdout);
     assert!(!run.stderr.contains('\x1b'), "{}", run.stderr);
     run
+}
+
+/// [`run`] under a 1 GiB cap on the process's data (`RLIMIT_DATA`,
+/// util-linux's `prlimit`), which an allocation past fails.
+fn run_under_a_data_cap(file: &str) -> Run {
+    let cap = 1u64 << 30;
+    let mut prlimit = Command::new("prlimit");
+    prlimit.arg(format!("--data={cap}:{cap}"));
+    let mut command = wrapped_fgro_command(prlimit, &["run", file]);
+    command.current_dir(fixtures());
+    run_command(command)
 }
 
 /// A directory of its own for `files` (see [`Scratch`]), so sources that

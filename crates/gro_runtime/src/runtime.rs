@@ -269,11 +269,11 @@ fn new_runtime(
             web_scripts,
         )),
         startup_snapshot: snapshot.map(|snapshot| snapshot.bytes),
-        // the scripts no snapshot holds, the builtins' backing scripts among
+        // the scripts no snapshot holds, gro's own among
         // them: a snapshot's own table, made with it, or the one this
         // process makes, once
         residual_lazy_js_sources: instances.residual(
-            snapshot.map_or_else(bootstrap::source_backing_scripts, |snapshot| {
+            snapshot.map_or_else(bootstrap::source_residual_scripts, |snapshot| {
                 snapshot.residual_lazy_js
             }),
         ),

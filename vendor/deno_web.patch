@@ -70,6 +70,19 @@ index 13d7478..fdfe54a 100644
  
    debug = (...args) => {
      this.#getWrap().debug(...new SafeArrayIterator(args));
+diff --git a/06_streams.js b/06_streams.js
+index 4bb089d..0cc4651 100644
+--- a/06_streams.js
++++ b/06_streams.js
+@@ -8554,6 +8554,8 @@ return {
+   readableStreamDefaultControllerHasBackpressure,
+   readableStreamDefaultControllerShouldCallPull,
+   ReadableStreamDefaultReader,
++  // gro patch: exported, so a body is read by read requests, never a promise of `{value, done}`
++  readableStreamDefaultReaderRead,
+   readableStreamDisturb,
+   readableStreamError,
+   readableStreamForRid,
 diff --git a/15_performance.js b/15_performance.js
 index 61bd46e..14c9924 100644
 --- a/15_performance.js

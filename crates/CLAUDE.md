@@ -53,7 +53,7 @@ break without noticing, each with the file that owns it.
 
 ### What the build embeds
 
-- Embedded JS (`js/bootstrap.js`, the backing scripts in
+- Embedded JS (`js/bootstrap.js`, `js/fetch_classes.js`, the backing scripts in
   `bootstrap/template.rs`, every module of the embed) is 7-bit ASCII.
 - The embed (`embed.rs`) is the modules of `src/lib` that `src/embed.json`
   lists. `make-embed` refuses an `embed.json` whose `host_modules` aren't the
@@ -197,6 +197,14 @@ Most suites' module docs have what they hold and what they need. What a plain
 - `--verify` names each of `gro_cli`'s integration tests (`INTEGRATION_TESTS`
   in `crates/xtask/src/snapshot.rs`), and an xtask test fails on a file of
   `gro_cli/tests/` no run names.
+- **The web-platform-tests aren't in the repo.** `gro_cli/tests/wpt/pin.json`
+  names the commit and files, and `cargo xtask fetch-wpt` writes them under
+  `target/wpt/`, from `../wpt`'s git objects when that checkout holds the
+  commit and otherwise by a fetch of that commit; `check-rust` and `--verify`
+  run it first. Without them `tests/wpt.rs` fails, naming the command. A case
+  gro fails is listed in `tests/wpt/expectations.json` with its reason, and a
+  listed case that passes or is gone fails too. To move the pin, change the
+  commit, run `fetch-wpt`, and review each case that moves.
 - The tests run the `fgro` that `cargo test` builds, with `testing` features on.
   Only `--verify`'s off-build-tree run and `tests/escape/in_process.rs`, which
   needs `cc`, check the shipped file.

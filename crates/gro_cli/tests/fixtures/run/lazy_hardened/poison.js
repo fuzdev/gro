@@ -21,6 +21,7 @@ for (const [prototype, names] of /** @type {const} */ ([
 void URLPattern;
 void Blob;
 void CompressionStream;
+void Response;
 for (const name of array_names) delete (/** @type {any} */ (Array.prototype)[name]);
 for (const name of object_names) delete (/** @type {any} */ (Object.prototype)[name]);
 console.log(JSON.stringify(called));

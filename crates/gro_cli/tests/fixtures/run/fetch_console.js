@@ -1,0 +1,71 @@
+// What the console prints of a `Headers` and a `Response`: each hidden header's value as
+// `<redacted>`, by every way a value is printed, and what a program that calls the printing itself
+// is handed.
+const SECRET = 'LEAKED';
+const hidden = [
+	'authorization',
+	'Proxy-Authorization',
+	'cookie',
+	'set-cookie',
+	'x-daemon-token',
+	'token',
+	'X-Token-Id',
+	'x-fuzforge-repo-secret',
+	'secret-name',
+	'x-api-key',
+	'api-key',
+	'X-OpenAI-Api-Key',
+	'myapi-key'
+];
+// a word is whole and dash-separated, and `api-key` ends the name
+const shown = [
+	'accept',
+	'cookies',
+	'x-tokens',
+	'x_token',
+	'secrets',
+	'api-key-id',
+	'x-apikey',
+	'www-authenticate',
+	'content-type'
+];
+const headers = new Headers([
+	...hidden.map((name) => /** @type {[string, string]} */ ([name, SECRET])),
+	...shown.map((name) => /** @type {[string, string]} */ ([name, 'shown']))
+]);
+headers.append('set-cookie', SECRET);
+console.log(headers);
+
+const some = new Headers({ authorization: SECRET, accept: 'a' });
+const response = new Response('BODY', { status: 201, statusText: 'Made', headers: some });
+console.log(response);
+console.log({ some }, [response.headers], new Map([[some, 1]]), new Set([some]));
+console.log({ a: { b: { c: { d: { e: { f: { g: some } } } } } } });
+console.log('%o %O %s %j', some, some, some, some);
+console.dir(some, { depth: 0, showHidden: true });
+console.log(new Proxy(some, {}), new (class Mine extends Headers {})({ cookie: SECRET }));
+console.log(Object.assign(new Error('failed'), { headers: some }).headers);
+console.table(some);
+console.table([response, some]);
+console.group(some);
+console.groupEnd();
+console.assert(false, some);
+console.log(new Response(), Response.error());
+
+// the hook is any program's to call, and hands it what's printed, not the values
+/** @type {Array<unknown>} */
+const handed = [];
+for (const value of [some, response]) {
+	/** @type {any} */ (value)[Symbol.for('Deno.privateCustomInspect')](
+		(/** @type {unknown} */ printed) => {
+			handed.push(printed);
+			return '';
+		},
+		{}
+	);
+}
+const [printed, printed_response] = /** @type {Array<any>} */ (handed);
+console.log(Object.keys(printed), printed.accept, typeof printed.authorization);
+console.log(Object.keys(printed.authorization), Object.isFrozen(printed.authorization));
+console.log(Object.keys(printed_response));
+console.log(some.get('authorization') === SECRET);

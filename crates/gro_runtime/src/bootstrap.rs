@@ -32,7 +32,7 @@
 //! The scripts reach `deno_core` as its table of residual lazy scripts,
 //! each wrapped as the function body `deno_core` compiles: a snapshot's
 //! table carries them, made when the snapshot was ([`crate::snapshot`]),
-//! and a runtime that starts without one reads [`source_backing_scripts`],
+//! and a runtime that starts without one reads [`source_residual_scripts`],
 //! made once a process. Either way the text is the same, and nothing
 //! registers a script per start. No extension declares a backing script
 //! among its lazy scripts, so a module run while a snapshot is made can't
@@ -114,11 +114,13 @@
 //! lists to the scripts.
 //!
 //! **The lazily loaded globals.** No snapshot holds the scripts of
-//! `URLPattern`, the streams, `Blob` and `File`, and the compression
-//! streams: each group's globals are accessors until a run first gets or
-//! sets one, which loads the group's script, its code cache handed by the
-//! loader (`crate::code_cache::scripts`), and makes each global of the group
-//! the data property an eager global is (`js/bootstrap.js` has the rules).
+//! `URLPattern`, the streams, `Blob` and `File`, the compression streams,
+//! and `Headers` and `Response`, whose script is gro's own
+//! (`js/fetch_classes.js`): each group's globals are accessors until a run
+//! first gets or sets one, which loads the group's script, its code cache
+//! handed by the loader (`crate::code_cache::scripts`), and makes each global
+//! of the group the data property an eager global is (`js/bootstrap.js` has
+//! the rules).
 //!
 //! **Every web script a run loads after the start goes through one
 //! function**, the bootstrap's `load`: `deno_core` hands each lazily loaded
@@ -143,13 +145,14 @@
 //! no stream whether it's a terminal.
 //!
 //! So does eval's [`Determinism`]: denied, the start installs
-//! `determinism: deny` (the bootstrap's `deny`, which refuses the clock, randomness, and the
-//! machine's facts, and deletes the timers, `Blob`, and `File`), before any
-//! user or driver code runs. One snapshot serves both: the snapshot holds the
-//! function, and only the run's start calls it. Beneath it, [`refuse_ops`] is
-//! the op middleware an eval runtime is built with: it replaces each op in
-//! [`REFUSED_OPS`] with [`op_gro_refused`], which throws, so a path past the
-//! bootstrap's refusals still finds none of them.
+//! `determinism: deny` (the bootstrap's `deny`, which refuses the clock,
+//! randomness, and the machine's facts, and deletes the timers, `Blob`,
+//! `File`, `Headers`, and `Response`), before any user or driver code runs.
+//! One snapshot serves both: the snapshot holds the function, and only the
+//! run's start calls it. Beneath it, [`refuse_ops`] is the op middleware an
+//! eval runtime is built with: it replaces each op in [`REFUSED_OPS`] with
+//! [`op_gro_refused`], which throws, so a path past the bootstrap's refusals
+//! still finds none of them.
 
 use std::borrow::Cow;
 use std::sync::OnceLock;
@@ -157,10 +160,11 @@ use std::sync::OnceLock;
 use deno_core::error::JsError;
 use deno_core::error::ModuleLoaderError as JsErrorBox;
 use deno_core::{
-    Extension, ExtensionFileSource, JsRuntime, OpDecl, OpState, ascii_str, ascii_str_include, op2,
-    v8,
+    Extension, ExtensionFileSource, FastStaticString, JsRuntime, OpDecl, OpState, ascii_str,
+    ascii_str_include, op2, v8,
 };
 
+use crate::blob::op_gro_blob_bytes;
 use crate::host::host_ops;
 use crate::host::native::Holder;
 use crate::host::stdio;
@@ -180,6 +184,14 @@ const BOOTSTRAP_ESM: &[ExtensionFileSource] = &[ExtensionFileSource::new(
     BOOTSTRAP_SPECIFIER,
     ascii_str_include!("../js/bootstrap.js"),
 )];
+
+/// The specifier of the script of `Headers` and `Response`.
+pub const FETCH_CLASSES_SPECIFIER: &str = "ext:gro/fetch_classes.js";
+
+/// The script of `Headers` and `Response`, embedded: a lazily loaded one of
+/// gro's own, which no snapshot holds and `deno_core` compiles at a run's
+/// first use of either ([`residual_scripts`]).
+const FETCH_CLASSES: FastStaticString = ascii_str_include!("../js/fetch_classes.js");
 
 /// The specifier of the backing script of the builtin named `$specifier`, a
 /// literal: [`BACKING_PREFIX`] and the specifier.
@@ -226,6 +238,21 @@ pub fn backing_scripts() -> Vec<(&'static str, String)> {
         .zip(BUILTINS)
         .map(|(specifier, row)| (*specifier, template::backing_script(row)))
         .collect();
+    scripts.sort_unstable_by_key(|(specifier, _)| *specifier);
+    scripts
+}
+
+/// The lazily loaded scripts of gro's own: each builtin's backing script
+/// ([`backing_scripts`]) and the fetch classes', wrapped as `deno_core`
+/// compiles it, by specifier, sorted by it. No extension declares them, so
+/// no start registers one: `deno_core` finds each in its table of residual
+/// lazy scripts.
+pub fn residual_scripts() -> Vec<(&'static str, String)> {
+    let mut scripts = backing_scripts();
+    scripts.push((
+        FETCH_CLASSES_SPECIFIER,
+        deno_core::wrap_lazy_ext_script(FETCH_CLASSES.as_str()),
+    ));
     scripts.sort_unstable_by_key(|(specifier, _)| *specifier);
     scripts
 }
@@ -358,15 +385,15 @@ impl Instances {
     }
 }
 
-/// The backing scripts as a runtime that starts without a snapshot gives
+/// [`residual_scripts`] as a runtime that starts without a snapshot gives
 /// them to `deno_core`, its table of residual lazy scripts: made the first
 /// time the process starts such a runtime, and kept for the process's life,
 /// since the table is `'static`. A start from a snapshot never calls this:
 /// its table came with the snapshot.
-pub fn source_backing_scripts() -> &'static [(&'static str, &'static str)] {
+pub fn source_residual_scripts() -> &'static [(&'static str, &'static str)] {
     static SCRIPTS: OnceLock<Box<[(&'static str, &'static str)]>> = OnceLock::new();
     SCRIPTS.get_or_init(|| {
-        backing_scripts()
+        residual_scripts()
             .into_iter()
             .map(|(specifier, script)| (specifier, &*script.leak()))
             .collect()
@@ -464,13 +491,14 @@ const STACK_OVERFLOW: &str = "Maximum call stack size exceeded";
 /// The ops of gro's extension that make no check: the console's, which
 /// read only the run's own settings or write its output, eval's, which
 /// refuse, `crypto.subtle.digest`'s, which hashes the bytes it's handed
-/// (`crate::web_crypto`), and the check of the stack left before a web
-/// script loads.
+/// (`crate::web_crypto`), the check of the stack left before a web
+/// script loads, and the read of a blob's bytes, which the run made
+/// (`crate::blob`).
 /// Every other op the extension registers, whatever its name, is a host op,
 /// declared through the choke point (`crate::host`); a test fails on one
 /// that is neither.
 #[cfg(test)]
-pub const UNGATED_OPS: [&str; 8] = [
+pub const UNGATED_OPS: [&str; 9] = [
     "op_gro_color",
     "op_gro_console_stderr",
     "op_gro_print",
@@ -479,6 +507,7 @@ pub const UNGATED_OPS: [&str; 8] = [
     "op_gro_random_fill",
     "op_gro_refused",
     "op_gro_check_headroom",
+    "op_gro_blob_bytes",
 ];
 
 /// What [`op_gro_refused`] throws.
@@ -499,20 +528,22 @@ fn op_gro_refused(scope: &v8::PinScope<'_, '_>) {
 }
 
 /// The ops an eval runtime refuses, each `deno_core`'s or `deno_web`'s but
-/// the last: the timers (`setTimeout`'s and `AbortSignal.timeout`'s path), the
-/// clock and memory reads, the ops that compile code past the
+/// the last two: the timers (`setTimeout`'s and `AbortSignal.timeout`'s
+/// path), the clock and memory reads, the ops that compile code past the
 /// code-generation flag (`op_eval_context`, `op_compile_function`) or load
 /// a module past the loader (`op_import_sync*`), `op_print`, which writes
 /// past the console to stdout, the envelope's channel, and the blob ops,
 /// which only `Blob`, `File`, and the object URLs call (eval deletes all of
-/// them; a blob part's id is random), and gro's random source
-/// (`op_gro_random_fill`, behind `crypto`'s two members `deny` refuses).
+/// them; a blob part's id is random), gro's random source
+/// (`op_gro_random_fill`, behind `crypto`'s two members `deny` refuses), and
+/// gro's own read of a blob (`op_gro_blob_bytes`, a `Response`'s, which eval
+/// deletes too).
 /// None is reachable from user code, which sees no op; this is defence
 /// in depth. `op_time_origin` stays: the start calls it, before any user
 /// code. A snapshot is made only of a runtime where each one's function is
 /// at an address the snapshot can tell from those of the ops eval keeps
 /// (`crate::snapshot`).
-pub const REFUSED_OPS: [&str; 19] = [
+pub const REFUSED_OPS: [&str; 20] = [
     "op_timer_schedule",
     "op_timer_track",
     "op_timer_now",
@@ -532,6 +563,7 @@ pub const REFUSED_OPS: [&str; 19] = [
     "op_blob_revoke_object_url",
     "op_blob_from_object_url",
     "op_gro_random_fill",
+    "op_gro_blob_bytes",
 ];
 
 /// The ops of `deno_web` the runtime registers, in the order `deno_web`
@@ -630,7 +662,8 @@ deno_core::extension!(
         op_gro_digest,
         op_gro_random_fill,
         op_gro_refused,
-        op_gro_check_headroom
+        op_gro_check_headroom,
+        op_gro_blob_bytes
     ],
     customizer = |extension: &mut Extension| {
         // the macro's own `esm` list reads files from the build tree at runtime
@@ -809,7 +842,7 @@ mod tests {
 
     /// The backing scripts are one a row, each its row's, sorted by
     /// specifier as `deno_core`'s table must be; and the table a source
-    /// start reads is the same scripts, made once.
+    /// start reads is the same scripts and the fetch classes', made once.
     #[test]
     fn the_backing_scripts_are_the_rows_sorted() {
         let scripts = backing_scripts();
@@ -822,14 +855,29 @@ mod tests {
                 .unwrap();
             assert_eq!(*script, template::backing_script(&BUILTINS[at]));
         }
-        let table = source_backing_scripts();
-        let again = source_backing_scripts();
+        let table = source_residual_scripts();
+        let again = source_residual_scripts();
         assert!(std::ptr::eq(table, again));
+        assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        let mut backing = table.to_vec();
+        let at = backing
+            .iter()
+            .position(|(specifier, _)| *specifier == FETCH_CLASSES_SPECIFIER)
+            .unwrap();
+        let (_, wrapped) = backing.remove(at);
         let kept: Vec<(&str, &str)> = scripts
             .iter()
             .map(|(specifier, script)| (*specifier, script.as_str()))
             .collect();
-        assert_eq!(table, kept);
+        assert_eq!(backing, kept);
+        // wrapped already, so `deno_core` compiles it as it is, and whole
+        assert!(wrapped.starts_with("\"use strict\"; return ("));
+        assert_eq!(
+            wrapped
+                .matches("return { Headers, Response, table_data };")
+                .count(),
+            1
+        );
     }
 
     /// Another extension's synthetic and lazy ES modules are dropped, and

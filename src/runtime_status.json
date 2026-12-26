@@ -276,7 +276,14 @@
 					]
 				},
 				{
-					"what": "`Headers`, `Request`, and `Response` as pure globals",
+					"what": "`Headers` and `Response` as pure globals, without `formData()`",
+					"state": "built",
+					"docs": [
+						"run.md#the-global-scope"
+					]
+				},
+				{
+					"what": "`Request` as a pure global",
 					"state": "designed",
 					"docs": [
 						"run.md#designed"

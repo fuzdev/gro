@@ -1,0 +1,129 @@
+{
+	"fetch/api/body/textstream.any.js": {
+		"cases": {
+			"textStream method existence": "needs `Request`, which gro doesn't have",
+			"Request.textStream() basic functionality": "needs `Request`, which gro doesn't have",
+			"Request.textStream() on consumed body throws TypeError": "needs `Request`, which gro doesn't have",
+			"Request.textStream() on locked body throws TypeError": "needs `Request`, which gro doesn't have",
+			"Request.textStream() with null body": "needs `Request`, which gro doesn't have",
+			"Request.textStream() ignores Content-Type charset (UTF-16LE)": "needs `Request`, which gro doesn't have"
+		}
+	},
+	"fetch/api/headers/header-setcookie.any.js": {
+		"cases": {
+			"Set-Cookie is a forbidden response header": "gro's `Headers` has no `response` guard, on purpose: it protects a user from a page, and a server has to set cookies"
+		}
+	},
+	"fetch/api/headers/header-values-normalize.any.js": {
+		"every_case": "each sends a request, by `fetch` or `XMLHttpRequest`"
+	},
+	"fetch/api/headers/header-values.any.js": {
+		"every_case": "each sends a request, by `fetch` or `XMLHttpRequest`"
+	},
+	"fetch/api/headers/headers-forbidden-override.any.js": {
+		"load": "assigns a variable it never declares, which a module refuses, and each of its cases needs `Request`"
+	},
+	"fetch/api/headers/headers-no-cors.any.js": {
+		"every_case": "each needs `Request`, or `fetch` for its data"
+	},
+	"fetch/api/response/json.any.js": {
+		"every_case": "each needs `fetch`, which gro has no global for"
+	},
+	"fetch/api/response/response-blob-realm.any.js": {
+		"every_case": "needs a window, whose `iframe` is the other realm"
+	},
+	"fetch/api/response/response-cancel-stream.any.js": {
+		"cases": {
+			"Cancelling a starting Response stream": "needs `fetch`, which gro has no global for",
+			"Cancelling a loading Response stream": "needs `fetch`, which gro has no global for",
+			"Cancelling a closed Response stream": "needs `fetch`, which gro has no global for",
+			"Accessing .body after canceling it": "needs `fetch`, which gro has no global for"
+		}
+	},
+	"fetch/api/response/response-clone.any.js": {
+		"cases": {
+			"Cloned responses should provide the same data": "needs `fetch`, which gro has no global for",
+			"Cancelling stream should not affect cloned one": "needs `fetch`, which gro has no global for"
+		}
+	},
+	"fetch/api/response/response-consume-empty.any.js": {
+		"cases": {
+			"Consume empty FormData response body as text": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Consume response's body as formData with correct multipart type (error case)": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Consume response's body as formData with correct urlencoded type": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Consume response's body as formData without correct type (error case)": "needs `FormData` or `formData()`, which gro doesn't have"
+		}
+	},
+	"fetch/api/response/response-consume-stream.any.js": {
+		"cases": {
+			"Getting a redirect Response stream": "redirects to `/`, which has no base URL to resolve against in gro",
+			"Read form data response's body as readableStream with mode=byob": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Read form data response's body as readableStream with mode=undefined": "needs `FormData` or `formData()`, which gro doesn't have"
+		}
+	},
+	"fetch/api/response/response-error-from-stream.any.js": {
+		"cases": {
+			"ReadableStream start() Error propagates to Response.formData() Promise": "needs `FormData` or `formData()`, which gro doesn't have",
+			"ReadableStream pull() Error propagates to Response.formData() Promise": "needs `FormData` or `formData()`, which gro doesn't have"
+		}
+	},
+	"fetch/api/response/response-headers-guard.any.js": {
+		"every_case": "needs `fetch`, which gro has no global for"
+	},
+	"fetch/api/response/response-init-002.any.js": {
+		"cases": {
+			"Initialize Response's body with multipart/form-data": "needs `FormData` or `formData()`, which gro doesn't have"
+		}
+	},
+	"fetch/api/response/response-init-contenttype.any.js": {
+		"cases": {
+			"Default Content-Type for Response with FormData body": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Can override Content-Type for Response with FormData body": "needs `FormData` or `formData()`, which gro doesn't have"
+		}
+	},
+	"fetch/api/response/response-stream-bad-chunk.any.js": {
+		"cases": {
+			"ReadableStream with non-Uint8Array chunk passed to Response.formData() causes TypeError": "needs `FormData` or `formData()`, which gro doesn't have"
+		}
+	},
+	"fetch/api/response/response-stream-disturbed-1.any.js": {
+		"cases": {
+			"Getting arrayBuffer after getting the Response body - not disturbed, not locked (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting blob after getting the Response body - not disturbed, not locked (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting json after getting the Response body - not disturbed, not locked (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting text after getting the Response body - not disturbed, not locked (body source: fetch)": "needs `fetch`, which gro has no global for"
+		}
+	},
+	"fetch/api/response/response-stream-disturbed-2.any.js": {
+		"cases": {
+			"Getting arrayBuffer after getting a locked Response body (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting blob after getting a locked Response body (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting json after getting a locked Response body (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting text after getting a locked Response body (body source: fetch)": "needs `fetch`, which gro has no global for"
+		}
+	},
+	"fetch/api/response/response-stream-disturbed-3.any.js": {
+		"cases": {
+			"Getting arrayBuffer after reading the Response body (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting blob after reading the Response body (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting json after reading the Response body (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting text after reading the Response body (body source: fetch)": "needs `fetch`, which gro has no global for"
+		}
+	},
+	"fetch/api/response/response-stream-disturbed-4.any.js": {
+		"cases": {
+			"Getting arrayBuffer after cancelling the Response body (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting blob after cancelling the Response body (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting json after cancelling the Response body (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting text after cancelling the Response body (body source: fetch)": "needs `fetch`, which gro has no global for"
+		}
+	},
+	"fetch/api/response/response-stream-disturbed-5.any.js": {
+		"cases": {
+			"Getting a body reader after consuming as arrayBuffer (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting a body reader after consuming as blob (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting a body reader after consuming as json (body source: fetch)": "needs `fetch`, which gro has no global for",
+			"Getting a body reader after consuming as text (body source: fetch)": "needs `fetch`, which gro has no global for"
+		}
+	}
+}

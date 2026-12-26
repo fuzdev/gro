@@ -12,7 +12,8 @@ use crate::{driven, eval, eval_with, parse, spawn, wrapped_command};
 /// it and the reason, and no way back to its original runs: not its
 /// descriptor, its prototype or constructor, `Reflect`, a subclass,
 /// deleting the replacement, or (for the formatters) passing `undefined`
-/// for the date. `Blob`, `File`, and the object URLs are absent. What's
+/// for the date. `Blob`, `File`, the object URLs, `Headers`, and `Response`
+/// are absent. What's
 /// kept still works, with each replaced member's attributes, and the
 /// stand-ins are inert.
 #[test]
@@ -113,6 +114,10 @@ fn determinism_deny_refuses_each_entry_and_keeps_no_original() {
             "undefined",
             "undefined",
             "undefined",
+            "undefined",
+            "undefined",
+            false,
+            false,
             false,
             false
         ])

@@ -154,15 +154,19 @@ result.deleted = deleted
 	.map(([, name]) => name);
 
 // absent, with every name a user could reach them by: `Blob` and `File`
-// keep the clock and randomness in their instances' own state, and the object
-// URLs exist only for blobs
+// keep the clock and randomness in their instances' own state, the object
+// URLs exist only for blobs, and a `Response` reads as one
 result.absent = [
 	typeof Blob,
 	typeof File,
 	typeof URL.createObjectURL,
 	typeof URL.revokeObjectURL,
+	typeof Headers,
+	typeof Response,
 	'Blob' in globalThis,
-	'File' in globalThis
+	'File' in globalThis,
+	'Headers' in globalThis,
+	'Response' in globalThis
 ];
 
 // what's kept: dates from values, a format given a date, a wait that can't

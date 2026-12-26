@@ -278,7 +278,7 @@ Gro's cells for a feature start with one of these words:
 
 |                                            | Node                    | Deno                        | Bun                     | Gro                                             |
 | ------------------------------------------ | ----------------------- | --------------------------- | ----------------------- | ----------------------------------------------- |
-| `fetch`, `Headers`, `Request`, `Response`  | yes                     | yes                         | yes                     | designed for gro, built on the Node gro: `fetch` as the `net.fetch` import; the classes designed as pure globals |
+| `fetch`, `Headers`, `Request`, `Response`  | yes                     | yes                         | yes                     | designed for gro, built on the Node gro: `fetch` as the `net.fetch` import; `Headers` and `Response` built on both as pure globals, without `formData()` on gro, and `Request` designed for gro |
 | `WebSocket`                                | yes                     | yes                         | yes                     | later, as the `net.WebSocket` import            |
 | streams, `URL`, encoding, timers, `AbortController`, `structuredClone`, `Blob` | yes | yes                 | yes                     | built                                           |
 | `crypto.subtle`                            | yes                     | yes                         | yes                     | built: `digest` alone, SHA-1 and SHA-2; the rest later |
@@ -288,7 +288,7 @@ Gro's cells for a feature start with one of these words:
 | npm packages                               | yes                     | yes                         | yes                     | built: ES modules with `exports` only           |
 | workers                                    | `worker_threads`        | Web Workers                 | Web Workers             | later, as an import, starting with only what its spawner hands it |
 | HTTP server                                | `node:http`             | `Deno.serve`                | `Bun.serve`             | planned, at the Node exit                       |
-| WebAssembly                                | yes                     | yes                         | yes                     | built: the JS API, its streaming functions rejecting until `Response` lands; `.wasm` imports designed |
+| WebAssembly                                | yes                     | yes                         | yes                     | built: the JS API, its streaming functions rejecting until they're built; `.wasm` imports designed |
 
 ### Toolchain
 

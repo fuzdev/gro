@@ -124,15 +124,16 @@ jobs:
       # The Rust gates as `cargo xtask check` runs them, in one command: the
       # text the binary carries scanned for the roots the release workflow's
       # builder-path check refuses, so one fails here rather than at a tag,
-      # the pinned V8 archive (fetched, SHA-256 verified), the vendored crates
-      # (each its published crate, fetched and verified, plus its patch), fmt,
-      # clippy, test, doc, and fgro with an embedded startup snapshot,
-      # verified by remaking the snapshot byte for byte, by its tests, and by
-      # a run with the build tree's sources hidden in a private user and mount
-      # namespace. That run, gro_sys's tests that enter a private user and
-      # network namespace, and run_box's, which then expect the run's own
-      # namespace, need unprivileged user namespaces, which the runner's
-      # AppArmor policy forbids by default.
+      # the pinned V8 archive (fetched, SHA-256 verified), the pinned
+      # web-platform-tests files (fetched from GitHub, each held to its git
+      # id), the vendored crates (each its published crate, fetched and
+      # verified, plus its patch), fmt, clippy, test, doc, and fgro with an
+      # embedded startup snapshot, verified by remaking the snapshot byte for
+      # byte, by its tests, and by a run with the build tree's sources hidden
+      # in a private user and mount namespace. That run, gro_sys's tests that
+      # enter a private user and network namespace, and run_box's, which then
+      # expect the run's own namespace, need unprivileged user namespaces,
+      # which the runner's AppArmor policy forbids by default.
       - name: Check
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

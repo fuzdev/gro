@@ -1,0 +1,1890 @@
+// `Headers` and `Response`, gro's own, written from the Fetch and WebIDL
+// specs. They hold data and reach nothing: `fetch` isn't here, nor any other
+// authority. One script, loaded at a run's first use of either name
+// (`bootstrap.js`'s lazy groups), so its top level runs after the program's
+// code may have changed an intrinsic: it calls the captured primordials, and
+// the members of the other web classes it needs as `bootstrap.js` captured
+// them. The header lists are plain arrays, so an accessor a program puts at
+// an index on `Array.prototype` or `Object.prototype` is called for an entry
+// added there, which is lost.
+//
+// Where gro differs from the spec, on purpose:
+//
+// - `Headers` has no guard but `immutable`'s, on `Response.error()`'s and
+//   `Response.redirect()`'s. The others protect a user from a page, and a
+//   server has to set cookies.
+// - A body can't be a `SharedArrayBuffer` or a view on one, which another
+//   thread could change while it's copied: a `TypeError`.
+// - There's no base URL, so a relative `Response.redirect` is a `TypeError`.
+// - `formData()` is absent, and a `FormData` body with it.
+// - A read of a body already in memory settles before it's returned, where
+//   the spec queues a task.
+//
+// Every slot is a private field, which no program can list, forge, or read.
+//
+// This file must stay 7-bit ASCII: the build fails otherwise.
+
+(function () {
+	const { core, primordials } = __bootstrap;
+	const { search_params_to_string, url_href } = core;
+	const { op_encoding_decode, op_encoding_new_decoder, op_gro_blob_bytes } = core.ops;
+	const {
+		ArrayBufferIsView,
+		ArrayBufferPrototypeGetDetached,
+		ArrayIsArray,
+		ArrayIteratorPrototype,
+		ArrayPrototypePush,
+		ArrayPrototypeSort,
+		DataViewPrototypeGetBuffer,
+		DataViewPrototypeGetByteLength,
+		DataViewPrototypeGetByteOffset,
+		JSONParse,
+		JSONStringify,
+		MathTrunc,
+		NumberPrototypeToString,
+		ObjectDefineProperty,
+		ObjectFreeze,
+		ObjectGetPrototypeOf,
+		ObjectPrototypeIsPrototypeOf,
+		ObjectPrototypePropertyIsEnumerable,
+		ObjectSetPrototypeOf,
+		Promise,
+		PromisePrototypeThen,
+		PromiseReject,
+		PromiseResolve,
+		RangeError,
+		ReflectApply,
+		ReflectDeleteProperty,
+		ReflectOwnKeys,
+		SafeWeakMap,
+		StringPrototypeCharCodeAt,
+		StringPrototypeCodePointAt,
+		StringPrototypeEndsWith,
+		StringPrototypeIndexOf,
+		StringPrototypeSlice,
+		StringPrototypeToLowerCase,
+		StringPrototypeToWellFormed,
+		SymbolFor,
+		SymbolIterator,
+		SymbolToStringTag,
+		TypeError,
+		TypedArrayPrototypeGetBuffer,
+		TypedArrayPrototypeGetByteLength,
+		TypedArrayPrototypeGetByteOffset,
+		TypedArrayPrototypeGetSymbolToStringTag,
+		TypedArrayPrototypeSet,
+		Uint8Array
+	} = primordials;
+
+	const webidl = core.loadExtScript('ext:deno_webidl/00_webidl.js');
+	const { createFilteredInspectProxy } = core.loadExtScript('ext:deno_web/01_console.js');
+	const { URL, URLSearchParamsPrototype } = core.loadExtScript('ext:deno_web/00_url.js');
+	const { markNotSerializable } = core.loadExtScript('ext:deno_web/13_message_port.js');
+
+	// The scripts only some bodies need, each kept once it's loaded, whoever
+	// loaded it. A value is a stream or a blob only when that class's script
+	// has loaded, so asking whether it's one loads neither.
+	const STREAMS = 'ext:deno_web/06_streams.js';
+	const FILE = 'ext:deno_web/09_file.js';
+	/** @type {any} */
+	let streams_script;
+	/** @type {any} */
+	let file_script;
+	/** The streams' script's exports, the script loaded if it isn't. */
+	const load_streams = () => (streams_script ??= core.loadExtScript(STREAMS));
+	/** The blobs' script's exports, the script loaded if it isn't. */
+	const load_file = () => (file_script ??= core.loadExtScript(FILE));
+	/** @param {unknown} value */
+	const is_stream = (value) =>
+		(streams_script ??= core.loadedExtScript(STREAMS))?.isReadableStream(value) === true;
+	/** @param {unknown} value */
+	const is_blob = (value) => (file_script ??= core.loadedExtScript(FILE))?.isBlob(value) === true;
+
+	/** The key the console calls an object's own printing by. */
+	const INSPECT = SymbolFor('Deno.privateCustomInspect');
+
+	/**
+	 * The `TypeError` a member throws when its receiver isn't one of
+	 * `prototype`'s, webidl's own: a class here has no webidl brand, so the
+	 * check it stands behind always throws.
+	 * @param {unknown} receiver
+	 * @param {object} prototype
+	 * @param {string} name
+	 * @returns {TypeError}
+	 */
+	const wrong_receiver = (receiver, prototype, name) => {
+		try {
+			webidl.assertBranded(receiver, prototype, name);
+		} catch (error) {
+			return /** @type {TypeError} */ (error);
+		}
+		return new TypeError('Illegal invocation');
+	};
+
+	// Header names and values.
+
+	/**
+	 * What each ASCII code is in a header name: 0 not allowed, 1 a token
+	 * character, 2 an upper case letter.
+	 */
+	const NAME_CODES = new Uint8Array(128);
+	{
+		const others = "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyz";
+		for (let i = 0; i < others.length; i++) NAME_CODES[StringPrototypeCharCodeAt(others, i)] = 1;
+		for (let code = 65; code <= 90; code++) NAME_CODES[code] = 2;
+	}
+
+	/**
+	 * `name` lowercased, or `undefined` when it isn't a header name.
+	 * @param {string} name
+	 * @returns {string | undefined}
+	 */
+	const lower_name = (name) => {
+		const { length } = name;
+		if (length === 0) return undefined;
+		let seen = 0;
+		for (let i = 0; i < length; i++) {
+			const code = StringPrototypeCharCodeAt(name, i);
+			const kind = code < 128 ? NAME_CODES[code] : 0;
+			if (kind === 0) return undefined;
+			seen |= /** @type {number} */ (kind);
+		}
+		return (seen & 2) === 0 ? name : StringPrototypeToLowerCase(name);
+	};
+
+	/** @param {number} code */
+	const is_http_whitespace = (code) => code === 32 || code === 9 || code === 10 || code === 13;
+
+	/**
+	 * `value` less the HTTP whitespace around it, or `undefined` when it isn't
+	 * a header value: one holding a NUL, a CR, an LF, or anything past a byte.
+	 * @param {string} value
+	 * @returns {string | undefined}
+	 */
+	const clean_value = (value) => {
+		const { length } = value;
+		let start = 0;
+		let end = length;
+		while (start < end && is_http_whitespace(StringPrototypeCharCodeAt(value, start))) start++;
+		while (end > start && is_http_whitespace(StringPrototypeCharCodeAt(value, end - 1))) end--;
+		for (let i = start; i < end; i++) {
+			const code = StringPrototypeCharCodeAt(value, i);
+			if (code === 0 || code === 10 || code === 13 || code > 255) return undefined;
+		}
+		return end - start === length ? value : StringPrototypeSlice(value, start, end);
+	};
+
+	/**
+	 * Whether every character of `text` fits a byte.
+	 * @param {string} text
+	 */
+	const is_byte_string = (text) => {
+		for (let i = 0; i < text.length; i++) {
+			if (StringPrototypeCharCodeAt(text, i) > 255) return false;
+		}
+		return true;
+	};
+
+	/**
+	 * What's wrong with `text`, whose character at `at` isn't allowed: that
+	 * character alone and where it is, counted from 1. Printable ASCII is
+	 * shown as it is, a quote or a backslash behind a backslash, and anything
+	 * else by its code.
+	 * @param {string} text
+	 * @param {number} at
+	 */
+	const bad_character = (text, at) => {
+		const code = /** @type {number} */ (StringPrototypeCodePointAt(text, at));
+		let shown;
+		if (code < 32 || code > 126) shown = `\\u{${NumberPrototypeToString(code, 16)}}`;
+		else
+			shown = `${code === 34 || code === 92 ? '\\' : ''}${StringPrototypeSlice(text, at, at + 1)}`;
+		return `character ${at + 1} is "${shown}"`;
+	};
+
+	// The errors of a bad name or value print neither: either can hold a
+	// credential, a value by its nature and a name by a mistake such as
+	// `'authorization: ...'`. A name's says where it broke.
+
+	/**
+	 * @param {string} prefix
+	 * @param {string} name one `lower_name` refused
+	 */
+	const bad_name = (prefix, name) => {
+		let at = 0;
+		for (; at < name.length; at++) {
+			const code = StringPrototypeCharCodeAt(name, at);
+			if (code >= 128 || NAME_CODES[code] === 0) break;
+		}
+		const what = name.length === 0 ? 'it is empty' : bad_character(name, at);
+		return new TypeError(`${prefix}: Invalid header name: ${what}`);
+	};
+
+	/**
+	 * @param {string} prefix
+	 * @param {string} name
+	 */
+	const bad_value = (prefix, name) =>
+		new TypeError(`${prefix}: Invalid value for header "${name}"`);
+
+	/**
+	 * A header list: three elements an entry, the name lowercased, the name as
+	 * given, and the value.
+	 * @typedef {Array<string>} HeaderList
+	 */
+
+	/**
+	 * Adds an entry of an `init` to `list`, its name lowercased as `lower` and
+	 * its value cleaned, or returns the error of the one that couldn't be.
+	 * @param {HeaderList} list
+	 * @param {string | undefined} lower
+	 * @param {string} given
+	 * @param {string | undefined} value
+	 * @param {string} prefix
+	 * @returns {TypeError | undefined}
+	 */
+	const add_entry = (list, lower, given, value, prefix) => {
+		if (lower === undefined) return bad_name(prefix, given);
+		if (value === undefined) return bad_value(prefix, given);
+		ArrayPrototypePush(list, lower, given, value);
+		return undefined;
+	};
+
+	/**
+	 * Reads the next value of `iterator` by its `next`, or `END` at its end.
+	 * @param {any} iterator
+	 * @param {any} next
+	 * @param {string} prefix
+	 * @param {string} context
+	 */
+	const step = (iterator, next, prefix, context) => {
+		const result = ReflectApply(next, iterator, []);
+		if ((typeof result !== 'object' && typeof result !== 'function') || result === null) {
+			throw not_a_sequence(prefix, context);
+		}
+		return result.done ? END : result.value;
+	};
+	const END = ObjectFreeze({ __proto__: null });
+
+	/**
+	 * @param {string} prefix
+	 * @param {string} context
+	 */
+	const not_a_sequence = (prefix, context) =>
+		new TypeError(`${prefix}: ${context} can not be converted to sequence.`);
+
+	/**
+	 * @param {unknown} value
+	 * @returns {boolean}
+	 */
+	const is_object = (value) =>
+		(typeof value === 'object' && value !== null) || typeof value === 'function';
+
+	/**
+	 * The name and the value the iterable `pair` holds, converted as WebIDL's
+	 * `ByteString`s. A pair of another length fails only once the whole of the
+	 * sequence is read, so its error is returned.
+	 * @param {any} pair
+	 * @param {string} prefix
+	 * @param {string} context
+	 * @returns {[string, string] | TypeError}
+	 */
+	const read_pair = (pair, prefix, context) => {
+		const method = is_object(pair) ? pair[SymbolIterator] : undefined;
+		if (typeof method !== 'function') throw not_a_sequence(prefix, context);
+		const iterator = ReflectApply(method, pair, []);
+		if (!is_object(iterator)) throw not_a_sequence(prefix, context);
+		const { next } = iterator;
+		let count = 0;
+		let name = '';
+		let value = '';
+		for (;;) {
+			const part = step(iterator, next, prefix, context);
+			if (part === END) break;
+			const text = typeof part === 'string' ? part : webidl.converters.DOMString(part);
+			if (count === 0) {
+				if (!is_byte_string(text)) throw bad_name(prefix, text);
+				name = text;
+			} else if (count === 1) {
+				if (!is_byte_string(text)) {
+					throw lower_name(name) === undefined ? bad_name(prefix, name) : bad_value(prefix, name);
+				}
+				value = text;
+			}
+			count++;
+		}
+		if (count === 2) return [name, value];
+		return new TypeError(
+			`${prefix}: ${context}: expected name/value pair to be length 2, found ${count}`
+		);
+	};
+
+	/**
+	 * `init` read as WebIDL reads a `HeadersInit`: another `Headers`' list
+	 * copied when nothing has changed how it iterates, else a sequence of pairs
+	 * when it has an iterator, else a record. What isn't a `ByteString` throws
+	 * at once, and a name or a value that is one and still not a header's only
+	 * once `init` is read whole, so that error is returned, not the list, for
+	 * the caller to throw when it would fill its headers.
+	 * @param {any} init
+	 * @param {string} prefix
+	 * @param {string} context
+	 * @returns {HeaderList | TypeError}
+	 */
+	const read_init = (init, prefix, context) => {
+		if (!is_object(init)) {
+			throw new TypeError(`${prefix}: ${context} can not be converted to sequence or record`);
+		}
+		/** @type {HeaderList} */
+		const list = [];
+		/** @type {TypeError | undefined} */
+		let failure;
+		const method = init[SymbolIterator];
+		if (method !== undefined && method !== null) {
+			if (method === headers_entries && HeadersIteratorPrototype.next === iterator_next) {
+				const from = list_of(init);
+				if (from !== undefined) return copy_list(from);
+			}
+			if (typeof method !== 'function') throw not_a_sequence(prefix, context);
+			const iterator = ReflectApply(method, init, []);
+			if (!is_object(iterator)) throw not_a_sequence(prefix, context);
+			const { next } = iterator;
+			for (let i = 0; ; i++) {
+				const item = step(iterator, next, prefix, context);
+				if (item === END) break;
+				const pair = read_pair(item, prefix, `${context}, index ${i}`);
+				if (failure !== undefined) continue;
+				failure = ArrayIsArray(pair)
+					? add_entry(list, lower_name(pair[0]), pair[0], clean_value(pair[1]), prefix)
+					: pair;
+			}
+		} else {
+			const keys = ReflectOwnKeys(init);
+			for (let i = 0; i < keys.length; i++) {
+				const key = /** @type {string} */ (keys[i]);
+				if (!ObjectPrototypePropertyIsEnumerable(init, key)) continue;
+				// a symbol throws here, as it converts to no string
+				const name = typeof key === 'string' ? key : webidl.converters.DOMString(key);
+				const lower = lower_name(name);
+				if (lower === undefined && !is_byte_string(name)) throw bad_name(prefix, name);
+				const given = init[key];
+				const text = typeof given === 'string' ? given : webidl.converters.DOMString(given);
+				const value = clean_value(text);
+				if (value === undefined && !is_byte_string(text)) {
+					throw lower === undefined ? bad_name(prefix, name) : bad_value(prefix, name);
+				}
+				failure ??= add_entry(list, lower, name, value, prefix);
+			}
+		}
+		return failure ?? list;
+	};
+
+	/**
+	 * @param {HeaderList} list
+	 * @returns {HeaderList}
+	 */
+	const copy_list = (list) => {
+		/** @type {HeaderList} */
+		const copy = [];
+		for (let i = 0; i < list.length; i++) ArrayPrototypePush(copy, /** @type {string} */ (list[i]));
+		return copy;
+	};
+
+	/**
+	 * The value of `name`, lowercased, in `list`, its entries' values joined;
+	 * `null` for none.
+	 * @param {HeaderList} list
+	 * @param {string} name
+	 * @returns {string | null}
+	 */
+	const list_get = (list, name) => {
+		/** @type {string | null} */
+		let value = null;
+		for (let i = 0; i < list.length; i += 3) {
+			if (list[i] !== name) continue;
+			const own = /** @type {string} */ (list[i + 2]);
+			value = value === null ? own : `${value}, ${own}`;
+		}
+		return value;
+	};
+
+	/**
+	 * @param {HeaderList} list
+	 * @param {string} name
+	 */
+	const list_has = (list, name) => {
+		for (let i = 0; i < list.length; i += 3) if (list[i] === name) return true;
+		return false;
+	};
+
+	/**
+	 * Removes the entries of `name`, lowercased, from `list`'s index `from` on.
+	 * @param {HeaderList} list
+	 * @param {string} name
+	 * @param {number} from
+	 */
+	const list_remove = (list, name, from) => {
+		let kept = from;
+		for (let i = from; i < list.length; i += 3) {
+			if (list[i] === name) continue;
+			if (kept !== i) {
+				for (let j = 0; j < 3; j++) list[kept + j] = /** @type {string} */ (list[i + j]);
+			}
+			kept += 3;
+		}
+		list.length = kept;
+	};
+
+	/** The most entries put in order by insertion, whose steps are their square. */
+	const FEW = 32;
+
+	/**
+	 * Where each of `list`'s entries starts, sorted by name, those of one name in
+	 * the order they were given.
+	 * @param {HeaderList} list
+	 * @returns {Array<number>}
+	 */
+	const order_of = (list) => {
+		/** @type {Array<number>} */
+		const order = [];
+		for (let i = 0; i < list.length; i += 3) ArrayPrototypePush(order, i);
+		return ArrayPrototypeSort(order, (a, b) => {
+			const x = /** @type {string} */ (list[a]);
+			const y = /** @type {string} */ (list[b]);
+			return x < y ? -1 : x > y ? 1 : a - b;
+		});
+	};
+
+	/**
+	 * The pairs iteration gives for `list`, flat: each name lowercased, in
+	 * order, with its values joined, but `set-cookie`, whose values stay apart
+	 * in the order they were given.
+	 * @param {HeaderList} list
+	 * @returns {Array<string>}
+	 */
+	const sort_and_combine = (list) => {
+		const count = list.length / 3;
+		// many are taken in order, so each goes last and moves nothing
+		const order = count > FEW ? order_of(list) : undefined;
+		/** @type {Array<string>} */
+		const pairs = [];
+		for (let i = 0; i < count; i++) {
+			const from = order === undefined ? i * 3 : /** @type {number} */ (order[i]);
+			const name = /** @type {string} */ (list[from]);
+			const value = /** @type {string} */ (list[from + 2]);
+			let at = pairs.length;
+			while (at > 0 && /** @type {string} */ (pairs[at - 2]) > name) at -= 2;
+			if (at > 0 && pairs[at - 2] === name && name !== 'set-cookie') {
+				pairs[at - 1] = `${pairs[at - 1]}, ${value}`;
+				continue;
+			}
+			ArrayPrototypePush(pairs, name, value);
+			for (let j = pairs.length - 1; j > at + 1; j--) {
+				pairs[j] = /** @type {string} */ (pairs[j - 2]);
+			}
+			pairs[at] = name;
+			pairs[at + 1] = value;
+		}
+		return pairs;
+	};
+
+	// Printing.
+
+	/**
+	 * Whether the console hides the value of the header `name`, lowercased:
+	 * when one of its dash-separated words is `authorization`, `cookie`,
+	 * `token`, or `secret`, or it ends in `api-key`. A guardrail against a
+	 * credential left in a log by accident: `get` returns the value, a
+	 * credential under another name prints, and a harmless value under one of
+	 * these is hidden.
+	 * @param {string} name
+	 */
+	const is_hidden = (name) => {
+		if (StringPrototypeEndsWith(name, 'api-key')) return true;
+		for (let start = 0; ;) {
+			const dash = StringPrototypeIndexOf(name, '-', start);
+			const word = StringPrototypeSlice(name, start, dash === -1 ? name.length : dash);
+			if (word === 'authorization' || word === 'cookie' || word === 'token' || word === 'secret') {
+				return true;
+			}
+			if (dash === -1) return false;
+			start = dash + 1;
+		}
+	};
+
+	/** What stands for a hidden value in what's printed, printed without quotes. */
+	const REDACTED = ObjectFreeze({ __proto__: null, [INSPECT]: () => '<redacted>' });
+
+	/**
+	 * What `console.table` reads in place of `data` when it's a `Headers`, and
+	 * `undefined` when it isn't: a table is made of what a value iterates,
+	 * never of the value's own printing, so its hidden values are hidden here.
+	 * @param {unknown} data
+	 * @returns {object | undefined}
+	 */
+	const table_data = (data) => {
+		if (list_of(data) === undefined) return undefined;
+		const pairs = pairs_of(/** @type {Headers} */ (data));
+		return {
+			__proto__: null,
+			[SymbolIterator]: () => {
+				let i = 0;
+				return {
+					__proto__: null,
+					next: () => {
+						if (i >= pairs.length) return { value: undefined, done: true };
+						const name = /** @type {string} */ (pairs[i]);
+						const value = is_hidden(name) ? REDACTED : pairs[i + 1];
+						i += 2;
+						return { value: [name, value], done: false };
+					}
+				};
+			}
+		};
+	};
+
+	/**
+	 * The name a value of the class `name` prints under, a subclass's its own.
+	 * @param {any} value
+	 * @param {string} name
+	 * @returns {string}
+	 */
+	const printed_name = (value, name) => {
+		const own = value.constructor?.name;
+		return typeof own === 'string' && own !== '' ? own : name;
+	};
+
+	/**
+	 * The error of a change to headers that take none.
+	 * @param {string} prefix
+	 */
+	const immutable_error = (prefix) => new TypeError(`${prefix}: Headers are immutable`);
+
+	/**
+	 * A member's one argument, a header's name, lowercased.
+	 * @param {unknown} name
+	 * @param {number} count how many arguments the member was given
+	 * @param {string} prefix
+	 * @returns {string}
+	 */
+	const name_argument = (name, count, prefix) => {
+		webidl.requiredArguments(count, 1, prefix);
+		const given = typeof name === 'string' ? name : webidl.converters.DOMString(name);
+		const lower = lower_name(given);
+		if (lower === undefined) throw bad_name(prefix, given);
+		return lower;
+	};
+
+	// The classes' private fields as the rest of the script reaches them, each
+	// set in its class's body.
+
+	/**
+	 * `value`'s own list, or `undefined` when it's no `Headers`.
+	 * @type {(value: unknown) => HeaderList | undefined}
+	 */
+	let list_of;
+	/** @type {(headers: Headers) => Array<string>} */
+	let pairs_of;
+	/** @type {(headers: Headers) => boolean} */
+	let is_immutable;
+	/** @type {(list: HeaderList, immutable: boolean) => Headers} */
+	let make_headers;
+
+	class Headers {
+		/** @type {HeaderList} */
+		#list = [];
+		/**
+		 * What iteration gives, made at its first use and dropped on a change.
+		 * @type {Array<string> | undefined}
+		 */
+		#pairs = undefined;
+		#immutable = false;
+
+		static {
+			list_of = (value) =>
+				typeof value === 'object' && value !== null && #list in value ? value.#list : undefined;
+			pairs_of = (headers) => (headers.#pairs ??= sort_and_combine(headers.#list));
+			is_immutable = (headers) => headers.#immutable;
+			make_headers = (list, immutable) => {
+				const headers = new Headers();
+				headers.#list = list;
+				headers.#immutable = immutable;
+				return headers;
+			};
+		}
+
+		/** @param {unknown} [init] */
+		constructor(init = undefined) {
+			if (init === undefined) return;
+			const read = read_init(init, "Failed to construct 'Headers'", 'Argument 1');
+			if (!ArrayIsArray(read)) throw read;
+			this.#list = read;
+		}
+
+		/**
+		 * @param {unknown} name
+		 * @param {unknown} value
+		 */
+		append(name, value) {
+			const list = own_list(this);
+			const prefix = "Failed to execute 'append' on 'Headers'";
+			webidl.requiredArguments(arguments.length, 2, prefix);
+			const given = typeof name === 'string' ? name : webidl.converters.DOMString(name);
+			const text = typeof value === 'string' ? value : webidl.converters.DOMString(value);
+			const lower = lower_name(given);
+			if (lower === undefined) throw bad_name(prefix, given);
+			const cleaned = clean_value(text);
+			if (cleaned === undefined) throw bad_value(prefix, given);
+			if (this.#immutable) throw immutable_error(prefix);
+			// a repeated name isn't looked for, so appending stays linear
+			ArrayPrototypePush(list, lower, given, cleaned);
+			this.#pairs = undefined;
+		}
+
+		/** @param {unknown} name */
+		delete(name) {
+			const list = own_list(this);
+			const prefix = "Failed to execute 'delete' on 'Headers'";
+			const lower = name_argument(name, arguments.length, prefix);
+			if (this.#immutable) throw immutable_error(prefix);
+			list_remove(list, lower, 0);
+			this.#pairs = undefined;
+		}
+
+		/** @param {unknown} name */
+		get(name) {
+			const list = own_list(this);
+			const prefix = "Failed to execute 'get' on 'Headers'";
+			return list_get(list, name_argument(name, arguments.length, prefix));
+		}
+
+		getSetCookie() {
+			const list = own_list(this);
+			/** @type {Array<string>} */
+			const values = [];
+			for (let i = 0; i < list.length; i += 3) {
+				if (list[i] === 'set-cookie') {
+					ArrayPrototypePush(values, /** @type {string} */ (list[i + 2]));
+				}
+			}
+			return values;
+		}
+
+		/** @param {unknown} name */
+		has(name) {
+			const list = own_list(this);
+			const prefix = "Failed to execute 'has' on 'Headers'";
+			return list_has(list, name_argument(name, arguments.length, prefix));
+		}
+
+		/**
+		 * @param {unknown} name
+		 * @param {unknown} value
+		 */
+		set(name, value) {
+			const list = own_list(this);
+			const prefix = "Failed to execute 'set' on 'Headers'";
+			webidl.requiredArguments(arguments.length, 2, prefix);
+			const given = typeof name === 'string' ? name : webidl.converters.DOMString(name);
+			const text = typeof value === 'string' ? value : webidl.converters.DOMString(value);
+			const lower = lower_name(given);
+			if (lower === undefined) throw bad_name(prefix, given);
+			const cleaned = clean_value(text);
+			if (cleaned === undefined) throw bad_value(prefix, given);
+			if (this.#immutable) throw immutable_error(prefix);
+			this.#pairs = undefined;
+			for (let i = 0; i < list.length; i += 3) {
+				if (list[i] === lower) {
+					list[i + 2] = cleaned;
+					list_remove(list, lower, i + 3);
+					return;
+				}
+			}
+			ArrayPrototypePush(list, lower, given, cleaned);
+		}
+
+		entries() {
+			own_list(this);
+			return new HeadersIterator(this, ENTRIES);
+		}
+
+		/**
+		 * @param {unknown} callback
+		 * @param {unknown} [this_arg]
+		 */
+		forEach(callback, this_arg = undefined) {
+			own_list(this);
+			const prefix = "Failed to execute 'forEach' on 'Headers'";
+			webidl.requiredArguments(arguments.length, 1, prefix);
+			if (typeof callback !== 'function') {
+				throw new TypeError(`${prefix}: Argument 1 is not a function`);
+			}
+			// the pairs are read again at each step, since the callback can change them
+			for (let i = 0; ; i += 2) {
+				const pairs = pairs_of(this);
+				if (i >= pairs.length) return;
+				ReflectApply(callback, this_arg, [pairs[i + 1], pairs[i], this]);
+			}
+		}
+
+		keys() {
+			own_list(this);
+			return new HeadersIterator(this, KEYS);
+		}
+
+		values() {
+			own_list(this);
+			return new HeadersIterator(this, VALUES);
+		}
+
+		/**
+		 * What the console prints. Any program can call this and is handed what
+		 * it makes, so no hidden value is in it.
+		 * @param {(value: unknown, options: unknown) => string} inspect
+		 * @param {unknown} options
+		 */
+		[INSPECT](inspect, options) {
+			const printed = {};
+			if (list_of(this) !== undefined) {
+				const pairs = pairs_of(this);
+				for (let i = 0; i < pairs.length; i += 2) {
+					const name = /** @type {string} */ (pairs[i]);
+					// defined, not assigned, so a header named `__proto__` is one too
+					ObjectDefineProperty(
+						printed,
+						name,
+						/** @type {PropertyDescriptor} */ (
+							/** @type {object} */ ({
+								__proto__: null,
+								value: is_hidden(name) ? REDACTED : pairs[i + 1],
+								writable: true,
+								enumerable: true,
+								configurable: true
+							})
+						)
+					);
+				}
+			}
+			return `${printed_name(this, 'Headers')} ${inspect(printed, options)}`;
+		}
+	}
+	const HeadersPrototype = Headers.prototype;
+
+	/**
+	 * A member's receiver's list, or webidl's `TypeError` for a receiver that
+	 * is no `Headers`.
+	 * @param {unknown} receiver
+	 * @returns {HeaderList}
+	 */
+	const own_list = (receiver) => {
+		const list = list_of(receiver);
+		if (list === undefined) throw wrong_receiver(receiver, HeadersPrototype, 'Headers');
+		return list;
+	};
+
+	const KEYS = 0;
+	const VALUES = 1;
+	const ENTRIES = 2;
+
+	class HeadersIterator {
+		/** @type {Headers} */
+		#headers;
+		/** @type {number} */
+		#kind;
+		#index = 0;
+
+		/**
+		 * @param {Headers} headers
+		 * @param {number} kind
+		 */
+		constructor(headers, kind) {
+			this.#headers = headers;
+			this.#kind = kind;
+		}
+
+		/** @returns {{value: unknown, done: boolean}} */
+		next() {
+			if (typeof this !== 'object' || this === null || !(#headers in this)) {
+				throw wrong_receiver(this, HeadersIteratorPrototype, 'HeadersIterator');
+			}
+			// the headers' pairs as they are now, by index, as WebIDL iterates
+			const pairs = pairs_of(this.#headers);
+			const index = this.#index;
+			if (index >= pairs.length) return { value: undefined, done: true };
+			this.#index = index + 2;
+			const kind = this.#kind;
+			return {
+				value:
+					kind === KEYS
+						? pairs[index]
+						: kind === VALUES
+							? pairs[index + 1]
+							: [pairs[index], pairs[index + 1]],
+				done: false
+			};
+		}
+	}
+	const HeadersIteratorPrototype = HeadersIterator.prototype;
+	const iterator_next = HeadersIteratorPrototype.next;
+	const headers_entries = HeadersPrototype.entries;
+
+	webidl.configureInterface(Headers);
+	ObjectDefineProperty(
+		HeadersPrototype,
+		SymbolIterator,
+		/** @type {any} */ ({
+			__proto__: null,
+			value: headers_entries,
+			writable: true,
+			enumerable: false,
+			configurable: true
+		})
+	);
+	markNotSerializable(HeadersPrototype);
+	// WebIDL's iterator prototype: `next` and a tag alone, over %IteratorPrototype%
+	ReflectDeleteProperty(HeadersIteratorPrototype, 'constructor');
+	webidl.configureInterface(HeadersIterator);
+	ObjectDefineProperty(
+		HeadersIteratorPrototype,
+		SymbolToStringTag,
+		/** @type {any} */ ({
+			__proto__: null,
+			value: 'Headers Iterator',
+			writable: false,
+			enumerable: false,
+			configurable: true
+		})
+	);
+	ObjectSetPrototypeOf(HeadersIteratorPrototype, ObjectGetPrototypeOf(ArrayIteratorPrototype));
+
+	// Bodies.
+	//
+	// A body is its source, what the program gave, until something reads
+	// `.body`: only then is there a stream, whose own state decides from there
+	// on whether the body is used. So a body no one streams never loads the
+	// streams' script.
+
+	/** A string, made well-formed when it's read. */
+	const TEXT = 0;
+	/** A `Uint8Array` of the body's own. */
+	const BYTES = 1;
+	/** A `Blob`, which never changes. */
+	const BLOB = 2;
+	/** A stream with no other source: the program's, or a branch of a clone's. */
+	const STREAM = 3;
+	/** A `URLSearchParams`, held as `TEXT`. */
+	const PARAMS = 4;
+
+	/** A body, which only this script holds. */
+	class Body {
+		/**
+		 * @param {number} kind
+		 * @param {any} source
+		 */
+		constructor(kind, source) {
+			this.kind = kind;
+			this.source = source;
+			/** The body's stream, once it has one. @type {any} */
+			this.stream = undefined;
+			/** Whether it was read while it had no stream. */
+			this.used = false;
+			/**
+			 * Whether something else holds the source's bytes, a clone or the
+			 * pool, so what's handed out must be a copy.
+			 */
+			this.shared = false;
+		}
+	}
+	ObjectSetPrototypeOf(Body.prototype, null);
+
+	/**
+	 * The body each stream made here streams, so a response made of
+	 * another's `.body` is still read from the source.
+	 */
+	const streamed = new SafeWeakMap();
+
+	/**
+	 * Whether `buffer`, which can be a shared one, is detached.
+	 * @param {ArrayBufferLike} buffer
+	 */
+	const is_detached = (buffer) =>
+		core.isArrayBuffer(buffer) && ArrayBufferPrototypeGetDetached(buffer);
+
+	/**
+	 * A copy of `bytes` in a buffer of its own.
+	 * @param {Uint8Array} bytes
+	 */
+	const copy = (bytes) => new Uint8Array(bytes);
+
+	// V8 makes a small `ArrayBuffer` slowly, so a small body of bytes is copied
+	// into a buffer many share. Every body in it is `shared`, so what a program
+	// is handed is a copy, and no object a program's patch is handed holds it.
+	const POOL_SIZE = 32 * 1024;
+	const POOLED = 4 * 1024;
+	/** @type {Uint8Array | undefined} */
+	let pool;
+	let pool_used = 0;
+
+	/**
+	 * A body holding a copy of `bytes`, `length` of them.
+	 * @param {Uint8Array} bytes
+	 * @param {number} length
+	 * @returns {Body}
+	 */
+	const copied_body = (bytes, length) => {
+		if (length === 0) return new Body(BYTES, new Uint8Array(0));
+		if (length > POOLED) return new Body(BYTES, copy(bytes));
+		if (pool === undefined || pool_used + length > POOL_SIZE) {
+			pool = new Uint8Array(POOL_SIZE);
+			pool_used = 0;
+		}
+		TypedArrayPrototypeSet(pool, bytes, pool_used);
+		const pooled = new Uint8Array(TypedArrayPrototypeGetBuffer(pool), pool_used, length);
+		pool_used += length;
+		const body = new Body(BYTES, pooled);
+		body.shared = true;
+		return body;
+	};
+
+	/**
+	 * A body holding a copy of the bytes `source`, a buffer or a view, holds
+	 * now; none for a detached one.
+	 * @param {any} source
+	 * @returns {Body}
+	 */
+	const copy_bytes = (source) => {
+		/** @type {Uint8Array} */
+		let view;
+		if (!ArrayBufferIsView(source)) {
+			view = new Uint8Array(is_detached(source) ? 0 : source);
+		} else if (core.isDataView(source)) {
+			const buffer = DataViewPrototypeGetBuffer(source);
+			view = is_detached(buffer)
+				? new Uint8Array(0)
+				: new Uint8Array(
+						buffer,
+						DataViewPrototypeGetByteOffset(source),
+						DataViewPrototypeGetByteLength(source)
+					);
+		} else if (TypedArrayPrototypeGetSymbolToStringTag(source) === 'Uint8Array') {
+			view = /** @type {Uint8Array} */ (source);
+		} else {
+			const length = TypedArrayPrototypeGetByteLength(source);
+			view =
+				length === 0
+					? new Uint8Array(0)
+					: new Uint8Array(
+							TypedArrayPrototypeGetBuffer(source),
+							TypedArrayPrototypeGetByteOffset(source),
+							length
+						);
+		}
+		return copied_body(view, TypedArrayPrototypeGetByteLength(view));
+	};
+
+	/**
+	 * What kind of body `value` is, by WebIDL's union: anything it doesn't
+	 * name is a string.
+	 * @param {unknown} value
+	 * @param {string} prefix
+	 */
+	const kind_of = (value, prefix) => {
+		if (typeof value !== 'object' || value === null) return TEXT;
+		if (ArrayBufferIsView(value) || core.isAnyArrayBuffer(value)) {
+			if (!ArrayBufferIsView(value) && !core.isArrayBuffer(value)) {
+				throw new TypeError(`${prefix}: Argument 1 is a SharedArrayBuffer, which is not allowed`);
+			}
+			// throws for a view on one
+			webidl.converters.BufferSource(value, prefix, 'Argument 1');
+			return BYTES;
+		}
+		if (is_stream(value)) return STREAM;
+		const branded = /** @type {any} */ (value)[webidl.brand] === webidl.brand;
+		if (!branded) return TEXT;
+		if (is_blob(value)) return BLOB;
+		if (ObjectPrototypeIsPrototypeOf(URLSearchParamsPrototype, value)) return PARAMS;
+		return TEXT;
+	};
+
+	/**
+	 * The body of `value`, a `kind`, a string by now if it's `TEXT`.
+	 * @param {number} kind
+	 * @param {any} value
+	 * @param {string} prefix
+	 * @returns {Body}
+	 */
+	const extract = (kind, value, prefix) => {
+		if (kind === TEXT) return new Body(TEXT, value);
+		if (kind === BYTES) return copy_bytes(value);
+		if (kind === PARAMS) return new Body(TEXT, ReflectApply(search_params_to_string, value, []));
+		if (kind === BLOB) return new Body(BLOB, value);
+		const streams = load_streams();
+		if (streams.isReadableStreamDisturbed(value)) {
+			throw new TypeError(`${prefix}: the stream has already been read or cancelled`);
+		}
+		if (streams.isReadableStreamLocked(value)) {
+			throw new TypeError(`${prefix}: the stream is locked`);
+		}
+		// the same body as the response's whose stream it is, so a read by either
+		// lets go of the source for both
+		const from = streamed.get(value);
+		if (from !== undefined) return from;
+		const body = new Body(STREAM, undefined);
+		body.stream = value;
+		return body;
+	};
+
+	/**
+	 * The `Content-Type` a body of `value`, a `kind`, gives its headers, or
+	 * `null` for none.
+	 * @param {number} kind
+	 * @param {any} value
+	 * @returns {string | null}
+	 */
+	const type_of = (kind, value) => {
+		if (kind === TEXT) return 'text/plain;charset=UTF-8';
+		if (kind === PARAMS) return 'application/x-www-form-urlencoded;charset=UTF-8';
+		if (kind !== BLOB) return null;
+		// the class's own getter, whatever a subclass or a program puts over it
+		const type = ReflectApply(core.blob_type, value, []);
+		return type === '' ? null : type;
+	};
+
+	/**
+	 * Throws when `body` can't be read or cloned: it was read or cancelled
+	 * already, or its stream is locked.
+	 * @param {Body} body
+	 */
+	const check_usable = (body) => {
+		let locked = false;
+		let { used } = body;
+		if (body.stream !== undefined) {
+			const streams = load_streams();
+			used = streams.isReadableStreamDisturbed(body.stream);
+			locked = streams.isReadableStreamLocked(body.stream);
+		}
+		if (used) throw new TypeError('Body is unusable: Body has already been read or cancelled');
+		if (locked) throw new TypeError('Body is unusable: Body is locked');
+	};
+
+	/**
+	 * Leaves `stream`, one made here that nothing has read, as reading it
+	 * whole would: disturbed, closed, and locked.
+	 * @param {any} stream
+	 */
+	const spend = (stream) => {
+		const streams = load_streams();
+		streams.acquireReadableStreamDefaultReader(stream);
+		streams.readableStreamDisturb(stream);
+		streams.readableStreamClose(stream);
+	};
+
+	/**
+	 * The stream of `body`'s source, a byte stream, so a BYOB reader works on
+	 * it: one chunk of the whole, made when it's first pulled.
+	 * @param {Body} body
+	 */
+	const make_stream = (body) => {
+		const streams = load_streams();
+		/** @type {any} */
+		let controller;
+		/** @type {any} */
+		const stream = streams.createReadableByteStream(
+			(/** @type {any} */ started) => {
+				controller = started;
+			},
+			() => {
+				try {
+					const bytes = to_bytes(body);
+					if (TypedArrayPrototypeGetByteLength(bytes) > 0) {
+						streams.readableByteStreamControllerEnqueue(controller, bytes);
+					}
+					streams.readableByteStreamControllerClose(controller);
+					// a BYOB read still waiting has no bytes to come
+					if (streams.readableStreamHasBYOBReader(stream)) {
+						if (streams.readableStreamGetNumReadIntoRequests(stream) > 0) {
+							streams.readableByteStreamControllerRespond(controller, 0);
+						}
+					}
+				} catch (error) {
+					// nothing to do when closing it already errored it, a BYOB read
+					// of wide elements left with part of one
+					streams.readableByteStreamControllerError(controller, error);
+				} finally {
+					// the stream has it all, or never will
+					body.source = undefined;
+				}
+			},
+			() => {
+				body.source = undefined;
+				return PromiseResolve(undefined);
+			}
+		);
+		return stream;
+	};
+
+	/**
+	 * `body`'s stream, made at its first read.
+	 * @param {Body} body
+	 */
+	const stream_of = (body) => {
+		if (body.stream === undefined) {
+			const stream = make_stream(body);
+			streamed.set(stream, body);
+			if (body.used) spend(stream);
+			body.stream = stream;
+		}
+		return body.stream;
+	};
+
+	// What a read makes of a body with a source, each by its kind.
+
+	/**
+	 * @param {Body} body
+	 * @returns {string}
+	 */
+	const to_text = (body) => {
+		if (body.kind !== TEXT) {
+			return core.decode(body.kind === BLOB ? blob_bytes(body.source) : body.source);
+		}
+		const text = StringPrototypeToWellFormed(body.source);
+		// the one BOM the spec's decode drops
+		return StringPrototypeCharCodeAt(text, 0) === 0xfeff ? StringPrototypeSlice(text, 1) : text;
+	};
+
+	/**
+	 * The body's bytes, a view of the whole of a buffer nothing else holds.
+	 * @param {Body} body
+	 * @returns {Uint8Array}
+	 */
+	const to_bytes = (body) => {
+		if (body.kind === TEXT) return core.encode(body.source);
+		if (body.kind === BLOB) return blob_bytes(body.source);
+		return body.shared ? copy(body.source) : body.source;
+	};
+
+	/** @param {Body} body */
+	const to_array_buffer = (body) => TypedArrayPrototypeGetBuffer(to_bytes(body));
+
+	/**
+	 * An iterable of `value` alone, once, whose iteration reads nothing a
+	 * program can replace, as an array's would.
+	 */
+	class Only {
+		/** @param {unknown} value */
+		constructor(value) {
+			this.value = value;
+			this.done = false;
+		}
+
+		[SymbolIterator]() {
+			return this;
+		}
+
+		next() {
+			const { value, done } = this;
+			this.done = true;
+			return done ? { value: undefined, done } : { value, done };
+		}
+	}
+	ObjectSetPrototypeOf(Only.prototype, null);
+
+	/** @param {Body} body */
+	const to_json = (body) => JSONParse(to_text(body));
+
+	/**
+	 * @param {Body} body
+	 * @param {Response} response
+	 */
+	const to_blob = (body, response) => {
+		const { Blob } = load_file();
+		// `Blob` keeps what it's given in a plain array on the way
+		return new Blob(new Only(to_bytes(body)), { __proto__: null, type: mime_type(response) });
+	};
+
+	/**
+	 * A blob's bytes, read at once, so no promise carries them.
+	 * @param {unknown} blob
+	 * @returns {Uint8Array}
+	 */
+	const blob_bytes = (blob) =>
+		// no prototype, so the op reading the list never runs a program's accessor
+		op_gro_blob_bytes(load_file().getParts(blob, ObjectSetPrototypeOf([], null)));
+
+	/**
+	 * A reader of `stream` that is its own read request, the streams' own way
+	 * to read: each chunk is handed to `chunkSteps`, never through a promise of
+	 * `{value, done}`, whose `then` a program's `Object.prototype.then` would
+	 * supply and so swap the bytes. That keeps a body what it was sent as; it's
+	 * no boundary against the realm's own code.
+	 */
+	class Read {
+		/** @param {any} stream */
+		constructor(stream) {
+			this.reader = load_streams().acquireReadableStreamDefaultReader(stream);
+			this.reading = false;
+			this.again = false;
+		}
+
+		/**
+		 * Asks for the next chunk. One already queued comes before its read
+		 * returns, so a read asked for in `chunkSteps` waits for this loop,
+		 * never deeper on the stack.
+		 */
+		read() {
+			if (this.reading) {
+				this.again = true;
+				return;
+			}
+			const { readableStreamDefaultReaderRead } = load_streams();
+			this.reading = true;
+			do {
+				this.again = false;
+				readableStreamDefaultReaderRead(this.reader, this);
+			} while (this.again);
+			this.reading = false;
+		}
+	}
+	ObjectSetPrototypeOf(Read.prototype, null);
+
+	/** A chunk of a stream, and the one after it. */
+	class Chunk {
+		/** @param {Body} body */
+		constructor(body) {
+			this.body = body;
+			/** @type {Chunk | undefined} */
+			this.next = undefined;
+		}
+	}
+	// or a program's setter on `Object.prototype` would be handed the body
+	ObjectSetPrototypeOf(Chunk.prototype, null);
+
+	/**
+	 * A read of the whole of `stream`, which calls `done` with a body of its
+	 * bytes, or `fail` with why not. Each chunk is copied as it comes, since the
+	 * program can write to it after.
+	 */
+	class WholeRead extends Read {
+		/**
+		 * @param {any} stream
+		 * @param {(body: Body) => void} done
+		 * @param {(error: unknown) => void} fail
+		 */
+		constructor(stream, done, fail) {
+			super(stream);
+			this.done = done;
+			this.fail = fail;
+			// a linked list, so an index accessor a program puts on `Array.prototype`
+			// is neither handed a chunk nor read for one
+			/** @type {Chunk | undefined} */
+			this.first = undefined;
+			/** @type {Chunk | undefined} */
+			this.last = undefined;
+			this.length = 0;
+		}
+
+		/** @param {unknown} chunk */
+		chunkSteps(chunk) {
+			try {
+				if (TypedArrayPrototypeGetSymbolToStringTag(chunk) !== 'Uint8Array') {
+					throw new TypeError('Received non-Uint8Array chunk');
+				}
+				const bytes = /** @type {Uint8Array} */ (chunk);
+				const length = TypedArrayPrototypeGetByteLength(bytes);
+				const given = new Chunk(copied_body(bytes, length));
+				if (this.last === undefined) this.first = given;
+				else this.last.next = given;
+				this.last = given;
+				this.length += length;
+			} catch (error) {
+				// the chunk isn't bytes, or doesn't fit in memory
+				this.errorSteps(error);
+				return;
+			}
+			this.read();
+		}
+
+		closeSteps() {
+			const { first, last, done } = this;
+			let whole = first?.body;
+			try {
+				if (whole === undefined || first !== last) {
+					const bytes = new Uint8Array(this.length);
+					let at = 0;
+					for (let chunk = first; chunk !== undefined; chunk = chunk.next) {
+						const { source } = chunk.body;
+						TypedArrayPrototypeSet(bytes, source, at);
+						at += TypedArrayPrototypeGetByteLength(source);
+					}
+					whole = new Body(BYTES, bytes);
+				}
+			} catch (error) {
+				// they don't fit in memory together
+				this.errorSteps(error);
+				return;
+			}
+			done(whole);
+		}
+
+		/** @param {unknown} error */
+		errorSteps(error) {
+			const { fail } = this;
+			fail(error);
+		}
+	}
+
+	const NO_BYTES = new Uint8Array(0);
+
+	/** What lets webidl take a shared chunk, as a `TextDecoderStream` does. */
+	const ALLOW_SHARED = ObjectFreeze({ __proto__: null, allowShared: true });
+
+	/**
+	 * The text of a stream of bytes, decoded as UTF-8 a chunk at a time into
+	 * `controller`'s stream, as a `TextDecoderStream` would, whose own parts a
+	 * program can replace.
+	 */
+	class TextRead extends Read {
+		/**
+		 * @param {any} stream
+		 * @param {any} controller
+		 */
+		constructor(stream, controller) {
+			super(stream);
+			this.controller = controller;
+			// not fatal, and a byte order mark is dropped
+			this.decoder = op_encoding_new_decoder('utf-8', false, false);
+			/**
+			 * Settles the pull waiting for text. One that no text comes for is
+			 * left as it is: the stream has ended, and pulls no more.
+			 * @type {() => void}
+			 */
+			this.pulled = () => {};
+			/** Whether the source has ended, failed, or been cancelled. */
+			this.over = false;
+		}
+
+		/** Reads until there's text to hand on, or the stream ends. */
+		pull() {
+			return new Promise((/** @type {(value: undefined) => void} */ resolve) => {
+				this.pulled = () => resolve(undefined);
+				this.read();
+			});
+		}
+
+		/**
+		 * Cancels the source for a reader that wants no more, which neither waits
+		 * for the source's own cancel nor hears of its failure, as through a pipe.
+		 * @param {unknown} reason
+		 */
+		cancel(reason) {
+			if (!this.over) {
+				this.over = true;
+				const streams = load_streams();
+				const release = () => streams.readableStreamReaderGenericRelease(this.reader);
+				PromisePrototypeThen(
+					streams.readableStreamReaderGenericCancel(this.reader, reason),
+					release,
+					release
+				);
+			}
+			return PromiseResolve(undefined);
+		}
+
+		/**
+		 * Unlocks the source once it ends or fails, as a pipe does. One that's
+		 * cancelled is unlocked when its own cancel settles.
+		 */
+		end() {
+			if (this.over) return;
+			this.over = true;
+			load_streams().readableStreamReaderGenericRelease(this.reader);
+		}
+
+		/** @param {unknown} chunk */
+		chunkSteps(chunk) {
+			let text;
+			try {
+				const prefix = "Failed to execute 'textStream' on 'Response'";
+				const given = webidl.converters.BufferSource(chunk, prefix, 'chunk', ALLOW_SHARED);
+				// a shared one is copied, since another thread can write to it while
+				// it's decoded
+				const bytes =
+					TypedArrayPrototypeGetSymbolToStringTag(given) === 'Uint8Array' &&
+					core.isArrayBuffer(TypedArrayPrototypeGetBuffer(given))
+						? given
+						: copy_bytes(given).source;
+				text = op_encoding_decode(bytes, this.decoder, true);
+			} catch (error) {
+				// the chunk isn't bytes, or its text is longer than a string can be
+				load_streams().readableStreamDefaultControllerError(this.controller, error);
+				void this.cancel(error);
+				return;
+			}
+			// a character's first bytes alone are no text yet
+			if (text === '') this.read();
+			else {
+				load_streams().readableStreamDefaultControllerEnqueue(this.controller, text);
+				this.pulled();
+			}
+		}
+
+		closeSteps() {
+			// neither does anything once the stream's reader has cancelled it
+			const streams = load_streams();
+			const rest = op_encoding_decode(NO_BYTES, this.decoder, false);
+			if (rest !== '') streams.readableStreamDefaultControllerEnqueue(this.controller, rest);
+			streams.readableStreamDefaultControllerClose(this.controller);
+			this.end();
+		}
+
+		/** @param {unknown} error */
+		errorSteps(error) {
+			load_streams().readableStreamDefaultControllerError(this.controller, error);
+			this.end();
+		}
+	}
+
+	/**
+	 * A read of `response`'s `body`: a promise of what `convert` makes of it,
+	 * settled already when the body is in memory.
+	 * @template T
+	 * @param {Response} response
+	 * @param {Body | null} body
+	 * @param {(body: Body, response: Response) => T} convert
+	 * @returns {Promise<T>}
+	 */
+	const consume = (response, body, convert) => {
+		try {
+			if (body === null) return PromiseResolve(convert(new Body(TEXT, ''), response));
+			check_usable(body);
+			if (body.kind === STREAM) {
+				return new Promise((resolve, reject) => {
+					const whole = new WholeRead(
+						body.stream,
+						(read) => {
+							try {
+								resolve(convert(read, response));
+							} catch (error) {
+								reject(error);
+							}
+						},
+						reject
+					);
+					whole.read();
+				});
+			}
+			if (body.stream === undefined) body.used = true;
+			else spend(body.stream);
+			try {
+				return PromiseResolve(convert(body, response));
+			} finally {
+				// a response kept after its body is read keeps none of it
+				body.source = undefined;
+			}
+		} catch (error) {
+			return PromiseReject(error);
+		}
+	};
+
+	/** @param {number} status */
+	const is_null_body_status = (status) =>
+		status === 101 || status === 103 || status === 204 || status === 205 || status === 304;
+
+	/** @param {number} status */
+	const is_redirect_status = (status) =>
+		status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+
+	/**
+	 * The index of the first character of `text` that a reason phrase, what a
+	 * status text is, can't hold, or -1 when it's all one.
+	 * @param {string} text
+	 */
+	const find_bad_reason = (text) => {
+		for (let i = 0; i < text.length; i++) {
+			const code = StringPrototypeCharCodeAt(text, i);
+			if (!(code === 9 || (code >= 32 && code !== 127 && code <= 255))) return i;
+		}
+		return -1;
+	};
+
+	/**
+	 * A `ResponseInit`, converted as WebIDL converts it, its members read in
+	 * its order, before anything in it is checked.
+	 * @typedef {{
+	 *   headers: HeaderList | TypeError | undefined,
+	 *   status: number,
+	 *   status_text: string
+	 * }} ResponseInit
+	 */
+
+	/**
+	 * @param {any} init
+	 * @param {string} prefix
+	 * @returns {ResponseInit | undefined} `undefined` when no member can be given
+	 */
+	const read_response_init = (init, prefix) => {
+		if (init === undefined || init === null) return undefined;
+		if (!is_object(init)) {
+			throw new TypeError(`${prefix}: Argument 2 can not be converted to a dictionary`);
+		}
+		const { headers } = init;
+		const list =
+			headers === undefined
+				? undefined
+				: read_init(headers, prefix, "'headers' of 'ResponseInit' (Argument 2)");
+		let { status } = init;
+		if (status === undefined) status = 200;
+		else if (typeof status !== 'number' || !(status >= 200 && status <= 599)) {
+			status = webidl.converters['unsigned short'](
+				status,
+				prefix,
+				"'status' of 'ResponseInit' (Argument 2)"
+			);
+		} else status = MathTrunc(status);
+		const { statusText } = init;
+		let status_text = '';
+		if (statusText !== undefined) {
+			status_text =
+				typeof statusText === 'string' ? statusText : webidl.converters.DOMString(statusText);
+		}
+		return { headers: list, status, status_text };
+	};
+
+	/** @type {(response: unknown) => boolean} */
+	let is_response;
+	/** @type {(response: Response) => HeaderList | string | null} */
+	let headers_of;
+	/** @type {(response: Response, init: ResponseInit | undefined, body: Body | null, type: string | null, prefix: string) => void} */
+	let initialize;
+
+	class Response {
+		#status = 200;
+		#status_text = '';
+		/**
+		 * The headers, or until something reads them, when the program gave
+		 * none, the `Content-Type` they'd hold, `null` for none.
+		 * @type {Headers | string | null}
+		 */
+		#headers = null;
+		/** @type {Body | null} */
+		#body = null;
+
+		static {
+			is_response = (value) => typeof value === 'object' && value !== null && #body in value;
+			headers_of = (response) => {
+				const headers = response.#headers;
+				if (headers === null || typeof headers === 'string') return headers;
+				return /** @type {HeaderList} */ (list_of(headers));
+			};
+			initialize = (response, init, body, type, prefix) => {
+				if (init !== undefined) {
+					const { headers, status, status_text } = init;
+					if (status < 200 || status > 599) {
+						throw new RangeError(`${prefix}: the status must be from 200 to 599, not ${status}`);
+					}
+					const bad = find_bad_reason(status_text);
+					if (bad !== -1) {
+						throw new TypeError(
+							`${prefix}: Invalid status text: ${bad_character(status_text, bad)}`
+						);
+					}
+					if (headers !== undefined && !ArrayIsArray(headers)) throw headers;
+					if (body !== null && is_null_body_status(status)) {
+						throw new TypeError(`${prefix}: a response with status ${status} can't have a body`);
+					}
+					response.#status = status;
+					response.#status_text = status_text;
+					if (headers !== undefined) {
+						if (type !== null && !list_has(headers, 'content-type')) {
+							ArrayPrototypePush(headers, 'content-type', 'Content-Type', type);
+						}
+						response.#headers = make_headers(headers, false);
+						response.#body = body;
+						return;
+					}
+				}
+				response.#headers = type;
+				response.#body = body;
+			};
+		}
+
+		/**
+		 * @param {unknown} [body]
+		 * @param {unknown} [init]
+		 */
+		constructor(body = null, init = undefined) {
+			const prefix = "Failed to construct 'Response'";
+			if (body === null) {
+				if (init !== undefined) {
+					initialize(this, read_response_init(init, prefix), null, null, prefix);
+				}
+				return;
+			}
+			// WebIDL converts both arguments before the body's bytes are copied
+			const kind = kind_of(body, prefix);
+			const value =
+				kind === TEXT && typeof body !== 'string' ? webidl.converters.DOMString(body) : body;
+			const read = read_response_init(init, prefix);
+			initialize(this, read, extract(kind, value, prefix), type_of(kind, value), prefix);
+		}
+
+		static error() {
+			const response = new Response();
+			response.#status = 0;
+			response.#headers = make_headers([], true);
+			return response;
+		}
+
+		/**
+		 * @param {unknown} data
+		 * @param {unknown} [init]
+		 */
+		static json(data, init = undefined) {
+			const prefix = "Failed to execute 'json' on 'Response'";
+			webidl.requiredArguments(arguments.length, 1, prefix);
+			const read = read_response_init(init, prefix);
+			const text = JSONStringify(data);
+			if (text === undefined) {
+				throw new TypeError(`${prefix}: the data can't be written as JSON`);
+			}
+			const response = new Response();
+			initialize(response, read, new Body(TEXT, text), 'application/json', prefix);
+			return response;
+		}
+
+		/**
+		 * @param {unknown} url
+		 * @param {unknown} [status]
+		 */
+		static redirect(url, status = 302) {
+			const prefix = "Failed to execute 'redirect' on 'Response'";
+			webidl.requiredArguments(arguments.length, 1, prefix);
+			const given = webidl.converters.USVString(url, prefix, 'Argument 1');
+			const code = webidl.converters['unsigned short'](status, prefix, 'Argument 2');
+			let location;
+			try {
+				location = ReflectApply(url_href, new URL(given), []);
+			} catch (cause) {
+				const options = { __proto__: null, cause };
+				throw new TypeError(`${prefix}: "${given}" is not a valid absolute URL`, options);
+			}
+			if (!is_redirect_status(code)) {
+				throw new RangeError(
+					`${prefix}: the status must be 301, 302, 303, 307, or 308, not ${code}`
+				);
+			}
+			const response = new Response();
+			response.#status = code;
+			response.#headers = make_headers(['location', 'Location', location], true);
+			return response;
+		}
+
+		get type() {
+			own_response(this);
+			return this.#status === 0 ? 'error' : 'default';
+		}
+
+		get url() {
+			own_response(this);
+			return '';
+		}
+
+		get redirected() {
+			own_response(this);
+			return false;
+		}
+
+		get status() {
+			own_response(this);
+			return this.#status;
+		}
+
+		get ok() {
+			own_response(this);
+			return this.#status >= 200 && this.#status <= 299;
+		}
+
+		get statusText() {
+			own_response(this);
+			return this.#status_text;
+		}
+
+		/** @returns {Headers} */
+		get headers() {
+			own_response(this);
+			const headers = this.#headers;
+			if (headers !== null && typeof headers !== 'string') return headers;
+			return (this.#headers = make_headers(
+				headers === null ? [] : ['content-type', 'Content-Type', headers],
+				false
+			));
+		}
+
+		get body() {
+			own_response(this);
+			return this.#body === null ? null : stream_of(this.#body);
+		}
+
+		get bodyUsed() {
+			own_response(this);
+			const body = this.#body;
+			if (body === null) return false;
+			if (body.stream === undefined) return body.used;
+			return /** @type {boolean} */ (load_streams().isReadableStreamDisturbed(body.stream));
+		}
+
+		clone() {
+			own_response(this);
+			const body = this.#body;
+			/** @type {Body | null} */
+			let copied = null;
+			if (body !== null) {
+				check_usable(body);
+				if (body.stream === undefined) {
+					copied = new Body(body.kind, body.source);
+					copied.shared = body.shared = true;
+				} else {
+					const { first, second } = tee(body.stream);
+					// each reads its own branch from here, whatever the source was
+					this.#body = new Body(STREAM, undefined);
+					this.#body.stream = first;
+					copied = new Body(STREAM, undefined);
+					copied.stream = second;
+				}
+			}
+			const response = new Response();
+			response.#status = this.#status;
+			response.#status_text = this.#status_text;
+			const headers = this.#headers;
+			response.#headers =
+				headers === null || typeof headers === 'string'
+					? headers
+					: make_headers(
+							copy_list(/** @type {HeaderList} */ (list_of(headers))),
+							is_immutable(headers)
+						);
+			response.#body = copied;
+			return response;
+		}
+
+		arrayBuffer() {
+			return is_response(this) ? consume(this, this.#body, to_array_buffer) : refuse(this);
+		}
+
+		blob() {
+			return is_response(this) ? consume(this, this.#body, to_blob) : refuse(this);
+		}
+
+		bytes() {
+			return is_response(this) ? consume(this, this.#body, to_bytes) : refuse(this);
+		}
+
+		json() {
+			return is_response(this) ? consume(this, this.#body, to_json) : refuse(this);
+		}
+
+		text() {
+			return is_response(this) ? consume(this, this.#body, to_text) : refuse(this);
+		}
+
+		textStream() {
+			own_response(this);
+			const body = this.#body;
+			const streams = load_streams();
+			if (body === null) {
+				const nothing = () => PromiseResolve(undefined);
+				const empty = streams.createReadableStream(() => {}, nothing, nothing);
+				streams.readableStreamClose(empty);
+				return empty;
+			}
+			check_usable(body);
+			const stream = stream_of(body);
+			/** @type {TextRead} */
+			let read;
+			// the source is locked and read from now on, a chunk ahead of what's
+			// asked for, as one piped through a `TextDecoderStream` is
+			const text = streams.createReadableStream(
+				(/** @type {any} */ controller) => {
+					read = new TextRead(stream, controller);
+				},
+				() => read.pull(),
+				(/** @type {unknown} */ reason) => read.cancel(reason)
+			);
+			streams.readableStreamDisturb(stream);
+			return text;
+		}
+
+		/**
+		 * What the console prints: never the body, and the headers as `Headers`
+		 * prints them.
+		 * @param {(value: unknown, options: unknown) => string} inspect
+		 * @param {unknown} options
+		 */
+		[INSPECT](inspect, options) {
+			return inspect(
+				createFilteredInspectProxy({
+					object: this,
+					evaluate: is_response(this),
+					keys: ['status', 'statusText', 'url', 'bodyUsed', 'headers']
+				}),
+				options
+			);
+		}
+	}
+	const ResponsePrototype = Response.prototype;
+	webidl.configureInterface(Response);
+	markNotSerializable(ResponsePrototype);
+
+	/**
+	 * Throws webidl's `TypeError` for a receiver that is no `Response`.
+	 * @param {unknown} receiver
+	 */
+	const own_response = (receiver) => {
+		if (!is_response(receiver)) throw wrong_receiver(receiver, ResponsePrototype, 'Response');
+	};
+
+	/**
+	 * What a member that returns a promise gives a receiver that is no
+	 * `Response`: the error as a rejection, as WebIDL has it.
+	 * @param {unknown} receiver
+	 * @returns {Promise<never>}
+	 */
+	const refuse = (receiver) =>
+		PromiseReject(wrong_receiver(receiver, ResponsePrototype, 'Response'));
+
+	/**
+	 * The two branches of `stream`, read by index, since destructuring an
+	 * array runs its iterator, which a program can replace.
+	 * @param {any} stream
+	 */
+	const tee = (stream) => {
+		const branches = load_streams().readableStreamTee(stream, true);
+		return { __proto__: null, first: branches[0], second: branches[1] };
+	};
+
+	/**
+	 * The type `response`'s `Content-Type` headers name, `''` for none, which
+	 * its blob gets.
+	 * @param {Response} response
+	 * @returns {string}
+	 */
+	const mime_type = (response) => {
+		const headers = headers_of(response);
+		if (headers === null) return '';
+		/** @type {Array<string>} */
+		const values = [];
+		if (typeof headers === 'string') ArrayPrototypePush(values, headers);
+		else {
+			for (let i = 0; i < headers.length; i += 3) {
+				if (headers[i] === 'content-type') {
+					ArrayPrototypePush(values, /** @type {string} */ (headers[i + 2]));
+				}
+			}
+		}
+		const mimesniff = core.loadExtScript('ext:deno_web/01_mimesniff.js');
+		const type = mimesniff.extractMimeType(values);
+		return type === null ? '' : mimesniff.serializeMimeType(type);
+	};
+
+	return { Headers, Response, table_data };
+})();

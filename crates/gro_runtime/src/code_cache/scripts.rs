@@ -26,8 +26,9 @@
 //! row's or the instance's, which is how the namespace op knows the row
 //! (`host/native.rs`), so no row's script is served another's namespace,
 //! and were the name kept it would be no row's, and the op would refuse
-//! it. Only a run's blob holds them, since an eval imports no builtin
-//! ([`ScriptEngine::caches_backing`]).
+//! it. Only a run's blob holds them, and the cache of the fetch classes'
+//! script, which is found by its own name: an eval imports no builtin and has
+//! no `Response` ([`ScriptEngine::caches_gro_scripts`]).
 //!
 //! [`make_script_cache`] makes a blob in a process of its own, set up with
 //! the flags of the engine it is for ([`ScriptEngine`]): V8 rejects a cache
@@ -56,7 +57,7 @@ use deno_core::{JsRuntime, v8};
 
 use super::CodeCacheError;
 use super::peers::{HashedEntry, PeerCache, encode_hashed};
-use crate::bootstrap::{self, BACKING_PREFIX, Ops};
+use crate::bootstrap::{self, BACKING_PREFIX, FETCH_CLASSES_SPECIFIER, Ops};
 use crate::confine::Jit;
 use crate::engine::{Engine, EngineOptions};
 use crate::report::report;
@@ -112,11 +113,10 @@ impl ScriptEngine {
         }
     }
 
-    /// Whether its blob holds the builtins' backing templates
-    /// ([`backing_templates`]): a run's alone, since an eval imports no
-    /// builtin.
+    /// Whether its blob holds gro's own scripts ([`gro_scripts`]): a run's
+    /// alone, since an eval imports no builtin and has no fetch classes.
     #[must_use]
-    pub const fn caches_backing(self) -> bool {
+    pub const fn caches_gro_scripts(self) -> bool {
         matches!(self, Self::Run)
     }
 
@@ -190,8 +190,8 @@ const WEB_SCRIPT_PREFIXES: [&str; 2] = ["ext:deno_webidl/", "ext:deno_web/"];
 /// source: a web extension's.
 ///
 /// A run can load each of those, since the runtime declares no other
-/// (`crate::snapshot::DENO_WEB_SCRIPTS`). A builtin's backing script is
-/// cached by its template ([`backing_templates`]).
+/// (`crate::snapshot::DENO_WEB_SCRIPTS`). Gro's own scripts are cached
+/// apart ([`gro_scripts`]).
 #[must_use]
 pub fn is_cached(specifier: &str) -> bool {
     WEB_SCRIPT_PREFIXES
@@ -240,38 +240,48 @@ pub fn read_listed_scripts(
     Ok(scripts)
 }
 
-/// The builtins' backing templates `engine`'s blob caches, each named
-/// `bootstrap::BACKING_PREFIX`, under which the build compiles it.
+/// Gro's own lazily loaded scripts that `engine`'s blob caches.
 ///
-/// None for an engine that imports no builtin
-/// ([`ScriptEngine::caches_backing`]), and otherwise each distinct text
-/// among the backing scripts of `table`, in its order.
+/// They are the builtins' backing templates, each named
+/// `bootstrap::BACKING_PREFIX`, under which the build compiles it, and the
+/// fetch classes' script, under its own name.
+///
+/// None for an engine that loads none of them
+/// ([`ScriptEngine::caches_gro_scripts`]), and otherwise each distinct text
+/// among the backing scripts of `table`, in its order, then the fetch
+/// classes'.
 ///
 /// `table` is a snapshot's table of residual lazy scripts, a binary's own;
 /// with none, the table a runtime that starts without a snapshot makes,
 /// which holds the same texts.
 #[must_use]
-pub fn backing_templates(
-    engine: ScriptEngine,
-    table: Option<&[(&str, &str)]>,
-) -> Vec<ScriptSource> {
-    if !engine.caches_backing() {
+pub fn gro_scripts(engine: ScriptEngine, table: Option<&[(&str, &str)]>) -> Vec<ScriptSource> {
+    if !engine.caches_gro_scripts() {
         return Vec::new();
     }
-    let table = table.unwrap_or_else(|| bootstrap::source_backing_scripts());
-    let mut templates: Vec<ScriptSource> = Vec::new();
+    let table = table.unwrap_or_else(|| bootstrap::source_residual_scripts());
+    let mut scripts: Vec<ScriptSource> = Vec::new();
     for (_, code) in table
         .iter()
         .filter(|(specifier, _)| specifier.starts_with(BACKING_PREFIX))
     {
-        if !templates.iter().any(|template| template.code == *code) {
-            templates.push(ScriptSource {
+        if !scripts.iter().any(|template| template.code == *code) {
+            scripts.push(ScriptSource {
                 specifier: BACKING_PREFIX.to_owned(),
                 code: (*code).to_owned(),
             });
         }
     }
-    templates
+    scripts.extend(
+        table
+            .iter()
+            .filter(|(specifier, _)| *specifier == FETCH_CLASSES_SPECIFIER)
+            .map(|(specifier, code)| ScriptSource {
+                specifier: (*specifier).to_owned(),
+                code: (*code).to_owned(),
+            }),
+    );
+    scripts
 }
 
 /// The hash a blob's entry holds of the script `specifier` with `source`:
@@ -313,7 +323,7 @@ impl<'a> ScriptCache<'a> {
     /// the source's length. A backing script, named with
     /// `bootstrap::BACKING_PREFIX`, is found by its source alone, as the prefix's,
     /// the name its template's cache was compiled under
-    /// ([`backing_templates`]).
+    /// ([`gro_scripts`]).
     #[must_use]
     pub fn find(&self, specifier: &str, source: &str) -> Option<&'a [u8]> {
         let specifier = if specifier.starts_with(BACKING_PREFIX) {

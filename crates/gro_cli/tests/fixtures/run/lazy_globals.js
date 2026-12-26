@@ -37,7 +37,8 @@ const GROUPS = {
 		'CountQueuingStrategy'
 	],
 	file: ['Blob', 'File'],
-	compression: ['CompressionStream', 'DecompressionStream']
+	compression: ['CompressionStream', 'DecompressionStream'],
+	fetch_classes: ['Headers', 'Response']
 };
 const STATICS = ['createObjectURL', 'revokeObjectURL'];
 
@@ -57,6 +58,7 @@ out.before = {
 	streams: shapes('streams'),
 	file: shapes('file'),
 	compression: shapes('compression'),
+	fetch_classes: shapes('fetch_classes'),
 	statics: statics()
 };
 
@@ -66,7 +68,13 @@ out.after_get = {
 	value: typeof Readable,
 	streams: shapes('streams'),
 	same: Readable === globalThis.ReadableStream,
-	others: [shapes('url_pattern'), shapes('file'), shapes('compression'), statics()]
+	others: [
+		shapes('url_pattern'),
+		shapes('file'),
+		shapes('compression'),
+		shapes('fetch_classes'),
+		statics()
+	]
 };
 
 // the encoder and decoder streams make a `TransformStream` from the global
@@ -96,6 +104,13 @@ out.left_alone = {
 	compression: [shape(globalThis, 'CompressionStream'), shape(globalThis, 'DecompressionStream')],
 	readable: compression.readable instanceof ReadableStream,
 	url_pattern: shape(globalThis, 'URLPattern')
+};
+
+// a response read from a string is the group's own script's, and a read of a blob's bytes loads
+// the blobs' through its group, as a use of `Blob` does
+out.fetch_classes = {
+	text: await new Response('gro').text(),
+	shapes: shapes('fetch_classes')
 };
 
 console.log(JSON.stringify(out));

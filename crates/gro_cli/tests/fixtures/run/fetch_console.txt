@@ -1,0 +1,81 @@
+Headers {
+  accept: "shown",
+  "api-key": <redacted>,
+  "api-key-id": "shown",
+  authorization: <redacted>,
+  "content-type": "shown",
+  cookie: <redacted>,
+  cookies: "shown",
+  "myapi-key": <redacted>,
+  "proxy-authorization": <redacted>,
+  "secret-name": <redacted>,
+  secrets: "shown",
+  "set-cookie": <redacted>,
+  token: <redacted>,
+  "www-authenticate": "shown",
+  "x-api-key": <redacted>,
+  "x-apikey": "shown",
+  "x-daemon-token": <redacted>,
+  "x-fuzforge-repo-secret": <redacted>,
+  "x-openai-api-key": <redacted>,
+  "x-token-id": <redacted>,
+  "x-tokens": "shown",
+  x_token: "shown"
+}
+Response {
+  status: 201,
+  statusText: "Made",
+  url: "",
+  bodyUsed: false,
+  headers: Headers {
+    accept: "a",
+    authorization: <redacted>,
+    "content-type": "text/plain;charset=UTF-8"
+  }
+}
+{ some: Headers { accept: "a", authorization: <redacted> } } [
+  Headers {
+    accept: "a",
+    authorization: <redacted>,
+    "content-type": "text/plain;charset=UTF-8"
+  }
+] Map(1) { Headers { accept: "a", authorization: <redacted> } => 1 } Set(1) { Headers { accept: "a", authorization: <redacted> } }
+{
+  a: {
+    b: { c: { d: { e: [Object] } } }
+  }
+}
+Headers { accept: "a", authorization: <redacted> } Headers { accept: "a", authorization: <redacted> } [object Headers] {}
+Headers { accept: "a", authorization: <redacted> }
+Headers { accept: "a", authorization: <redacted> } Mine { cookie: <redacted> }
+Headers { accept: "a", authorization: <redacted> }
+┌────────────┬─────────────────┬────────────┐
+│ (iter idx) │ 0               │ 1          │
+├────────────┼─────────────────┼────────────┤
+│          0 │ "accept"        │ "a"        │
+│          1 │ "authorization" │ <redacted> │
+└────────────┴─────────────────┴────────────┘
+┌───────┐
+│ (idx) │
+├───────┤
+│     0 │
+│     1 │
+└───────┘
+Headers { accept: "a", authorization: <redacted> }
+Response {
+  status: 200,
+  statusText: "",
+  url: "",
+  bodyUsed: false,
+  headers: Headers {}
+} Response {
+  status: 0,
+  statusText: "",
+  url: "",
+  bodyUsed: false,
+  headers: Headers {}
+}
+[ "accept", "authorization" ] a object
+[] true
+[ "status", "statusText", "url", "bodyUsed", "headers" ]
+true

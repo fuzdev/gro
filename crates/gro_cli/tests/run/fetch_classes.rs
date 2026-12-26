@@ -1,0 +1,529 @@
+//! `Headers` and `Response` beyond the web-platform-tests (`tests/wpt.rs`):
+//! what gro does where Node does otherwise, and what the console prints of
+//! them.
+
+use crate::support::node_lines_but;
+use crate::{fixtures, fixtures_frame_url, run, run_under_a_data_cap};
+
+/// The lines of `web_fetch_classes.txt`, what Node prints for
+/// `web_fetch_classes.js`, that gro prints otherwise, by design, with gro's:
+///
+/// - `formData` is absent
+/// - an error names the call that failed and what's wrong, in webidl's words
+///   where webidl makes it, and prints no header's value, nor a name that
+///   isn't one but for its first bad character and that one's place, since
+///   either can hold a credential; Node prints both
+/// - a function's own properties are a record's only when they're
+///   enumerable, as the spec has it
+/// - a body's text loses one byte order mark, as the spec's decode drops one
+/// - a body can't be a `SharedArrayBuffer` or a view on one, which another
+///   thread could change while it's copied
+/// - a body whose stream is locked, and unread, says so
+/// - a body or a stream that can't be read again was read or cancelled, and
+///   the error says so; Node's says it was read
+const DIFFERS: &[(&str, &str)] = &[
+    (
+        "Response_members",
+        r#"["arrayBuffer:0:::true","blob:0:::true","body::get::true","bodyUsed::get::true","bytes:0:::true","clone:0:::true","constructor:0:::false","headers::get::true","json:0:::true","ok::get::true","redirected::get::true","status::get::true","statusText::get::true","text:0:::true","textStream:0:::true","type::get::true","url::get::true"]"#,
+    ),
+    (
+        "empty_name",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: it is empty",
+    ),
+    ("from_a_function", r#"[["a","1"]]"#),
+    (
+        "bad_name_among_getters",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is " ""#,
+    ),
+    (
+        "text_two_boms",
+        "[[65279,97],[65279,97],[239,187,191,239,187,191,97]]",
+    ),
+    (
+        "rewrapped_read_again",
+        "rejected TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
+    ),
+    (
+        "partly_read_text",
+        "rejected TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
+    ),
+    (
+        "partly_read_clone",
+        "threw TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
+    ),
+    (
+        "error_immutable",
+        "threw TypeError TypeError undefined: Failed to execute 'append' on 'Headers': Headers are immutable",
+    ),
+    (
+        "redirect_immutable",
+        "threw TypeError TypeError undefined: Failed to execute 'set' on 'Headers': Headers are immutable",
+    ),
+    (
+        "redirect_clone_immutable",
+        "threw TypeError TypeError undefined: Failed to execute 'delete' on 'Headers': Headers are immutable",
+    ),
+    (
+        "headers_null",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence or record",
+    ),
+    (
+        "headers_number",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence or record",
+    ),
+    (
+        "headers_string",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence or record",
+    ),
+    (
+        "headers_pair_of_one",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1, index 0: expected name/value pair to be length 2, found 1",
+    ),
+    (
+        "headers_pair_of_three",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1, index 0: expected name/value pair to be length 2, found 3",
+    ),
+    (
+        "headers_pair_not_iterable",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1, index 0 can not be converted to sequence.",
+    ),
+    (
+        "headers_not_callable",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence.",
+    ),
+    (
+        "headers_symbol_key",
+        "threw TypeError TypeError undefined: Cannot convert a Symbol value to a string",
+    ),
+    (
+        "headers_symbol_value",
+        "threw TypeError TypeError undefined: Cannot convert a Symbol value to a string",
+    ),
+    (
+        "bad_name",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is " ""#,
+    ),
+    (
+        "bad_value",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid value for header "a""#,
+    ),
+    (
+        "wide_name",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 1 is "\u{100}""#,
+    ),
+    (
+        "name_control",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is "\u{a}""#,
+    ),
+    (
+        "name_del",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 3 is "\u{7f}""#,
+    ),
+    (
+        "name_quote",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 1 is "\"""#,
+    ),
+    (
+        "name_backslash",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is "\\""#,
+    ),
+    (
+        "name_latin",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 4 is "\u{e9}""#,
+    ),
+    (
+        "name_astral",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is "\u{1f600}""#,
+    ),
+    (
+        "name_lone",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is "\u{d800}""#,
+    ),
+    (
+        "name_credential",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 14 is ":""#,
+    ),
+    (
+        "wide_value",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid value for header "a""#,
+    ),
+    (
+        "get_no_args",
+        "threw TypeError TypeError ERR_MISSING_ARGS: Failed to execute 'get' on 'Headers': 1 argument required, but only 0 present",
+    ),
+    (
+        "get_bad_name",
+        "threw TypeError TypeError undefined: Failed to execute 'get' on 'Headers': Invalid header name: it is empty",
+    ),
+    (
+        "has_bad_name",
+        r#"threw TypeError TypeError undefined: Failed to execute 'has' on 'Headers': Invalid header name: character 2 is ":""#,
+    ),
+    (
+        "delete_bad_name",
+        r#"threw TypeError TypeError undefined: Failed to execute 'delete' on 'Headers': Invalid header name: character 2 is ":""#,
+    ),
+    (
+        "append_one_arg",
+        "threw TypeError TypeError ERR_MISSING_ARGS: Failed to execute 'append' on 'Headers': 2 arguments required, but only 1 present",
+    ),
+    (
+        "append_bad_name",
+        r#"threw TypeError TypeError undefined: Failed to execute 'append' on 'Headers': Invalid header name: character 2 is ":""#,
+    ),
+    (
+        "append_bad_value",
+        r#"threw TypeError TypeError undefined: Failed to execute 'append' on 'Headers': Invalid value for header "a""#,
+    ),
+    (
+        "set_no_args",
+        "threw TypeError TypeError ERR_MISSING_ARGS: Failed to execute 'set' on 'Headers': 2 arguments required, but only 0 present",
+    ),
+    (
+        "set_bad_value",
+        r#"threw TypeError TypeError undefined: Failed to execute 'set' on 'Headers': Invalid value for header "a""#,
+    ),
+    (
+        "for_each_no_args",
+        "threw TypeError TypeError ERR_MISSING_ARGS: Failed to execute 'forEach' on 'Headers': 1 argument required, but only 0 present",
+    ),
+    (
+        "for_each_not_callable",
+        "threw TypeError TypeError undefined: Failed to execute 'forEach' on 'Headers': Argument 1 is not a function",
+    ),
+    (
+        "headers_receiver",
+        r#"threw TypeError TypeError ERR_INVALID_THIS: Value of "this" must be of type Headers"#,
+    ),
+    (
+        "iterator_receiver",
+        r#"threw TypeError TypeError ERR_INVALID_THIS: Value of "this" must be of type HeadersIterator"#,
+    ),
+    (
+        "response_status_low",
+        "threw RangeError RangeError undefined: Failed to construct 'Response': the status must be from 200 to 599, not 199",
+    ),
+    (
+        "response_status_high",
+        "threw RangeError RangeError undefined: Failed to construct 'Response': the status must be from 200 to 599, not 600",
+    ),
+    (
+        "response_status_101",
+        "threw RangeError RangeError undefined: Failed to construct 'Response': the status must be from 200 to 599, not 101",
+    ),
+    (
+        "response_status_nan",
+        "threw RangeError RangeError undefined: Failed to construct 'Response': the status must be from 200 to 599, not 0",
+    ),
+    (
+        "response_status_text",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Response': Invalid status text: character 1 is "\u{a}""#,
+    ),
+    (
+        "response_wide_status_text",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Response': Invalid status text: character 2 is "\u{100}""#,
+    ),
+    (
+        "response_null_body_status",
+        "threw TypeError TypeError undefined: Failed to construct 'Response': a response with status 204 can't have a body",
+    ),
+    (
+        "response_init_number",
+        "threw TypeError TypeError undefined: Failed to construct 'Response': Argument 2 can not be converted to a dictionary",
+    ),
+    (
+        "response_init_headers",
+        "threw TypeError TypeError undefined: Failed to construct 'Response': 'headers' of 'ResponseInit' (Argument 2) can not be converted to sequence or record",
+    ),
+    (
+        "response_init_header",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Response': Invalid header name: character 2 is " ""#,
+    ),
+    (
+        "response_symbol",
+        "threw TypeError TypeError undefined: Cannot convert a Symbol value to a string",
+    ),
+    (
+        "response_shared",
+        "threw TypeError TypeError undefined: Failed to construct 'Response': Argument 1 is a SharedArrayBuffer, which is not allowed",
+    ),
+    (
+        "response_shared_view",
+        "threw TypeError TypeError undefined: Failed to construct 'Response': Argument 1 is a view on a SharedArrayBuffer, which is not allowed",
+    ),
+    (
+        "response_locked_stream",
+        "threw TypeError TypeError undefined: Failed to construct 'Response': the stream is locked",
+    ),
+    (
+        "response_cancelled_stream",
+        "threw TypeError TypeError undefined: Failed to construct 'Response': the stream has already been read or cancelled",
+    ),
+    (
+        "json_no_args",
+        "threw TypeError TypeError ERR_MISSING_ARGS: Failed to execute 'json' on 'Response': 1 argument required, but only 0 present",
+    ),
+    (
+        "json_undefined",
+        "threw TypeError TypeError undefined: Failed to execute 'json' on 'Response': the data can't be written as JSON",
+    ),
+    (
+        "json_status",
+        "threw TypeError TypeError undefined: Failed to execute 'json' on 'Response': a response with status 204 can't have a body",
+    ),
+    (
+        "json_bad_status",
+        "threw RangeError RangeError undefined: Failed to execute 'json' on 'Response': the status must be from 200 to 599, not 99",
+    ),
+    (
+        "json_status_text",
+        r#"threw TypeError TypeError undefined: Failed to execute 'json' on 'Response': Invalid status text: character 2 is "\u{0}""#,
+    ),
+    (
+        "json_header",
+        r#"threw TypeError TypeError undefined: Failed to execute 'json' on 'Response': Invalid header name: character 2 is " ""#,
+    ),
+    (
+        "redirect_relative",
+        r#"threw TypeError TypeError undefined: Failed to execute 'redirect' on 'Response': "/x" is not a valid absolute URL"#,
+    ),
+    (
+        "redirect_not_a_url",
+        r#"threw TypeError TypeError undefined: Failed to execute 'redirect' on 'Response': "http://a b/" is not a valid absolute URL"#,
+    ),
+    (
+        "redirect_status",
+        "threw RangeError RangeError undefined: Failed to execute 'redirect' on 'Response': the status must be 301, 302, 303, 307, or 308, not 200",
+    ),
+    (
+        "redirect_no_args",
+        "threw TypeError TypeError ERR_MISSING_ARGS: Failed to execute 'redirect' on 'Response': 1 argument required, but only 0 present",
+    ),
+    (
+        "used_text",
+        "rejected TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
+    ),
+    (
+        "used_clone",
+        "threw TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
+    ),
+    (
+        "used_text_stream",
+        "threw TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
+    ),
+    (
+        "cancelled_text",
+        "rejected TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
+    ),
+    (
+        "locked_text",
+        "rejected TypeError TypeError undefined: Body is unusable: Body is locked",
+    ),
+    (
+        "locked_clone",
+        "threw TypeError TypeError undefined: Body is unusable: Body is locked",
+    ),
+    (
+        "response_receiver_getter",
+        r#"threw TypeError TypeError ERR_INVALID_THIS: Value of "this" must be of type Response"#,
+    ),
+    (
+        "response_receiver_read",
+        r#"rejected TypeError TypeError ERR_INVALID_THIS: Value of "this" must be of type Response"#,
+    ),
+    (
+        "response_receiver_clone",
+        r#"threw TypeError TypeError ERR_INVALID_THIS: Value of "this" must be of type Response"#,
+    ),
+];
+
+/// `Headers` and `Response` as Node's, but for [`DIFFERS`]: every code a
+/// name and a value can hold, the order and combining of a list, what a body
+/// copies and when, each clone's bytes its own, a source and its stream
+/// sharing one state, the order reads settle in, and every refusal's class,
+/// name, and code.
+#[test]
+fn the_fetch_classes_are_nodes_but_where_it_says() {
+    let run = run("web_fetch_classes.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let mut expected = node_lines_but("web_fetch_classes.txt", DIFFERS).join("\n");
+    expected.push('\n');
+    assert_eq!(run.stdout, expected);
+}
+
+/// No read of a response's body lets a program's `Object.prototype.then`
+/// supply its bytes, as it does those of the program's own read of a
+/// stream, whose `read()` settles with an object a promise reads `then` of.
+#[test]
+fn a_body_s_read_takes_no_bytes_from_a_program_s_then() {
+    let run = run("fetch_then.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let real = r#"["\"real\"","real","\"real\"","\"real\"","\"real\""]"#;
+    assert_eq!(
+        run.stdout,
+        format!(
+            r#"{{"own":["\"swap\"",1],"reads":{{"stream":{real},"stream_clone":{real},"memory":{real},"memory_stream":{real}}},"swaps":0}}{}"#,
+            "\n"
+        )
+    );
+}
+
+/// The lines of `fetch_shared_body.txt`, what Node prints for
+/// `fetch_shared_body.js`, that gro prints otherwise, with gro's: a blob's
+/// bytes are one chunk, where Node gives one for each of its parts.
+const SHARED_DIFFERS: &[(&str, &str)] = &[(
+    "blob_partly_read",
+    r#"[3,[true,false],[true,false],"TypeError"]"#,
+)];
+
+/// A response made of another's `body` shares it, as in Node but for
+/// [`SHARED_DIFFERS`]: a read, a cancel, or a lock by either is both's, and a
+/// clone leaves the other's stream locked by the clone's tee.
+#[test]
+fn two_responses_of_one_body_share_its_state() {
+    let run = run("fetch_shared_body.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let mut expected = node_lines_but("fetch_shared_body.txt", SHARED_DIFFERS).join("\n");
+    expected.push('\n');
+    assert_eq!(run.stdout, expected);
+}
+
+/// The lines of `fetch_text_stream.txt`, what Node prints for
+/// `fetch_text_stream.js`, that gro prints otherwise, by design, with gro's:
+/// a chunk that isn't bytes is refused in webidl's words, and a body that
+/// can't be read again was read or cancelled.
+const TEXT_STREAM_DIFFERS: &[(&str, &str)] = &[
+    (
+        "read_after",
+        r#""TypeError: Body is unusable: Body has already been read or cancelled""#,
+    ),
+    (
+        "not_bytes",
+        r#"["TypeError: Failed to execute 'textStream' on 'Response': chunk is not an ArrayBuffer, SharedArrayBuffer, or a view on one"]"#,
+    ),
+];
+
+/// `textStream` as Node's, but for [`TEXT_STREAM_DIFFERS`]: a character split
+/// over chunks comes whole, one byte order mark is dropped, bytes cut short
+/// decode as U+FFFD, the response is used, and locked until its source is
+/// done with, and the source's failure and the reader's cancel each reach the
+/// other end, but for what the source's own cancel does, which the reader
+/// neither waits for nor hears of.
+#[test]
+fn a_text_stream_is_nodes_but_where_it_says() {
+    let run = run("fetch_text_stream.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let mut expected = node_lines_but("fetch_text_stream.txt", TEXT_STREAM_DIFFERS).join("\n");
+    expected.push('\n');
+    assert_eq!(run.stdout, expected);
+}
+
+/// A body whose blob's parts add up past what memory can hold is refused with
+/// a `RangeError` by each read of it, as the blob's own read is, and the run
+/// goes on: a blob of one 64 MiB part 32,768 times over, 2 TiB by reference.
+/// The run is under a data cap, so a build that did allocate it stops there.
+#[test]
+fn a_body_past_what_memory_holds_is_a_range_error() {
+    let run = run_under_a_data_cap("fetch_blob_too_large.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let refused = "RangeError: Array buffer allocation failed";
+    assert_eq!(
+        run.stdout,
+        format!(
+            "text={refused}\nbytes={refused}\nblob={refused}\njson={refused}\n\
+             arrayBuffer={refused}\nbody={refused}\nafter=abc\n"
+        )
+    );
+}
+
+/// A response that's kept holds none of its body once its stream has been
+/// read or cancelled, by it or by a second response of that stream: under a
+/// 1 GiB data cap, each way takes 1.5 GiB of bodies whose responses all
+/// stay.
+#[test]
+fn a_kept_response_lets_go_of_a_body_its_stream_gave() {
+    let run = run_under_a_data_cap("fetch_body_released.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "read\ncancelled\ndrained\ndrained_with_a_clone\nread_by_another\n"
+    );
+}
+
+/// A program's patches of the intrinsics, in place while a body is read,
+/// neither get the bytes nor change them: an index setter on
+/// `Array.prototype`, a setter on `Object.prototype` of each name a read keeps
+/// a chunk under, `Array.prototype[Symbol.iterator]`, and
+/// `Promise.prototype.then`. No name a body or its read keeps something under
+/// is set through `Object.prototype` at all. A small body's buffer is one
+/// others share, so what they got would be another response's bytes too. The
+/// setter does get what `Blob`'s own code puts in an array, a copy of the
+/// bytes alone.
+#[test]
+fn a_patch_during_a_read_neither_gets_the_bytes_nor_changes_them() {
+    let run = run("fetch_patched_reads.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "stream=streamed 0\nblob=forblob 0\nblob_stream=forblob 0\n\
+         kept_by_a_whole_read=forblob []\nkept_by_a_text_read=forblob []\n\
+         kept_for_a_blob=7 []\nblob_index=0\nfrom_blob=ab 0\n"
+    );
+}
+
+/// The fetch classes call none of the members a program replaced before
+/// their script loaded, at its first use of one: the realm's intrinsics',
+/// the URL classes', which their bodies and redirects are made with, a
+/// blob's `type`, and the streams' and decoders', which `textStream` could
+/// be made of.
+#[test]
+fn a_patch_before_the_first_use_reaches_no_fetch_class() {
+    let run = run("fetch_patched.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        concat!(
+            r#"{"called":[],"a":"1, 3","location":"https://x.test/a%20b","#,
+            r#""type":"a/b","texts":["a=b+c","a","a","[1]"],"text_stream":"a"}"#,
+            "\n"
+        )
+    );
+}
+
+/// The console prints a `Response`'s fields and never its body, and hides
+/// each header the word rule names behind `<redacted>`, however it's
+/// printed: alone, nested, in a response, as a subclass's, behind a proxy,
+/// and as `console.table`'s rows. A program that calls the hook the console
+/// calls is handed the same, and `get` returns the value.
+#[test]
+fn the_console_hides_a_credential_header() {
+    let run = run("fetch_console.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let expected = std::fs::read_to_string(fixtures().join("fetch_console.txt")).unwrap();
+    assert_eq!(run.stdout, expected);
+    assert_eq!(
+        run.stderr,
+        "Assertion failed: Headers { accept: \"a\", authorization: <redacted> }\n"
+    );
+    for hidden in ["LEAKED", "BODY"] {
+        assert!(!run.stdout.contains(hidden), "{hidden}: {}", run.stdout);
+    }
+}
+
+/// The report of an error nothing catches prints no header of the
+/// `Headers` it carries: neither its fields nor what its cause holds.
+#[test]
+fn an_uncaught_error_s_headers_are_not_printed() {
+    let run = run("fetch_uncaught.js");
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error: Uncaught (in promise) Error: failed\n    at {}/fetch_uncaught.js:4:21\n\
+             Caused by: #<Headers>\n",
+            fixtures_frame_url()
+        )
+    );
+}

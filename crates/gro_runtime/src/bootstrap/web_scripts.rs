@@ -6,7 +6,7 @@
 //! `core.ops`, so a name it reads that the runtime doesn't register is
 //! `undefined` there and fails only where the script calls it. The walk
 //! ([`loadable`]) starts from the scripts gro's own sources load (the
-//! bootstrap) and follows every script a walked one names, at its top level
+//! bootstrap and the fetch classes) and follows every script a walked one names, at its top level
 //! (the snapshot then holds it) or inside a function (a residual script,
 //! loaded when the function first runs). A builtin's backing script loads
 //! none and reads the one host op, which `template.rs` holds byte for byte.
@@ -17,11 +17,14 @@ use deno_core::ExtensionFileSourceCode;
 
 use super::{WEB_CLASSES, WEB_OPS, declared_extensions};
 
-/// The bootstrap's source, the one of gro's that loads web scripts today.
+/// The bootstrap's source.
 const BOOTSTRAP: &str = include_str!("../../js/bootstrap.js");
 
-/// Every source of gro's, where the walk starts: its extension's modules,
-/// the bootstrap among them.
+/// The fetch classes' source, which a run loads at their first use.
+const FETCH_CLASSES: &str = include_str!("../../js/fetch_classes.js");
+
+/// Every source of gro's that loads web scripts, where the walk starts: its
+/// extension's modules, the bootstrap among them, and the fetch classes'.
 fn gro_sources() -> Vec<String> {
     declared_extensions(Some(crate::test_support::web_scripts()))
         .iter()
@@ -31,6 +34,7 @@ fn gro_sources() -> Vec<String> {
             files.chain(extension.lazy_loaded_js_files.iter())
         })
         .map(|file| file.load().unwrap().as_str().to_owned())
+        .chain([FETCH_CLASSES.to_owned()])
         .collect()
 }
 

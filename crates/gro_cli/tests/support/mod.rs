@@ -80,7 +80,7 @@ pub fn deny_refusal(shown: &str, why: &str) -> String {
 /// with, in a run and in an eval with `--jit`: the message of the
 /// `TypeError` the bootstrap's streaming handler aborts the compile with.
 pub const WASM_STREAMING_REFUSAL: &str = "WebAssembly.compileStreaming() and \
-     instantiateStreaming() need a Response, which isn't a global yet; compile the module's \
+     instantiateStreaming() aren't built yet; compile the module's \
      bytes with WebAssembly.compile() or WebAssembly.instantiate()";
 
 /// The variable naming the defaults a priced build turns off,
@@ -200,7 +200,7 @@ pub fn web_random_expected() -> Vec<String> {
 /// The lines of `file` in the `run` fixtures, what Node printed, each named
 /// by `differs` replaced with gro's; each of `differs` must name a line Node
 /// printed.
-fn node_lines_but(file: &str, differs: &[(&str, &str)]) -> Vec<String> {
+pub fn node_lines_but(file: &str, differs: &[(&str, &str)]) -> Vec<String> {
     let node = std::fs::read_to_string(fixtures("run").join(file)).unwrap();
     let mut used = 0;
     let lines: Vec<String> = node
@@ -927,8 +927,8 @@ fn place_executable(source: &Path, target: &Path) {
 /// Each first load of a web script swept up from the stack's limit, by its
 /// fixture in `lazy_stack/`: a lazily loaded global's first use, or a web
 /// script's own load inside a call; the type a use after the sweep gets;
-/// and whether eval runs it (eval deletes `Blob` and `File`).
-pub const LAZY_STACK_CASES: [(&str, &str, bool); 7] = [
+/// and whether eval runs it (eval deletes `Blob`, `File`, and `Response`).
+pub const LAZY_STACK_CASES: [(&str, &str, bool); 9] = [
     ("url_pattern.js", "function", true),
     ("streams.js", "function", true),
     ("file.js", "function", false),
@@ -936,6 +936,8 @@ pub const LAZY_STACK_CASES: [(&str, &str, bool); 7] = [
     ("transfer.js", "object", true),
     ("blob_stream.js", "function", false),
     ("text_stream.js", "object", true),
+    ("fetch_classes.js", "function", false),
+    ("response_stream.js", "function", false),
 ];
 
 /// Holds what a sweep of a lazily loaded global's first use (`sweep.js`)
@@ -959,9 +961,9 @@ pub fn assert_swept(case: &str, result: &serde_json::Value, stderr: &str, later:
         .map(|(_, specifier)| specifier)
         .collect();
     assert!(
-        compiled
-            .iter()
-            .any(|specifier| specifier.starts_with("ext:deno_web/")),
+        compiled.iter().any(|specifier| {
+            specifier.starts_with("ext:deno_web/") || *specifier == "ext:gro/fetch_classes.js"
+        }),
         "{case}: {stderr}"
     );
     let loads = compiled.len();

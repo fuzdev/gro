@@ -275,7 +275,8 @@ node_modules/.bin/gro check # the linked checkout; a `gro` on PATH may be the bi
 
 The Rust runtime in `crates/` ([docs](/src/docs/runtime.md)) builds on x86_64 Linux.
 Run `cargo xtask fetch-v8` before any plain cargo command, since every build links
-the pinned V8 archive it downloads and verifies.
+the pinned V8 archive it downloads and verifies,
+and `cargo xtask fetch-wpt` before a plain `cargo test`, which runs the pinned web-platform-tests files it fetches.
 `cargo xtask build --release` builds the binary, `target/gro_snapshot/release/fgro`, with its startup snapshot
 (the file is `fgro`, so it doesn't collide with a `gro` on `PATH`; it prints `gro`),
 `target/gro_snapshot/release/fgro run file.ts` runs a module,

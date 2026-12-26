@@ -94,7 +94,7 @@ Refused:
 
 Absent: `setTimeout`, `setInterval`, `clearTimeout`, and `clearInterval`.
 With no timers, work left after the evaluation runs as promise jobs, which all run before the value is taken.
-Absent too: `Blob`, `File`, `URL.createObjectURL()`, and `URL.revokeObjectURL()`.
+Absent too: `Blob`, `File`, `Headers`, `Response`, `URL.createObjectURL()`, and `URL.revokeObjectURL()`.
 A `File` keeps the time it was made in a field of its own, which `structuredClone` copies, and every blob part has a random id.
 
 Inert: `WeakRef` holds its target, so `deref()` always returns it;

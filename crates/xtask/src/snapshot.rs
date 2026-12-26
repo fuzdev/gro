@@ -494,6 +494,7 @@ const INTEGRATION_TESTS: [(Measurement, &[&str]); 3] = [
             "verb_differential",
             "policy",
             "code_cache",
+            "wpt",
         ],
     ),
     // the phases build's marks, eval's written from inside its box
@@ -521,6 +522,8 @@ pub fn verify(root: &Path, release: bool, build: &SnapshotBuild) -> StepResult {
     check_budgets(root, release, binary)?;
     reproduce(root, binary)?;
     check_embed(root, binary)?;
+    // the files `tests/wpt.rs` runs
+    crate::wpt::ensure(root, None)?;
     // the stage-two environment, so these builds reuse its gro_cli
     let env = build.snapshot.env();
     // the workspace clippy builds without the feature, so its code goes

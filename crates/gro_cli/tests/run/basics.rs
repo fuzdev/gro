@@ -1,17 +1,17 @@
 //! Console output, the global names, the clock, the event loop and output that ends
 //! whole, a sibling import, an `import.defer()` with an async dependency,
-//! `structuredClone` held to Node's, and `WebAssembly`'s streaming functions with no
-//! `Response`.
+//! `structuredClone` held to Node's, and `WebAssembly`'s streaming functions,
+//! which aren't built.
 
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use crate::support::{
-    LAZY_STACK_CASES, WASM_STREAMING_REFUSAL, assert_swept, fgro_command, spawn,
-    web_crypto_expected, web_random_expected, wrapped_fgro_command,
+    LAZY_STACK_CASES, WASM_STREAMING_REFUSAL, assert_swept, fgro_command, web_crypto_expected,
+    web_random_expected,
 };
 use crate::{
     REFUSALS_FAIL, fgro_with_env, fixtures, fixtures_frame_url, fixtures_url, run, run_in,
-    temp_fixtures,
+    run_under_a_data_cap, temp_fixtures,
 };
 
 #[test]
@@ -268,8 +268,8 @@ fn web_globals_work() {
     );
 }
 
-/// `WebAssembly.compileStreaming` and `instantiateStreaming` take a
-/// `Response`, which gro has no global for: whatever source V8 settles to,
+/// `WebAssembly.compileStreaming` and `instantiateStreaming` aren't
+/// built: whatever source V8 settles to,
 /// bytes and a thenable's value included, the call rejects with the
 /// realm's own `TypeError` saying so, its message the one pinned here, even
 /// after the program replaces the global `TypeError`; a source that rejects
@@ -277,7 +277,7 @@ fn web_globals_work() {
 /// `WebAssembly.compile` and `WebAssembly.instantiate` over the bytes,
 /// works.
 #[test]
-fn wasm_streaming_rejects_with_a_type_error_until_there_is_a_response() {
+fn wasm_streaming_rejects_with_a_type_error_until_it_is_built() {
     let run = run("wasm_streaming.js");
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
@@ -449,20 +449,14 @@ fn structured_clone_is_nodes_but_where_it_says() {
 /// handed: failed clones of 6 GiB of buffers, an `ArrayBuffer` in the
 /// transfer list and a `SharedArrayBuffer` in the value, with a transfer
 /// list and without, each buffer dropped after, run under a 1 GiB data cap
-/// (`RLIMIT_DATA`, util-linux's `prlimit`). A buffer a failed clone kept
+/// ([`run_under_a_data_cap`]). A buffer a failed clone kept
 /// for a deserialization that never comes would pile up and end the
 /// process.
 #[test]
 fn failed_structured_clones_stay_within_a_data_cap() {
-    let cap = 1u64 << 30;
-    let mut prlimit = Command::new("prlimit");
-    prlimit.arg(format!("--data={cap}:{cap}"));
-    let mut command = wrapped_fgro_command(prlimit, &["run", "structured_clone_failed.js"]);
-    command.current_dir(fixtures());
-    let output = spawn(command, b"");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(0), "{}: {stderr}", output.status);
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), "192\n");
+    let run = run_under_a_data_cap("structured_clone_failed.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "192\n");
 }
 
 /// The time origin is set per process, so two runs differ, and it agrees with
@@ -586,11 +580,12 @@ fn a_lazy_global_is_an_accessor_until_its_first_use() {
         r#"{\"value\":\"function\",\"writable\":true,\"enumerable\":true,\"configurable\":true}"#;
     let expected = format!(
         concat!(
-            r#"{{"before":{{"url_pattern":["{a}"],"streams":["{a}"],"file":["{a}"],"compression":["{a}"],"statics":["{e}"]}},"#,
-            r#""after_get":{{"value":"function","streams":["{qd}"],"same":true,"others":[["{a}"],["{a}"],["{a}"],["{e}"]]}},"#,
+            r#"{{"before":{{"url_pattern":["{a}"],"streams":["{a}"],"file":["{a}"],"compression":["{a}"],"fetch_classes":["{a}"],"statics":["{e}"]}},"#,
+            r#""after_get":{{"value":"function","streams":["{qd}"],"same":true,"others":[["{a}"],["{a}"],["{a}"],["{a}"],["{e}"]]}},"#,
             r#""text_streams":"gro","#,
             r#""after_set":{{"file":[{d},{{"value":7,"writable":true,"enumerable":false,"configurable":true}}],"file_value":7,"statics":["{sd}"],"url":true}},"#,
-            r#""left_alone":{{"compression":[{d},null],"readable":true,"url_pattern":{{"value":"mine","writable":false,"enumerable":false,"configurable":true}}}}}}"#,
+            r#""left_alone":{{"compression":[{d},null],"readable":true,"url_pattern":{{"value":"mine","writable":false,"enumerable":false,"configurable":true}}}},"#,
+            r#""fetch_classes":{{"text":"gro","shapes":["{qd}"]}}}}"#,
             "\n"
         ),
         a = accessor,
@@ -636,9 +631,10 @@ fn a_lazy_script_s_load_leaves_what_the_program_changed() {
 /// keys, an assignment to a frozen one throwing V8's error through a
 /// subclass too; statics the program redefined, non-configurable, or
 /// deleted from a non-extensible `URL` stay as it left them, `Blob`
-/// working; with the global object frozen or sealed, each global works and
-/// stays the accessor, an assignment throwing V8's error, whatever the
-/// receiver, or held as the global's property would; the accessors are
+/// working; a response's read as a blob loads `Blob`'s script the same way;
+/// with the global object frozen or sealed, each global works and stays the
+/// accessor, an assignment throwing V8's error, whatever the receiver, or
+/// held as the global's property would; the accessors are
 /// named as a web accessor's are, and a set through one lands on its
 /// receiver, a function receiver named by its own `name` data property and
 /// never by a getter or a proxy's trap; the program's code a load reaches
@@ -701,6 +697,10 @@ fn a_hardened_realm_keeps_the_lazy_globals_working() {
             ),
         ),
         ("poison.js", "[]"),
+        (
+            "response_blob.js",
+            r#"{"text":"abc","same":true,"statics":["accessor false","accessor false"]}"#,
+        ),
         (
             "frozen_name.js",
             concat!(

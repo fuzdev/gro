@@ -157,7 +157,8 @@ Gro trades some hardening for speed and compatibility by default: one realm, the
 and intrinsics left mutable until lockdown freezes them for confined runs (designed, [authority](authority.md#open-questions)).
 The defaults are safe against overreach, and the user decides when to widen them.
 Gro's own APIs take the safer behavior by default and make the other explicit:
-a write refuses a final symlink unless `follow: true`, and an open never waits on a FIFO or opens a device ([fs](fs.md#links-times-and-modes)).
+a write refuses a final symlink unless `follow: true`, and an open never waits on a FIFO or opens a device ([fs](fs.md#links-times-and-modes)),
+and the console prints `<redacted>` for the value of a header whose name can mean a credential, which `headers.get()` returns ([run](run.md#the-console)).
 
 The runtime is a Rust binary embedding V8 through [rusty_v8](https://github.com/denoland/rusty_v8).
 It's bootstrapped on [deno_core](https://crates.io/crates/deno_core)

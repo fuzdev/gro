@@ -93,6 +93,9 @@ pub enum InputStage {
     /// test that doesn't pass clean, a name no fault has, or a copy another
     /// run holds (`faults: `).
     Faults,
+    /// The web-platform-tests' pin: one that isn't a pin, or that names what
+    /// its commit lacks (`wpt: `).
+    Wpt,
 }
 
 impl InputStage {
@@ -108,6 +111,7 @@ impl InputStage {
             Self::BuilderPaths => "builder paths: ",
             Self::NodeGro => "node gro: ",
             Self::Faults => "faults: ",
+            Self::Wpt => "wpt: ",
         }
     }
 }

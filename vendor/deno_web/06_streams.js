@@ -8554,6 +8554,8 @@ return {
   readableStreamDefaultControllerHasBackpressure,
   readableStreamDefaultControllerShouldCallPull,
   ReadableStreamDefaultReader,
+  // gro patch: exported, so a body is read by read requests, never a promise of `{value, done}`
+  readableStreamDefaultReaderRead,
   readableStreamDisturb,
   readableStreamError,
   readableStreamForRid,

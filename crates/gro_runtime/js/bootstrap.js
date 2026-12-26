@@ -4,9 +4,9 @@
 // Pure globals only: nothing here reaches the network, the filesystem, the
 // environment, or another process. No global carries authority: `fetch` and
 // its siblings will be on the net host module's handle, never installed here.
-// The set is the part of the WinterTC minimum common API that deno_web carries
-// (`fetch` lives in another crate, not linked), less `MessageChannel` and
-// `MessagePort`, which wait for a consumer, plus `crypto` with
+// The set is the part of the WinterTC minimum common API that deno_web carries,
+// less `MessageChannel` and `MessagePort`, which wait for a consumer, plus
+// gro's own `Headers` and `Response` (`fetch_classes.js`), and `crypto` with
 // `getRandomValues`, `randomUUID`, and `subtle.digest` alone, made here over
 // gro's own ops. `BroadcastChannel` is a by-name channel, so it carries
 // authority, and gro builds deno_web without it. `reportError`, `self`, and
@@ -95,15 +95,23 @@ const load_ext_script = core.loadExtScript;
  */
 let stand_in;
 
+/** The blobs' script, `file_group`'s. */
+const FILE = 'ext:deno_web/09_file.js';
+
 /**
  * The namespace of the web script `specifier`, loaded the first time it's
  * asked for, after the check of the stack left when no other load is
- * running; or the stand-in's, when it names `specifier`.
+ * running; or the stand-in's, when it names `specifier`. The blobs' script
+ * assigns statics as it loads, so whatever loads it first does so through
+ * its group.
  * @param {string} specifier
  * @returns {any}
  */
 const load = (specifier) => {
 	if (stand_in !== undefined && stand_in.specifier === specifier) return stand_in.namespace;
+	if (specifier === FILE && !file_group.loading) {
+		return settle(file_group, 'Blob');
+	}
 	if (loading === 0 && !(specifier in loaded)) op_gro_check_headroom();
 	loading++;
 	let namespace;
@@ -116,18 +124,25 @@ const load = (specifier) => {
 	return namespace;
 };
 
-op_set_captured_bootstrap({
-	__proto__: null,
-	primordials,
-	core: ObjectAssign({ __proto__: null }, core, {
-		ops: ObjectAssign({ __proto__: null }, core.ops),
-		loadExtScript: load
-	}),
-	internals
+/** @type {any} */
+const captured_core = ObjectAssign({ __proto__: null }, core, {
+	ops: ObjectAssign({ __proto__: null }, core.ops),
+	loadExtScript: load,
+	// the namespace of a script already loaded, for one that asks whether a
+	// value is of a class of its, which none is until it loads
+	loadedExtScript: (/** @type {string} */ specifier) =>
+		specifier in loaded ? load(specifier) : undefined
 });
+op_set_captured_bootstrap({ __proto__: null, primordials, core: captured_core, internals });
 
 const console_ns = load('ext:deno_web/01_console.js');
 const url_ns = load('ext:deno_web/00_url.js');
+// the two members the fetch classes' script calls, taken before a program can
+// replace them, since that script loads after
+captured_core.url_href = /** @type {PropertyDescriptor} */ (
+	ObjectGetOwnPropertyDescriptor(url_ns.URLPrototype, 'href')
+).get;
+captured_core.search_params_to_string = url_ns.URLSearchParamsPrototype.toString;
 const dom_exception_ns = load('ext:deno_web/01_dom_exception.js');
 const event_ns = load('ext:deno_web/02_event.js');
 const timers_ns = load('ext:deno_web/02_timers.js');
@@ -159,7 +174,7 @@ load('ext:deno_web/02_structured_clone.js');
 // or the evaluation of the entry's module graph; in the evaluation of a
 // module an `import()` loads, before that drain's microtasks, where Node runs
 // them first. Which error is reported when others are pending beside it is
-// the table in `src/docs/run.md`'s errors section. The queue's slots and the
+// the table in `src/docs/run.md`, under The report. The queue's slots and the
 // tick have no prototype (gro's patch of `deno_core`'s queue), so an index
 // accessor or other property a program puts on `Array.prototype` or
 // `Object.prototype` neither takes the tick nor hands the queue one of its
@@ -284,7 +299,7 @@ const streams_group = lazy_group('ext:deno_web/06_streams.js', [
 	'CountQueuingStrategy'
 ]);
 const file_group = lazy_group(
-	'ext:deno_web/09_file.js',
+	FILE,
 	['Blob', 'File'],
 	[
 		[url_ns.URL, 'createObjectURL'],
@@ -296,7 +311,15 @@ const compression_group = lazy_group('ext:deno_web/14_compression.js', [
 	'CompressionStream',
 	'DecompressionStream'
 ]);
-const LAZY_GROUPS = [url_pattern_group, streams_group, file_group, compression_group];
+const FETCH_CLASSES = 'ext:gro/fetch_classes.js';
+const fetch_classes_group = lazy_group(FETCH_CLASSES, ['Headers', 'Response']);
+const LAZY_GROUPS = [
+	url_pattern_group,
+	streams_group,
+	file_group,
+	compression_group,
+	fetch_classes_group
+];
 
 /**
  * `fields`, a descriptor written with a null prototype, as the descriptor it
@@ -361,6 +384,12 @@ const settle = /** @type {(group: LazyGroup, name: string) => any} */ (
 		} finally {
 			group.loading = false;
 			stand_in = previous;
+		}
+		if (group === file_group) {
+			// for the fetch classes' script, before a program can replace it
+			captured_core.blob_type = /** @type {PropertyDescriptor} */ (
+				ObjectGetOwnPropertyDescriptor(group.namespace.BlobPrototype, 'type')
+			).get;
 		}
 		for (let i = 0; i < group.statics.length; i++) {
 			const [owner, name] = /** @type {[any, string]} */ (group.statics[i]);
@@ -959,6 +988,9 @@ const globals = {
 	CompressionStream: compression_group,
 	DecompressionStream: compression_group,
 
+	Headers: fetch_classes_group,
+	Response: fetch_classes_group,
+
 	performance: performance_ns.performance,
 
 	crypto: the_crypto,
@@ -968,6 +1000,19 @@ const globals = {
 	// enumerable)
 	queueMicrotask: /** @type {any} */ (globalThis).queueMicrotask
 };
+
+// `console.table` makes its rows of what a value iterates, never of the value's
+// own printing, so a `Headers` gives it rows with the values the console hides
+// hidden. None is one until its script has loaded.
+{
+	const printer = /** @type {any} */ (globals.console);
+	const print_table = printer.table;
+	const table = (/** @type {unknown} */ data = undefined, properties = undefined) => {
+		const rows = FETCH_CLASSES in loaded ? load(FETCH_CLASSES).table_data(data) : undefined;
+		print_table(rows ?? data, properties);
+	};
+	printer.table = table;
+}
 
 // the web's shape for interface objects and operations: writable,
 // configurable, not enumerable; a lazy group's global its accessor until
@@ -1006,17 +1051,17 @@ for (const name of [
 }
 
 // What `WebAssembly.compileStreaming` and `instantiateStreaming` print
-// when they reject: each takes a `Response`, which gro has no global for.
+// when they reject: neither reads a `Response` yet.
 const WASM_STREAMING_REFUSAL =
-	"WebAssembly.compileStreaming() and instantiateStreaming() need a Response, which isn't a " +
-	"global yet; compile the module's bytes with WebAssembly.compile() or " +
+	"WebAssembly.compileStreaming() and instantiateStreaming() aren't built yet; compile the " +
+	"module's bytes with WebAssembly.compile() or " +
 	'WebAssembly.instantiate()';
 
 // The handler V8's `WebAssembly.compileStreaming` and `instantiateStreaming`
 // hand their source to, with the id of the compile it would feed, once V8
 // has settled the source itself: a source that rejects rejects the call
-// with its own reason and never reaches here. Any value that does, since
-// there is no `Response`, aborts the compile with a `TypeError` the
+// with its own reason and never reaches here. Any value that does,
+// a `Response` included, aborts the compile with a `TypeError` the
 // caller's promise rejects with, its own frame dropped. V8 usually calls this
 // from a promise job at a microtask checkpoint, where that leaves no frame,
 // but a checkpoint `deno_core` runs inside an `import()` of a builtin keeps
@@ -1109,9 +1154,9 @@ const replace_member = (owner, name, replace) => {
  * `determinism: deny`, eval's only mode: every operation that reads the
  * clock, randomness, or a fact of the machine, or schedules a timer,
  * throws a refusal naming it and the reason; the garbage collector is made
- * unobservable; and the timers, `Blob`, and `File` are absent. Runs once
- * per run, before any user or driver code, after the time origin is set.
- * The originals are replaced where they live, so no global or member user
+ * unobservable; and the timers, `Blob`, `File`, `Headers`, and `Response`
+ * are absent. Runs once per run, before any user or driver code, after the
+ * time origin is set. The originals are replaced where they live, so no global or member user
  * code can name leads to one: they survive in this function's closures and
  * in the web classes' own module scopes, which no code in the run can read.
  *
@@ -1355,4 +1400,8 @@ const deny = () => {
 	delete global.File;
 	delete url_ns.URL.createObjectURL;
 	delete url_ns.URL.revokeObjectURL;
+
+	// nor the fetch classes, whose bodies read as blobs, until a config needs one
+	delete global.Headers;
+	delete global.Response;
 };

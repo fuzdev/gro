@@ -1,0 +1,11 @@
+{
+	"url": "https://github.com/web-platform-tests/wpt",
+	"commit": "c331d056e3065d8fa4dbc93a073da2c4afed1d27",
+	"dirs": ["fetch/api/headers", "fetch/api/response"],
+	"files": [
+		"fetch/api/body/textstream.any.js",
+		"fetch/api/resources/utils.js",
+		"fetch/api/response/response-stream-disturbed-util.js",
+		"resources/testharness.js"
+	]
+}

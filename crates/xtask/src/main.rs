@@ -16,6 +16,9 @@
 //!   clone of the checkout's commit at another path and fails unless the two
 //!   are identical, byte for byte ([`reproducible`]); CI runs it as a job of
 //!   its own, and `check` doesn't
+//! - `fetch-wpt [--from <dir>]` puts the pinned web-platform-tests files in
+//!   `target/wpt/` ([`wpt`]), which `gro_cli`'s `tests/wpt.rs` runs, from
+//!   `../wpt` or the clone at `<dir>` when it holds them, else from upstream
 //! - `vendor-patch <name>` regenerates `vendor/<name>.patch` from the
 //!   vendored tree ([`vendor`])
 //! - `faults [NAME...]` plants each of the escape suite's kept faults, or
@@ -33,7 +36,8 @@
 //! input, which `gro_bench::error::BenchError::is_input_error` lists, and a
 //! vendored crate
 //! that isn't its published crate plus its patch, or that `vendor/README.md`
-//! doesn't describe, a checkout or environment `check-reproducible` can't
+//! doesn't describe, a web-platform-tests pin that isn't one or names what
+//! its commit lacks, a checkout or environment `check-reproducible` can't
 //! hold to its claim, a builder path in the text the binary carries, and
 //! a kept fault that no longer applies, or whose test doesn't pass on the
 //! clean tree);
@@ -58,6 +62,7 @@ mod reproducible;
 mod snapshot;
 mod v8_archive;
 mod vendor;
+mod wpt;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -119,6 +124,7 @@ enum Subcommand {
     CheckJs(CheckJs),
     CheckReproducible(CheckReproducible),
     FetchV8(FetchV8),
+    FetchWpt(FetchWpt),
     VendorPatch(VendorPatch),
     Build(Build),
     Bench(Bench),
@@ -164,6 +170,16 @@ struct CheckReproducible {
 #[derive(FromArgs)]
 #[argh(subcommand, name = "fetch-v8")]
 struct FetchV8 {}
+
+/// put the pinned web-platform-tests files in target/wpt/, from a clone of
+/// web-platform-tests that holds the pinned commit or else from upstream
+#[derive(FromArgs)]
+#[argh(subcommand, name = "fetch-wpt")]
+struct FetchWpt {
+    /// the clone to read first (default: ../wpt)
+    #[argh(option)]
+    from: Option<PathBuf>,
+}
 
 /// regenerate a vendored crate's patch, vendor/NAME.patch: its tree's diff
 /// against its published crate
@@ -318,6 +334,7 @@ fn main() -> ExitCode {
             reproducible::check_reproducible(&root, dir, &env)
         }
         Subcommand::FetchV8(FetchV8 {}) => check::fetch_v8(&root),
+        Subcommand::FetchWpt(FetchWpt { from }) => wpt::ensure(&root, from.as_deref()),
         Subcommand::VendorPatch(VendorPatch { name }) => vendor::write_patch(&root, &name),
         Subcommand::Build(build) => build.profile().and_then(|profile| {
             check::fetch_v8(&root)?;
@@ -394,6 +411,8 @@ mod tests {
         assert!(parse_args(&args(&["build", "--release", "--verify"])).is_ok());
         assert!(parse_args(&args(&["build", "--profiling"])).is_ok());
         assert!(parse_args(&args(&["fetch-v8"])).is_ok());
+        assert!(parse_args(&args(&["fetch-wpt"])).is_ok());
+        assert!(parse_args(&args(&["fetch-wpt", "--from", "d"])).is_ok());
         assert!(parse_args(&args(&["check-js"])).is_ok());
         assert!(parse_args(&args(&["check-rust"])).is_ok());
         assert!(parse_args(&args(&["check-reproducible"])).is_ok());

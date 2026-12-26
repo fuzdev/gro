@@ -166,6 +166,7 @@ compile_error!(
     "gro_runtime is Linux-only: its box, its filesystem calls, and its V8 build are Linux's"
 );
 
+mod blob;
 mod bootstrap;
 pub mod code_cache;
 pub mod confine;

@@ -29,6 +29,8 @@ gzip=150
 deflate=150
 deflate-raw=150
 CompressionStream=TypeError
+Response=201 true body true 4 1
+Headers=a,1, 2 1
 performance=1 true true number
 crypto=32 186 [object Crypto]
 text 1 1 1.5 { a: [ 1 ] } { b: 2 } %

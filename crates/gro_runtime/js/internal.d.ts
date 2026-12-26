@@ -13,6 +13,12 @@ declare module 'ext:core/mod.js' {
 		isDataView: (value: unknown) => value is DataView;
 		/** Whether `value` is a proxy, read without running any of its traps. */
 		isProxy: (value: unknown) => boolean;
+		/** Whether `value` is an `ArrayBuffer` or a `SharedArrayBuffer`, never a proxy of one. */
+		isAnyArrayBuffer: (value: unknown) => value is ArrayBuffer | SharedArrayBuffer;
+		/** `bytes` decoded as UTF-8, less one BOM. */
+		decode: (bytes: Uint8Array) => string;
+		/** `text` encoded as UTF-8, a lone surrogate as U+FFFD. */
+		encode: (text: string) => Uint8Array;
 		/** Every op, by name. */
 		ops: Record<string, unknown>;
 		/**
@@ -35,33 +41,66 @@ declare module 'ext:core/mod.js' {
 	export const internals: object;
 	/** The intrinsics as the realm had them before any user code ran. */
 	export const primordials: {
+		ArrayBufferIsView: (value: unknown) => value is ArrayBufferView;
 		/** `ArrayBuffer.prototype.detached`'s getter, called on `buffer`. */
 		ArrayBufferPrototypeGetDetached: (buffer: ArrayBuffer) => boolean;
 		/** `ArrayBuffer.prototype.resizable`'s getter, called on `buffer`. */
 		ArrayBufferPrototypeGetResizable: (buffer: ArrayBuffer) => boolean;
+		ArrayIsArray: typeof Array.isArray;
+		ArrayIteratorPrototype: object;
+		ArrayPrototypePush: <T>(array: Array<T>, ...items: Array<T>) => number;
+		ArrayPrototypeSort: <T>(array: Array<T>, compare: (a: T, b: T) => number) => Array<T>;
 		DataViewPrototypeGetBuffer: (view: DataView) => ArrayBuffer;
 		DataViewPrototypeGetByteLength: (view: DataView) => number;
+		DataViewPrototypeGetByteOffset: (view: DataView) => number;
 		/** `Error.captureStackTrace`: sets `error`'s stack to the current one, less `above` and the frames it called. */
 		ErrorCaptureStackTrace: (error: Error, above?: Function) => void;
+		JSONParse: typeof JSON.parse;
+		JSONStringify: (value: unknown) => string | undefined;
+		MathTrunc: typeof Math.trunc;
+		NumberPrototypeToString: (value: number, radix?: number) => string;
 		ObjectAssign: typeof Object.assign;
 		ObjectDefineProperty: typeof Object.defineProperty;
 		ObjectFreeze: typeof Object.freeze;
 		ObjectGetOwnPropertyDescriptor: typeof Object.getOwnPropertyDescriptor;
+		ObjectGetPrototypeOf: typeof Object.getPrototypeOf;
 		ObjectHasOwn: typeof Object.hasOwn;
 		ObjectIsFrozen: typeof Object.isFrozen;
+		ObjectPrototypeIsPrototypeOf: (prototype: object, value: unknown) => boolean;
+		ObjectPrototypePropertyIsEnumerable: (value: object, key: PropertyKey) => boolean;
 		ObjectSetPrototypeOf: typeof Object.setPrototypeOf;
+		Promise: PromiseConstructor;
+		PromisePrototypeThen: <T, U>(
+			promise: Promise<T>,
+			done?: (value: T) => U,
+			fail?: (reason: unknown) => U
+		) => Promise<U>;
 		PromiseReject: (reason: unknown) => Promise<never>;
 		PromiseResolve: <T>(value: T) => Promise<T>;
+		RangeError: RangeErrorConstructor;
 		ReflectApply: typeof Reflect.apply;
 		ReflectDeleteProperty: typeof Reflect.deleteProperty;
+		ReflectOwnKeys: typeof Reflect.ownKeys;
 		ReflectSet: typeof Reflect.set;
 		SafeSet: SetConstructor;
+		SafeWeakMap: WeakMapConstructor;
 		/** A getter that copies the SharedArrayBuffer primordials at its first read. */
 		SharedArrayBuffer: SharedArrayBufferConstructor;
 		StringPrototypeCharCodeAt: (text: string, index: number) => number;
+		StringPrototypeCodePointAt: (text: string, index: number) => number | undefined;
+		StringPrototypeEndsWith: (text: string, end: string) => boolean;
+		StringPrototypeIndexOf: (text: string, part: string, from?: number) => number;
+		StringPrototypeSlice: (text: string, start: number, end?: number) => string;
+		StringPrototypeToLowerCase: (text: string) => string;
+		StringPrototypeToWellFormed: (text: string) => string;
+		SymbolFor: typeof Symbol.for;
 		SymbolIterator: typeof Symbol.iterator;
+		SymbolToStringTag: typeof Symbol.toStringTag;
 		/** `%TypedArray%.prototype.byteLength`'s getter, called on `view`: 0 for a view detached or out of bounds. */
 		TypedArrayPrototypeGetByteLength: (view: ArrayBufferView) => number;
+		/** `%TypedArray%.prototype.byteOffset`'s getter, called on `view`. */
+		TypedArrayPrototypeGetByteOffset: (view: ArrayBufferView) => number;
+		TypedArrayPrototypeSet: (view: Uint8Array, source: Uint8Array, offset?: number) => void;
 		/** `%TypedArray%.prototype.buffer`'s getter, called on `view`. */
 		TypedArrayPrototypeGetBuffer: (view: ArrayBufferView) => ArrayBuffer;
 		/** `%TypedArray%.prototype[Symbol.toStringTag]`'s getter, called on `value`: its kind's name, or `undefined` for anything but a typed array. */
@@ -70,6 +109,31 @@ declare module 'ext:core/mod.js' {
 		Uint8Array: Uint8ArrayConstructor;
 	};
 }
+
+/**
+ * What `deno_core` calls each lazily loaded script with: the bootstrap object
+ * `bootstrap.js` gave it.
+ */
+declare const __bootstrap: {
+	core: typeof import('ext:core/mod.js').core & {
+		/** The exports of the script `specifier` when it has loaded, which this never does. */
+		loadedExtScript: (specifier: string) => any;
+		/** The getter of `Blob.prototype.type`, as gro installed it, once the blobs' script has loaded. */
+		blob_type: () => string;
+		/** `URLSearchParams.prototype.toString`, as gro installed it. */
+		search_params_to_string: () => string;
+		/** The getter of `URL.prototype.href`, as gro installed it. */
+		url_href: () => string;
+		ops: {
+			/** The text `data` ends, as `decoder` has it; more is to come when `stream` is true. */
+			op_encoding_decode: (data: Uint8Array, decoder: object, stream: boolean) => string;
+			op_encoding_new_decoder: (label: string, fatal: boolean, ignore_bom: boolean) => object;
+			/** The bytes of the blob parts `ids` name, in order, as one new array. */
+			op_gro_blob_bytes: (ids: Array<string>) => Uint8Array;
+		};
+	};
+	primordials: typeof import('ext:core/mod.js').primordials;
+};
 
 declare module 'ext:core/ops' {
 	/** Ends the streaming compile `rid` names, rejecting its promise with `error`. */

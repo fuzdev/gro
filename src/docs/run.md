@@ -131,12 +131,13 @@ The ECMAScript globals, including `Intl`, `Temporal`, and `WebAssembly`, plus th
 - `TextEncoder`, `TextDecoder`, `TextEncoderStream`, `TextDecoderStream`, `atob`, `btoa`
 - `ReadableStream`, `WritableStream`, `TransformStream`, their readers, writers, controllers, and queuing strategies
 - `Blob`, `File`, `CompressionStream`, `DecompressionStream`
+- `Headers` and `Response`, without `formData()`
 - `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `DOMException`
 - `crypto`, with `crypto.getRandomValues`, `crypto.randomUUID`, and `crypto.subtle.digest` alone, for SHA-1, SHA-256, SHA-384, and SHA-512
 
 Absent by design are the [authority globals](glossary.md#authority-globals), `fetch`, `WebSocket`, and `EventSource` among them,
 which would reach outside the run ([designed](#designed) has where each goes).
-Absent until a consumer needs them, with no grant involved, are, among others, `Headers`, `Request`, `Response`,
+Absent until a consumer needs them, with no grant involved, are, among others, `Request`, `FormData`,
 the rest of Web Crypto (`SubtleCrypto` past `digest`),
 `self`, `navigator`, `location`, `reportError`, `MessageChannel`,
 `MessagePort`, and `FileReader`.
@@ -151,7 +152,7 @@ randomness reaches nothing outside the run, so it's on the determinism axis, whi
 `import.meta.resolve` runs the same strict resolver as an import,
 so unlike the web's it throws a `TypeError` for a file that's missing or refused.
 
-[The globals](#the-globals) has when a group's code loads, what `WebAssembly` lacks without `Response`, where events, `Math`, `structuredClone`, and `crypto` differ from Node, and what `import.meta.resolve` returns for a package.
+[The globals](#the-globals) has when a group's code loads, what `WebAssembly` lacks, where `Headers` and `Response` differ from the web's and Node's, where events, `Math`, `structuredClone`, and `crypto` differ from Node, and what `import.meta.resolve` returns for a package.
 
 ## Errors and exit codes
 
@@ -473,9 +474,13 @@ Each row is held by the test it names, in the file of `gro_cli`'s `tests/` or `g
 
 | where | what happens | held by |
 | --- | --- | --- |
-| `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), and the compression streams | accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property (one the program made non-configurable, freezing or sealing its owner, stays the accessor, and a static on `URL` the program deleted or redefined first stays as it left it) | `a_lazy_global_is_an_accessor_until_its_first_use`, `a_lazy_script_s_load_leaves_what_the_program_changed`, `a_hardened_realm_keeps_the_lazy_globals_working` (`tests/run/basics.rs`) |
-| a use that first loads this code, a blob's first `stream()` and a transfer through `structuredClone` among them | runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing | `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works` (`tests/run/basics.rs`) |
-| `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming`, with no `Response` | reject with a `TypeError` that names the fix, compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`; a source that rejects rejects them with its own reason, as on Node, and one that never settles keeps the run going at full CPU, where Node's run ends | `wasm_streaming_rejects_with_a_type_error_until_there_is_a_response` (`tests/run/basics.rs`), but for a source that never settles, which none holds |
+| `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), the compression streams, and `Headers` and `Response` | accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property (one the program made non-configurable, freezing or sealing its owner, stays the accessor, and a static on `URL` the program deleted or redefined first stays as it left it) | `a_lazy_global_is_an_accessor_until_its_first_use`, `a_lazy_script_s_load_leaves_what_the_program_changed`, `a_hardened_realm_keeps_the_lazy_globals_working` (`tests/run/basics.rs`) |
+| a use that first loads this code, a blob's first `stream()`, a response's first `body`, and a transfer through `structuredClone` among them | runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing | `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works` (`tests/run/basics.rs`) |
+| `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming`, not built yet | reject with a `TypeError` that names the fix, compiling the module's bytes with `WebAssembly.compile` or `WebAssembly.instantiate`; a source that rejects rejects them with its own reason, as on Node, and one that never settles keeps the run going at full CPU, where Node's run ends | `wasm_streaming_rejects_with_a_type_error_until_it_is_built` (`tests/run/basics.rs`), but for a source that never settles, which none holds |
+| `Set-Cookie` in a `Response`'s headers | an ordinary header, where the web's `Response` drops it: a server sets cookies with it, as on Node | `the_web_platform_tests_pass_but_the_ones_listed` (`tests/wpt.rs`), whose list has every case gro fails and why |
+| a relative URL given to `Response.redirect` | refused, with no base URL to resolve it against, as on Node | `the_fetch_classes_are_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`) |
+| a `SharedArrayBuffer`, or a view on one, as a `Response`'s body | refused with a `TypeError`, where Node copies it | the same |
+| a header name or value that isn't one | refused with a `TypeError` that gives a name's first bad character and its place, and never the name or the value, either of which can be a credential, where Node's prints both | the same |
 | an event listener's throw in a dispatch in a microtask, as at the top level of a module in the entry's graph or after an `await` | reported as an uncaught error where Node reports it, from a next tick queued at the throw, the listeners after it running and `dispatchEvent` returning, and the run stops once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first | `a_listener_s_throw_is_reported_after_its_dispatch`, `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
 | an event listener's throw in a callback the event loop calls, such as a timer's | the same, but the run stops as the callback returns, before any microtask it queued runs | `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
 | an event listener's throw in the evaluation of a module an `import()` loads | reported before the microtasks that evaluation queued, where Node runs them, and the importer's code after the `import()`, first | none |
@@ -496,7 +501,7 @@ and holds gro to every line Node prints but the cases its `STRUCTURED_CLONE_DIFF
 | --- | --- | --- | --- |
 | a listed buffer the value's own code moves elsewhere while it's serialized, like a getter calling its `transfer()` | throws a `DataCloneError` | clones an empty buffer in its place, or, for a buffer the value doesn't hold, returns as though it weren't listed | `detached_while_serializing`, `detached_by_a_nested_clone`, and each one's `_not_in_value`; none for what Node's clone holds |
 | a property keyed `Symbol.for('Deno.core.hostObject')`, an object's own or inherited | read as `deno_core`'s host-object hook, so a method's result is rebuilt by its `type`, the clone holding what it's rebuilt as or failing with a `RangeError` that loses a buffer the list moved, a method's throw is thrown, and any other value fails with a `DataCloneError` | clones the object without it | `forged_host_object` and `forged_host_object_with_transfer`, for a method on a plain object; none for the rest |
-| a `URL` or `URLSearchParams` nested in the value, or a `URLPattern` or `ErrorEvent` anywhere in it, the value itself included | clones as an empty plain object | throws a `DataCloneError` | none |
+| a `URL`, `URLSearchParams`, `Headers`, or `Response` nested in the value, or a `URLPattern` or `ErrorEvent` anywhere in it, the value itself included | clones as an empty plain object | throws a `DataCloneError` | none |
 | a `WebAssembly.Module` in the value | the clone fails with a `RangeError`, losing a buffer the list moved | clones it | none |
 | a listed item only a `MessageChannel` could carry, like a `ReadableStream` | refused as not transferable | transfers it | `bad_stream` |
 | a buffer V8 can't detach (a `WebAssembly.Memory`'s) listed before a bad item | the later item's error, the buffer refused only once the rest of the list has passed | the buffer's error | `bad_wasm_memory_then_object` |
@@ -720,6 +725,14 @@ the entry's included, which exits 1.
 
 A console write whose reader has left, a run piped to `head`, is dropped, and the run goes on to its own exit code, so a run that never ends on its own runs until signalled;
 any other failed write, like one to a full disk, throws an `Error` naming the stream, where Node's console drops it.
+
+The console prints a `Response`'s status, status text, URL, `bodyUsed`, and headers, never its body.
+It prints `<redacted>` for the value of each header whose name can mean a credential, in a `Headers` or a `Response` however deep it's nested:
+a name with `authorization`, `cookie`, `token`, or `secret` among its dash-separated words, as `x-daemon-token` has, or one that ends in `api-key`.
+No option prints the value; `headers.get()` returns it.
+This is a [guardrail](glossary.md#guardrail) against a credential left in a log:
+a credential under any other name prints, as does a value read out of the headers, by `get()` or by iterating them.
+
 Whether a stream is colored is decided once per process, in order:
 
 - `FORCE_COLOR` set, even empty: colored for `''`, `1`, `2`, `3`, or `true`, as in Node, and uncolored for any other value
@@ -779,7 +792,7 @@ and any other web API that carries authority is an import too, if Gro implements
 The seal on the global object is designed ([authority](authority.md#by-construction-or-by-default)).
 
 `.wasm` imports wait on WASM's ES module integration, which comes later.
-`Headers`, `Request`, and `Response` are designed as pure globals, needing no grant, and the rest of Web Crypto is later.
+`Request`, and `FormData` with `formData()`, are designed as pure globals, needing no grant, and the rest of Web Crypto is later.
 
 Caps on a run's heap, time, and output and its console output escaped for the terminal ([box](box.md#designed)),
 and `--allow-net=` with the grant flags of the host modules to come ([authority](authority.md#how-grants-are-proposed-and-accepted)) are designed too.

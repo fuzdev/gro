@@ -11,7 +11,8 @@
 //!    roots the release's builder-path check refuses
 //!    ([`crate::builder_paths`]), the V8 archive, as `fetch-v8`, and the
 //!    vendored crates, each its published crate plus its patch
-//!    ([`crate::vendor::check`])
+//!    ([`crate::vendor::check`]), and the web-platform-tests files the tests
+//!    run ([`crate::wpt`])
 //! 2. the Rust gates: `cargo fmt`, `cargo clippy` (again for `gro_runtime`
 //!    and `gro_sys` with their `testing` features off, as the release builds
 //!    them, which the workspace's run turns on through `gro_cli`'s
@@ -181,6 +182,7 @@ pub fn check_rust(root: &Path) -> StepResult {
     crate::builder_paths::check(root)?;
     fetch_v8(root)?;
     crate::vendor::check(root)?;
+    crate::wpt::ensure(root, None)?;
     run(root, &[], "cargo", &["fmt", "--all", "--check"])?;
     run(
         root,

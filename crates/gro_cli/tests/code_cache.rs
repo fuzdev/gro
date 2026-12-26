@@ -277,7 +277,9 @@ mod embedded {
 #[cfg(feature = "snapshot")]
 fn each_engine_s_script_cache_holds_every_residual_web_script() {
     use gro_runtime::code_cache::scripts::{ScriptCache, ScriptEngine, is_cached};
+    const FETCH_CLASSES: &str = "ext:gro/fetch_classes.js";
     let is_backing = |specifier: &str| specifier.starts_with("ext:gro/builtin/");
+    let is_own = |specifier: &str| is_backing(specifier) || specifier == FETCH_CLASSES;
     let scripts = embedded::RESIDUAL_LAZY_JS;
     let web = scripts
         .iter()
@@ -285,7 +287,7 @@ fn each_engine_s_script_cache_holds_every_residual_web_script() {
         .count();
     assert!(web > 0, "{web} of {}", scripts.len());
     for (specifier, _) in scripts {
-        assert!(is_cached(specifier) != is_backing(specifier), "{specifier}");
+        assert!(is_cached(specifier) != is_own(specifier), "{specifier}");
     }
     let mut templates: Vec<&str> = scripts
         .iter()
@@ -300,12 +302,13 @@ fn each_engine_s_script_cache_holds_every_residual_web_script() {
         let blob = std::fs::read(Path::new(embedded::DIR).join(engine.file())).unwrap();
         let cache = ScriptCache::decode(&blob).unwrap();
         assert!(cache.is_keyed(), "{engine:?}");
-        let held = if run { web + templates.len() } else { web };
+        // each template once, and the fetch classes' script
+        let held = if run { web + templates.len() + 1 } else { web };
         assert_eq!(cache.len(), held, "{engine:?}");
         for (specifier, source) in scripts {
             assert_eq!(
                 cache.find(specifier, source).is_some(),
-                is_cached(specifier) || run && is_backing(specifier),
+                is_cached(specifier) || run && is_own(specifier),
                 "{engine:?} {specifier}"
             );
         }
@@ -314,7 +317,8 @@ fn each_engine_s_script_cache_holds_every_residual_web_script() {
 
 /// A program that uses each lazily loaded global's group, and a transfer
 /// through `structuredClone`, printing what each made; `eval`'s module
-/// does the same but for `Blob`, which eval deletes, and exports it.
+/// does the same but for `Blob` and `Response`, which eval deletes, and
+/// exports it.
 const USES_LAZY: &str = "const buffer = new ArrayBuffer(1);\n\
     const made = [\n\
     \ttypeof new URLPattern({ pathname: '/a' }),\n\
@@ -322,49 +326,55 @@ const USES_LAZY: &str = "const buffer = new ArrayBuffer(1);\n\
     \ttypeof new CompressionStream('gzip'),\n\
     \ttypeof structuredClone(buffer, { transfer: [buffer] }),\n\
     \ttypeof (globalThis.Blob && new Blob(['b'])),\n\
+    \ttypeof (globalThis.Response && new Response('r')),\n\
     ];\n\
     console.log(made.join(' '));\n\
     export default made;\n";
 
-/// The web scripts a run of [`USES_LAZY`] loads, and an eval's, without
-/// `Blob`'s.
-const LAZY_SCRIPTS: [&str; 4] = [
+/// The scripts a run of [`USES_LAZY`] loads, and an eval's, without
+/// `Blob`'s and `Response`'s.
+const LAZY_SCRIPTS: [&str; 5] = [
     "ext:deno_web/01_urlpattern.js",
     "ext:deno_web/06_streams.js",
     "ext:deno_web/09_file.js",
     "ext:deno_web/14_compression.js",
+    "ext:gro/fetch_classes.js",
 ];
 
-/// What [`USES_LAZY`] made, eval's `Blob` absent.
-const MADE: [&str; 5] = ["object", "object", "object", "object", "object"];
+/// What [`USES_LAZY`] made, eval's `Blob` and `Response` absent.
+const MADE: [&str; 6] = ["object"; 6];
 
 /// What a run of [`USES_LAZY`] with `args` made, as it printed it on
-/// `stdout` or eval exported it, `Blob`'s left out of eval's, which has
-/// none, and put as a run's.
-fn made(args: &[&str], stdout: &str) -> [String; 5] {
+/// `stdout` or eval exported it, `Blob`'s and `Response`'s left out of
+/// eval's, which has neither, and put as a run's.
+fn made(args: &[&str], stdout: &str) -> [String; 6] {
     let mut made: Vec<String> = if args[0] == "eval" {
         let envelope: serde_json::Value = serde_json::from_str(stdout).unwrap();
         let value = envelope["value"].as_array().unwrap();
         assert_eq!(value[4], "undefined", "{stdout}");
+        assert_eq!(value[5], "undefined", "{stdout}");
         value[..4]
             .iter()
             .map(|made| made.as_str().unwrap().to_owned())
-            .chain(["object".to_owned()])
+            .chain(["object".to_owned(), "object".to_owned()])
             .collect()
     } else {
         stdout.split_whitespace().map(ToOwned::to_owned).collect()
     };
-    made.resize(5, String::new());
+    made.resize(6, String::new());
     made.try_into().unwrap()
 }
 
 /// The engines' commands of [`USES_LAZY`]'s file, and the scripts each
 /// loads: `gro run`, eval, and eval with `--jit`.
 fn lazy_runs() -> [(&'static [&'static str], Vec<String>); 3] {
+    // whether the engine keeps `Blob` and `Response`
     let scripts = |file: bool| -> Vec<String> {
         LAZY_SCRIPTS
             .iter()
-            .filter(|script| file || !script.ends_with("09_file.js"))
+            .filter(|script| {
+                file || !(script.ends_with("09_file.js") || script.ends_with("fetch_classes.js"))
+            })
             .map(|script| (*script).to_owned())
             .collect()
     };
@@ -408,11 +418,73 @@ fn each_engine_hands_each_lazily_loaded_script_its_own_cache() {
     }
 }
 
+/// A response with a body in memory loads the fetch classes' script alone,
+/// however it's made and read, and a run that names neither class loads
+/// nothing: the streams' script comes with `body`, and the blobs' with
+/// `blob()`.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a snapshot build embeds the script caches"
+)]
+fn a_response_loads_only_what_its_body_needs() {
+    const FETCH_CLASSES: &str = "ext:gro/fetch_classes.js";
+    let cases: [(&str, &str, &[&str]); 5] = [
+        ("none.js", "console.log(typeof fetch);", &[]),
+        (
+            "glue.js",
+            "typeof Response === 'function';",
+            &[FETCH_CLASSES],
+        ),
+        (
+            "memory.js",
+            "const params = new URLSearchParams({ a: 'b' });\n\
+             for (const body of ['a', new Uint8Array(1), params, {}, null]) {\n\
+             \tconst response = new Response(body, { headers: { a: '1' } });\n\
+             \tawait response.clone().text();\n\
+             \tawait response.bytes();\n\
+             }\n\
+             await Response.json([]).json();\n",
+            &[FETCH_CLASSES],
+        ),
+        (
+            "stream.js",
+            "new Response('a').body;",
+            &["ext:deno_web/06_streams.js", FETCH_CLASSES],
+        ),
+        (
+            "blob.js",
+            "await new Response('a').blob();",
+            &[
+                "ext:deno_web/01_mimesniff.js",
+                "ext:deno_web/09_file.js",
+                FETCH_CLASSES,
+            ],
+        ),
+    ];
+    let files: Vec<(&str, &str)> = cases.iter().map(|(file, code, _)| (*file, *code)).collect();
+    let project = project_with("response_scripts", &files);
+    for (file, _, scripts) in cases {
+        let (code, output, reported) = run_reporting(&project.0, &["run", file]);
+        assert_eq!(code, Some(0), "{file}: {output}");
+        let mut handed = reported.script;
+        handed.sort_unstable();
+        assert_eq!(handed, scripts, "{file}: {output}");
+        assert_eq!(
+            reported.unscripted,
+            Vec::<String>::new(),
+            "{file}: {output}"
+        );
+        assert_eq!(reported.rejected, Vec::<String>::new(), "{file}: {output}");
+    }
+}
+
 /// Another engine's script cache is rejected, loudly: with the testing
 /// report's variable naming an engine other than each run's, the loader
 /// hands that engine's cache, V8 rejects each, the report names every
 /// script it rejected, and the run compiles each from its source and does
-/// what it does with its own.
+/// what it does with its own. An eval's holds none of gro's own scripts, so
+/// the fetch classes' is handed none.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -423,6 +495,9 @@ fn another_engine_s_script_cache_is_rejected_loudly() {
     let project = project_with("script_cache_rejected", &[("lazy.js", USES_LAZY)]);
     let others = ["eval", "eval-jit", "run"];
     for ((args, scripts), other) in lazy_runs().into_iter().zip(others) {
+        let (own, web): (Vec<String>, Vec<String>) = scripts
+            .into_iter()
+            .partition(|script| script.starts_with("ext:gro/"));
         let mut command: Command = fgro_command(args);
         command
             .current_dir(&project.0)
@@ -439,9 +514,10 @@ fn another_engine_s_script_cache_is_rejected_loudly() {
         assert_eq!(made(args, &stdout), MADE, "{args:?} {other}: {stdout}");
         let mut handed = reported.script.clone();
         handed.sort_unstable();
-        assert_eq!(handed, scripts, "{args:?} {other}: {stderr}");
+        assert_eq!(handed, web, "{args:?} {other}: {stderr}");
+        assert_eq!(reported.unscripted, own, "{args:?} {other}: {stderr}");
         let mut rejected = reported.rejected;
         rejected.sort_unstable();
-        assert_eq!(rejected, scripts, "{args:?} {other}: {stderr}");
+        assert_eq!(rejected, web, "{args:?} {other}: {stderr}");
     }
 }

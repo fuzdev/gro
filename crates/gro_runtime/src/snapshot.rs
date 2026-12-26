@@ -9,8 +9,8 @@
 //! snapshot holds no copy: the `deno_web` and `deno_webidl` scripts that
 //! load on demand and weren't loaded while the snapshot was made, each read
 //! from its file on the build machine ([`WebScripts`] for `deno_web`'s), and
-//! the builtins' backing scripts, each made here from its row
-//! (`bootstrap::backing_scripts`), all of them by their text. The
+//! gro's own, the fetch classes' and the builtins' backing scripts, each made
+//! from its row (`bootstrap::residual_scripts`), all of them by their text. The
 //! binary that starts from the snapshot embeds them as a table
 //! ([`StartupSnapshot`]) `deno_core` reads on a script's first load, so a
 //! start registers no script and makes none; the rest of the extensions' JS
@@ -108,11 +108,12 @@ use crate::engine::Engine;
 /// the bootstrap and hold the walk to this list: a script it names that the
 /// list lacks fails the walk, and one on the list it doesn't reach fails
 /// the comparison.
-pub const DENO_WEB_SCRIPTS: [&str; 16] = [
+pub const DENO_WEB_SCRIPTS: [&str; 17] = [
     "00_infra.js",
     "00_url.js",
     "01_console.js",
     "01_dom_exception.js",
+    "01_mimesniff.js",
     "01_urlpattern.js",
     "02_event.js",
     "02_structured_clone.js",
@@ -536,15 +537,13 @@ pub(crate) fn make_snapshot_of(
             });
         }
     }
-    // no snapshot holds a builtin's backing script, so each is residual
-    residual_lazy_js.extend(
-        bootstrap::backing_scripts()
-            .into_iter()
-            .map(|(specifier, script)| ResidualSource {
-                specifier: specifier.to_owned(),
-                code: script,
-            }),
-    );
+    // no snapshot holds a lazily loaded script of gro's own
+    residual_lazy_js.extend(bootstrap::residual_scripts().into_iter().map(
+        |(specifier, script)| ResidualSource {
+            specifier: specifier.to_owned(),
+            code: script,
+        },
+    ));
     residual_lazy_js.sort_by(|a, b| a.specifier.cmp(&b.specifier));
     Ok(Snapshot {
         bytes: output.output,
