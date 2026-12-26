@@ -809,6 +809,31 @@ settled. The standard resolves `closed` first, as Node and Bun do.
 
 Reportable upstream: yes.
 
+### A reader's release, with no error nobody reads
+
+Releasing a reader made two errors, the one its `closed` rejects with and
+the one its pending reads do, whether or not anything had read `closed` or
+a read was pending. Making an error captures a stack, most of what a short
+`for await` over a stream cost.
+
+- `06_streams.js`, `Deferred`: `taken`, whether its promise was ever read
+- `06_streams.js`, `readableStreamReaderGenericRelease`: a `closed` that
+  was read is rejected as before, by `rejectClosedPromiseAsReleased`, the
+  same lines moved out. One that wasn't, or that the release replaces, is a
+  `ReleasedClosedPromise`, which makes its promise and its error when it's
+  first read, and keeps the promise only once it's rejected, so a read cut
+  short of stack is made again. Closing or erroring the stream leaves it
+  as it is, which a release cut short of stack can come to
+- `06_streams.js`, `readableStreamDefaultReaderRelease` and
+  `readableStreamBYOBReaderRelease`: make no error when no read is pending
+
+A program sees one difference: the `stack` of an error made by a read of
+`closed` names that read, not the release. The same test holds what a
+release does, and `a_reader_s_release_cut_short_of_stack_leaves_it_working`
+one that runs out of stack.
+
+Reportable upstream: yes.
+
 ### Functions compiled with their scripts
 
 V8 compiles a function the first time it's called unless it's a function

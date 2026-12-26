@@ -6,10 +6,11 @@ use crate::support::node_lines_but;
 
 /// The lines of `stream_release.txt`, what Node prints for
 /// `stream_release.js`, that gro prints otherwise: which of the program's
-/// functions the `stack` of a released reader's error names, the one that
-/// releases, where Node's names none.
+/// functions the `stack` of a released reader's error names, where Node's
+/// names none. It's the one that reads `closed` first after the release, or
+/// the one that releases, where `closed` was read before.
 const RELEASE_DIFFERS: &[(&str, &str)] = &[
-    ("stack", r#"["releases"]"#),
+    ("stack", r#"["reads"]"#),
     ("stack_read_before", r#"["releases"]"#),
 ];
 
@@ -25,4 +26,14 @@ fn a_stream_reader_s_release_is_nodes_but_where_it_says() {
     let mut expected = node_lines_but("stream_release.txt", RELEASE_DIFFERS).join("\n");
     expected.push('\n');
     assert_eq!(run.stdout, expected);
+}
+
+/// A release, or a read of `closed` after one, that runs out of stack
+/// throws, and leaves the stream and `closed` working: closing or erroring
+/// the stream throws nothing, and `closed` settles.
+#[test]
+fn a_reader_s_release_cut_short_of_stack_leaves_it_working() {
+    let run = run("stream_release_stack.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "{\"cut_short\":true,\"wrong\":[]}\n");
 }

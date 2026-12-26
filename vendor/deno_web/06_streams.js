@@ -121,6 +121,8 @@ class Deferred {
   #resolve;
   /** @type {"pending" | "fulfilled"} */
   #state = "pending";
+  // gro patch: whether `promise` was ever read, and so may be waited on
+  taken = false;
 
   constructor() {
     this.#promise = new Promise((resolve, reject) => {
@@ -131,6 +133,7 @@ class Deferred {
 
   /** @returns {Promise<T>} */
   get promise() {
+    this.taken = true;
     return this.#promise;
   }
 
@@ -2372,6 +2375,8 @@ function readableStreamBYOBReaderRead(reader, view, min, readIntoRequest) {
  */
 function readableStreamBYOBReaderRelease(reader) {
   readableStreamReaderGenericRelease(reader);
+  // gro patch: no error is made for no read
+  if (reader[_readIntoRequests].size === 0) return;
   const e = new TypeError("The reader was released.");
   readableStreamBYOBReaderErrorReadIntoRequests(reader, e);
 }
@@ -3019,6 +3024,8 @@ function readableStreamDefaultReaderRead(reader, readRequest) {
  */
 function readableStreamDefaultReaderRelease(reader) {
   readableStreamReaderGenericRelease(reader);
+  // gro patch: no error is made for no read
+  if (reader[_readRequests].size === 0) return;
   const e = new TypeError("The reader was released.");
   readableStreamDefaultReaderErrorReadRequests(reader, e);
 }
@@ -3667,6 +3674,40 @@ function readableStreamReaderGenericInitialize(reader, stream) {
   }
 }
 
+// gro patch: a released reader's closed promise, made and rejected when it's first read
+class ReleasedClosedPromise {
+  /** @type {Deferred<void> | undefined} */
+  #deferred;
+
+  /** @returns {Promise<void>} */
+  get promise() {
+    if (this.#deferred === undefined) {
+      const deferred = new Deferred();
+      rejectClosedPromiseAsReleased(deferred);
+      this.#deferred = deferred;
+    }
+    return this.#deferred.promise;
+  }
+
+  // settled already: a close or an error reaches it when a release was cut short of stack
+  resolve() {}
+
+  reject() {}
+}
+
+/** @param {Deferred<void>} closedPromise */
+function rejectClosedPromiseAsReleased(closedPromise) {
+  // Mark the promise as handled before rejecting it. Otherwise the rejection is
+  // momentarily observable as unhandled, which trips a debugger configured to
+  // "pause on uncaught exceptions". See https://github.com/denoland/deno/issues/18513
+  setPromiseIsHandledToTrue(closedPromise.promise);
+  closedPromise.reject(
+    new TypeError(
+      "Reader was released and can no longer be used to monitor the stream's closedness.",
+    ),
+  );
+}
+
 /**
  * @template R
  * @param {ReadableStreamGenericReader | ReadableStreamBYOBReader} reader
@@ -3675,18 +3716,12 @@ function readableStreamReaderGenericRelease(reader) {
   const stream = reader[_stream];
   assert(stream !== undefined);
   assert(stream[_reader] === reader);
-  if (stream[_state] !== "readable") {
-    reader[_closedPromise] = new Deferred();
+  // gro patch: no error is made until something can read it
+  if (stream[_state] !== "readable" || !reader[_closedPromise].taken) {
+    reader[_closedPromise] = new ReleasedClosedPromise();
+  } else {
+    rejectClosedPromiseAsReleased(reader[_closedPromise]);
   }
-  // Mark the promise as handled before rejecting it. Otherwise the rejection is
-  // momentarily observable as unhandled, which trips a debugger configured to
-  // "pause on uncaught exceptions". See https://github.com/denoland/deno/issues/18513
-  setPromiseIsHandledToTrue(reader[_closedPromise].promise);
-  reader[_closedPromise].reject(
-    new TypeError(
-      "Reader was released and can no longer be used to monitor the stream's closedness.",
-    ),
-  );
   stream[_controller][_releaseSteps]();
   stream[_reader] = undefined;
   reader[_stream] = undefined;
