@@ -105,6 +105,16 @@ let stand_in;
  */
 const STRUCTURED_CLONE = 'ext:deno_web/02_structured_clone.js';
 
+/**
+ * The message ports' script, none of whose classes is a gro global. `URL`'s
+ * script and the streams' take one function from it, which marks a class for
+ * deno_web's own clone to refuse. gro's clone tells the class by its
+ * prototype, so nothing is marked, and no run loads the script. The events'
+ * script would take `MessagePort`'s prototype for a `MessageEvent`'s `ports`,
+ * and `MessageEvent` is no gro global.
+ */
+const MESSAGE_PORT = 'ext:deno_web/13_message_port.js';
+
 /** The blobs' script, `file_group`'s. */
 const FILE = 'ext:deno_web/09_file.js';
 
@@ -119,6 +129,7 @@ const FILE = 'ext:deno_web/09_file.js';
  */
 const load = (specifier) => {
 	if (specifier === STRUCTURED_CLONE) return { __proto__: null, structuredClone };
+	if (specifier === MESSAGE_PORT) return { __proto__: null, markNotSerializable: () => {} };
 	if (stand_in !== undefined && stand_in.specifier === specifier) return stand_in.namespace;
 	if (specifier === FILE && !file_group.loading) {
 		return settle(file_group, 'Blob');

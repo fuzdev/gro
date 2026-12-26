@@ -39,9 +39,13 @@ fn gro_sources() -> Vec<String> {
         .collect()
 }
 
-/// The one script of `deno_web`'s a web script names and no run loads: the
-/// bootstrap's loader answers for it with gro's own `structuredClone`.
-const ANSWERED: &str = "ext:deno_web/02_structured_clone.js";
+/// The scripts of `deno_web`'s a web script names and no run loads: the
+/// bootstrap's loader answers for the first with gro's own `structuredClone`,
+/// and for the message ports' with a function that does nothing.
+const ANSWERED: [&str; 2] = [
+    "ext:deno_web/02_structured_clone.js",
+    "ext:deno_web/13_message_port.js",
+];
 
 /// The `ext:` specifiers `source` writes as string literals.
 fn ext_literals(source: &str) -> Vec<&str> {
@@ -88,7 +92,9 @@ pub fn loadable() -> BTreeMap<&'static str, String> {
         .map(ToOwned::to_owned)
         .collect();
     while let Some(specifier) = named.pop() {
-        if specifier == ANSWERED || !web.iter().any(|prefix| specifier.starts_with(prefix)) {
+        if ANSWERED.contains(&specifier.as_str())
+            || !web.iter().any(|prefix| specifier.starts_with(prefix))
+        {
             continue;
         }
         let (specifier, path) = declared
@@ -193,8 +199,45 @@ fn the_walk_follows_the_scripts_a_script_names() {
     }
     assert!(!BOOTSTRAP.contains("00_infra.js"));
     // named by a script a run loads, and by the bootstrap, to answer for it
-    assert!(loadable["ext:deno_web/06_streams.js"].contains(ANSWERED));
-    assert!(BOOTSTRAP.contains(&format!("STRUCTURED_CLONE = '{ANSWERED}'")));
+    for (specifier, name) in ANSWERED.iter().zip(["STRUCTURED_CLONE", "MESSAGE_PORT"]) {
+        assert!(loadable["ext:deno_web/06_streams.js"].contains(specifier));
+        assert!(BOOTSTRAP.contains(&format!("{name} = '{specifier}'")));
+    }
+}
+
+/// What each web script takes from one of [`ANSWERED`] is what the
+/// bootstrap's loader answers with, but for `MessagePort`'s prototype, which
+/// only a `MessageEvent` reads, no global of gro's: a script that takes
+/// anything else gets `undefined`, and fails only where it's used.
+#[test]
+fn the_answered_scripts_are_asked_for_what_the_loader_answers() {
+    let mut taken = Vec::new();
+    for (script, source) in &loadable() {
+        let source: String = source.split_whitespace().collect();
+        for specifier in ANSWERED {
+            for (at, literal) in source.match_indices(&format!("\"{specifier}\"")) {
+                let after = source[at + literal.len()..].split(';').next().unwrap();
+                let member = after.trim_start_matches([',', ')', '.']);
+                let name = if member.is_empty() {
+                    let before = source[..at].strip_suffix("}=core.loadExtScript(").unwrap();
+                    before.rsplit("const{").next().unwrap()
+                } else {
+                    member
+                };
+                taken.push(format!("{script} {specifier} {name}").replace("ext:deno_web/", ""));
+            }
+        }
+    }
+    assert_eq!(
+        taken,
+        [
+            "00_url.js 13_message_port.js markNotSerializable",
+            "02_event.js 13_message_port.js MessagePortPrototype",
+            "06_streams.js 02_structured_clone.js structuredClone",
+            "06_streams.js 13_message_port.js markNotSerializable",
+            "15_performance.js 02_structured_clone.js structuredClone",
+        ]
+    );
 }
 
 /// The web scripts the runtime declares (`deno_web`'s from

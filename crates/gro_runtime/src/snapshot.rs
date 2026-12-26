@@ -106,9 +106,11 @@ use crate::engine::Engine;
 /// snapshot, or embedded. The tests of `bootstrap::web_scripts` walk the
 /// scripts from those two and hold the walk to this list: a script it names
 /// that the list lacks fails the walk, and one on the list it doesn't reach
-/// fails the comparison. `02_structured_clone.js` is named and not among them:
-/// the bootstrap's loader answers for it with gro's own `structuredClone`.
-pub const DENO_WEB_SCRIPTS: [&str; 16] = [
+/// fails the comparison. `02_structured_clone.js` and `13_message_port.js` are
+/// named and not among them: the bootstrap's loader answers for the first with
+/// gro's own `structuredClone`, and for the second with a function that does
+/// nothing.
+pub const DENO_WEB_SCRIPTS: [&str; 15] = [
     "00_infra.js",
     "00_url.js",
     "01_console.js",
@@ -122,7 +124,6 @@ pub const DENO_WEB_SCRIPTS: [&str; 16] = [
     "06_streams.js",
     "08_text_encoding.js",
     "09_file.js",
-    "13_message_port.js",
     "14_compression.js",
     "15_performance.js",
 ];

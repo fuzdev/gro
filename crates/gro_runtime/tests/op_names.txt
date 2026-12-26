@@ -135,11 +135,6 @@ op_blob_clone_part
 op_blob_create_object_url
 op_blob_revoke_object_url
 op_blob_from_object_url
-op_message_port_create_entangled
-op_message_port_post_message
-op_message_port_post_message_raw
-op_message_port_recv_message
-op_message_port_recv_message_sync
 op_compression_new
 op_compression_write
 op_compression_finish

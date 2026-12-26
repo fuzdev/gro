@@ -596,7 +596,7 @@ pub const REFUSED_OPS: [&str; 20] = [
 /// declare. An op [`REFUSED_OPS`] names stays on this list while a script
 /// reads it, so eval refuses it by name; a test fails on a refused name the
 /// runtime doesn't register.
-pub const WEB_OPS: [&str; 56] = [
+pub const WEB_OPS: [&str; 51] = [
     "op_base64_decode",
     "op_base64_encode_from_buffer",
     "op_base64_atob",
@@ -617,11 +617,6 @@ pub const WEB_OPS: [&str; 56] = [
     "op_blob_create_object_url",
     "op_blob_revoke_object_url",
     "op_blob_from_object_url",
-    "op_message_port_create_entangled",
-    "op_message_port_post_message",
-    "op_message_port_post_message_raw",
-    "op_message_port_recv_message",
-    "op_message_port_recv_message_sync",
     "op_compression_new",
     "op_compression_write",
     "op_compression_finish",
