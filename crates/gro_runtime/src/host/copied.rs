@@ -11,6 +11,7 @@
 //! with its copy allocates as any Rust does.
 
 use deno_core::v8;
+use gro_v8::encode_utf8;
 
 /// V8's message for an `ArrayBuffer` it can't allocate, which a program
 /// gets for a copy of a view it makes itself.
@@ -63,7 +64,7 @@ pub fn utf8_of(
     scope: &v8::PinScope<'_, '_>,
     string: v8::Local<'_, v8::String>,
 ) -> Result<Vec<u8>, Unallocated> {
-    encoded(scope, string, v8::WriteFlags::kReplaceInvalidUtf8)
+    text_of(scope, string).map(String::into_bytes)
 }
 
 /// `string` as text, each lone surrogate a U+FFFD.
@@ -71,8 +72,12 @@ pub fn text_of(
     scope: &v8::PinScope<'_, '_>,
     string: v8::Local<'_, v8::String>,
 ) -> Result<String, Unallocated> {
+    if let Some(text) = encode_utf8(scope, string) {
+        return Ok(text);
+    }
     // V8 replaced what isn't UTF-8, so the bytes are the text
-    Ok(String::from_utf8(utf8_of(scope, string)?)
+    let bytes = encoded(scope, string, v8::WriteFlags::kReplaceInvalidUtf8)?;
+    Ok(String::from_utf8(bytes)
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
 }
 
@@ -83,10 +88,17 @@ pub fn well_formed_of(
     scope: &v8::PinScope<'_, '_>,
     string: v8::Local<'_, v8::String>,
 ) -> Result<Result<String, std::string::FromUtf8Error>, Unallocated> {
+    // a U+FFFD is a lone surrogate's or the string's own
+    let text = encode_utf8(scope, string).filter(|text| !text.contains('\u{fffd}'));
+    if let Some(text) = text {
+        return Ok(Ok(text));
+    }
     encoded(scope, string, v8::WriteFlags::empty()).map(String::from_utf8)
 }
 
-/// `string` in UTF-8's form, a lone surrogate written as `flags` say.
+/// `string` in UTF-8's form, a lone surrogate written as `flags` say, in
+/// memory of its exact size, which may be had where the most it could take
+/// isn't.
 fn encoded(
     scope: &v8::PinScope<'_, '_>,
     string: v8::Local<'_, v8::String>,
@@ -148,44 +160,78 @@ mod tests {
     /// one, and an ill-formed one's error is at its first lone surrogate.
     #[test]
     fn a_string_copies_as_its_utf_16_decodes() {
+        // a collection these strings bring on posts its next step to it
+        let tokio = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let _entered = tokio.enter();
         let mut runtime = JsRuntime::new(RuntimeOptions::default());
         deno_core::scope!(scope, &mut runtime);
-        let ascii: Vec<u16> = "plain".encode_utf16().collect();
-        let long: Vec<u16> = "\u{e9}\u{20ac}\u{1f600}"
-            .repeat(5000)
-            .encode_utf16()
-            .collect();
-        let cases: [&[u16]; 9] = [
-            &[],
-            &ascii,
-            &[0xe9, 0xff],
-            &[0x61, 0xd83d, 0xde00, 0x20ac],
-            &long,
-            &[0xd800],
-            &[0xe9, 0x20ac, 0xdc00, 0x61],
-            &[0x61, 0xd83d, 0xd83d, 0xde00],
-            &[0xde00, 0xd83d],
+        let mut cases: Vec<Vec<u16>> = vec![
+            vec![],
+            vec![0xe9, 0xff],
+            vec![0x61, 0xd83d, 0xde00, 0x20ac],
+            vec![0xd800],
+            vec![0xe9, 0x20ac, 0xdc00, 0x61],
+            vec![0x61, 0xd83d, 0xd83d, 0xde00],
+            vec![0xde00, 0xd83d],
+            "\u{e9}\u{20ac}\u{1f600}"
+                .repeat(5000)
+                .encode_utf16()
+                .collect(),
         ];
-        for units in cases {
-            let string =
-                v8::String::new_from_two_byte(scope, units, v8::NewStringType::Normal).unwrap();
-            assert_eq!(
-                text_of(scope, string).unwrap(),
-                String::from_utf16_lossy(units),
-                "{units:x?}"
-            );
-            match (
-                well_formed_of(scope, string).unwrap(),
-                String::from_utf16(units),
-            ) {
-                (Ok(text), Ok(expected)) => assert_eq!(text, expected),
-                (Err(error), Err(_)) => {
-                    let valid: String = char::decode_utf16(units.iter().copied())
-                        .map_while(Result::ok)
-                        .collect();
-                    assert_eq!(error.utf8_error().valid_up_to(), valid.len(), "{units:x?}");
+        // each kind of unit, and a lone surrogate, at the start and the end
+        // of strings either side of the lengths the encoder tells apart
+        for length in [1, 2, 15, 16, 17, 127, 128, 129, 5000] {
+            for fill in [0x61, 0xe9, 0x20ac] {
+                for unit in [0x61, 0xff, 0x7ff, 0xfffd, 0xffff, 0xd83d, 0xde00] {
+                    for at in [0, length - 1] {
+                        let mut units = vec![fill; length];
+                        units[at] = unit;
+                        cases.push(units);
+                    }
                 }
-                (text, _) => panic!("{units:x?} copied as {text:?}"),
+            }
+        }
+        for units in cases {
+            let whole =
+                v8::String::new_from_two_byte(scope, &units, v8::NewStringType::Normal).unwrap();
+            let (head, tail) = units.split_at(units.len() / 2);
+            let head =
+                v8::String::new_from_two_byte(scope, head, v8::NewStringType::Normal).unwrap();
+            let tail =
+                v8::String::new_from_two_byte(scope, tail, v8::NewStringType::Normal).unwrap();
+            let joined = v8::String::concat(scope, head, tail).unwrap();
+            let external = v8::String::new_external_twobyte(scope, units.clone().into()).unwrap();
+            let mut strings = vec![whole, joined, external];
+            if let Ok(bytes) = units.iter().map(|unit| u8::try_from(*unit)).collect() {
+                let bytes: Vec<u8> = bytes;
+                strings.push(
+                    v8::String::new_from_one_byte(scope, &bytes, v8::NewStringType::Normal)
+                        .unwrap(),
+                );
+                strings.push(v8::String::new_external_onebyte(scope, bytes.into()).unwrap());
+            }
+            let shown = &units[..units.len().min(20)];
+            let shown = format!("{} units, {shown:x?}, {:x?}", units.len(), units.last());
+            for string in strings {
+                let text = text_of(scope, string).unwrap();
+                assert_eq!(text, String::from_utf16_lossy(&units), "{shown}");
+                assert!(text.capacity() - text.len() < 1024, "{shown}");
+                match (
+                    well_formed_of(scope, string).unwrap(),
+                    String::from_utf16(&units),
+                ) {
+                    (Ok(text), Ok(expected)) => assert_eq!(text, expected),
+                    (Err(error), Err(_)) => {
+                        let valid: String = char::decode_utf16(units.iter().copied())
+                            .map_while(Result::ok)
+                            .collect();
+                        assert_eq!(error.utf8_error().valid_up_to(), valid.len(), "{shown}");
+                    }
+                    (text, _) => panic!("{shown} copied as {text:?}"),
+                }
             }
         }
     }

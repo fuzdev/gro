@@ -1016,9 +1016,8 @@ pub(super) fn finish<'s>(
         Capture::None => {}
         Capture::Text => {
             for (key, bytes) in [("stdout", &stdout), ("stderr", &stderr)] {
-                let text = String::from_utf8_lossy(bytes);
-                let Some(text) =
-                    v8::String::new_from_utf8(scope, text.as_bytes(), v8::NewStringType::Normal)
+                // V8 decodes what isn't UTF-8 as U+FFFD itself
+                let Some(text) = v8::String::new_from_utf8(scope, bytes, v8::NewStringType::Normal)
                 else {
                     throw_range_error(scope, TOO_LONG);
                     return None;

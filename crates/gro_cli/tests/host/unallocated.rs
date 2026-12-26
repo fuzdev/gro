@@ -46,6 +46,11 @@ import { stdout } from '@fuzdev/gro/stdout.ts';
 import * as tsv from '@fuzdev/gro/tsv.ts';
 const text = flat('\\u00e9'.repeat(32 * MIB));
 const view = new Uint8Array(64 * MIB);
+// two more ways V8 holds a string, each its own copy
+const ascii = flat('a'.repeat(32 * MIB));
+const wide = flat('\\u20ac'.repeat(16 * MIB));
+// its UTF-8 fits, and the most its units could take doesn't
+const mixed = flat('ab\\u20ac'.repeat(4 * MIB));
 // its UTF-8 fits, and the table of its offsets doesn't
 const comment = flat(`/*${'\\u00e9'.repeat(6 * MIB)}*/`);
 const out = await fs.open_dir(`${fs.project.path}/out`);
@@ -55,6 +60,8 @@ const child = await tool.start([], { stdio: ['pipe', 'ignore', 'ignore'] });
 const stack = tsv.create_ignore_stack();
 await leave(28);
 await how('stdout text', () => stdout.write(text));
+await how('stdout ascii', () => stdout.write(ascii));
+await how('stdout wide', () => stdout.write(wide));
 await how('stdout view', () => stdout.write(view));
 await how('stderr text', () => stderr.write(text));
 await how('stderr view', () => stderr.write(view));
@@ -73,6 +80,7 @@ await how('spawn stdin', () => tool.out([], { stdin: view }));
 await how('child text', () => child.stdin.write(text));
 await how('child view', () => child.stdin.write(view));
 await how('blake3 context', () => create_derive_key_hasher(text));
+await how('blake3 mixed', () => create_derive_key_hasher(mixed));
 await how('tsv source', () => tsv.format_typescript(text));
 await how('tsv offsets', () => tsv.parse_imports_typescript(comment));
 await how('tsv option', () => tsv.format_typescript('', { [text]: 1 }));
@@ -92,6 +100,8 @@ console.log(await out.read_text('kept'));
 /// short one is. A write `fs` refuses is refused before its data is copied,
 /// and the file a failed write names is as it was.
 const COPIED: &str = "stdout text: RangeError  Failed to allocate memory
+stdout ascii: RangeError  Failed to allocate memory
+stdout wide: RangeError  Failed to allocate memory
 stdout view: RangeError  Array buffer allocation failed
 stderr text: RangeError  Failed to allocate memory
 stderr view: RangeError  Array buffer allocation failed
@@ -110,6 +120,7 @@ spawn stdin: RangeError  Array buffer allocation failed
 child text: RangeError  Failed to allocate memory
 child view: RangeError  Array buffer allocation failed
 blake3 context: RangeError  Failed to allocate memory
+blake3 mixed: done
 tsv source: RangeError  Failed to allocate memory
 tsv offsets: RangeError  Failed to allocate memory
 tsv option: TypeError  unknown format option '\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}…' (expected 'sourceType')
@@ -193,4 +204,27 @@ fn a_console_line_is_written_without_a_copy() {
     let ran = run_filled("unallocated_line", &[], script);
     assert_eq!(ran.code, Some(0), "{}", ran.stderr);
     assert_eq!(ran.stdout.len(), (16 << 20) + 1);
+}
+
+/// The script [`a_joined_string_is_laid_out_before_its_copy`] runs: two
+/// strings joined, which V8 copies into one once it's read, with room for
+/// that and for its UTF-8, and none for the most its units could take
+/// beside them.
+const JOINED: &str = "import { create_derive_key_hasher } from '@fuzdev/gro/blake3.ts';
+const joined = flat('a'.repeat(16 * MIB)) + flat('b'.repeat(16 * MIB));
+await leave(80);
+await how('joined', () => create_derive_key_hasher(joined));
+";
+
+/// V8 lays a joined string out before memory for its copy is taken, since it
+/// ends the process where it has no room to.
+#[test]
+fn a_joined_string_is_laid_out_before_its_copy() {
+    let ran = run_filled("unallocated_joined", &[], JOINED);
+    assert_eq!(
+        ran.stdout, "joined: done\n",
+        "exit {:?}: {}",
+        ran.code, ran.stderr
+    );
+    assert_eq!(ran.code, Some(0), "{}", ran.stderr);
 }

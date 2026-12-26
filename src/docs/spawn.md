@@ -133,6 +133,7 @@ so a tool installed only in an ancestor's `node_modules`, as a workspace hoists 
 - A captured call that can't allocate memory for a stream rejects with `RangeError` once the child has ended, a child still running killed first.
   So does an `out` whose stdout or stderr is longer than a string holds, about 512 MiB, which takes a `max_bytes` past the default;
   on gro that's its length in bytes, whatever its characters. `out_bytes` returns it.
+  Decoding `out`'s text takes memory of its own. When that can't be had, gro ends the process, and Node does or rejects with `RangeError`.
 
 ## A live child
 

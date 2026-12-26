@@ -17,6 +17,8 @@
 //!   the host as `&mut [u8]` before any JS can see them.
 //! - [`read_into_view`] reads a file into the bytes a JS `Uint8Array`
 //!   spans, while no JS can run.
+//! - [`encode_utf8`] encodes a string as UTF-8 in memory it asks for and can
+//!   be refused.
 
 use std::alloc::{GlobalAlloc as _, Layout, System};
 use std::ffi::c_void;
@@ -351,4 +353,44 @@ pub fn read_into_view(
             read => break read,
         }
     })
+}
+
+/// The least memory [`encode_utf8`] gives back, since doing so for less costs
+/// a short string more time than the memory is worth.
+const SLACK: usize = 1024;
+
+/// `string` as UTF-8, each lone surrogate a U+FFFD, or `None` when memory
+/// for the most its units can take can't be had.
+///
+/// That's twice its length for Latin-1, ASCII included, and three times it
+/// for UTF-16, so one pass encodes it. What the text leaves of that memory
+/// is never written, and is given back from 1 KiB up.
+#[expect(
+    unsafe_code,
+    reason = "a scope lends its isolate mutably only when it's held mutably"
+)]
+pub fn encode_utf8(
+    scope: &v8::PinScope<'_, '_, ()>,
+    string: v8::Local<'_, v8::String>,
+) -> Option<String> {
+    // SAFETY: the pointer is the isolate's of a live scope, so it isn't null
+    // and the isolate outlives this call, on whose thread it's entered; an
+    // `Isolate` is that pointer alone and drops nothing. The calls it's lent
+    // to run no JS
+    let mut isolate = unsafe { v8::Isolate::from_raw_isolate_ptr(scope.as_raw_isolate_ptr()) };
+    // to view a string made by joining, V8 first copies it into one piece, and
+    // ends the process without room for that, so it's viewed before the
+    // text's memory is taken
+    let most = match v8::ValueView::new(&mut isolate, string).data() {
+        v8::ValueViewData::OneByte(units) => units.len() * 2,
+        v8::ValueViewData::TwoByte(units) => units.len() * 3,
+    };
+    let mut text = String::new();
+    // all that `write_utf8_into` reserves, so it allocates nothing
+    text.try_reserve_exact(most).ok()?;
+    string.write_utf8_into(&mut isolate, &mut text);
+    if text.capacity() - text.len() >= SLACK {
+        text.shrink_to_fit();
+    }
+    Some(text)
 }
