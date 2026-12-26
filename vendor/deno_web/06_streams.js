@@ -2117,6 +2117,10 @@ function readableStreamClose(stream) {
   if (!reader) {
     return;
   }
+  // gro patch: resolved before the close steps, which can release the reader and replace the promise
+  // This promise can be double resolved.
+  // See: https://github.com/whatwg/streams/issues/1100
+  reader[_closedPromise].resolve(undefined);
   if (isReadableStreamDefaultReader(reader)) {
     /** @type {Array<ReadRequest<R>>} */
     const readRequests = reader[_readRequests];
@@ -2125,9 +2129,6 @@ function readableStreamClose(stream) {
       readRequest.closeSteps();
     }
   }
-  // This promise can be double resolved.
-  // See: https://github.com/whatwg/streams/issues/1100
-  reader[_closedPromise].resolve(undefined);
 }
 
 /**

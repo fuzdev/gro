@@ -21,6 +21,7 @@ mod reports;
 mod resolution;
 mod spawn;
 mod stdio;
+mod streams;
 mod typescript;
 mod usage;
 

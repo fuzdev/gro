@@ -794,6 +794,21 @@ resolves with the bytes, which have the same `then`.
 Reportable upstream: yes, as its own `Response` can't pass WPT's
 `response-stream-with-broken-then` without it.
 
+### A stream's close, before its reads end
+
+Closing a stream ran the close steps of its reader's pending reads, then
+resolved the reader's `closed`. A program's code can run in those steps, by
+the `then` a read's `{value, done}` inherits, and one that released the
+reader there replaced the promise first, so a `closed` read earlier never
+settled. The standard resolves `closed` first, as Node and Bun do.
+
+- `06_streams.js`, `readableStreamClose`: resolves `closed` ahead of the
+  close steps, so its handlers run before those of the pending read
+
+`gro_cli`'s `a_stream_reader_s_release_is_nodes_but_where_it_says` holds it.
+
+Reportable upstream: yes.
+
 ### Functions compiled with their scripts
 
 V8 compiles a function the first time it's called unless it's a function
