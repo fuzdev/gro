@@ -24,7 +24,8 @@ status_text=9 32-126 128-255
 combined=[["a","2, 5"],["a-b","4"],["b","1, 3, "],["set-cookie","x=1"],["set-cookie","x=1"]]
 cookies=[["x=1","x=1"],"x=1, x=1"]
 after_set_and_delete=[["a-b","4"],["b","only"],["set-cookie","x=1"],["set-cookie","x=1"]]
-many_sorted=[["x-0","0, 50"],["x-1","23"],["x-10","30"],["x-11","3, 53"],["x-12","26"],["x-13","49"],["x-14","22"],["x-15","45"],["x-16","18"],["x-17","41"],["x-18","14"],["x-19","37"],["x-2","46"],["x-20","10"],["x-21","33"],["x-22","6, 56"],["x-23","29"],["x-24","2, 52"],["x-25","25"],["x-26","48"],["x-27","21"],["x-28","44"],["x-29","17"],["x-3","19"],["x-30","40"],["x-31","13"],["x-32","36"],["x-33","9, 59"],["x-34","32"],["x-35","5, 55"],["x-36","28"],["x-37","1, 51"],["x-38","24"],["x-39","47"],["x-4","42"],["x-40","20"],["x-41","43"],["x-42","16"],["x-43","39"],["x-44","12"],["x-45","35"],["x-46","8, 58"],["x-47","31"],["x-48","4, 54"],["x-49","27"],["x-5","15"],["x-6","38"],["x-7","11"],["x-8","34"],["x-9","7, 57"]]
+many_sorted=[["set-cookie","7"],["set-cookie","47"],["x-0","0, 50"],["x-1","23"],["x-10","30"],["x-11","3, 53"],["x-12","26"],["x-13","49"],["x-14","22"],["x-15","45"],["x-16","18"],["x-17","41"],["x-18","14"],["x-19","37"],["x-2","46"],["x-20","10"],["x-21","33"],["x-22","6, 56"],["x-23","29"],["x-24","2, 52"],["x-25","25"],["x-26","48"],["x-27","21"],["x-28","44"],["x-29","17"],["x-3","19"],["x-30","40"],["x-31","13"],["x-32","36"],["x-33","9, 59"],["x-34","32"],["x-35","5, 55"],["x-36","28"],["x-37","1, 51"],["x-38","24"],["x-4","42"],["x-40","20"],["x-41","43"],["x-42","16"],["x-43","39"],["x-44","12"],["x-45","35"],["x-46","8, 58"],["x-47","31"],["x-48","4, 54"],["x-49","27"],["x-5","15"],["x-6","38"],["x-7","11"],["x-8","34"],["x-9","57"]]
+very_many_sorted=[["set-cookie","7"],["set-cookie","47"],["set-cookie","87"],["set-cookie","127"],["x-0","0, 137"],["x-1","100"],["x-10","41"],["x-100","136"],["x-101","99"],["x-102","62"],["x-103","25"],["x-104","125"],["x-105","88"],["x-106","51"],["x-107","14"],["x-108","114"],["x-109","77"],["x-11","4, 141"],["x-110","40"],["x-111","3, 140"],["x-112","103"],["x-113","66"],["x-114","29"],["x-115","129"],["x-116","92"],["x-117","55"],["x-118","18"],["x-119","118"],["x-12","104"],["x-120","81"],["x-121","44"],["x-122","144"],["x-123","107"],["x-124","70"],["x-125","33"],["x-126","133"],["x-127","96"],["x-128","59"],["x-129","22"],["x-13","67"],["x-130","122"],["x-131","85"],["x-132","48"],["x-133","11, 148"],["x-134","111"],["x-135","74"],["x-136","37"],["x-14","30"],["x-15","130"],["x-16","93"],["x-17","56"],["x-18","19"],["x-19","119"],["x-2","63"],["x-20","82"],["x-21","45"],["x-22","8, 145"],["x-23","108"],["x-24","71"],["x-25","34"],["x-26","134"],["x-27","97"],["x-28","60"],["x-29","23"],["x-3","26"],["x-30","123"],["x-31","86"],["x-32","49"],["x-33","12, 149"],["x-34","112"],["x-35","75"],["x-36","38"],["x-37","1, 138"],["x-38","101"],["x-39","64"],["x-4","126"],["x-40","27"],["x-42","90"],["x-43","53"],["x-44","16"],["x-45","116"],["x-46","79"],["x-47","42"],["x-48","5, 142"],["x-49","105"],["x-5","89"],["x-50","68"],["x-51","31"],["x-52","131"],["x-53","94"],["x-54","57"],["x-55","20"],["x-56","120"],["x-57","83"],["x-58","46"],["x-59","9, 146"],["x-6","52"],["x-60","109"],["x-61","72"],["x-62","35"],["x-63","135"],["x-64","98"],["x-65","61"],["x-66","24"],["x-67","124"],["x-69","50"],["x-7","15"],["x-70","13"],["x-71","113"],["x-72","76"],["x-73","39"],["x-74","2, 139"],["x-75","102"],["x-76","65"],["x-77","28"],["x-78","128"],["x-79","91"],["x-8","115"],["x-80","54"],["x-81","17"],["x-82","117"],["x-83","80"],["x-84","43"],["x-85","6, 143"],["x-86","106"],["x-87","69"],["x-88","32"],["x-89","132"],["x-9","78"],["x-90","95"],["x-91","58"],["x-92","21"],["x-93","121"],["x-94","84"],["x-96","10, 147"],["x-97","110"],["x-98","73"],["x-99","36"]]
 changed_while_iterated=["a-b","a1","a2","a3","a4","a5","b","set-cookie","set-cookie"]
 iterator_results=[{"value":["a","1"],"done":false},{"done":true},{"done":true}]
 from_map=[["a","1"]]
@@ -35,6 +36,20 @@ from_a_function=[["a","1"],["length","0"],["name",""]]
 from_nothing=[[],[],[]]
 bad_name_among_getters=threw TypeError TypeError undefined: Headers.append: "a a" is an invalid header name.
 getters_read=["b","a a","c"]
+pair_with_a_hole=[["a","undefined"]]
+pair_that_grows=[["a","1"]]
+list_that_shrinks=[["a","1"]]
+pairs_of_odd_length=[[["a","1"]],[["a","1"]]]
+pair_that_iterates_its_own_way=[["mine","yes"]]
+pair_that_iterates_another=[["b","2"]]
+pairs_by_a_patched_iterator=[2,"1"]
+pairs_by_a_patched_next=[5,"1"]
+from_traced_pairs=[["a","1"]]
+traced_pairs=["get Symbol(Symbol.iterator)","get length","get 0","get Symbol(Symbol.iterator)","get length","get 0","get length","get 1","get length","get length"]
+from_a_traced_record=[["a","1"],["b","2"]]
+traced_record=["get Symbol(Symbol.iterator)","ownKeys","describe a","get a","describe b","get b"]
+from_a_record_that_hides=threw TypeError TypeError undefined: Headers constructor: Key Symbol(s) in init is a symbol, which cannot be converted to a ByteString.
+from_a_record_that_changes=[["a","1"],["b","undefined"],["c","3"]]
 copied_at_construction=[[2,3],1]
 body_array_buffer=[1,2,3,4]
 body_data_view=[2,3]
@@ -69,6 +84,7 @@ type_number=["text/plain;charset=UTF-8","text/plain;charset=utf-8","5"]
 type_object=["text/plain;charset=UTF-8","text/plain;charset=utf-8","[object Object]"]
 type_null=[null,"",""]
 blob_type_of_two=a/b;c=d
+blob_types_in_turn=["a/b;c=d","a/b;c=d","e/f","a/b;c=d","e/f","","e/f",""]
 blob_type_deleted=
 json_type=["application/json","a/b"]
 rewrapped=[[false,false],[false,false],"1"]
@@ -98,10 +114,17 @@ headers_pair_of_one=threw TypeError TypeError undefined: Headers constructor: ex
 headers_pair_of_three=threw TypeError TypeError undefined: Headers constructor: expected name/value pair to be length 2, found 3.
 headers_pair_not_iterable=threw TypeError TypeError undefined: Headers constructor: init[0] (5) is not iterable.
 headers_not_callable=threw TypeError TypeError undefined: Headers constructor: Key Symbol(Symbol.iterator) in init is a symbol, which cannot be converted to a ByteString.
+headers_iterator_not_an_object=threw TypeError TypeError undefined: Headers constructor: init is not iterable.
+headers_result_not_an_object=threw TypeError TypeError undefined: Headers constructor: init[0] (undefined) is not iterable.
 headers_symbol_key=threw TypeError TypeError undefined: Headers constructor: Key Symbol(s) in init is a symbol, which cannot be converted to a ByteString.
 headers_symbol_value=threw TypeError TypeError undefined: Headers constructor: init["a"] is a symbol, which cannot be converted to a ByteString.
 bad_name=threw TypeError TypeError undefined: Headers.append: "a b" is an invalid header name.
+bad_names_of_a_record=threw TypeError TypeError undefined: Headers.append: "a b" is an invalid header name.
+bad_name_then_good=threw TypeError TypeError undefined: Headers.append: "a b" is an invalid header name.
+bad_name_then_bad_value=threw TypeError TypeError undefined: Headers.append: "a b" is an invalid header name.
+bad_name_and_wide_value=threw TypeError TypeError undefined: Cannot convert argument to a ByteString because the character at index 0 has a value of 256 which is greater than 255.
 bad_value=threw TypeError TypeError undefined: Headers.append: "x\x10y" is an invalid header value.
+stack_names_its_caller=[true,true,true,true]
 wide_name=threw TypeError TypeError undefined: Cannot convert argument to a ByteString because the character at index 0 has a value of 256 which is greater than 255.
 name_control=threw TypeError TypeError undefined: Headers.append: "a\x10b" is an invalid header name.
 name_del=threw TypeError TypeError undefined: Headers.append: "ab" is an invalid header name.

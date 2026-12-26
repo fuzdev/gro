@@ -38,8 +38,12 @@
 //! `load_ext_script` does, lazily, so the cache holds the functions V8
 //! compiles before the first call and none it would compile later, and
 //! serializes it. A cache compiled eagerly would hold every function and
-//! cost several times the bytes, past the binary's size budgets. The bytes
-//! are a function of the sources, the snapshot, V8, and the engine's flags.
+//! cost several times the bytes, past the binary's size budgets. The fetch
+//! classes' script alone is small enough, and is compiled eagerly: a run that
+//! makes a `Response` calls much of it, and compiling that as it is called
+//! costs more than reading it all. A run that only looks at `Response` pays
+//! for the reading. The bytes are a function of the sources, the snapshot,
+//! V8, and the engine's flags.
 //!
 //! **Not a protection.** As the embed's cache, the blobs carry the binary's
 //! own trust: only the build writes them, and V8 reads them unhardened. The
@@ -348,9 +352,9 @@ impl<'a> ScriptCache<'a> {
     }
 }
 
-/// Makes `engine`'s blob of `scripts`, each compiled lazily by a runtime
-/// started from `snapshot` on `set_up`, the process's engine, which must
-/// set `engine`'s flags.
+/// Makes `engine`'s blob of `scripts`, each compiled by a runtime started
+/// from `snapshot` on `set_up`, the process's engine, which must set
+/// `engine`'s flags.
 ///
 /// # Errors
 ///
@@ -381,7 +385,7 @@ pub fn make_script_cache(
     let mut entries: Vec<HashedEntry> = Vec::with_capacity(scripts.len());
     deno_core::scope!(scope, runtime);
     for script in scripts {
-        caches.push(compile_lazily(scope, &script.specifier, &script.code)?);
+        caches.push(compile(scope, &script.specifier, &script.code)?);
         entries.push(HashedEntry {
             hash: *script_hash(&script.specifier, &script.code).as_bytes(),
             len: script.code.len(),
@@ -394,8 +398,9 @@ pub fn make_script_cache(
 /// The code cache of the script `specifier` with `code`, compiled in
 /// `scope` as `deno_core`'s `load_ext_script` compiles it: wrapped unless it
 /// is already, the body of a function of [`BOOTSTRAP_PARAMETER`], at a
-/// classic script's origin named by the specifier, lazily.
-fn compile_lazily(
+/// classic script's origin named by the specifier, lazily, but for the fetch
+/// classes', whose every function the cache holds.
+fn compile(
     scope: &mut v8::PinScope<'_, '_>,
     specifier: &str,
     code: &str,
@@ -410,6 +415,11 @@ fn compile_lazily(
     } else {
         wrapped = deno_core::wrap_lazy_ext_script(code);
         &wrapped
+    };
+    let options = if specifier == FETCH_CLASSES_SPECIFIER {
+        v8::script_compiler::CompileOptions::EagerCompile
+    } else {
+        v8::script_compiler::CompileOptions::NoCompileOptions
     };
     v8::tc_scope!(let scope, scope);
     let name =
@@ -438,7 +448,7 @@ fn compile_lazily(
         &mut source,
         &[parameter],
         &[],
-        v8::script_compiler::CompileOptions::NoCompileOptions,
+        options,
         v8::script_compiler::NoCacheReason::NoReason,
     ) else {
         let message = scope.exception().map_or_else(

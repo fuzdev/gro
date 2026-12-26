@@ -47,7 +47,7 @@ declare module 'ext:core/mod.js' {
 		/** `ArrayBuffer.prototype.resizable`'s getter, called on `buffer`. */
 		ArrayBufferPrototypeGetResizable: (buffer: ArrayBuffer) => boolean;
 		ArrayIsArray: typeof Array.isArray;
-		ArrayIteratorPrototype: object;
+		ArrayIteratorPrototype: { next: () => IteratorResult<unknown> };
 		ArrayPrototypePush: <T>(array: Array<T>, ...items: Array<T>) => number;
 		ArrayPrototypeSort: <T>(array: Array<T>, compare: (a: T, b: T) => number) => Array<T>;
 		DataViewPrototypeGetBuffer: (view: DataView) => ArrayBuffer;
@@ -64,6 +64,8 @@ declare module 'ext:core/mod.js' {
 		ObjectDefineProperty: typeof Object.defineProperty;
 		ObjectFreeze: typeof Object.freeze;
 		ObjectGetOwnPropertyDescriptor: typeof Object.getOwnPropertyDescriptor;
+		ObjectGetOwnPropertyNames: typeof Object.getOwnPropertyNames;
+		ObjectGetOwnPropertySymbols: typeof Object.getOwnPropertySymbols;
 		ObjectGetPrototypeOf: typeof Object.getPrototypeOf;
 		ObjectHasOwn: typeof Object.hasOwn;
 		ObjectIsFrozen: typeof Object.isFrozen;
@@ -119,6 +121,10 @@ declare const __bootstrap: {
 	core: typeof import('ext:core/mod.js').core & {
 		/** The exports of the script `specifier` when it has loaded, which this never does. */
 		loadedExtScript: (specifier: string) => any;
+		/** `%ArrayIteratorPrototype%.next`, as the realm had it. */
+		array_iterator_next: () => IteratorResult<unknown>;
+		/** `Array.prototype.values`, as the realm had it. */
+		array_values: () => Iterator<unknown>;
 		/** The getter of `Blob.prototype.type`, as gro installed it, once the blobs' script has loaded. */
 		blob_type: () => string;
 		/** `URLSearchParams.prototype.toString`, as gro installed it. */

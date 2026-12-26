@@ -14,7 +14,8 @@ const patch = (name, owner) => {
 		const replace = (/** @type {any} */ original) =>
 			typeof original === 'function'
 				? function (/** @type {Array<unknown>} */ ...args) {
-						if (recording) called.push(`${name}.${String(key)}`);
+						// by index, since `push` is one of them
+						if (recording) called[called.length] = `${name}.${String(key)}`;
 						return Reflect.apply(original, this, args);
 					}
 				: original;
@@ -30,6 +31,7 @@ const patch = (name, owner) => {
 let recording = false;
 for (const [name, owner] of /** @type {const} */ ([
 	['Array', Array.prototype],
+	['ArrayIterator', Object.getPrototypeOf([].values())],
 	['String', String.prototype],
 	['Map', Map.prototype],
 	['WeakMap', WeakMap.prototype],
@@ -63,7 +65,37 @@ const texts = [from_params.text(), from_bytes.text(), copy.text(), Response.json
 const type = new Response(blob).headers.get('content-type');
 const stream = /** @type {any} */ (new Response(bytes)).textStream();
 recording = false;
+// a list of pairs is read by the iterator its arrays have now
+const before = called.length;
+recording = true;
+const from_pairs = new Headers([['a', '4']]);
+recording = false;
+const iterated = called.splice(before);
 const text_stream = (await stream.getReader().read()).value;
+// a type read through an accessor that answers differently each time is kept for no other
+const type_of = async (/** @type {string} */ type) =>
+	(await new Response('a', { headers: { 'content-type': type } }).blob()).type;
+const misread = new Response('a', { headers: { 'content-type': 'c/d' } });
+let reads = 0;
+Object.defineProperty(Array.prototype, 0, {
+	configurable: true,
+	get: () => (reads++ % 2 === 0 ? 'e/f' : 'g/h'),
+	set: () => {}
+});
+const misreading = misread.blob();
+Reflect.deleteProperty(Array.prototype, 0);
+await misreading;
+const types = [await type_of('e/f'), await type_of('g/h')];
 console.log(
-	JSON.stringify({ called, a, location, type, texts: await Promise.all(texts), text_stream })
+	JSON.stringify({
+		called,
+		iterated,
+		a,
+		from_pairs: from_pairs.get('a'),
+		location,
+		type,
+		types,
+		texts: await Promise.all(texts),
+		text_stream
+	})
 );

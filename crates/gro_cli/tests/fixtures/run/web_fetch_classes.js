@@ -142,9 +142,16 @@ check('cookies', [many.getSetCookie(), many.get('SET-COOKIE')]);
 many.set('B', 'only');
 many.delete('A');
 check('after_set_and_delete', [...many]);
-const long = new Headers();
-for (let i = 0; i < 60; i++) long.append(`x-${(i * 37) % 50}`, `${i}`);
-check('many_sorted', [...long]);
+for (const [name, count, names] of /** @type {const} */ ([
+	['many', 60, 50],
+	['very_many', 150, 137]
+])) {
+	const long = new Headers();
+	for (let i = 0; i < count; i++) {
+		long.append(i % 40 === 7 ? 'set-cookie' : `x-${(i * 37) % names}`, `${i}`);
+	}
+	check(`${name}_sorted`, [...long]);
+}
 /** @type {Array<string>} */
 const seen = [];
 for (const [name] of many) {
@@ -185,6 +192,84 @@ const getters = {
 };
 await refusal('bad_name_among_getters', () => new Headers(getters));
 check('getters_read', read);
+
+// a list and its pairs are read as they iterate at the time, an array's too
+const holed = ['a'];
+holed.length = 2;
+check('pair_with_a_hole', [...new Headers(any([holed]))]);
+/** @type {Array<unknown>} */
+const growing = [{ toString: () => (growing.push('1'), 'a') }];
+check('pair_that_grows', [...new Headers(any([growing]))]);
+/** @type {Array<Array<unknown>>} */
+const shrinking = [
+	[{ toString: () => ((shrinking.length = 1), 'a') }, '1'],
+	['b', '2']
+];
+check('list_that_shrinks', [...new Headers(any(shrinking))]);
+check(
+	'pairs_of_odd_length',
+	[
+		{ 0: 'a', 1: '1', length: 2.5, [Symbol.iterator]: Array.prototype.values },
+		new Proxy(['a', '1'], { get: (pair, key) => (key === 'length' ? 2.5 : Reflect.get(pair, key)) })
+	].map((pair) => [...new Headers(any([pair]))])
+);
+class Pair extends Array {
+	*[Symbol.iterator]() {
+		yield 'mine';
+		yield 'yes';
+	}
+}
+check('pair_that_iterates_its_own_way', [...new Headers(any([Pair.of('a', '1')]))]);
+const stands_in = Object.assign(['a', '1'], { [Symbol.iterator]: () => ['b', '2'].values() });
+check('pair_that_iterates_another', [...new Headers(any([stands_in]))]);
+const array_iterator = Object.getPrototypeOf([][Symbol.iterator]());
+for (const [name, owner, key] of /** @type {const} */ ([
+	['iterator', Array.prototype, Symbol.iterator],
+	['next', array_iterator, 'next']
+])) {
+	const own = any(owner)[key];
+	let calls = 0;
+	any(owner)[key] = function () {
+		calls++;
+		return Reflect.apply(own, this, []);
+	};
+	const made = new Headers([['a', '1']]);
+	any(owner)[key] = own;
+	check(`pairs_by_a_patched_${name}`, [calls, made.get('a')]);
+}
+/** @type {Array<string>} */
+const traps = [];
+const traced = (/** @type {object} */ target) =>
+	any(
+		new Proxy(target, {
+			get: (target, key) => (traps.push(`get ${String(key)}`), Reflect.get(target, key)),
+			ownKeys: (target) => (traps.push('ownKeys'), Reflect.ownKeys(target)),
+			getOwnPropertyDescriptor: (target, key) => {
+				traps.push(`describe ${String(key)}`);
+				return Reflect.getOwnPropertyDescriptor(target, key);
+			}
+		})
+	);
+check('from_traced_pairs', [...new Headers(traced([traced(['a', '1'])]))]);
+check('traced_pairs', traps.splice(0));
+check('from_a_traced_record', [...new Headers(traced({ a: '1', b: '2' }))]);
+check('traced_record', traps.splice(0));
+const hides = Object.defineProperties({ a: '1' }, { b: { value: '2' }, [Symbol('s')]: {} });
+await refusal('from_a_record_that_hides', () => [...new Headers(hides)]);
+const changing = Object.defineProperty(
+	{
+		get a() {
+			Reflect.deleteProperty(changing, 'b');
+			Object.defineProperty(changing, 'c', { enumerable: true });
+			changing.d = '4';
+			return '1';
+		},
+		b: '2'
+	},
+	'c',
+	{ value: '3', configurable: true }
+);
+check('from_a_record_that_changes', [...new Headers(any(changing))]);
 
 // what a body copies, and when
 const source = new Uint8Array([1, 2, 3, 4]);
@@ -280,6 +365,23 @@ for (const [name, body] of Object.entries({
 const typed = new Response('a', { headers: { 'Content-Type': 'Text/HTML; Charset="utf-8"' } });
 typed.headers.append('content-type', 'a/b;c=D');
 check('blob_type_of_two', (await typed.blob()).type);
+const types_in_turn = [];
+for (const types of [
+	['a/b;c=D'],
+	['a/b;c=D'],
+	['a/b;c=D', 'e/f'],
+	['a/b;c=D'],
+	['e/f'],
+	['nothing'],
+	['e/f'],
+	[]
+]) {
+	const response = new Response(new Uint8Array(1), {
+		headers: types.map((type) => ['content-type', type])
+	});
+	types_in_turn.push((await response.blob()).type);
+}
+check('blob_types_in_turn', types_in_turn);
 const retyped = new Response('a');
 retyped.headers.delete('content-type');
 check('blob_type_deleted', (await retyped.blob()).type);
@@ -370,10 +472,54 @@ await refusal('headers_pair_of_one', () => new Headers(any([['a']])));
 await refusal('headers_pair_of_three', () => new Headers(any([['a', 'b', 'c']])));
 await refusal('headers_pair_not_iterable', () => new Headers(any([5])));
 await refusal('headers_not_callable', () => new Headers(any({ [Symbol.iterator]: 5 })));
+await refusal(
+	'headers_iterator_not_an_object',
+	() => new Headers(any({ [Symbol.iterator]: () => 5 }))
+);
+await refusal(
+	'headers_result_not_an_object',
+	() => new Headers(any({ [Symbol.iterator]: () => ({ next: () => 5 }) }))
+);
 await refusal('headers_symbol_key', () => new Headers(any({ [Symbol('s')]: '1' })));
 await refusal('headers_symbol_value', () => new Headers(any({ a: Symbol('s') })));
 await refusal('bad_name', () => new Headers({ 'a b': 'v' }));
+// the first bad entry is the error, whatever comes after it
+await refusal('bad_names_of_a_record', () => new Headers({ 'a b': '1', c: '2', 'def g': '3' }));
+await refusal(
+	'bad_name_then_good',
+	() =>
+		new Headers([
+			['a b', '1'],
+			['c', '2']
+		])
+);
+await refusal(
+	'bad_name_then_bad_value',
+	() =>
+		new Headers([
+			['a b', '1'],
+			['c', '\n2\n3']
+		])
+);
+await refusal('bad_name_and_wide_value', () => new Headers([['a b', '\u0100']]));
 await refusal('bad_value', () => new Headers({ a: 'x\ny' }));
+// an error made while an init is read names its caller, in the few frames a stack holds
+const named_by = (/** @type {unknown} */ headers) => {
+	try {
+		return new Response('a', any({ headers }));
+	} catch (error) {
+		return any(error).stack.includes('named_by');
+	}
+};
+const throws = () => {
+	throw new Error('mine');
+};
+check('stack_names_its_caller', [
+	named_by([['a', '\u0100']]),
+	named_by([['a', { toString: throws }]]),
+	named_by(new Map([['a', { toString: throws }]])),
+	named_by({ a: { toString: throws } })
+]);
 await refusal('wide_name', () => new Headers({ '\u0100': 'v' }));
 for (const [at, name] of [
 	['control', 'a\nb'],

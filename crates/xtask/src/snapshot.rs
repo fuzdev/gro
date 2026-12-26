@@ -40,9 +40,9 @@
 //!    sets up, `fgro make-script-cache <engine> <dir>`, in a process set up
 //!    with that engine's flags, writes the engine's `script_cache_*.bin`, V8's
 //!    cache of the residual web scripts `residual.txt` names, compiled
-//!    lazily, as a run compiles them, by a runtime started from that
-//!    `snapshot.bin` (`gro_runtime::code_cache::scripts`). Each leaves
-//!    identical files untouched.
+//!    lazily, as a run compiles them, and of gro's own, by a runtime
+//!    started from that `snapshot.bin` (`gro_runtime::code_cache::scripts`).
+//!    Each leaves identical files untouched.
 //! 2. `cargo build -p gro_cli --features snapshot`, with `GRO_SNAPSHOT_DIR`
 //!    naming that directory, embeds the snapshot's two files, the embed,
 //!    and the code caches, and the binary is hard-linked

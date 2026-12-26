@@ -29,6 +29,7 @@ import {
 const {
 	ArrayBufferPrototypeGetDetached,
 	ArrayBufferPrototypeGetResizable,
+	ArrayIteratorPrototype,
 	ArrayPrototypePush,
 	DataViewPrototypeGetBuffer,
 	MathMin,
@@ -137,8 +138,10 @@ op_set_captured_bootstrap({ __proto__: null, primordials, core: captured_core, i
 
 const console_ns = load('ext:deno_web/01_console.js');
 const url_ns = load('ext:deno_web/00_url.js');
-// the two members the fetch classes' script calls, taken before a program can
-// replace them, since that script loads after
+// the members the fetch classes' script calls or compares with, taken before a
+// program can replace them, since that script loads after
+captured_core.array_values = [].values;
+captured_core.array_iterator_next = ArrayIteratorPrototype.next;
 captured_core.url_href = /** @type {PropertyDescriptor} */ (
 	ObjectGetOwnPropertyDescriptor(url_ns.URLPrototype, 'href')
 ).get;

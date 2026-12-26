@@ -273,7 +273,7 @@ fn a_template_s_cache_runs_as_the_script_it_is_handed_to() {
                 deno_core::scope!(scope, &mut runtime);
                 templates
                     .iter()
-                    .map(|template| compile_lazily(scope, made_under, &template.code).unwrap())
+                    .map(|template| compile(scope, made_under, &template.code).unwrap())
                     .collect()
             };
             let mut runtime = JsRuntime::new(deno_core::RuntimeOptions::default());

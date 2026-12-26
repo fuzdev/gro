@@ -26,7 +26,7 @@
 
 (function () {
 	const { core, primordials } = __bootstrap;
-	const { search_params_to_string, url_href } = core;
+	const { array_iterator_next, array_values, search_params_to_string, url_href } = core;
 	const { op_encoding_decode, op_encoding_new_decoder, op_gro_blob_bytes } = core.ops;
 	const {
 		ArrayBufferIsView,
@@ -44,6 +44,8 @@
 		NumberPrototypeToString,
 		ObjectDefineProperty,
 		ObjectFreeze,
+		ObjectGetOwnPropertyNames,
+		ObjectGetOwnPropertySymbols,
 		ObjectGetPrototypeOf,
 		ObjectPrototypeIsPrototypeOf,
 		ObjectPrototypePropertyIsEnumerable,
@@ -235,6 +237,34 @@
 	 */
 
 	/**
+	 * An `init`'s `name` lowercased, or `undefined` when it isn't a header name.
+	 * Throws for one that's no `ByteString`.
+	 * @param {string} name
+	 * @param {string} prefix
+	 */
+	const read_name = (name, prefix) => {
+		const lower = lower_name(name);
+		if (lower === undefined && !is_byte_string(name)) throw bad_name(prefix, name);
+		return lower;
+	};
+
+	/**
+	 * An `init`'s `value` cleaned, or `undefined` when it isn't a header value.
+	 * Throws for one that's no `ByteString`, for its name when that's bad too.
+	 * @param {string} value
+	 * @param {string | undefined} lower its name, lowercased
+	 * @param {string} given its name
+	 * @param {string} prefix
+	 */
+	const read_value = (value, lower, given, prefix) => {
+		const cleaned = clean_value(value);
+		if (cleaned === undefined && !is_byte_string(value)) {
+			throw lower === undefined ? bad_name(prefix, given) : bad_value(prefix, given);
+		}
+		return cleaned;
+	};
+
+	/**
 	 * Adds an entry of an `init` to `list`, its name lowercased as `lower` and
 	 * its value cleaned, or returns the error of the one that couldn't be.
 	 * @param {HeaderList} list
@@ -265,59 +295,96 @@
 	const is_object = (value) =>
 		(typeof value === 'object' && value !== null) || typeof value === 'function';
 
-	/** What `step` returns at an iterator's end. */
+	/** What `next_of` returns at a sequence's end. */
 	const END = ObjectFreeze({ __proto__: null });
+	/** What `next_of` returns for what proves to be no sequence. */
+	const NO_SEQUENCE = ObjectFreeze({ __proto__: null });
 
 	/**
-	 * Reads the next value of `iterator` by its `next`, or `END` at its end.
-	 * @param {any} iterator
-	 * @param {any} next
-	 * @param {string} prefix
-	 * @param {string} context
+	 * `iterable` as `next_of` reads it, by the iterator `method` makes, as
+	 * WebIDL reads a sequence, or `undefined` where it proves to be none.
+	 * @param {any} iterable
+	 * @param {unknown} method
 	 */
-	const step = (iterator, next, prefix, context) => {
-		const result = ReflectApply(next, iterator, []);
-		if (!is_object(result)) throw not_a_sequence(prefix, context);
+	const open_sequence = (iterable, method) => {
+		if (typeof method !== 'function') return undefined;
+		const iterator = ReflectApply(method, iterable, []);
+		if (!is_object(iterator)) return undefined;
+		const { next } = iterator;
+		const by_index =
+			next === array_iterator_next &&
+			method === array_values &&
+			!core.isProxy(iterable) &&
+			ArrayIsArray(iterable);
+		return { by_index, from: by_index ? iterable : iterator, next };
+	};
+
+	/**
+	 * The next value of what `open_sequence` gave, the one at `index`, which
+	 * counts up from 0; `END` past the last. An array is read by index, which
+	 * gives what its own iterator would without a result for each. A caller
+	 * converts the value itself, never in a callback, since an error's stack
+	 * holds few frames and has to reach the program's.
+	 * @param {{by_index: boolean, from: any, next: any} | undefined} sequence
+	 * @param {number} index
+	 */
+	const next_of = (sequence, index) => {
+		if (sequence === undefined) return NO_SEQUENCE;
+		const { from } = sequence;
+		if (sequence.by_index) return index < from.length ? from[index] : END;
+		const result = ReflectApply(sequence.next, from, []);
+		if (!is_object(result)) return NO_SEQUENCE;
 		return result.done ? END : result.value;
 	};
 
 	/**
-	 * The name and the value the iterable `pair` holds, converted as WebIDL's
-	 * `ByteString`s. A pair of another length fails only once the whole of the
-	 * sequence is read, so its error is returned.
+	 * What `add_entry` takes of the name and the value the iterable `pair`
+	 * holds: the name lowercased, the name, and the value cleaned. A pair of
+	 * another length fails only once the whole of the sequence is read, so its
+	 * error is returned.
 	 * @param {any} pair
 	 * @param {string} prefix
 	 * @param {string} context
-	 * @returns {[string, string] | TypeError}
+	 * @param {number} index the pair's in the sequence `context` names
+	 * @returns {[string | undefined, string, string | undefined] | TypeError}
 	 */
-	const read_pair = (pair, prefix, context) => {
-		const method = is_object(pair) ? pair[SymbolIterator] : undefined;
-		if (typeof method !== 'function') throw not_a_sequence(prefix, context);
-		const iterator = ReflectApply(method, pair, []);
-		if (!is_object(iterator)) throw not_a_sequence(prefix, context);
-		const { next } = iterator;
+	const read_pair = (pair, prefix, context, index) => {
 		let count = 0;
-		let name = '';
-		let value = '';
+		/** @type {string | undefined} */
+		let lower;
+		let given = '';
+		/** @type {string | undefined} */
+		let value;
+		const method = is_object(pair) ? pair[SymbolIterator] : undefined;
+		const sequence = open_sequence(pair, method);
 		for (;;) {
-			const part = step(iterator, next, prefix, context);
+			const part = next_of(sequence, count);
 			if (part === END) break;
+			if (part === NO_SEQUENCE) throw not_a_sequence(prefix, `${context}, index ${index}`);
 			const text = typeof part === 'string' ? part : webidl.converters.DOMString(part);
 			if (count === 0) {
-				if (!is_byte_string(text)) throw bad_name(prefix, text);
-				name = text;
-			} else if (count === 1) {
-				if (!is_byte_string(text)) {
-					throw lower_name(name) === undefined ? bad_name(prefix, name) : bad_value(prefix, name);
-				}
-				value = text;
-			}
+				lower = read_name(text, prefix);
+				given = text;
+			} else if (count === 1) value = read_value(text, lower, given, prefix);
 			count++;
 		}
-		if (count === 2) return [name, value];
+		if (count === 2) return [lower, given, value];
 		return new TypeError(
-			`${prefix}: ${context}: expected name/value pair to be length 2, found ${count}`
+			`${prefix}: ${context}, index ${index}: expected name/value pair to be length 2, found ${count}`
 		);
+	};
+
+	/**
+	 * `ReflectOwnKeys(object)`, which V8 makes slowly, by the two calls it
+	 * answers fast for an object whose keys are all enumerable strings.
+	 * @param {object} object
+	 * @returns {Array<string | symbol>}
+	 */
+	const own_keys = (object) => {
+		// a proxy's trap runs once
+		if (core.isProxy(object)) return ReflectOwnKeys(object);
+		const names = ObjectGetOwnPropertyNames(object);
+		return ObjectGetOwnPropertySymbols(object).length === 0 ? names : ReflectOwnKeys(object);
 	};
 
 	/**
@@ -346,34 +413,26 @@
 				const from = list_of(init);
 				if (from !== undefined) return copy_list(from);
 			}
-			if (typeof method !== 'function') throw not_a_sequence(prefix, context);
-			const iterator = ReflectApply(method, init, []);
-			if (!is_object(iterator)) throw not_a_sequence(prefix, context);
-			const { next } = iterator;
+			const sequence = open_sequence(init, method);
 			for (let i = 0; ; i++) {
-				const item = step(iterator, next, prefix, context);
+				const item = next_of(sequence, i);
 				if (item === END) break;
-				const pair = read_pair(item, prefix, `${context}, index ${i}`);
+				if (item === NO_SEQUENCE) throw not_a_sequence(prefix, context);
+				const pair = read_pair(item, prefix, context, i);
 				if (failure !== undefined) continue;
-				failure = ArrayIsArray(pair)
-					? add_entry(list, lower_name(pair[0]), pair[0], clean_value(pair[1]), prefix)
-					: pair;
+				failure = ArrayIsArray(pair) ? add_entry(list, pair[0], pair[1], pair[2], prefix) : pair;
 			}
 		} else {
-			const keys = ReflectOwnKeys(init);
+			const keys = own_keys(init);
 			for (let i = 0; i < keys.length; i++) {
 				const key = /** @type {string} */ (keys[i]);
 				if (!ObjectPrototypePropertyIsEnumerable(init, key)) continue;
 				// a symbol throws here, as it converts to no string
 				const name = typeof key === 'string' ? key : webidl.converters.DOMString(key);
-				const lower = lower_name(name);
-				if (lower === undefined && !is_byte_string(name)) throw bad_name(prefix, name);
+				const lower = read_name(name, prefix);
 				const given = init[key];
 				const text = typeof given === 'string' ? given : webidl.converters.DOMString(given);
-				const value = clean_value(text);
-				if (value === undefined && !is_byte_string(text)) {
-					throw lower === undefined ? bad_name(prefix, name) : bad_value(prefix, name);
-				}
+				const value = read_value(text, lower, name, prefix);
 				failure ??= add_entry(list, lower, name, value, prefix);
 			}
 		}
@@ -387,7 +446,14 @@
 	const copy_list = (list) => {
 		/** @type {HeaderList} */
 		const copy = [];
-		for (let i = 0; i < list.length; i++) ArrayPrototypePush(copy, /** @type {string} */ (list[i]));
+		for (let i = 0; i < list.length; i += 3) {
+			ArrayPrototypePush(
+				copy,
+				/** @type {string} */ (list[i]),
+				/** @type {string} */ (list[i + 1]),
+				/** @type {string} */ (list[i + 2])
+			);
+		}
 		return copy;
 	};
 
@@ -451,7 +517,7 @@
 	};
 
 	/** The most entries put in order by insertion, whose steps are their square. */
-	const FEW = 32;
+	const FEW = 128;
 
 	/**
 	 * Where each of `list`'s entries starts, sorted by name, those of one name in
@@ -466,8 +532,27 @@
 		return ArrayPrototypeSort(order, (a, b) => {
 			const x = /** @type {string} */ (list[a]);
 			const y = /** @type {string} */ (list[b]);
-			return x < y ? -1 : x > y ? 1 : a - b;
+			return x < y ? -1 : x === y ? 0 : 1;
 		});
+	};
+
+	/**
+	 * Where in `pairs`, as `sort_and_combine` makes them, one named `name` goes,
+	 * after any of its name.
+	 * @param {Array<string>} pairs
+	 * @param {string} name
+	 */
+	const place_of = (pairs, name) => {
+		let high = pairs.length;
+		// last, as each of a sorted list is
+		if (high === 0 || !(/** @type {string} */ (pairs[high - 2]) > name)) return high;
+		high -= 2;
+		for (let low = 0; low < high;) {
+			const middle = ((low + high) >> 2) * 2;
+			if (/** @type {string} */ (pairs[middle]) > name) high = middle;
+			else low = middle + 2;
+		}
+		return high;
 	};
 
 	/**
@@ -487,8 +572,7 @@
 			const from = order === undefined ? i * 3 : /** @type {number} */ (order[i]);
 			const name = /** @type {string} */ (list[from]);
 			const value = /** @type {string} */ (list[from + 2]);
-			let at = pairs.length;
-			while (at > 0 && /** @type {string} */ (pairs[at - 2]) > name) at -= 2;
+			const at = place_of(pairs, name);
 			if (at > 0 && pairs[at - 2] === name && name !== 'set-cookie') {
 				pairs[at - 1] = `${pairs[at - 1]}, ${value}`;
 				continue;
@@ -1900,6 +1984,14 @@
 		PromiseReject(wrong_receiver(receiver, ResponsePrototype, 'Response'));
 
 	/**
+	 * The `Content-Type` `mime_type` last parsed, which is slow, and what it
+	 * gave: responses tend to share theirs.
+	 * @type {string | undefined}
+	 */
+	let last_type;
+	let last_mime_type = '';
+
+	/**
 	 * The type `response`'s `Content-Type` headers name, `''` for none, which
 	 * its blob gets.
 	 * @param {Response} response
@@ -1909,9 +2001,18 @@
 		const headers = headers_of(response);
 		if (headers === null) return '';
 		const values = typeof headers === 'string' ? [headers] : list_values(headers, 'content-type');
+		// read once: an accessor a program put at an index may answer otherwise
+		// the next time, and what's kept outlasts it
+		const only = values.length === 1 ? values[0] : undefined;
+		if (only !== undefined && only === last_type) return last_mime_type;
 		const mimesniff = core.loadExtScript('ext:deno_web/01_mimesniff.js');
-		const type = mimesniff.extractMimeType(values);
-		return type === null ? '' : mimesniff.serializeMimeType(type);
+		const type = mimesniff.extractMimeType(only === undefined ? values : [only]);
+		const serialized = type === null ? '' : mimesniff.serializeMimeType(type);
+		if (only !== undefined) {
+			last_type = only;
+			last_mime_type = serialized;
+		}
+		return serialized;
 	};
 
 	return { Headers, Response, table_data, read_wasm };

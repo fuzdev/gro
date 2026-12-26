@@ -24,8 +24,9 @@ fn assert_is_nodes_but(name: &str, differs: &[(&str, &str)]) {
 ///   where webidl makes it, and prints no header's value, nor a name that
 ///   isn't one but for its first bad character and that one's place, since
 ///   either can hold a credential; Node prints both
-/// - a function's own properties are a record's only when they're
-///   enumerable, as the spec has it
+/// - a record's keys are the own ones enumerable as each is read, as the
+///   spec has it: not a function's `length`, a hidden symbol, or a key
+///   that reading an earlier one deleted
 /// - a body's text loses one byte order mark, as the spec's decode drops one
 /// - a body can't be a `SharedArrayBuffer` or a view on one, which another
 ///   thread could change while it's copied
@@ -42,6 +43,8 @@ const DIFFERS: &[(&str, &str)] = &[
         "threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: it is empty",
     ),
     ("from_a_function", r#"[["a","1"]]"#),
+    ("from_a_record_that_hides", r#"returned [["a","1"]]"#),
+    ("from_a_record_that_changes", r#"[["a","1"],["c","3"]]"#),
     (
         "bad_name_among_getters",
         r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is " ""#,
@@ -85,6 +88,14 @@ const DIFFERS: &[(&str, &str)] = &[
         "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence.",
     ),
     (
+        "headers_iterator_not_an_object",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence.",
+    ),
+    (
+        "headers_result_not_an_object",
+        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence.",
+    ),
+    (
         "headers_symbol_key",
         "threw TypeError TypeError undefined: Cannot convert a Symbol value to a string",
     ),
@@ -94,6 +105,22 @@ const DIFFERS: &[(&str, &str)] = &[
     ),
     (
         "bad_name",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is " ""#,
+    ),
+    (
+        "bad_names_of_a_record",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is " ""#,
+    ),
+    (
+        "bad_name_then_good",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is " ""#,
+    ),
+    (
+        "bad_name_then_bad_value",
+        r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is " ""#,
+    ),
+    (
+        "bad_name_and_wide_value",
         r#"threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: character 2 is " ""#,
     ),
     (
@@ -568,7 +595,9 @@ fn a_patch_during_a_read_neither_gets_the_bytes_nor_changes_them() {
 /// their script loaded, at its first use of one: the realm's intrinsics',
 /// the URL classes', which their bodies and redirects are made with, a
 /// blob's `type`, and the streams' and decoders', which `textStream` could
-/// be made of.
+/// be made of. An array of pairs is still read by the iterator the program
+/// gave arrays, as any iterable is by its own. A type misread through an
+/// index accessor is kept for no later response.
 #[test]
 fn a_patch_before_the_first_use_reaches_no_fetch_class() {
     let run = run("fetch_patched.js");
@@ -576,8 +605,11 @@ fn a_patch_before_the_first_use_reaches_no_fetch_class() {
     assert_eq!(
         run.stdout,
         concat!(
-            r#"{"called":[],"a":"1, 3","location":"https://x.test/a%20b","#,
-            r#""type":"a/b","texts":["a=b+c","a","a","[1]"],"text_stream":"a"}"#,
+            r#"{"called":[],"iterated":["Array.Symbol(Symbol.iterator)","ArrayIterator.next","#,
+            r#""Array.Symbol(Symbol.iterator)","ArrayIterator.next","ArrayIterator.next","#,
+            r#""ArrayIterator.next","ArrayIterator.next"],"#,
+            r#""a":"1, 3","from_pairs":"4","location":"https://x.test/a%20b","#,
+            r#""type":"a/b","types":["e/f","g/h"],"texts":["a=b+c","a","a","[1]"],"text_stream":"a"}"#,
             "\n"
         )
     );
