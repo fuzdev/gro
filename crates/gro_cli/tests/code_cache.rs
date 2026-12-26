@@ -315,16 +315,13 @@ fn each_engine_s_script_cache_holds_every_residual_web_script() {
     }
 }
 
-/// A program that uses each lazily loaded global's group, and a transfer
-/// through `structuredClone`, printing what each made; `eval`'s module
-/// does the same but for `Blob` and `Response`, which eval deletes, and
-/// exports it.
-const USES_LAZY: &str = "const buffer = new ArrayBuffer(1);\n\
-    const made = [\n\
+/// A program that uses each lazily loaded global's group, printing what
+/// each made; `eval`'s module does the same but for `Blob` and `Response`,
+/// which eval deletes, and exports it.
+const USES_LAZY: &str = "const made = [\n\
     \ttypeof new URLPattern({ pathname: '/a' }),\n\
     \ttypeof new ReadableStream(),\n\
     \ttypeof new CompressionStream('gzip'),\n\
-    \ttypeof structuredClone(buffer, { transfer: [buffer] }),\n\
     \ttypeof (globalThis.Blob && new Blob(['b'])),\n\
     \ttypeof (globalThis.Response && new Response('r')),\n\
     ];\n\
@@ -342,18 +339,18 @@ const LAZY_SCRIPTS: [&str; 5] = [
 ];
 
 /// What [`USES_LAZY`] made, eval's `Blob` and `Response` absent.
-const MADE: [&str; 6] = ["object"; 6];
+const MADE: [&str; 5] = ["object"; 5];
 
 /// What a run of [`USES_LAZY`] with `args` made, as it printed it on
 /// `stdout` or eval exported it, `Blob`'s and `Response`'s left out of
 /// eval's, which has neither, and put as a run's.
-fn made(args: &[&str], stdout: &str) -> [String; 6] {
+fn made(args: &[&str], stdout: &str) -> [String; 5] {
     let mut made: Vec<String> = if args[0] == "eval" {
         let envelope: serde_json::Value = serde_json::from_str(stdout).unwrap();
         let value = envelope["value"].as_array().unwrap();
+        assert_eq!(value[3], "undefined", "{stdout}");
         assert_eq!(value[4], "undefined", "{stdout}");
-        assert_eq!(value[5], "undefined", "{stdout}");
-        value[..4]
+        value[..3]
             .iter()
             .map(|made| made.as_str().unwrap().to_owned())
             .chain(["object".to_owned(), "object".to_owned()])
@@ -361,7 +358,7 @@ fn made(args: &[&str], stdout: &str) -> [String; 6] {
     } else {
         stdout.split_whitespace().map(ToOwned::to_owned).collect()
     };
-    made.resize(6, String::new());
+    made.resize(5, String::new());
     made.try_into().unwrap()
 }
 

@@ -60,7 +60,7 @@
 //! refuses has no fast call, so it stays its refusal. That first call is
 //! the first load of a web script the snapshot doesn't hold, a lazily
 //! loaded global's first use or a web script's own load inside a function
-//! (a blob's stream, a transfer), each through the bootstrap's `load` (`js/bootstrap.js`). The
+//! (a blob's stream, a response's body), each through the bootstrap's `load` (`js/bootstrap.js`). The
 //! pass ends the process when a call it makes into JS fails for want of
 //! stack, so `load` checks the stack left first (`loader/headroom.rs`).
 //! Nothing calls `op_lazy_load_esm`. Each op function reaches the

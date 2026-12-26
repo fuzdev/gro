@@ -1,5 +1,5 @@
 // Forgeries of the members `src/authority_map.json` classes as a `hook` or a `slot`, each line
-// `probe: authority.<name> <outcome>`: what a forged host-object brand, transfer, or webidl
+// `probe: authority.<name> <outcome>`: what a forged host-object key, transfer, or webidl
 // brand gets, and what a holder of a web object reaches through the keys its class keeps
 // state on, which get through.
 
@@ -35,19 +35,20 @@ const slot = (object, description) =>
 		Object.getOwnPropertySymbols(object).find((key) => key.description === description)
 	);
 
-// deno_core's host-object brand, which the serializer reads off any value
+// deno_core's host-object key, which its own serializer reads off any value, and no clone of gro's
+// does
 const host = Symbol.for('Deno.core.hostObject');
 probe(
 	'clone_brand_string',
-	outcome(() => structuredClone({ [host]: 'MessagePort' }))
+	outcome(() => JSON.stringify(structuredClone({ a: 1, [host]: 'MessagePort' })))
 );
 probe(
 	'clone_brand_object',
-	outcome(() => structuredClone({ [host]: { type: 'MessagePort' } }))
+	outcome(() => JSON.stringify(structuredClone({ a: 1, [host]: { type: 'MessagePort' } })))
 );
 probe(
 	'clone_blob_brand_on_a_forgery',
-	outcome(() => structuredClone({ [host]: Blob.prototype[host] }), true)
+	outcome(() => JSON.stringify(structuredClone({ a: 1, [host]: Blob.prototype[host] })))
 );
 probe(
 	'transfer_brand',
@@ -74,6 +75,18 @@ probe(
 const brand = /** @type {any} */ (crypto)[slot(crypto, '[[webidl.brand]]')];
 /** @param {object} prototype */
 const branded = (prototype) => Object.assign(Object.create(prototype), { [brand]: brand });
+// a clone looks into an object that carries it, and copies it as plain data or refuses it
+/** @param {object} prototype */
+const cloned = (prototype) =>
+	outcome(() => {
+		const copy = structuredClone([Object.assign(branded(prototype), { a: 1 })])[0];
+		return `${Object.getPrototypeOf(copy) === Object.prototype} ${JSON.stringify(copy)}`;
+	});
+probe('clone_webidl_brand', cloned(Object.prototype));
+probe('clone_webidl_brand_url', cloned(URL.prototype));
+probe('clone_webidl_brand_blob', cloned(Blob.prototype));
+probe('clone_webidl_brand_file', cloned(File.prototype));
+probe('clone_webidl_brand_exception', cloned(DOMException.prototype));
 /**
  * @param {object} owner
  * @param {string} name

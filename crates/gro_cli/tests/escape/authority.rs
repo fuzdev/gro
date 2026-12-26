@@ -199,8 +199,8 @@ const CLASSES: [(&str, &str); 18] = [
     ),
     (
         "hook:clone",
-        "the key the serializer reads off any value to clone it as a host object, \
-         `Symbol.for('Deno.core.hostObject')`",
+        "the key `deno_core`'s serializer reads off a value to clone it as a host object, \
+         `Symbol.for('Deno.core.hostObject')`, which `structuredClone` doesn't read",
     ),
     (
         "hook:inspect",
@@ -651,17 +651,20 @@ const MEMBRANE: Said = said(
 /// Each forgery's outcome, and the sentence that states one that gets
 /// through.
 fn rows() -> Vec<(&'static str, &'static str, Option<Said>)> {
-    const NOT_SERIALIZABLE: &str = "threw DOMException DataCloneError: Unsupported object type";
+    const PLAIN_CLONE: &str = "returned {\"a\":1}";
+    const NO_CLONE: &str =
+        "threw DOMException DataCloneError: Cannot clone object of unsupported type.";
     const NOT_TRANSFERABLE: &str =
         "threw DOMException DataCloneError: Found invalid value in transferList.";
     vec![
-        ("clone_brand_string", NOT_SERIALIZABLE, None),
-        ("clone_brand_object", NOT_SERIALIZABLE, None),
-        (
-            "clone_blob_brand_on_a_forgery",
-            "threw DOMException DataCloneError",
-            None,
-        ),
+        ("clone_brand_string", PLAIN_CLONE, None),
+        ("clone_brand_object", PLAIN_CLONE, None),
+        ("clone_blob_brand_on_a_forgery", PLAIN_CLONE, None),
+        ("clone_webidl_brand", "returned true {\"a\":1}", None),
+        ("clone_webidl_brand_url", NO_CLONE, None),
+        ("clone_webidl_brand_blob", NO_CLONE, None),
+        ("clone_webidl_brand_file", NO_CLONE, None),
+        ("clone_webidl_brand_exception", NO_CLONE, None),
         ("transfer_brand", NOT_TRANSFERABLE, None),
         ("transfer_node_key", NOT_TRANSFERABLE, None),
         ("node_key_on_a_stream", "returned undefined", None),

@@ -1,6 +1,6 @@
 // `structuredClone`'s transfer list, its options, and what it can't clone or transfer, a line
 // per case: what it returns or throws, and what's left of the buffers it was handed. It runs
-// under Node too, and `structured_clone.txt` is what Node 24 prints for it
+// under Node too, and `structured_clone.txt` is what Node 26 prints for it
 // (`node structured_clone.js > structured_clone.txt`), which gro's test holds the run to but for
 // the lines it names.
 const lines = [];
@@ -134,6 +134,15 @@ for (const [name, make] of Object.entries(bad_items)) {
 	const memory = new WebAssembly.Memory({ initial: 1 });
 	const error = thrown(() => structuredClone(buffer, { transfer: [buffer, memory.buffer] }));
 	check('bad_wasm_memory', `${error} | ${buffer.byteLength} ${memory.buffer.byteLength}`);
+	const unread = {
+		get read() {
+			throw new Error('read');
+		}
+	};
+	check(
+		'bad_wasm_memory_unread',
+		thrown(() => structuredClone(unread, { transfer: [memory.buffer] }))
+	);
 }
 {
 	const memory = new WebAssembly.Memory({ initial: 1 });
@@ -239,17 +248,265 @@ for (const [name, make] of Object.entries(bad_items)) {
 	);
 }
 
-// a value's own method under deno_core's host-object brand is a method like any other
+// a property under deno_core's host-object key is a property like any other, which no clone holds
 {
-	const brand = Symbol.for('Deno.core.hostObject');
-	const forged = () => ({ inner: { [brand]: () => 1 } });
-	check(
-		'forged_host_object',
-		thrown(() => structuredClone(forged()))
-	);
+	const key = Symbol.for('Deno.core.hostObject');
+	const forged = () => ({ a: 1, inner: { b: 2, [key]: () => 1 } });
+	check('host_object_key', JSON.stringify(structuredClone(forged())));
+	check('host_object_key_not_a_method', JSON.stringify(structuredClone({ a: 1, [key]: 'x' })));
+	const inherits = Object.create({ [key]: () => 1 });
+	check('host_object_key_inherited', JSON.stringify(structuredClone(inherits)));
 	const buffer = filled(8);
-	const error = thrown(() => structuredClone({ buffer, forged: forged() }, { transfer: [buffer] }));
-	check('forged_host_object_with_transfer', `${error} | ${buffer.byteLength}`);
+	const clone = structuredClone({ buffer, forged: forged() }, { transfer: [buffer] });
+	check('host_object_key_with_transfer', `${clone.forged.inner.b} ${buffer.byteLength}`);
+}
+
+// what the value's own code throws is thrown as it is, its class and identity kept
+{
+	class Mine extends TypeError {}
+	for (const boom of [new Mine('mine'), new TypeError('plain'), 'a string', undefined]) {
+		const value = {
+			get a() {
+				throw boom;
+			}
+		};
+		/** @type {Array<string>} */
+		const kept = [];
+		for (const transfer of [undefined, [], [new ArrayBuffer(1)]]) {
+			try {
+				structuredClone(value, transfer && { transfer });
+				kept.push('returned');
+			} catch (error) {
+				kept.push(String(error === boom));
+			}
+		}
+		check(`getter_throws_${String(boom)}`, kept.join(' '));
+	}
+}
+
+// a proxy is refused, wherever it is, with none of its traps run
+/** @param {string} name */
+const check_proxies = (name) => {
+	/** @type {Array<string>} */
+	const traps = [];
+	const handler = new Proxy(
+		{},
+		{
+			get(_, trap) {
+				traps.push(String(trap));
+			}
+		}
+	);
+	const proxy = new Proxy({}, handler);
+	check(
+		name,
+		[
+			thrown(() => structuredClone(proxy)),
+			thrown(() => structuredClone({ proxy })),
+			JSON.stringify(structuredClone(Object.create(proxy, {}))),
+			`traps: [${traps.join(' ')}]`
+		].join(' | ')
+	);
+};
+check_proxies('proxies');
+
+// a compiled module clones as one
+{
+	const module = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+	const buffer = filled(8);
+	const clone = structuredClone({ a: module, b: module, buffer }, { transfer: [buffer] });
+	check(
+		'wasm_module',
+		`${clone.a === clone.b} ${clone.a !== module} ${
+			new WebAssembly.Instance(clone.a) instanceof WebAssembly.Instance
+		} ${buffer.detached}`
+	);
+	check('wasm_module_value', structuredClone(module) instanceof WebAssembly.Module);
+}
+
+// the platform's objects: the ones with a clone of their own, the ones that clone as the plain data
+// they hold, and the ones refused, on their own and in a value
+{
+	const blob = new Blob(['ab', new Blob(['c'])], { type: 'a/b' });
+	const clone = structuredClone({ a: blob, b: blob });
+	check(
+		'blob',
+		`${clone.a === clone.b} ${clone.a !== blob} ${clone.a.constructor.name} ${clone.a.size} ${
+			clone.a.type
+		} ${await clone.a.text()} ${await clone.a.slice(1).text()} ${await blob.text()}`
+	);
+	const file = structuredClone(new File([blob], 'name', { type: 'c/d', lastModified: 5 }));
+	check(
+		'file',
+		`${file.constructor.name} ${file.name} ${file.type} ${file.lastModified} ${await file.text()}`
+	);
+	const subclassed = structuredClone(new (class extends Blob {})(['ab']));
+	check('blob_subclass', `${subclassed.constructor.name} ${await subclassed.text()}`);
+}
+{
+	const exception = new DOMException('no', { name: 'AbortError', cause: 1 });
+	const clone = structuredClone({ a: exception, b: exception });
+	check(
+		'exception',
+		`${clone.a === clone.b} ${clone.a instanceof DOMException} ${clone.a} ${clone.a.code} ${
+			clone.a.stack === exception.stack
+		} ${clone.a.cause}`
+	);
+	const stack = { frames: [1] };
+	Object.defineProperty(exception, 'stack', { value: stack });
+	const copied = /** @type {any} */ (structuredClone(exception).stack);
+	check('exception_stack', `${JSON.stringify(copied)} ${copied !== stack}`);
+	Object.defineProperty(exception, 'message', { value: 'other' });
+	check('exception_patched', structuredClone(exception).message);
+}
+// an object on an exception's `stack` is cloned with the rest of the value
+{
+	const framed = (/** @type {unknown} */ stack) =>
+		/** @type {any} */ (
+			Object.defineProperty(new DOMException('no', 'AbortError'), 'stack', { value: stack })
+		);
+	const stack = { frames: [1] };
+	const exception = framed(stack);
+	const after = structuredClone({ exception, stack });
+	const before = structuredClone({ stack, exception });
+	check(
+		'exception_stack_shared',
+		`${after.exception.stack === after.stack} ${before.exception.stack === before.stack} ${
+			after.stack !== stack
+		}`
+	);
+	const [first, second] = structuredClone([exception, framed(stack)]);
+	check('exception_stack_of_two', `${first !== second} ${first.stack === second.stack}`);
+	/** @type {{exception?: any}} */
+	const holder = {};
+	holder.exception = framed(holder);
+	const cycle = structuredClone(holder.exception);
+	check(
+		'exception_stack_cycle',
+		`${cycle.stack.exception === cycle} ${cycle !== holder.exception}`
+	);
+	const nested = structuredClone(framed({ inner: exception, stack }));
+	check('exception_stack_nested', nested.stack.inner.stack === nested.stack.stack);
+	check('exception_stack_number', structuredClone(framed(1)).stack);
+
+	const buffer = filled(8);
+	const moved = structuredClone(framed({ buffer }), { transfer: [buffer] }).stack.buffer;
+	check(
+		'exception_stack_moves',
+		`${new Uint8Array(moved)[7]} ${moved.byteLength} ${buffer.detached}`
+	);
+
+	const taken = filled(8);
+	const taking = {
+		get take() {
+			return taken.transfer().byteLength;
+		}
+	};
+	const error = thrown(() =>
+		structuredClone({ exception: framed(taking), taken }, { transfer: [taken] })
+	);
+	check('exception_stack_detaches', `${error} | ${taken.detached}`);
+
+	/** @type {Array<string>} */
+	const read = [];
+	structuredClone({
+		exception: framed({
+			get stack() {
+				read.push('stack');
+				return 1;
+			}
+		}),
+		get rest() {
+			read.push('rest');
+			return 1;
+		}
+	});
+	check('exception_stack_read_last', read.join(' '));
+
+	const boom = {
+		get boom() {
+			throw new RangeError('from a getter');
+		}
+	};
+	const throwing = Object.defineProperty(new DOMException('no', 'AbortError'), 'stack', {
+		get: () => boom.boom
+	});
+	for (const [name, exception] of Object.entries({
+		throws: throwing,
+		holds_a_throw: framed(boom),
+		is_a_function: framed(() => {})
+	})) {
+		const buffer = filled(8);
+		const error = thrown(() => structuredClone({ exception, buffer }, { transfer: [buffer] }));
+		check(`exception_stack_${name}`, `${error} | ${buffer.byteLength}`);
+	}
+}
+// objects of the platform's whose prototype the program replaced
+{
+	/** @type {(object: object, prototype: object) => string} */
+	const swapped = (object, prototype) => {
+		Object.setPrototypeOf(object, prototype);
+		try {
+			const clone = structuredClone(/** @type {any} */ (object));
+			return clone === undefined ? 'undefined' : `${clone.constructor.name} ${clone.message}`;
+		} catch (error) {
+			return `${error}`;
+		}
+	};
+	check('swapped_headers', swapped(new Headers(), new Proxy(Headers.prototype, {})));
+	check('swapped_blob_proxied', swapped(new Blob(), new Proxy(Blob.prototype, {})));
+	check('swapped_blob', swapped(new Blob(), File.prototype));
+	check('swapped_exception', swapped(new DOMException('no', 'AbortError'), Error.prototype));
+}
+try {
+	crypto.getRandomValues(new Uint8Array(65_537));
+} catch (error) {
+	const clone = structuredClone(/** @type {any} */ (error));
+	check('quota_exceeded', `${clone.constructor.name} ${clone.name} ${clone.code} ${clone.quota}`);
+}
+/** @type {Record<string, () => object>} */
+const platform = {
+	url: () => new URL('https://example.test/'),
+	url_subclass: () => new (class extends URL {})('https://example.test/'),
+	search_params: () => new URLSearchParams('a=1'),
+	url_pattern: () => new URLPattern({ pathname: '/a' }),
+	headers: () => new Headers({ a: 'b' }),
+	headers_subclass: () => new (class extends Headers {})({ a: 'b' }),
+	response: () => new Response('a'),
+	readable: () => new ReadableStream(),
+	writable: () => new WritableStream(),
+	transform: () => new TransformStream(),
+	event: () => new Event('a'),
+	error_event: () => new ErrorEvent('a', { message: 'b' }),
+	event_target: () => new EventTarget(),
+	abort_signal: () => new AbortController().signal,
+	text_decoder: () => new TextDecoder(),
+	performance: () => performance,
+	crypto: () => crypto,
+	url_prototype_alone: () => Object.create(URL.prototype),
+	headers_prototype_alone: () => Object.create(Headers.prototype)
+};
+for (const [name, make] of Object.entries(platform)) {
+	const alone = thrown(() => structuredClone(make()));
+	const buffer = filled(8);
+	const nested = thrown(() => structuredClone({ a: [make()], buffer }, { transfer: [buffer] }));
+	check(name, `${alone} | ${nested} | ${buffer.byteLength}`);
+}
+// and again, now that every class has been used
+check_proxies('proxies_later');
+{
+	const { a } = structuredClone({ a: new Event('a') });
+	check('event_clone', `${Object.getPrototypeOf(a) === Object.prototype} ${JSON.stringify(a)}`);
+}
+// the same clone, of a mark's detail
+check(
+	'detail_url',
+	thrown(() => performance.mark('a', { detail: { a: new URL('https://example.test/') } }))
+);
+{
+	const detail = { bytes: new Uint8Array(filled(4), 1, 2) };
+	const clone = performance.mark('a', { detail }).detail;
+	check('detail', `${clone !== detail} ${clone.bytes} ${clone.bytes.byteOffset}`);
 }
 
 // a `SharedArrayBuffer` in the value clones as one sharing its memory
@@ -295,6 +552,22 @@ for (const [name, make] of Object.entries(bad_items)) {
 	);
 }
 
+// bytes on their own: a view's span over a copy of the whole buffer
+{
+	const buffer = filled(8);
+	const clone = structuredClone(new Uint8Array(buffer, 2, 3));
+	new Uint8Array(buffer)[2] = 1;
+	check('bytes', `${clone} ${clone.byteOffset} ${clone.buffer.byteLength} ${buffer.detached}`);
+	const shared = structuredClone(new Uint8Array(new SharedArrayBuffer(4), 1));
+	check('bytes_shared', `${shared.buffer instanceof SharedArrayBuffer} ${shared.length}`);
+	const growing = structuredClone(new Uint8Array(new ArrayBuffer(4, { maxByteLength: 8 }), 1));
+	growing.buffer.resize(6);
+	check('bytes_resizable', growing.length);
+	check('bytes_empty', structuredClone(new Uint8Array(0)).length);
+	const subclassed = structuredClone(new (class extends Uint8Array {})(2));
+	check('bytes_subclass', subclassed.constructor.name);
+}
+
 // options and values refused
 /** @type {Record<string, () => unknown>} */
 const refused = {
@@ -305,9 +578,13 @@ const refused = {
 	function: () => structuredClone(() => {}),
 	symbol: () => structuredClone(Symbol('s')),
 	symbol_with_options: () => structuredClone(Symbol('s'), {}),
-	url: () => structuredClone(new URL('https://example.test/')),
 	no_value: () => any()
 };
 for (const [name, f] of Object.entries(refused)) check(name, thrown(f));
+try {
+	any({}, 'x');
+} catch (error) {
+	check('options_string_code', /** @type {any} */ (error).code);
+}
 
 console.log(lines.join('\n'));

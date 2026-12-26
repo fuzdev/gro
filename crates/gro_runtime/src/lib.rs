@@ -57,7 +57,7 @@
 //!   modules, the files consulted, and what failed; and lists the
 //!   `import()`s gro's rules refused
 //! - `bootstrap`: the extension that installs the pure web globals from
-//!   `deno_web` (console, URL, encoding, timers, streams, `structuredClone`,
+//!   `deno_web` (console, URL, encoding, timers, streams,
 //!   `AbortController`, `performance`, and the rest) and `crypto`, with
 //!   `getRandomValues`, `randomUUID`, and `subtle.digest` alone, serves the builtins
 //!   (the host modules the runtime implements, each a synthetic module over
@@ -67,6 +67,8 @@
 //! - `web_crypto`: `crypto`'s native half, the SHA-1 and SHA-2 digests of
 //!   the bytes a run hands `subtle.digest`, and the operating system's
 //!   random bytes `getRandomValues` and `randomUUID` draw
+//! - `structured_clone`: `structuredClone`'s native half, one call that
+//!   writes a value with V8's serializer and reads the copy back
 //! - `host`: the native half of the builtins, their members, each declared
 //!   through the one choke point that checks the run's [`Grants`] first, or,
 //!   for a grant-free builtin's, that the runtime holds an [`Authority`],
@@ -190,6 +192,7 @@ mod run;
 mod runtime;
 pub mod snapshot;
 mod stack;
+mod structured_clone;
 #[cfg(test)]
 mod test_support;
 pub mod trust_store;

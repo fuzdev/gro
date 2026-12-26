@@ -127,7 +127,7 @@
 //! script the bootstrap object it was given last, and the bootstrap gives it
 //! one whose `core.loadExtScript` is `load` before it loads any script, so a
 //! global's first use and a web script's own load inside a function
-//! (a blob's stream, a transfer) both reach it. A run's first load is `deno_core`'s first call of
+//! (a blob's stream, a response's body) both reach it. A run's first load is `deno_core`'s first call of
 //! `op_load_ext_script` since the start, which gives the ops their fast
 //! calls and ends the process when a call it makes into JS fails for want
 //! of stack, and a script cut short is left half run, so the outermost load
@@ -173,6 +173,7 @@ use crate::loader::headroom::{Headroom, LAZY_SCRIPT_STACK};
 use crate::policy::Installed;
 use crate::resolver::{BUILTINS, builtin_rows, builtin_url};
 use crate::snapshot::WebScripts;
+use crate::structured_clone::op_gro_structured_clone;
 use crate::web_crypto::{op_gro_digest, op_gro_random_fill};
 use crate::{Authority, ConsoleOptions, ConsoleRouting};
 
@@ -512,13 +513,14 @@ const STACK_OVERFLOW: &str = "Maximum call stack size exceeded";
 /// read only the run's own settings or write its output, eval's, which
 /// refuse, `crypto.subtle.digest`'s, which hashes the bytes it's handed
 /// (`crate::web_crypto`), the check of the stack left before a web
-/// script loads, and the read of a blob's bytes, which the run made
-/// (`crate::blob`).
+/// script loads, the read of a blob's bytes, which the run made
+/// (`crate::blob`), and `structuredClone`'s, which copies what it's handed
+/// (`crate::structured_clone`).
 /// Every other op the extension registers, whatever its name, is a host op,
 /// declared through the choke point (`crate::host`); a test fails on one
 /// that is neither.
 #[cfg(test)]
-pub const UNGATED_OPS: [&str; 9] = [
+pub const UNGATED_OPS: [&str; 10] = [
     "op_gro_color",
     "op_gro_console_stderr",
     "op_gro_print",
@@ -528,6 +530,7 @@ pub const UNGATED_OPS: [&str; 9] = [
     "op_gro_refused",
     "op_gro_check_headroom",
     "op_gro_blob_bytes",
+    "op_gro_structured_clone",
 ];
 
 /// What [`op_gro_refused`] throws.
@@ -683,7 +686,8 @@ deno_core::extension!(
         op_gro_random_fill,
         op_gro_refused,
         op_gro_check_headroom,
-        op_gro_blob_bytes
+        op_gro_blob_bytes,
+        op_gro_structured_clone
     ],
     customizer = |extension: &mut Extension| {
         // the macro's own `esm` list reads files from the build tree at runtime
@@ -894,7 +898,7 @@ mod tests {
         assert!(wrapped.starts_with("\"use strict\"; return ("));
         assert_eq!(
             wrapped
-                .matches("return { Headers, Response, table_data, read_wasm };")
+                .matches("return { Headers, Response, is_uncloneable, table_data, read_wasm };")
                 .count(),
             1
         );

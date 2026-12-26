@@ -157,6 +157,20 @@ declare module 'ext:core/ops' {
 	export const op_gro_print: (message: string, stderr: boolean) => void;
 	/** Fills `data`'s bytes from the operating system's random source. */
 	export const op_gro_random_fill: (data: ArrayBufferView) => void;
+	/**
+	 * A structured clone of `value`, the buffers `transfer` lists moved into it. `copy_ours` gets
+	 * each object that has `brand` as its own key or one of `unbranded` as a prototype, and returns
+	 * its copy, or the copy of a `DOMException` and a `stack` of it that isn't a string, or
+	 * `undefined` for one cloned as plain data; `refusal` makes the error a message is refused with.
+	 */
+	export const op_gro_structured_clone: (
+		value: unknown,
+		transfer: Array<ArrayBuffer> | undefined,
+		brand: symbol,
+		unbranded: Array<object> | undefined,
+		copy_ours: (object: object) => object | undefined | [copy: object, stack: unknown],
+		refusal: (message: string) => Error
+	) => unknown;
 	/** Sets the bootstrap object `deno_core` hands each lazily loaded script. */
 	export const op_set_captured_bootstrap: (bootstrap: object) => void;
 }

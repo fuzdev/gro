@@ -81,7 +81,6 @@
 	const webidl = core.loadExtScript('ext:deno_webidl/00_webidl.js');
 	const { createFilteredInspectProxy } = core.loadExtScript('ext:deno_web/01_console.js');
 	const { URL, URLSearchParamsPrototype } = core.loadExtScript('ext:deno_web/00_url.js');
-	const { markNotSerializable } = core.loadExtScript('ext:deno_web/13_message_port.js');
 
 	// The scripts only some bodies need, each kept once it's loaded, whoever
 	// loaded it. A value is a stream or a blob only when that class's script
@@ -931,7 +930,6 @@
 			configurable: true
 		})
 	);
-	markNotSerializable(HeadersPrototype);
 	// WebIDL's iterator prototype: `next` and a tag alone, over %IteratorPrototype%
 	ReflectDeleteProperty(HeadersIteratorPrototype, 'constructor');
 	webidl.configureInterface(HeadersIterator);
@@ -1964,7 +1962,6 @@
 	}
 	const ResponsePrototype = Response.prototype;
 	webidl.configureInterface(Response);
-	markNotSerializable(ResponsePrototype);
 
 	/**
 	 * Throws webidl's `TypeError` for a receiver that is no `Response`.
@@ -2015,5 +2012,12 @@
 		return serialized;
 	};
 
-	return { Headers, Response, table_data, read_wasm };
+	/**
+	 * Whether `value` is a `Headers` or a `Response`, which have no structured
+	 * clone, and not only an object with a prototype of theirs.
+	 * @param {unknown} value
+	 */
+	const is_uncloneable = (value) => list_of(value) !== undefined || is_response(value);
+
+	return { Headers, Response, is_uncloneable, table_data, read_wasm };
 })();

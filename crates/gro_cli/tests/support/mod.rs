@@ -927,12 +927,11 @@ fn place_executable(source: &Path, target: &Path) {
 /// fixture in `lazy_stack/`: a lazily loaded global's first use, or a web
 /// script's own load inside a call; the type a use after the sweep gets;
 /// and whether eval runs it (eval deletes `Blob`, `File`, and `Response`).
-pub const LAZY_STACK_CASES: [(&str, &str, bool); 9] = [
+pub const LAZY_STACK_CASES: [(&str, &str, bool); 8] = [
     ("url_pattern.js", "function", true),
     ("streams.js", "function", true),
     ("file.js", "function", false),
     ("compression.js", "function", true),
-    ("transfer.js", "object", true),
     ("blob_stream.js", "function", false),
     ("text_stream.js", "object", true),
     ("fetch_classes.js", "function", false),

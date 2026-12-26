@@ -17,7 +17,10 @@
 	"workloads": [
 		{"name": "clone_small", "script": "clone_small.js", "warmup": 1},
 		{"name": "clone_nested", "script": "clone_nested.js", "warmup": 1},
+		{"name": "clone_after_headers", "script": "clone_after_headers.js", "warmup": 1},
 		{"name": "clone_numbers", "script": "clone_numbers.js", "warmup": 1},
+		{"name": "clone_strings", "script": "clone_strings.js", "warmup": 1},
+		{"name": "clone_view", "script": "clone_view.js", "warmup": 1},
 		{"name": "clone_error", "script": "clone_error.js", "warmup": 1},
 		{"name": "clone_blob", "script": "clone_blob.js", "warmup": 1},
 		{"name": "clone_transfer", "script": "clone_transfer.js", "warmup": 1},

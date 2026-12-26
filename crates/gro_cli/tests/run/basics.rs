@@ -5,7 +5,8 @@
 use std::process::Stdio;
 
 use crate::support::{
-    LAZY_STACK_CASES, assert_swept, fgro_command, web_crypto_expected, web_random_expected,
+    LAZY_STACK_CASES, assert_swept, fgro_command, take_trusted, take_unboxed, web_crypto_expected,
+    web_random_expected,
 };
 use crate::{
     REFUSALS_FAIL, fgro_with_env, fixtures, fixtures_frame_url, fixtures_url, run, run_in,
@@ -319,11 +320,14 @@ fn crypto_random_is_nodes_but_where_it_says() {
 /// carry one; an item after a buffer V8 can't detach checked first,
 /// since nothing short of transferring a buffer tells whether it can be; a
 /// listed buffer the value's own code moved elsewhere while it serialized
-/// refused, since a clone holding it would share its bytes, where Node
-/// clones an empty buffer, or, for a buffer the value doesn't hold, returns
-/// as though it weren't listed; and a value's own or inherited method under
-/// `deno_core`'s host-object brand failing the clone, where Node clones the
-/// object without it.
+/// refused, by choice, where Node clones an empty buffer, or, for a buffer
+/// the value doesn't hold, returns as though it weren't listed; a stream in
+/// the value refused in the words of any object with no clone, where Node's
+/// ask for it to be listed, which gro refuses; an `ErrorEvent` cloned as the
+/// plain object any other event clones as; the listed buffers left whole when
+/// an exception's `stack` can't be cloned; a `QuotaExceededError` as a
+/// `DOMException` of its name; and an object whose prototype the program
+/// replaced told by the one it has now.
 const STRUCTURED_CLONE_DIFFERS: &[(&str, &str)] = &[
     (
         "bad_stream",
@@ -357,13 +361,36 @@ const STRUCTURED_CLONE_DIFFERS: &[(&str, &str)] = &[
          true 8 false",
     ),
     (
-        "forged_host_object",
-        "RangeError RangeError: could not deserialize value",
+        "quota_exceeded",
+        "DOMException QuotaExceededError 22 undefined",
+    ),
+    ("readable", UNCLONEABLE),
+    ("writable", UNCLONEABLE),
+    ("transform", UNCLONEABLE),
+    ("error_event", "returned | returned | 0"),
+    (
+        "exception_stack_detaches",
+        "DOMException DataCloneError: An ArrayBuffer is detached and could not be cloned. | true",
     ),
     (
-        "forged_host_object_with_transfer",
-        "RangeError RangeError: could not deserialize value | 0",
+        "exception_stack_throws",
+        "RangeError RangeError: from a getter | 8",
     ),
+    (
+        "exception_stack_holds_a_throw",
+        "RangeError RangeError: from a getter | 8",
+    ),
+    (
+        "exception_stack_is_a_function",
+        "DOMException DataCloneError: () => {} could not be cloned. | 8",
+    ),
+    ("swapped_headers", "Object undefined"),
+    ("swapped_blob_proxied", "Object undefined"),
+    (
+        "swapped_blob",
+        "DataCloneError: Cannot clone object of unsupported type.",
+    ),
+    ("swapped_exception", "Error "),
     (
         "options_string",
         "TypeError TypeError: Failed to execute 'structuredClone': Argument 2 can not be \
@@ -386,12 +413,22 @@ const STRUCTURED_CLONE_DIFFERS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The refusal of an object that has no clone, passed on its own and in a
+/// value, the listed buffer beside it left whole.
+const UNCLONEABLE: &str = "DOMException DataCloneError: Cannot clone object of unsupported type. | \
+     DOMException DataCloneError: Cannot clone object of unsupported type. | 8";
+
 /// `structuredClone` as Node's, but for [`STRUCTURED_CLONE_DIFFERS`]: a
 /// transfer detaches what it moves, a view's buffer and a nested one
 /// included, and the clone holds the bytes; a bad transfer list or a value
-/// that fails to clone leaves every buffer attached, with Node's error; a
-/// `SharedArrayBuffer` clones as one sharing its memory; and no forged
-/// host-object brand ends the process.
+/// that fails to clone leaves every buffer attached, with Node's error, what
+/// the value's own code throws thrown as it is; a `SharedArrayBuffer` clones
+/// as one sharing its memory; a `WebAssembly.Module`, a `Blob`, a `File`, and
+/// a `DOMException` clone as themselves wherever they are, an object on the
+/// last's `stack` one with the same object in the value; an object of the
+/// platform's with no clone is refused wherever it is; `deno_core`'s
+/// host-object key is a key like any other; and no trap of a proxy in the
+/// value runs.
 #[test]
 fn structured_clone_is_nodes_but_where_it_says() {
     let run = run("structured_clone.js");
@@ -431,6 +468,97 @@ fn failed_structured_clones_stay_within_a_data_cap() {
     let run = run_under_a_data_cap("structured_clone_failed.js");
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stdout, "192\n");
+}
+
+/// A clone written and not read back, for want of memory, throws V8's error
+/// and leaves the buffers it lists attached.
+#[test]
+fn a_structured_clone_with_no_memory_to_read_it_moves_nothing() {
+    let run = run_under_a_data_cap("structured_clone_unread.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "Error: Unable to deserialize cloned data. | false 7\n8 true\n"
+    );
+}
+
+/// A lone `Uint8Array` on a buffer longer than V8's format holds is refused
+/// in V8's words, where a copy made without the format is one gro would
+/// have to refuse itself.
+#[test]
+fn a_structured_clone_of_bytes_past_the_format_is_refused() {
+    let run = run("structured_clone_long.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "DataCloneError: #<ArrayBuffer> could not be cloned.\n"
+    );
+}
+
+/// A lone `Uint8Array` on a buffer longer than a C `int` holds clones whole,
+/// through `structuredClone` and a `Response`'s `clone()`, its copy the
+/// caller's bytes on both sides of each span it's copied in. It runs with
+/// none of the harness's bounds, whose memory it's past.
+#[test]
+#[ignore = "copies 2 GiB twice: `cargo test -p gro_cli --test run -- --ignored \
+            a_structured_clone_of_two_gib`, with 6 GiB of memory free"]
+fn a_structured_clone_of_two_gib_is_whole() {
+    let mut command = fgro_command(&["run", "structured_clone_spans.js"]);
+    command.current_dir(fixtures());
+    take_unboxed(&mut command);
+    take_trusted(&mut command);
+    let output = command.output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}: {stderr}", output.status);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "5 9 2147483725 1 2 3 4 5\nbody 16 2147483725 1 2 3 4 5\n"
+    );
+}
+
+/// A clone cut short of stack, wherever that is, throws the engine's
+/// `RangeError` and leaves the buffers it lists attached and whole; one that
+/// returns is whole.
+#[test]
+fn a_structured_clone_cut_short_of_stack_moves_nothing() {
+    let run = run("structured_clone_stack.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "{\"cut_short\":true,\"whole\":true,\"wrong\":[]}\n"
+    );
+}
+
+/// A clone reads and writes nothing a program can patch: with accessors on
+/// `Object.prototype` and `Array.prototype` under names and indexes a clone
+/// could touch, and in place of the members of the intrinsics' and the web
+/// classes' prototypes, each kind of value clones, or is refused, as it is
+/// in an untouched realm, and no accessor is called, but for the array
+/// iterator a `File`'s constructor calls, left alone for that case.
+#[test]
+fn a_structured_clone_calls_nothing_a_program_patched() {
+    let run = run("structured_clone_patched.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "plain: two 3 3\n\
+         map: true\n\
+         error: TypeError: no\n\
+         exception: AbortError: no 20\n\
+         framed: 1 true true false true\n\
+         blob: 4 a/b four\n\
+         file: true name c/d 5 fourfive\n\
+         module: true\n\
+         shared: 4\n\
+         transfer: 8 true\n\
+         url: DataCloneError: Cannot clone object of unsupported type.\n\
+         headers: DataCloneError: Cannot clone object of unsupported type.\n\
+         stream: DataCloneError: Cannot clone object of unsupported type.\n\
+         pattern: DataCloneError: Cannot clone object of unsupported type.\n\
+         function: DataCloneError: f() {} could not be cloned.\n\
+         bad_list: DataCloneError: Found invalid value in transferList.\n\
+         called: \n"
+    );
 }
 
 /// The time origin is set per process, so two runs differ, and it agrees with
@@ -576,8 +704,8 @@ fn a_lazy_global_is_an_accessor_until_its_first_use() {
 /// A lazily loaded global's script loaded otherwise than by a global
 /// (`lazy_globals_first.js`): the text streams as a run's first use of the
 /// streams (`lazy_text_streams.js`), which make a `TransformStream` from
-/// the global; a transfer through `structuredClone`, which loads the
-/// streams' script and leaves their globals accessors; a
+/// the global; a response's `body`, which loads the streams' script and
+/// leaves their globals accessors; a
 /// `TransformStream` the program set is the one the encoder stream makes,
 /// and with it deleted the encoder stream can't make one, as before the
 /// globals were lazy; and statics on `URL` the program redefined or
@@ -592,7 +720,7 @@ fn a_lazy_script_s_load_leaves_what_the_program_changed() {
     assert_eq!(
         run.stdout,
         concat!(
-            r#"{"transfer":[8,0,"accessor"],"replaced":[1,1,2],"deleted":"ReferenceError","#,
+            r#"{"body":["object","accessor"],"replaced":[1,1,2],"deleted":"ReferenceError","#,
             r#""statics":["function","data 1 false","absent"]}"#,
             "\n"
         )
@@ -693,17 +821,17 @@ fn a_hardened_realm_keeps_the_lazy_globals_working() {
     }
 }
 
-/// A value the program's code throws while a web script's top level runs
-/// (a setter on `Object.prototype` the streams' script assigns through)
-/// reaches the program's `catch` as thrown (`lazy_hardened/thrown.js`):
-/// the same value, its class and properties kept, a primitive or `null`
-/// as itself, and one whose reads run the program's code (getters, a
-/// `Symbol.toPrimitive`, a trapping proxy, a revoked one) never read, each
-/// throw leaving the script to load at a later use, which works. A first
-/// use of `URLPattern` swept up from the stack's limit inside that setter,
-/// nested in the streams' load, throws only V8's own `RangeError` (`nested_stack.js`). Both run in a snapshot build, the
-/// only one that keeps a script's source past its first load. Uncaught,
-/// the program's error is reported as thrown, its frames once
+/// A value the program's code throws while a web script's top level runs (a
+/// setter on `Object.prototype` the streams' script assigns through) reaches
+/// the program's `catch` as thrown (`lazy_hardened/thrown.js`): the same
+/// value, its class and properties kept, a primitive or `null` as itself, and
+/// one whose reads run the program's code (getters, a `Symbol.toPrimitive`, a
+/// trapping proxy, a revoked one) never read, each throw leaving the script to
+/// load at a later use, which works. A first use of `URLPattern` swept up from
+/// the stack's limit inside that setter, nested in the streams' load, throws
+/// only V8's own `RangeError` (`nested_stack.js`). Both run in a snapshot
+/// build, the only one that keeps a script's source past its first load.
+/// Uncaught, the program's error is reported as thrown, its frames once
 /// (`uncaught.js`).
 #[test]
 fn a_throw_a_lazy_load_reaches_is_caught_as_thrown() {
@@ -808,15 +936,15 @@ fn a_circular_lazy_load_throws_its_error() {
 
 /// A web script's first load short of stack throws, and a later one works:
 /// for each group's first use, and each web script's own load inside a call
-/// (a transfer through `structuredClone`, a blob's stream, a text encoder
-/// stream), a first use started in each frame a frame apart up from the
-/// stack's limit (`lazy_stack/sweep.js`) throws the engine's own
-/// `RangeError` nearest the limit, where loading the script would end the
-/// process (the first load of a run makes the ops' fast calls and fails
-/// hard for want of stack) or cut its top level short, and works above,
-/// each script compiled once, the run ending with 0. The sweep starts a
-/// first use with every amount of stack left a frame apart, so a build
-/// whose scripts need more than `LAZY_SCRIPT_STACK` fails here.
+/// (a blob's stream, a text encoder stream, a response's body), a first use
+/// started in each frame a frame apart up from the stack's limit
+/// (`lazy_stack/sweep.js`) throws the engine's own `RangeError` nearest the
+/// limit, where loading the script would end the process (the first load of
+/// a run makes the ops' fast calls and fails hard for want of stack) or cut
+/// its top level short, and works above, each script compiled once, the run
+/// ending with 0. The sweep starts a first use with every amount of stack
+/// left a frame apart, so a build whose scripts need more than
+/// `LAZY_SCRIPT_STACK` fails here.
 #[test]
 fn a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works() {
     let report = gro_runtime::code_cache::testing::REPORT_ENV;
