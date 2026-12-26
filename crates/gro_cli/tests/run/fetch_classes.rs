@@ -5,6 +5,17 @@
 use crate::support::node_lines_but;
 use crate::{fixtures, fixtures_frame_url, run, run_under_a_data_cap};
 
+/// Runs `<name>.js` and holds what it prints to what Node printed for it,
+/// `<name>.txt`, but for the lines `differs` names.
+fn assert_is_nodes_but(name: &str, differs: &[(&str, &str)]) {
+    let run = run(&format!("{name}.js"));
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let mut expected = node_lines_but(&format!("{name}.txt"), differs).join("\n");
+    expected.push('\n');
+    assert_eq!(run.stdout, expected);
+}
+
 /// The lines of `web_fetch_classes.txt`, what Node prints for
 /// `web_fetch_classes.js`, that gro prints otherwise, by design, with gro's:
 ///
@@ -39,18 +50,9 @@ const DIFFERS: &[(&str, &str)] = &[
         "text_two_boms",
         "[[65279,97],[65279,97],[239,187,191,239,187,191,97]]",
     ),
-    (
-        "rewrapped_read_again",
-        "rejected TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
-    ),
-    (
-        "partly_read_text",
-        "rejected TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
-    ),
-    (
-        "partly_read_clone",
-        "threw TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
-    ),
+    ("rewrapped_read_again", REJECTED_AS_READ),
+    ("partly_read_text", REJECTED_AS_READ),
+    ("partly_read_clone", THREW_AS_READ),
     (
         "error_immutable",
         "threw TypeError TypeError undefined: Failed to execute 'append' on 'Headers': Headers are immutable",
@@ -63,18 +65,9 @@ const DIFFERS: &[(&str, &str)] = &[
         "redirect_clone_immutable",
         "threw TypeError TypeError undefined: Failed to execute 'delete' on 'Headers': Headers are immutable",
     ),
-    (
-        "headers_null",
-        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence or record",
-    ),
-    (
-        "headers_number",
-        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence or record",
-    ),
-    (
-        "headers_string",
-        "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1 can not be converted to sequence or record",
-    ),
+    ("headers_null", NOT_HEADERS),
+    ("headers_number", NOT_HEADERS),
+    ("headers_string", NOT_HEADERS),
     (
         "headers_pair_of_one",
         "threw TypeError TypeError undefined: Failed to construct 'Headers': Argument 1, index 0: expected name/value pair to be length 2, found 1",
@@ -299,22 +292,10 @@ const DIFFERS: &[(&str, &str)] = &[
         "redirect_no_args",
         "threw TypeError TypeError ERR_MISSING_ARGS: Failed to execute 'redirect' on 'Response': 1 argument required, but only 0 present",
     ),
-    (
-        "used_text",
-        "rejected TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
-    ),
-    (
-        "used_clone",
-        "threw TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
-    ),
-    (
-        "used_text_stream",
-        "threw TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
-    ),
-    (
-        "cancelled_text",
-        "rejected TypeError TypeError undefined: Body is unusable: Body has already been read or cancelled",
-    ),
+    ("used_text", REJECTED_AS_READ),
+    ("used_clone", THREW_AS_READ),
+    ("used_text_stream", THREW_AS_READ),
+    ("cancelled_text", REJECTED_AS_READ),
     (
         "locked_text",
         "rejected TypeError TypeError undefined: Body is unusable: Body is locked",
@@ -337,6 +318,18 @@ const DIFFERS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The refusal of a `Headers`' init that is no object.
+const NOT_HEADERS: &str = "threw TypeError TypeError undefined: Failed to construct 'Headers': \
+                           Argument 1 can not be converted to sequence or record";
+
+/// A read's rejection for a body that was read or cancelled before it.
+const REJECTED_AS_READ: &str = "rejected TypeError TypeError undefined: Body is unusable: Body \
+                                has already been read or cancelled";
+
+/// What a member that returns no promise throws for the same body.
+const THREW_AS_READ: &str = "threw TypeError TypeError undefined: Body is unusable: Body has \
+                             already been read or cancelled";
+
 /// `Headers` and `Response` as Node's, but for [`DIFFERS`]: every code a
 /// name and a value can hold, the order and combining of a list, what a body
 /// copies and when, each clone's bytes its own, a source and its stream
@@ -344,12 +337,7 @@ const DIFFERS: &[(&str, &str)] = &[
 /// name, and code.
 #[test]
 fn the_fetch_classes_are_nodes_but_where_it_says() {
-    let run = run("web_fetch_classes.js");
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stderr, "");
-    let mut expected = node_lines_but("web_fetch_classes.txt", DIFFERS).join("\n");
-    expected.push('\n');
-    assert_eq!(run.stdout, expected);
+    assert_is_nodes_but("web_fetch_classes", DIFFERS);
 }
 
 /// The lines of `wasm_streaming.txt`, what Node prints for
@@ -364,22 +352,10 @@ fn the_fetch_classes_are_nodes_but_where_it_says() {
 const WASM_DIFFERS: &[(&str, &str)] = &[
     ("compileStreaming_type_case", "module []"),
     ("compileStreaming_type_blob_space", "module []"),
-    (
-        "compileStreaming_no_args",
-        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
-    ),
-    (
-        "compileStreaming_number",
-        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
-    ),
-    (
-        "compileStreaming_bytes",
-        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
-    ),
-    (
-        "compileStreaming_response_like",
-        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
-    ),
+    ("compileStreaming_no_args", NOT_A_RESPONSE),
+    ("compileStreaming_number", NOT_A_RESPONSE),
+    ("compileStreaming_bytes", NOT_A_RESPONSE),
+    ("compileStreaming_response_like", NOT_A_RESPONSE),
     (
         "compileStreaming_null_body",
         "rejected CompileError CompileError: WebAssembly.compile(): BufferSource argument is empty",
@@ -412,22 +388,10 @@ const WASM_DIFFERS: &[(&str, &str)] = &[
         "instantiateStreaming_type_blob_space",
         "module,instance true true undefined",
     ),
-    (
-        "instantiateStreaming_no_args",
-        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
-    ),
-    (
-        "instantiateStreaming_number",
-        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
-    ),
-    (
-        "instantiateStreaming_bytes",
-        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
-    ),
-    (
-        "instantiateStreaming_response_like",
-        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
-    ),
+    ("instantiateStreaming_no_args", NOT_A_RESPONSE),
+    ("instantiateStreaming_number", NOT_A_RESPONSE),
+    ("instantiateStreaming_bytes", NOT_A_RESPONSE),
+    ("instantiateStreaming_response_like", NOT_A_RESPONSE),
     (
         "instantiateStreaming_null_body",
         "rejected CompileError CompileError: WebAssembly.instantiate(): BufferSource argument is empty",
@@ -454,6 +418,10 @@ const WASM_DIFFERS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The refusal of a streaming function's source that is no response.
+const NOT_A_RESPONSE: &str = "rejected TypeError TypeError: The \"source\" argument must be an \
+                              instance of Response or a Promise resolving to Response";
+
 /// `WebAssembly.compileStreaming` and `instantiateStreaming` as Node's, but
 /// for [`WASM_DIFFERS`]: their shape, each kind of body, what they refuse
 /// and in what order, the options and imports read when Node reads them and
@@ -461,12 +429,7 @@ const WASM_DIFFERS: &[(&str, &str)] = &[
 /// program's `Object.prototype.then`, and an error of the realm's own.
 #[test]
 fn wasm_streaming_is_nodes_but_where_it_says() {
-    let run = run("wasm_streaming.js");
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stderr, "");
-    let mut expected = node_lines_but("wasm_streaming.txt", WASM_DIFFERS).join("\n");
-    expected.push('\n');
-    assert_eq!(run.stdout, expected);
+    assert_is_nodes_but("wasm_streaming", WASM_DIFFERS);
 }
 
 /// A streaming compile whose source never settles holds no run open: V8
@@ -518,11 +481,7 @@ const SHARED_DIFFERS: &[(&str, &str)] = &[(
 /// clone leaves the other's stream locked by the clone's tee.
 #[test]
 fn two_responses_of_one_body_share_its_state() {
-    let run = run("fetch_shared_body.js");
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let mut expected = node_lines_but("fetch_shared_body.txt", SHARED_DIFFERS).join("\n");
-    expected.push('\n');
-    assert_eq!(run.stdout, expected);
+    assert_is_nodes_but("fetch_shared_body", SHARED_DIFFERS);
 }
 
 /// The lines of `fetch_text_stream.txt`, what Node prints for
@@ -548,11 +507,7 @@ const TEXT_STREAM_DIFFERS: &[(&str, &str)] = &[
 /// neither waits for nor hears of.
 #[test]
 fn a_text_stream_is_nodes_but_where_it_says() {
-    let run = run("fetch_text_stream.js");
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let mut expected = node_lines_but("fetch_text_stream.txt", TEXT_STREAM_DIFFERS).join("\n");
-    expected.push('\n');
-    assert_eq!(run.stdout, expected);
+    assert_is_nodes_but("fetch_text_stream", TEXT_STREAM_DIFFERS);
 }
 
 /// A body whose blob's parts add up past what memory can hold is refused with

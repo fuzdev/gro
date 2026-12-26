@@ -105,8 +105,9 @@
 
 	/**
 	 * The `TypeError` a member throws when its receiver isn't one of
-	 * `prototype`'s, webidl's own: a class here has no webidl brand, so the
-	 * check it stands behind always throws.
+	 * `prototype`'s, webidl's own. A class here has no webidl brand, so the
+	 * check throws for any receiver but an object of another web class given
+	 * this prototype.
 	 * @param {unknown} receiver
 	 * @param {object} prototype
 	 * @param {string} name
@@ -251,22 +252,6 @@
 	};
 
 	/**
-	 * Reads the next value of `iterator` by its `next`, or `END` at its end.
-	 * @param {any} iterator
-	 * @param {any} next
-	 * @param {string} prefix
-	 * @param {string} context
-	 */
-	const step = (iterator, next, prefix, context) => {
-		const result = ReflectApply(next, iterator, []);
-		if ((typeof result !== 'object' && typeof result !== 'function') || result === null) {
-			throw not_a_sequence(prefix, context);
-		}
-		return result.done ? END : result.value;
-	};
-	const END = ObjectFreeze({ __proto__: null });
-
-	/**
 	 * @param {string} prefix
 	 * @param {string} context
 	 */
@@ -279,6 +264,22 @@
 	 */
 	const is_object = (value) =>
 		(typeof value === 'object' && value !== null) || typeof value === 'function';
+
+	/** What `step` returns at an iterator's end. */
+	const END = ObjectFreeze({ __proto__: null });
+
+	/**
+	 * Reads the next value of `iterator` by its `next`, or `END` at its end.
+	 * @param {any} iterator
+	 * @param {any} next
+	 * @param {string} prefix
+	 * @param {string} context
+	 */
+	const step = (iterator, next, prefix, context) => {
+		const result = ReflectApply(next, iterator, []);
+		if (!is_object(result)) throw not_a_sequence(prefix, context);
+		return result.done ? END : result.value;
+	};
 
 	/**
 	 * The name and the value the iterable `pair` holds, converted as WebIDL's
@@ -415,6 +416,20 @@
 	const list_has = (list, name) => {
 		for (let i = 0; i < list.length; i += 3) if (list[i] === name) return true;
 		return false;
+	};
+
+	/**
+	 * The value of each of `list`'s entries of `name`, lowercased.
+	 * @param {HeaderList} list
+	 * @param {string} name
+	 */
+	const list_values = (list, name) => {
+		/** @type {Array<string>} */
+		const values = [];
+		for (let i = 0; i < list.length; i += 3) {
+			if (list[i] === name) ArrayPrototypePush(values, /** @type {string} */ (list[i + 2]));
+		}
+		return values;
 	};
 
 	/**
@@ -659,15 +674,7 @@
 		}
 
 		getSetCookie() {
-			const list = own_list(this);
-			/** @type {Array<string>} */
-			const values = [];
-			for (let i = 0; i < list.length; i += 3) {
-				if (list[i] === 'set-cookie') {
-					ArrayPrototypePush(values, /** @type {string} */ (list[i + 2]));
-				}
-			}
-			return values;
+			return list_values(own_list(this), 'set-cookie');
 		}
 
 		/** @param {unknown} name */
@@ -898,6 +905,16 @@
 	ObjectSetPrototypeOf(Body.prototype, null);
 
 	/**
+	 * A body that is `stream`, with no other source.
+	 * @param {any} stream
+	 */
+	const stream_body = (stream) => {
+		const body = new Body(STREAM, undefined);
+		body.stream = stream;
+		return body;
+	};
+
+	/**
 	 * The body each stream made here streams, so a response made of
 	 * another's `.body` is still read from the source.
 	 */
@@ -999,8 +1016,7 @@
 			return BYTES;
 		}
 		if (is_stream(value)) return STREAM;
-		const branded = /** @type {any} */ (value)[webidl.brand] === webidl.brand;
-		if (!branded) return TEXT;
+		if (/** @type {any} */ (value)[webidl.brand] !== webidl.brand) return TEXT;
 		if (is_blob(value)) return BLOB;
 		if (ObjectPrototypeIsPrototypeOf(URLSearchParamsPrototype, value)) return PARAMS;
 		return TEXT;
@@ -1027,11 +1043,7 @@
 		}
 		// the same body as the response's whose stream it is, so a read by either
 		// lets go of the source for both
-		const from = streamed.get(value);
-		if (from !== undefined) return from;
-		const body = new Body(STREAM, undefined);
-		body.stream = value;
-		return body;
+		return streamed.get(value) ?? stream_body(value);
 	};
 
 	/**
@@ -1780,12 +1792,11 @@
 					copied = new Body(body.kind, body.source);
 					copied.shared = body.shared = true;
 				} else {
-					const { first, second } = tee(body.stream);
-					// each reads its own branch from here, whatever the source was
-					this.#body = new Body(STREAM, undefined);
-					this.#body.stream = first;
-					copied = new Body(STREAM, undefined);
-					copied.stream = second;
+					// each reads its own branch from here, whatever the source was; by index,
+					// since destructuring runs an array's iterator, which a program can replace
+					const branches = load_streams().readableStreamTee(body.stream, true);
+					this.#body = stream_body(branches[0]);
+					copied = stream_body(branches[1]);
 				}
 			}
 			const response = new Response();
@@ -1889,16 +1900,6 @@
 		PromiseReject(wrong_receiver(receiver, ResponsePrototype, 'Response'));
 
 	/**
-	 * The two branches of `stream`, read by index, since destructuring an
-	 * array runs its iterator, which a program can replace.
-	 * @param {any} stream
-	 */
-	const tee = (stream) => {
-		const branches = load_streams().readableStreamTee(stream, true);
-		return { __proto__: null, first: branches[0], second: branches[1] };
-	};
-
-	/**
 	 * The type `response`'s `Content-Type` headers name, `''` for none, which
 	 * its blob gets.
 	 * @param {Response} response
@@ -1907,16 +1908,7 @@
 	const mime_type = (response) => {
 		const headers = headers_of(response);
 		if (headers === null) return '';
-		/** @type {Array<string>} */
-		const values = [];
-		if (typeof headers === 'string') ArrayPrototypePush(values, headers);
-		else {
-			for (let i = 0; i < headers.length; i += 3) {
-				if (headers[i] === 'content-type') {
-					ArrayPrototypePush(values, /** @type {string} */ (headers[i + 2]));
-				}
-			}
-		}
+		const values = typeof headers === 'string' ? [headers] : list_values(headers, 'content-type');
 		const mimesniff = core.loadExtScript('ext:deno_web/01_mimesniff.js');
 		const type = mimesniff.extractMimeType(values);
 		return type === null ? '' : mimesniff.serializeMimeType(type);

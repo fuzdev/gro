@@ -20,7 +20,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
@@ -299,7 +299,11 @@ fn list(dir: &Path, pin: &Pin) -> Result<Option<BTreeMap<String, String>>, Xtask
     if !listed.status.success() {
         return Ok(None);
     }
-    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    let listed = String::from_utf8_lossy(&listed.stdout);
+    let is_test_of = |dir: &str, path: &str| {
+        path.rsplit_once('/')
+            .is_some_and(|(parent, name)| parent == dir && name.ends_with(TEST_SUFFIX))
+    };
     let mut ids = BTreeMap::new();
     for entry in listed.split_terminator('\0') {
         // `<mode> blob <id>\t<path>`, a regular file's mode 100644 or 100755
@@ -310,10 +314,7 @@ fn list(dir: &Path, pin: &Pin) -> Result<Option<BTreeMap<String, String>>, Xtask
         let [mode, "blob", id] = about[..] else {
             continue;
         };
-        let is_test = path.ends_with(TEST_SUFFIX)
-            && path
-                .rsplit_once('/')
-                .is_some_and(|(parent, _)| pin.dirs.iter().any(|dir| dir == parent));
+        let is_test = pin.dirs.iter().any(|dir| is_test_of(dir, path));
         if mode.starts_with("100") && (is_test || pin.files.iter().any(|file| file == path)) {
             ids.insert(path.to_owned(), id.to_owned());
         }
@@ -326,13 +327,7 @@ fn list(dir: &Path, pin: &Pin) -> Result<Option<BTreeMap<String, String>>, Xtask
         .or_else(|| {
             pin.dirs
                 .iter()
-                .find(|dir| {
-                    !ids.keys().any(|path| {
-                        path.strip_prefix(dir.as_str())
-                            .and_then(|rest| rest.strip_prefix('/'))
-                            .is_some_and(|name| name.ends_with(TEST_SUFFIX))
-                    })
-                })
+                .find(|dir| !ids.keys().any(|path| is_test_of(dir, path)))
                 .map(|dir| format!("no {TEST_SUFFIX} file in {dir}"))
         });
     if let Some(missing) = missing {
@@ -384,7 +379,7 @@ fn fetch(dir: &Path, pin: &Pin, protocol: &str, pauses: &[Duration]) -> Result<F
 }
 
 fn fetch_into(
-    repo: &PathBuf,
+    repo: &Path,
     pin: &Pin,
     protocol: &str,
     pauses: &[Duration],
@@ -441,6 +436,8 @@ fn retrying<T>(
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     /// A directory of a test's own, removed on drop.
