@@ -1,6 +1,5 @@
-// with --jit, a streaming compile whose source never settles: V8 holds its
-// compile job open, so the event loop keeps polling after the value is taken
-// and the drain waits with no JS running
+// with --jit, a streaming compile whose source never settles, which nothing
+// awaits, so the drain has nothing to wait for
 WebAssembly.compileStreaming(new Promise(() => {}));
 
 export default 1;

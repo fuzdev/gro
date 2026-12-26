@@ -151,8 +151,8 @@
 //! names on the build machine, so such a binary fails to start off its build
 //! tree. Started from a snapshot, it
 //! reads nothing from the build tree. Either way, the steps that must happen
-//! in each run, never in a snapshot (the time origin, the WebAssembly
-//! streaming handler, the console's [`ConsoleOptions`], eval's determinism,
+//! in each run, never in a snapshot (the time origin, WebAssembly's
+//! streaming functions, the console's [`ConsoleOptions`], eval's determinism,
 //! removing the internals from the global object), run
 //! once the runtime has started.
 //!

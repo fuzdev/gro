@@ -95,6 +95,7 @@ Refused:
 Absent: `setTimeout`, `setInterval`, `clearTimeout`, and `clearInterval`.
 With no timers, work left after the evaluation runs as promise jobs, which all run before the value is taken.
 Absent too: `Blob`, `File`, `Headers`, `Response`, `URL.createObjectURL()`, and `URL.revokeObjectURL()`.
+With no `Response` to take, `WebAssembly.compileStreaming()` and `instantiateStreaming()`, which `--jit` brings, never resolve: they reject what their source settles to.
 A `File` keeps the time it was made in a field of its own, which `structuredClone` copies, and every blob part has a random id.
 
 Inert: `WeakRef` holds its target, so `deref()` always returns it;
@@ -363,7 +364,7 @@ like a resizable `ArrayBuffer` or a `WebAssembly.Memory` that can't get its page
 
 The timeout stops running JS and the serializer's walk, and ends a wait with no JS running,
 as on a promise only a background job of V8's would settle
-(with `--jit`, a `WebAssembly.compileStreaming` whose source never settles keeps the event loop waiting on its compile).
+(with `--jit`, `WebAssembly.compile`'s, on a large module).
 JS that starts after the stop, until the eval ends, is stopped within about 10 ms,
 like a getter of an uncaught error that the error's report reads.
 The graph's load in progress finishes first, since the loader reads each module without waiting,

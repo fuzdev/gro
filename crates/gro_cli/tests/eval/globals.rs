@@ -5,7 +5,7 @@
 
 use serde_json::json;
 
-use crate::support::{LAZY_STACK_CASES, WASM_STREAMING_REFUSAL, assert_swept};
+use crate::support::{LAZY_STACK_CASES, WASM_NO_RESPONSE, assert_swept};
 use crate::{eval, eval_with, fixtures};
 
 /// Jitless by default, so `WebAssembly` is absent; `--jit` brings it.
@@ -20,16 +20,16 @@ fn webassembly_comes_only_with_the_jit() {
 }
 
 /// With `--jit`, `WebAssembly.compileStreaming` and `instantiateStreaming`
-/// reject with the `TypeError` a run's do, since eval's start registers the
-/// same streaming handler, and a source that rejects with its own reason;
-/// jitless there is no `WebAssembly` to call.
+/// reject what their source settles to, since eval has no `Response`, with
+/// the `TypeError` a run's give for what isn't one, and a source that rejects
+/// with its own reason; jitless there is no `WebAssembly` to call.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "a confined eval needs a snapshot build"
 )]
 fn wasm_streaming_rejects_with_a_type_error_with_the_jit() {
-    let refusal = format!("TypeError: {WASM_STREAMING_REFUSAL}");
+    let refusal = format!("TypeError: {WASM_NO_RESPONSE}");
     eval(&["wasm_streaming.js", "--jit"]).assert_value(&json!([refusal, refusal, "mine"]));
 }
 

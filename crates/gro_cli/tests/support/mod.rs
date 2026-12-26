@@ -77,11 +77,10 @@ pub fn deny_refusal(shown: &str, why: &str) -> String {
 }
 
 /// What `WebAssembly.compileStreaming` and `instantiateStreaming` reject
-/// with, in a run and in an eval with `--jit`: the message of the
-/// `TypeError` the bootstrap's streaming handler aborts the compile with.
-pub const WASM_STREAMING_REFUSAL: &str = "WebAssembly.compileStreaming() and \
-     instantiateStreaming() aren't built yet; compile the module's \
-     bytes with WebAssembly.compile() or WebAssembly.instantiate()";
+/// with for a source that settles to anything but a response, as every
+/// source in an eval does.
+pub const WASM_NO_RESPONSE: &str = "The \"source\" argument must be an instance of Response or a \
+     Promise resolving to Response";
 
 /// The variable naming the defaults a priced build turns off,
 /// `gro_runtime::prices`'s, read only with its feature.

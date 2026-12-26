@@ -1489,6 +1489,8 @@ pub fn op_set_wasm_streaming_callback(
 /// `op_set_wasm_streaming_callback`. This is installed once at isolate creation
 /// so that it survives v8 re-installing the `WebAssembly` object (and resetting
 /// the isolate-wide streaming callback) on every newly created context.
+// gro patch: unused, since the isolate gets no streaming handler
+#[allow(dead_code)]
 pub fn wasm_streaming_callback<'a>(
   scope: &mut v8::PinScope<'a, '_>,
   arg: v8::Local<'a, v8::Value>,

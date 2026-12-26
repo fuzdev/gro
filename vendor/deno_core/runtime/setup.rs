@@ -296,9 +296,7 @@ pub fn create_isolate(
   isolate.set_wasm_async_resolve_promise_callback(
     bindings::wasm_async_resolve_promise_callback,
   );
-  isolate.set_wasm_streaming_callback(
-    crate::ops_builtin_v8::wasm_streaming_callback,
-  );
+  // gro patch: no streaming handler, so V8 installs no streaming functions
 
   isolate
 }

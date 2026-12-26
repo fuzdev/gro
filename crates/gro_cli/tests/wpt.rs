@@ -1,5 +1,6 @@
-//! The web-platform-tests of `Headers` and `Response`, upstream's own files
-//! at the commit `wpt/pin.json` names, each run whole by `gro run`.
+//! The web-platform-tests of `Headers`, `Response`, and `WebAssembly`'s
+//! streaming functions, upstream's own files at the commit `wpt/pin.json`
+//! names, each run whole by `gro run`.
 //!
 //! None of them is in the repo: `cargo xtask fetch-wpt`, which `check-rust`
 //! and `build --verify` run first, puts them in `target/wpt/`, and without

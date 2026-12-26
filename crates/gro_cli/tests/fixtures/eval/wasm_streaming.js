@@ -1,6 +1,6 @@
 // with --jit, `WebAssembly.compileStreaming` and `instantiateStreaming`
-// reject with a `TypeError`, since there is no `Response`, and with a
-// rejected source's own reason
+// reject with a `TypeError`, since eval has no `Response` to give them, and
+// with a rejected source's own reason
 const reason = (promise) =>
 	promise.then(
 		() => 'resolved',

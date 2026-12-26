@@ -6,6 +6,18 @@
 		"fetch/api/body/textstream.any.js",
 		"fetch/api/resources/utils.js",
 		"fetch/api/response/response-stream-disturbed-util.js",
-		"resources/testharness.js"
+		"resources/testharness.js",
+		"wasm/jsapi/assertions.js",
+		"wasm/jsapi/bad-imports.js",
+		"wasm/jsapi/instanceTestFactory.js",
+		"wasm/jsapi/wasm-module-builder.js",
+		"wasm/webapi/body.any.js",
+		"wasm/webapi/empty-body.any.js",
+		"wasm/webapi/instantiateStreaming-bad-imports.any.js",
+		"wasm/webapi/instantiateStreaming.any.js",
+		"wasm/webapi/invalid-args.any.js",
+		"wasm/webapi/invalid-code.any.js",
+		"wasm/webapi/modified-contenttype.any.js",
+		"wasm/webapi/rejected-arg.any.js"
 	]
 }

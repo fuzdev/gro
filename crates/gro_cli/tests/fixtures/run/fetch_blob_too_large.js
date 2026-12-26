@@ -12,4 +12,9 @@ for (const method of /** @type {const} */ (['text', 'bytes', 'blob', 'json', 'ar
 	await attempt(method, () => new Response(blob)[method]());
 }
 await attempt('body', async () => new Response(blob).body?.getReader().read());
+await attempt('compileStreaming', () =>
+	WebAssembly.compileStreaming(
+		new Response(blob, { headers: { 'content-type': 'application/wasm' } })
+	)
+);
 await attempt('after', () => new Response(new Blob(['a', 'bc'])).text());

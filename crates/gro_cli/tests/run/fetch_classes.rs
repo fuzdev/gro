@@ -1,6 +1,6 @@
-//! `Headers` and `Response` beyond the web-platform-tests (`tests/wpt.rs`):
-//! what gro does where Node does otherwise, and what the console prints of
-//! them.
+//! `Headers`, `Response`, and `WebAssembly`'s streaming functions beyond the
+//! web-platform-tests (`tests/wpt.rs`): what gro does where Node does
+//! otherwise, and what the console prints of a header.
 
 use crate::support::node_lines_but;
 use crate::{fixtures, fixtures_frame_url, run, run_under_a_data_cap};
@@ -352,6 +352,142 @@ fn the_fetch_classes_are_nodes_but_where_it_says() {
     assert_eq!(run.stdout, expected);
 }
 
+/// The lines of `wasm_streaming.txt`, what Node prints for
+/// `wasm_streaming.js`, that gro prints otherwise, by design, with gro's:
+///
+/// - `application/wasm` matches in any case, and with blanks around it, as the
+///   spec has it
+/// - V8's error for bytes that are no module is the one the function gro calls
+///   with them gives, `WebAssembly.compile` or `instantiate`
+/// - a body that can't be read is refused in the words its other reads use
+/// - what isn't a response is refused without printing what it was
+const WASM_DIFFERS: &[(&str, &str)] = &[
+    ("compileStreaming_type_case", "module []"),
+    ("compileStreaming_type_blob_space", "module []"),
+    (
+        "compileStreaming_no_args",
+        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
+    ),
+    (
+        "compileStreaming_number",
+        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
+    ),
+    (
+        "compileStreaming_bytes",
+        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
+    ),
+    (
+        "compileStreaming_response_like",
+        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
+    ),
+    (
+        "compileStreaming_null_body",
+        "rejected CompileError CompileError: WebAssembly.compile(): BufferSource argument is empty",
+    ),
+    (
+        "compileStreaming_not_wasm",
+        "rejected CompileError CompileError: WebAssembly.compile(): expected magic word 00 61 73 6d, found 68 65 6c 6c @+0",
+    ),
+    (
+        "compileStreaming_truncated",
+        r#"rejected CompileError CompileError: WebAssembly.compile(): section (code 10, "Code") extends past end of the module (length 6, remaining bytes 5) @+26"#,
+    ),
+    (
+        "compileStreaming_used",
+        "rejected TypeError TypeError: Body is unusable: Body has already been read or cancelled",
+    ),
+    (
+        "compileStreaming_locked",
+        "rejected TypeError TypeError: Body is unusable: Body is locked",
+    ),
+    (
+        "compileStreaming_bad_chunk",
+        "rejected TypeError TypeError: Received non-Uint8Array chunk",
+    ),
+    (
+        "instantiateStreaming_type_case",
+        "module,instance true true undefined",
+    ),
+    (
+        "instantiateStreaming_type_blob_space",
+        "module,instance true true undefined",
+    ),
+    (
+        "instantiateStreaming_no_args",
+        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
+    ),
+    (
+        "instantiateStreaming_number",
+        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
+    ),
+    (
+        "instantiateStreaming_bytes",
+        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
+    ),
+    (
+        "instantiateStreaming_response_like",
+        r#"rejected TypeError TypeError: The "source" argument must be an instance of Response or a Promise resolving to Response"#,
+    ),
+    (
+        "instantiateStreaming_null_body",
+        "rejected CompileError CompileError: WebAssembly.instantiate(): BufferSource argument is empty",
+    ),
+    (
+        "instantiateStreaming_not_wasm",
+        "rejected CompileError CompileError: WebAssembly.instantiate(): expected magic word 00 61 73 6d, found 68 65 6c 6c @+0",
+    ),
+    (
+        "instantiateStreaming_truncated",
+        r#"rejected CompileError CompileError: WebAssembly.instantiate(): section (code 10, "Code") extends past end of the module (length 6, remaining bytes 5) @+26"#,
+    ),
+    (
+        "instantiateStreaming_used",
+        "rejected TypeError TypeError: Body is unusable: Body has already been read or cancelled",
+    ),
+    (
+        "instantiateStreaming_locked",
+        "rejected TypeError TypeError: Body is unusable: Body is locked",
+    ),
+    (
+        "instantiateStreaming_bad_chunk",
+        "rejected TypeError TypeError: Received non-Uint8Array chunk",
+    ),
+];
+
+/// `WebAssembly.compileStreaming` and `instantiateStreaming` as Node's, but
+/// for [`WASM_DIFFERS`]: their shape, each kind of body, what they refuse
+/// and in what order, the options and imports read when Node reads them and
+/// each member as V8 reads it, the module's bytes out of reach of a
+/// program's `Object.prototype.then`, and an error of the realm's own.
+#[test]
+fn wasm_streaming_is_nodes_but_where_it_says() {
+    let run = run("wasm_streaming.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let mut expected = node_lines_but("wasm_streaming.txt", WASM_DIFFERS).join("\n");
+    expected.push('\n');
+    assert_eq!(run.stdout, expected);
+}
+
+/// A streaming compile whose source never settles holds no run open: V8
+/// starts no compile for it, so a run nothing else keeps going ends, and one
+/// that awaits it at the top level ends as for any promise nothing settles.
+#[test]
+fn a_streaming_compile_whose_source_never_settles_ends_the_run() {
+    let end = run("wasm_never.js");
+    assert_eq!((end.code, end.stdout.as_str()), (0, "end\n"));
+    assert_eq!(end.stderr, "");
+    let awaited = run("wasm_never_await.js");
+    assert_eq!((awaited.code, awaited.stdout.as_str()), (1, ""));
+    assert_eq!(
+        awaited.stderr,
+        format!(
+            "error: Top-level await promise never resolved\n    at {}/wasm_never_await.js:3:1\n",
+            fixtures_frame_url()
+        )
+    );
+}
+
 /// No read of a response's body lets a program's `Object.prototype.then`
 /// supply its bytes, as it does those of the program's own read of a
 /// stream, whose `read()` settles with an object a promise reads `then` of.
@@ -432,7 +568,7 @@ fn a_body_past_what_memory_holds_is_a_range_error() {
         run.stdout,
         format!(
             "text={refused}\nbytes={refused}\nblob={refused}\njson={refused}\n\
-             arrayBuffer={refused}\nbody={refused}\nafter=abc\n"
+             arrayBuffer={refused}\nbody={refused}\ncompileStreaming={refused}\nafter=abc\n"
         )
     );
 }
@@ -466,7 +602,8 @@ fn a_patch_during_a_read_neither_gets_the_bytes_nor_changes_them() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.stdout,
-        "stream=streamed 0\nblob=forblob 0\nblob_stream=forblob 0\n\
+        "stream=streamed 0\nblob=forblob 0\nblob_stream=forblob 0\ncompile=[object WebAssembly.Module] 0\n\
+         instantiate=module,instance 0\ncompile_stream=[object WebAssembly.Module] 0\n\
          kept_by_a_whole_read=forblob []\nkept_by_a_text_read=forblob []\n\
          kept_for_a_blob=7 []\nblob_index=0\nfrom_blob=ab 0\n"
     );

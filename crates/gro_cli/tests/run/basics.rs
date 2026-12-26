@@ -1,13 +1,11 @@
 //! Console output, the global names, the clock, the event loop and output that ends
-//! whole, a sibling import, an `import.defer()` with an async dependency,
-//! `structuredClone` held to Node's, and `WebAssembly`'s streaming functions,
-//! which aren't built.
+//! whole, a sibling import, an `import.defer()` with an async dependency, and
+//! `structuredClone` held to Node's.
 
 use std::process::Stdio;
 
 use crate::support::{
-    LAZY_STACK_CASES, WASM_STREAMING_REFUSAL, assert_swept, fgro_command, web_crypto_expected,
-    web_random_expected,
+    LAZY_STACK_CASES, assert_swept, fgro_command, web_crypto_expected, web_random_expected,
 };
 use crate::{
     REFUSALS_FAIL, fgro_with_env, fixtures, fixtures_frame_url, fixtures_url, run, run_in,
@@ -265,30 +263,6 @@ fn web_globals_work() {
         "url=file:///a/b?q=1#h\nsearch=a=1&b=x+y\npattern=7\nencoding=4\nbase64=gro\nclone=2\n\
          dom_exception=AbortError\nevent=pong\nabort=true\nblob=abc\nfile=f.txt\n\
          stream=streamed\ncompression=150\nperformance=true\n"
-    );
-}
-
-/// `WebAssembly.compileStreaming` and `instantiateStreaming` aren't
-/// built: whatever source V8 settles to,
-/// bytes and a thenable's value included, the call rejects with the
-/// realm's own `TypeError` saying so, its message the one pinned here, even
-/// after the program replaces the global `TypeError`; a source that rejects
-/// rejects the call with its own reason; and the fix the message names,
-/// `WebAssembly.compile` and `WebAssembly.instantiate` over the bytes,
-/// works.
-#[test]
-fn wasm_streaming_rejects_with_a_type_error_until_it_is_built() {
-    let run = run("wasm_streaming.js");
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stderr, "");
-    assert_eq!(
-        run.stdout,
-        format!(
-            "TypeError: {WASM_STREAMING_REFUSAL}\ninstanceof true\nown prototype true\n\
-             instantiate true\nbytes true\nresolved bytes true\nrejected true\n\
-             rejected instantiate true\nthenable true\nrejecting thenable true\n\
-             concurrent true\ncompile true\ninstantiate bytes true\nglobal replaced true\n"
-        )
     );
 }
 

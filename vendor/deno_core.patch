@@ -481,7 +481,7 @@ index 73f76e0..9a953c6 100644
          .module_map_rc
          .build_synthetic_esm_module(
 diff --git a/ops_builtin_v8.rs b/ops_builtin_v8.rs
-index cfe5fcf..2c52d63 100644
+index cfe5fcf..2d38175 100644
 --- a/ops_builtin_v8.rs
 +++ b/ops_builtin_v8.rs
 @@ -209,7 +209,24 @@ pub fn op_load_ext_script(
@@ -708,6 +708,15 @@ index cfe5fcf..2c52d63 100644
    });
    let value_deserializer =
      v8::ValueDeserializer::new(scope, serialize_deserialize, &vector);
+@@ -1408,6 +1489,8 @@ pub fn op_set_wasm_streaming_callback(
+ /// `op_set_wasm_streaming_callback`. This is installed once at isolate creation
+ /// so that it survives v8 re-installing the `WebAssembly` object (and resetting
+ /// the isolate-wide streaming callback) on every newly created context.
++// gro patch: unused, since the isolate gets no streaming handler
++#[allow(dead_code)]
+ pub fn wasm_streaming_callback<'a>(
+   scope: &mut v8::PinScope<'a, '_>,
+   arg: v8::Local<'a, v8::Value>,
 diff --git a/runtime/bindings.rs b/runtime/bindings.rs
 index b381266..e608ec0 100644
 --- a/runtime/bindings.rs
@@ -969,6 +978,21 @@ index 2ed3861..ece67ef 100644
      // Slow path: a nextTick or rejection is pending. Cross into JS to run
      // `drainTicks`, which goes straight to `processTicksAndRejections` given
      // the flags above.
+diff --git a/runtime/setup.rs b/runtime/setup.rs
+index d38bb6b..d5145ae 100644
+--- a/runtime/setup.rs
++++ b/runtime/setup.rs
+@@ -296,9 +296,7 @@ pub fn create_isolate(
+   isolate.set_wasm_async_resolve_promise_callback(
+     bindings::wasm_async_resolve_promise_callback,
+   );
+-  isolate.set_wasm_streaming_callback(
+-    crate::ops_builtin_v8::wasm_streaming_callback,
+-  );
++  // gro patch: no streaming handler, so V8 installs no streaming functions
+ 
+   isolate
+ }
 diff --git a/runtime/snapshot.rs b/runtime/snapshot.rs
 index fb31eca..ccabeb4 100644
 --- a/runtime/snapshot.rs

@@ -564,13 +564,13 @@ fn the_timeout_stops_the_serializer_walk() {
 }
 
 /// The timeout stops a run that waits with no JS running, as `timeout`, at
-/// the deadline: with the JIT, a streaming compile whose source never
-/// settles leaves V8 a job open in the background, which keeps the event
-/// loop polling with nothing for the watchdog's terminate to stop. Each
-/// step the eval awaits fails at the timeout, within a margin that covers
-/// the process's start and exit: the drain (`wasm_never_drain.js`), the
-/// module's evaluation (`wasm_never_await.js`), and a driver's evaluation,
-/// call, and `after_drain`.
+/// the deadline: with the JIT, a compile V8 works on in the background for
+/// seconds (`slow_compile.js`) keeps the event loop polling with nothing for
+/// the watchdog's terminate to stop. Each step the eval awaits fails at the
+/// timeout: the drain, the module's evaluation, and a driver's evaluation,
+/// call, and `after_drain`. The margin covers the process's start and exit,
+/// and is well under the compile's own time, which a step that didn't race
+/// the deadline would take.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -581,33 +581,82 @@ fn the_timeout_stops_a_run_waiting_with_no_js_running() {
     let timeout_ms = timeout.as_millis().to_string();
     let message =
         format!("the eval ran past its timeout of {timeout_ms} ms, and the run was stopped");
-    for (module, driver) in [
-        ("wasm_never_drain.js", None),
-        ("wasm_never_await.js", None),
-        ("value.js", Some("wasm_never_evaluate.js")),
-        ("value.js", Some("wasm_never_call.js")),
-        ("value.js", Some("wasm_never_after_drain.js")),
-    ] {
-        let mut args = vec![module, "--jit", "--timeout", &timeout_ms];
+    let slow_compile = std::fs::read_to_string(fixtures().join("slow_compile.js")).unwrap();
+    let value = "export default 1;\n";
+    let read = "export default (namespace) => namespace.default;\n";
+    let cases = [
+        ("drain", format!("slow_compile();\n{value}"), None),
+        ("await", format!("await slow_compile();\n{value}"), None),
+        (
+            "driver evaluate",
+            value.to_owned(),
+            Some(format!("await slow_compile();\n{read}")),
+        ),
+        (
+            "driver call",
+            value.to_owned(),
+            Some("export default async () => {\n\tawait slow_compile();\n};\n".to_owned()),
+        ),
+        (
+            "driver after_drain",
+            value.to_owned(),
+            Some(format!("{read}export const after_drain = slow_compile;\n")),
+        ),
+    ];
+    for (name, module, driver) in cases {
+        let scratch = Scratch::new(
+            "slow_compile",
+            &[
+                ("package.json", r#"{"name": "p", "type": "module"}"#),
+                ("module.js", &format!("{slow_compile}{module}")),
+                (
+                    "driver.js",
+                    &format!("{slow_compile}{}", driver.as_deref().unwrap_or("")),
+                ),
+            ],
+        );
+        let module = scratch.path("module.js");
+        let driver = driver.map(|_| scratch.path("driver.js"));
+        let mut args = vec![module.as_str(), "--jit", "--timeout", &timeout_ms];
         if driver.is_some() {
             args.extend(["--driver", "-"]);
         }
         let started = Instant::now();
-        let run = eval_with(&args, driver, &[]);
+        let run = eval_with(&args, driver.as_deref(), &[]);
         let elapsed = started.elapsed();
         run.assert_failed("timeout", 1);
-        assert_eq!(run.message(), message, "{module} {driver:?}");
+        assert_eq!(run.message(), message, "{name}");
         assert!(
             elapsed >= timeout,
-            "{module} {driver:?} stopped {elapsed:?} after the eval started, before its \
-             {timeout:?} timeout"
+            "{name} stopped {elapsed:?} after the eval started, before its {timeout:?} timeout"
         );
         assert!(
-            elapsed < timeout + Duration::from_secs(10),
-            "{module} {driver:?} stopped {elapsed:?} after the eval started, past its \
-             {timeout:?} timeout"
+            elapsed < timeout + Duration::from_secs(5),
+            "{name} stopped {elapsed:?} after the eval started, past its {timeout:?} timeout"
         );
     }
+}
+
+/// A streaming compile whose source never settles leaves the eval nothing to
+/// wait for: V8 starts no compile for it, so the drain ends at once, the
+/// value taken, and a top-level `await` on it fails as one on any promise
+/// nothing settles, neither at the timeout.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_streaming_compile_whose_source_never_settles_ends_the_eval() {
+    eval(&["wasm_never_drain.js", "--jit"]).assert_value(&json!(1));
+    let awaited = eval(&["wasm_never_await.js", "--jit"]);
+    awaited.assert_failed("module_threw", 1);
+    assert!(
+        awaited
+            .message()
+            .starts_with("Top-level await promise never resolved\n"),
+        "{}",
+        awaited.message()
+    );
 }
 
 /// A compile V8 runs in the background and settles still finishes within the

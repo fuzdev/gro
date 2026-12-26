@@ -647,6 +647,25 @@ its importer, so their evaluation here runs no JS.
 Reportable upstream: yes, as an import's handlers run after an uncaught
 error, and the error reported as `null`.
 
+### No WebAssembly streaming handler
+
+`deno_core` hands V8 a handler for `WebAssembly.compileStreaming` and
+`instantiateStreaming` as it makes the isolate, and V8 installs the two only
+when there is one. The handler panics when no JS registered a function
+through `op_set_wasm_streaming_callback`, and V8 holds a compile's
+background job open from the call until its source settles, so one that never
+does kept the event loop polling at full CPU.
+
+- `runtime/setup.rs`, where the isolate is made: sets no handler
+- `ops_builtin_v8.rs`, `wasm_streaming_callback`: the handler, unused, is
+  allowed to be
+
+gro's bootstrap installs its own two over `Response`, so V8's never exist.
+The ops the handler's function would call stay registered, called by nothing.
+
+Reportable upstream: yes, as an event loop that spins on a source that never
+settles.
+
 ## deno_web
 
 - upstream: `deno_web` 0.292.0, the `.crate` published on crates.io, SHA-256

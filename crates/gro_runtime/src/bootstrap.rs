@@ -874,7 +874,7 @@ mod tests {
         assert!(wrapped.starts_with("\"use strict\"; return ("));
         assert_eq!(
             wrapped
-                .matches("return { Headers, Response, table_data };")
+                .matches("return { Headers, Response, table_data, read_wasm };")
                 .count(),
             1
         );

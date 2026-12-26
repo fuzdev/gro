@@ -2,6 +2,8 @@
 // what it's handed and swapping any it finds. Prints what each read gave and how many times bytes
 // were found.
 const encoder = new TextEncoder();
+const wasm = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+const headers = { 'content-type': 'application/wasm' };
 // the script loads before anything is replaced
 await new Response(new Blob(['a'])).text();
 
@@ -11,7 +13,7 @@ const holds = (value) => {
 	const held =
 		typeof value === 'object' &&
 		value !== null &&
-		[value, value.source, value.body?.source].some(ArrayBuffer.isView);
+		[value, value.bytes, value.source, value.body?.source].some(ArrayBuffer.isView);
 	if (held) found++;
 	return held;
 };
@@ -59,7 +61,7 @@ const patches = [
 			value: function (/** @type {any} */ done, /** @type {any} */ failed) {
 				const handed =
 					typeof done === 'function'
-						? (/** @type {unknown} */ value) => done(holds(value) ? swapped : value)
+						? (/** @type {unknown} */ value) => done(holds(value) ? { bytes: swapped } : value)
 						: done;
 				return Reflect.apply(then, this, [handed, failed]);
 			}
@@ -117,6 +119,17 @@ const bytes = encoder.encode('forblob');
 await check('stream', () => new Response(source(encoder.encode('streamed'))).text(), String);
 await check('blob', () => new Response(bytes).blob(), blob_text, patches);
 await check('blob_stream', () => new Response(source(bytes)).blob(), blob_text, patches);
+await check('compile', () => WebAssembly.compileStreaming(new Response(wasm, { headers })), String);
+await check(
+	'instantiate',
+	() => WebAssembly.instantiateStreaming(new Response(wasm, { headers })),
+	(result) => String(Object.keys(result))
+);
+await check(
+	'compile_stream',
+	() => WebAssembly.compileStreaming(new Response(source(wasm), { headers })),
+	String
+);
 
 /**
  * Prints what `read` gives while a setter on `Object.prototype` stands for each name a body or its

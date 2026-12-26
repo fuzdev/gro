@@ -50,13 +50,12 @@
 //!   error's getter that `deno_core` reads as it converts the error. A wait
 //!   runs no JS, so a terminate has nothing to stop: a promise only a
 //!   background job of V8's would settle keeps `deno_core`'s event loop
-//!   polling with no JS running (a `WebAssembly.compileStreaming` whose
-//!   source never settles holds its compile job open), so each step the
-//!   eval awaits, on the eval's own tokio runtime, races the same instant
-//!   ([`Deadline::race`]) and is dropped unfinished past it. Either records
-//!   [`Stop::Timeout`], unless the eval ends first. A step that doesn't
-//!   wait isn't cut: the graph's load, whose loader reads each module
-//!   without waiting, finishes first.
+//!   polling with no JS running (a `WebAssembly.compile` of a large module,
+//!   with the JIT), so each step the eval awaits, on the eval's own tokio
+//!   runtime, races the same instant ([`Deadline::race`]) and is dropped
+//!   unfinished past it. Either records [`Stop::Timeout`], unless the eval
+//!   ends first. A step that doesn't wait isn't cut: the graph's load, whose
+//!   loader reads each module without waiting, finishes first.
 //!
 //! The serializer's walk is Rust, which no terminate interrupts: it checks
 //! [`Stopped`] once per batch.
@@ -664,6 +663,36 @@ mod tests {
         out_of_reach_first.set(Stop::Heap);
         assert_eq!(out_of_reach_first.get(), Some(Stop::HeapOutOfReach));
         assert_eq!(out_of_reach_first.exhausted(), Some(Stop::HeapOutOfReach));
+    }
+
+    /// A wait still pending at the deadline is dropped there, with no JS for
+    /// the watchdog's terminate to stop, and recorded as the timeout; one
+    /// that's ready settles, past the deadline too, and records nothing.
+    #[test]
+    fn a_wait_past_the_deadline_is_dropped() {
+        let tokio = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let deadline = |timeout| Deadline {
+            at: Instant::now().checked_add(timeout),
+            stopped: Stopped::default(),
+            _watchdog: Watchdog {
+                cancel: None,
+                thread: None,
+            },
+        };
+        let timeout = Duration::from_millis(50);
+        let started = Instant::now();
+        let waiting = deadline(timeout);
+        let output = tokio.block_on(waiting.race(std::future::pending::<()>()));
+        assert_eq!(output, None);
+        assert_eq!(waiting.stopped.get(), Some(Stop::Timeout));
+        assert!(started.elapsed() >= timeout);
+        let passed = deadline(Duration::ZERO);
+        let output = tokio.block_on(passed.race(std::future::ready(1)));
+        assert_eq!(output, Some(1));
+        assert_eq!(passed.stopped.get(), None);
     }
 
     /// A heap that stops growing is `heap` unless an array buffer's

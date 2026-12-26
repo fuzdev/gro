@@ -1491,6 +1491,9 @@
 		status === 101 || status === 103 || status === 204 || status === 205 || status === 304;
 
 	/** @param {number} status */
+	const is_ok_status = (status) => status >= 200 && status <= 299;
+
+	/** @param {number} status */
 	const is_redirect_status = (status) =>
 		status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 
@@ -1554,6 +1557,16 @@
 	let is_response;
 	/** @type {(response: Response) => HeaderList | string | null} */
 	let headers_of;
+	/**
+	 * The bytes of the module the response `value` holds, for
+	 * `WebAssembly.compileStreaming` and `instantiateStreaming`: refused for
+	 * what isn't a response, isn't typed `application/wasm`, with no
+	 * parameter, or whose status isn't ok, in the order the WebAssembly Web
+	 * API has them. They're handed to `compile`, which copies them in the
+	 * call, never to a promise, whose `then` a program can replace.
+	 * @type {(value: unknown, compile: (bytes: Uint8Array) => Promise<unknown>) => Promise<unknown>}
+	 */
+	let read_wasm;
 	/** @type {(response: Response, init: ResponseInit | undefined, body: Body | null, type: string | null, prefix: string) => void} */
 	let initialize;
 
@@ -1575,6 +1588,29 @@
 				const headers = response.#headers;
 				if (headers === null || typeof headers === 'string') return headers;
 				return /** @type {HeaderList} */ (list_of(headers));
+			};
+			read_wasm = (value, compile) => {
+				if (!is_response(value)) {
+					throw new TypeError(
+						'The "source" argument must be an instance of Response or a Promise resolving to Response'
+					);
+				}
+				const response = /** @type {Response} */ (value);
+				const headers = headers_of(response);
+				const type =
+					headers === null || typeof headers === 'string'
+						? headers
+						: list_get(headers, 'content-type');
+				if (type === null || clean_value(StringPrototypeToLowerCase(type)) !== 'application/wasm') {
+					throw new TypeError(`WebAssembly response has unsupported MIME type '${type}'`);
+				}
+				const status = response.#status;
+				if (!is_ok_status(status)) {
+					throw new TypeError(`WebAssembly response has status code ${status}`);
+				}
+				return consume(response, response.#body, (body) =>
+					compile(body.kind === BYTES ? body.source : to_bytes(body))
+				);
 			};
 			initialize = (response, init, body, type, prefix) => {
 				if (init !== undefined) {
@@ -1701,7 +1737,7 @@
 
 		get ok() {
 			own_response(this);
-			return this.#status >= 200 && this.#status <= 299;
+			return is_ok_status(this.#status);
 		}
 
 		get statusText() {
@@ -1886,5 +1922,5 @@
 		return type === null ? '' : mimesniff.serializeMimeType(type);
 	};
 
-	return { Headers, Response, table_data };
+	return { Headers, Response, table_data, read_wasm };
 })();
