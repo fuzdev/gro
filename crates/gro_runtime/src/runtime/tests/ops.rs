@@ -1,4 +1,4 @@
-//! Tests of the runtime's ops: which are registered, pinned, refused, or the host's,
+//! Tests of the runtime's ops: which are registered, pinned, or refused,
 //! and how an op's error reaches JS.
 
 use super::*;
@@ -33,13 +33,8 @@ fn a_runtime_s_code_holds_its_op_functions() {
         let (names, rebound): (Vec<String>, Vec<String>) =
             serde_json::from_value(probed("op_functions", start)).unwrap();
         assert!(rebound.is_empty(), "{start:?}: {rebound:?}");
-        // the comparison covers the ops eval refuses and gro's own
-        let compared = bootstrap::REFUSED_OPS
-            .iter()
-            .chain(&bootstrap::UNGATED_OPS)
-            .copied()
-            .chain(HOST_OPS.iter().copied());
-        for name in compared {
+        // the comparison covers the ops eval refuses and the refusal
+        for name in bootstrap::REFUSED_OPS.iter().chain(&["op_gro_refused"]) {
             assert!(
                 names.iter().any(|export| export == name),
                 "{start:?}: {name}"
@@ -194,51 +189,25 @@ fn no_refused_op_shares_a_function_s_address() {
         ops
     });
     let listed = |name: &str| *ops.iter().find(|op| op.name == name).unwrap();
-    let declared = bootstrap::gro::init().ops;
-    let print = declared
-        .iter()
-        .find(|op| op.name == "op_gro_print")
-        .unwrap();
-    let print_fast = print.fast_fn().address() as usize;
-    assert_eq!(listed("op_gro_print").fast, Some(print_fast));
-    assert_ne!(listed("op_gro_print").slow, print_fast);
+    let extensions = bootstrap::extensions(Ops::Kept, Some(crate::test_support::web_scripts()));
+    let declared = extensions.iter().flat_map(|extension| &*extension.ops);
+    let clock = declared.clone().find(|op| op.name == "op_now").unwrap();
+    let fast = clock.fast_fn().address() as usize;
+    assert_eq!(listed("op_now").fast, Some(fast));
+    assert_ne!(listed("op_now").slow, fast);
     assert_eq!(listed("op_gro_refused").fast, None);
     crate::snapshot::check_refused_functions(&ops, &bootstrap::REFUSED_OPS).unwrap();
 }
 
-/// The choke point by registration: the ops gro's extension registers,
-/// whatever their names, are exactly the bootstrap's ungated list and
-/// the host ops, declared through `host_ops!`, a grant-free module's
-/// included, each once and on one list only, and the extension
-/// registers no op on an object. A hand-written op added to the
-/// extension fails here until it's declared as a host op or listed as
-/// ungated. Each is registered in the runtime as well.
+/// gro registers one op, the refusal, which stands in for the ops eval
+/// refuses: every other function of gro's is the host's, handed to the
+/// bootstrap (`bootstrap::functions`) or a builtin's member.
 #[test]
-fn every_op_of_gro_s_extension_is_ungated_or_a_host_op() {
+fn gro_s_extension_registers_the_refusal_alone() {
     let extension = bootstrap::gro::init();
-    let mut registered: Vec<&str> = extension.ops.iter().map(|op| op.name).collect();
-    registered.sort_unstable();
-    let mut declared: Vec<&str> = bootstrap::UNGATED_OPS
-        .iter()
-        .copied()
-        .chain(HOST_OPS.iter().copied())
-        .collect();
-    declared.sort_unstable();
-    assert_eq!(registered, declared);
-    let mut unique = declared.clone();
-    unique.dedup();
-    assert_eq!(unique, declared, "an op is listed twice");
+    let registered: Vec<&str> = extension.ops.iter().map(|op| op.name).collect();
+    assert_eq!(registered, ["op_gro_refused"]);
     assert!(extension.objects.is_empty(), "an op on an object");
-    let names = on_new_runtime("gro_ops", Mode::Run, |runtime| -> Vec<String> {
-        runtime
-            .op_names()
-            .into_iter()
-            .map(ToOwned::to_owned)
-            .collect()
-    });
-    for name in declared {
-        assert!(names.iter().any(|registered| registered == name), "{name}");
-    }
 }
 
 /// An op that raises a `DOMException` class reaches JS as a

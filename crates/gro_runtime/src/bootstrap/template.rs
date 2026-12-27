@@ -9,18 +9,18 @@
 //!
 //! ```js
 //! "use strict"; return ((function (bootstrap) {
-//! const { core, primordials } = bootstrap;
-//! const { op_gro_namespace } = core.ops;
+//! const { host, primordials } = bootstrap;
+//! const { namespace } = host;
 //! const { Error } = primordials;
-//! return op_gro_namespace(Error);
+//! return namespace(Error);
 //! })(__bootstrap));
 //! ```
 //!
 //! and the same without the `primordials` and the `Error`. One function,
-//! called at once: it takes the one op, `op_gro_namespace`, from
-//! `core.ops`, and, from a row that hands it over, the realm's `Error`
-//! from `primordials`, taken before any user code ran; `deno_core` gave
-//! both before any user code could. Then it asks the host for the
+//! called at once: it takes the one function, `namespace`, from the host's
+//! object (`functions.rs`), and, from a row that hands it over, the realm's
+//! `Error` from `primordials`, taken before any user code ran; both were on
+//! the bootstrap object before any user code could run. Then it asks the host for the
 //! namespace, handing over the `Error` where it took it. The holder the
 //! namespace is for is the script's name, an instance's backing script
 //! being the row's text under the instance's name (`bootstrap.rs`), so a
@@ -29,19 +29,19 @@
 //! - A first import can come after user code has patched the global
 //!   intrinsics, so the script names no global but `undefined`, which
 //!   strict code can't have replaced, and reads no member of an intrinsic:
-//!   each read is a destructuring of what `deno_core` handed it, which
+//!   each read is a destructuring of what it was called with, which
 //!   reads a property and calls nothing, iterates nothing, and converts
 //!   nothing.
-//! - It hands on nothing: the script's value is what the op returns, so no
-//!   row's script hands on the bootstrap object, `core`, `core.ops`, or the
-//!   op, or reads another op, and only a row that hands it over reads
+//! - It hands on nothing: the script's value is what the function returns,
+//!   so no row's script hands on the bootstrap object, the host's, or the
+//!   function, or reads another, and only a row that hands it over reads
 //!   `primordials` at all, a read that costs a first import.
-//! - The op knows the row and the holder by the script that calls it, the
+//! - The function knows the row and the holder by the script that calls it, the
 //!   one `deno_core` compiled under the row's backing specifier
 //!   ([`BACKING_SPECIFIERS`](super::BACKING_SPECIFIERS)) or an instance's,
 //!   never by what the script passes, so every row's script can be the same
 //!   text.
-//! - It stores nothing outside its own bindings, and the op is a
+//! - It stores nothing outside its own bindings, and the function is a
 //!   get-or-make, so a first import cut short at any call leaves nothing
 //!   half-made and runs the whole script again at the next import.
 //!
@@ -63,15 +63,15 @@ pub const WRAP_OPEN: &str = "\"use strict\"; return (";
 const WRAP_CLOSE: &str = ");";
 
 /// The body in a row that hands the realm's `Error` over.
-const WITH_ERROR: &str = "const { core, primordials } = bootstrap;
-const { op_gro_namespace } = core.ops;
+const WITH_ERROR: &str = "const { host, primordials } = bootstrap;
+const { namespace } = host;
 const { Error } = primordials;
-return op_gro_namespace(Error);";
+return namespace(Error);";
 
 /// The body in every other row.
-const WITHOUT_ERROR: &str = "const { core } = bootstrap;
-const { op_gro_namespace } = core.ops;
-return op_gro_namespace();";
+const WITHOUT_ERROR: &str = "const { host } = bootstrap;
+const { namespace } = host;
+return namespace();";
 
 // `deno_core` takes a residual script's text as ASCII, unchecked, so the
 // pieces every backing script is made of are held to it as the build
@@ -105,17 +105,17 @@ mod tests {
 
     /// The backing script of a row that hands the realm's `Error` over.
     const WITH_ERROR: &str = "\"use strict\"; return ((function (bootstrap) {
-const { core, primordials } = bootstrap;
-const { op_gro_namespace } = core.ops;
+const { host, primordials } = bootstrap;
+const { namespace } = host;
 const { Error } = primordials;
-return op_gro_namespace(Error);
+return namespace(Error);
 })(__bootstrap));";
 
     /// The backing script of every other row.
     const WITHOUT_ERROR: &str = "\"use strict\"; return ((function (bootstrap) {
-const { core } = bootstrap;
-const { op_gro_namespace } = core.ops;
-return op_gro_namespace();
+const { host } = bootstrap;
+const { namespace } = host;
+return namespace();
 })(__bootstrap));";
 
     /// The rows whose members declare an error family, as

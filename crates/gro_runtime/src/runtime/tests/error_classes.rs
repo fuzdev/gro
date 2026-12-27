@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// What the run's error classes are across calls of the namespace op by
+/// What the run's error classes are across calls of the namespace function by
 /// the error row's script on a runtime started as `start` says, in a run
 /// that grants nothing: how many classes the start made, before any
 /// call, and after the calls, what each value handed over as the realm's
@@ -11,7 +11,7 @@ use super::*;
 /// `Error` first held, which a later value doesn't replace, and of the
 /// guard.
 pub(super) fn error_classes(start: Start) -> Value {
-    let source = "const op = (error) => Deno.core.ops.op_gro_namespace(error);
+    let source = "const op = (error) => __bootstrap.host.namespace(error);
 const not_errors = [
 	undefined,
 	{},
@@ -52,7 +52,7 @@ JSON.stringify({
 }
 
 /// A run's error class is made the first time it needs it, by the
-/// host, once: each call of the namespace op by the row's script gets
+/// host, once: each call of the namespace function by the row's script gets
 /// the one namespace of the frozen class and the guard, from either
 /// start; a start makes none.
 #[test]
@@ -136,7 +136,7 @@ fn the_realm_s_error_is_checked_when_a_class_is_first_made() {
                 runtime,
                 env,
                 format!(
-                    "JSON.stringify(Object.keys(Deno.core.ops.op_gro_namespace(\
+                    "JSON.stringify(Object.keys(__bootstrap.host.namespace(\
                          {error})))"
                 ),
             )

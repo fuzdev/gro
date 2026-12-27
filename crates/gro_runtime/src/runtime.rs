@@ -6,7 +6,7 @@ use std::rc::Rc;
 use deno_core::JsRuntime;
 use gro_v8::ArrayBufferRecord;
 
-use crate::bootstrap::{self, Determinism, Ops};
+use crate::bootstrap::{self, Determinism, Ops, functions};
 use crate::code_cache::scripts::{ScriptCaches, ScriptEngine};
 use crate::engine;
 use crate::host::HostData;
@@ -28,8 +28,8 @@ pub enum Mode {
     /// every op.
     Run,
     /// Eval's: the heap capped at `eval::HEAP_LIMIT`, `Atomics.wait`
-    /// refused, the ops in `bootstrap::REFUSED_OPS` refused, and
-    /// `determinism: deny` installed when the runtime starts.
+    /// refused, the ops in `bootstrap::REFUSED_OPS` and the host functions
+    /// `bootstrap::functions` names refused, and `determinism: deny` installed when the runtime starts.
     Eval,
 }
 
@@ -101,7 +101,7 @@ impl Drop for SpentRuntime {
 
 /// What `gro run`'s native members read, put in the run's state
 /// before anything runs: the run's authority, which every native member
-/// and the host op check first, the run's data the members make, and the
+/// and the namespace's function check first, the run's data the members make, and the
 /// step `exit` ends the process by. The default grants nothing.
 #[derive(Debug, Clone, Default)]
 pub struct HostState {
@@ -166,7 +166,7 @@ pub fn start_runtime(
 /// Starts eval's runtime as [`start_runtime`] starts `gro run`'s, built as
 /// [`Mode::Eval`] says, its array buffers allocated by an allocator that
 /// records whether its latest allocation failed, returned with the
-/// runtime. It takes no authority: eval's host op and any native member
+/// runtime. It takes no authority: the namespace's function and any native member
 /// find none, so each refuses.
 pub fn start_eval_runtime(
     snapshot: Option<StartupSnapshot>,
@@ -228,7 +228,8 @@ const NO_WEB_SCRIPTS: &str = "a start without a snapshot reads deno_web's script
 /// isolate built from `create_params` (V8's defaults with none), its extensions as
 /// `mode` says, with the instances the loader's authority declares, its
 /// console as `console` says and its run state begun with `run`, `None` for
-/// eval's, before the bootstrap's per-run steps.
+/// eval's, its bootstrap handed the host's functions
+/// ([`functions::hand_over`]), before the bootstrap's per-run steps.
 fn new_runtime(
     snapshot: Option<StartupSnapshot>,
     web_scripts: Option<WebScripts>,
@@ -247,6 +248,11 @@ fn new_runtime(
         }
         (None, None) => return Err(NO_WEB_SCRIPTS.to_owned()),
     };
+    let ops = if mode == Mode::Eval && !prices::off(EvalDefault::RefuseOps) {
+        Ops::Refused
+    } else {
+        Ops::Kept
+    };
     let instances = loader.instances();
     let cache = snapshot.map_or(&[][..], |snapshot| script_cache(snapshot.script_caches));
     loader.hand_script_cache(cache);
@@ -261,14 +267,7 @@ fn new_runtime(
         module_loader: Some(loader),
         // the same list the snapshot was made from, in the same order, with
         // the run's instances after the rows, which no snapshot holds
-        extensions: instances.declared(bootstrap::extensions(
-            if mode == Mode::Eval && !prices::off(EvalDefault::RefuseOps) {
-                Ops::Refused
-            } else {
-                Ops::Kept
-            },
-            web_scripts,
-        )),
+        extensions: instances.declared(bootstrap::extensions(ops, web_scripts)),
         startup_snapshot: snapshot.map(|snapshot| snapshot.bytes),
         // for the builtins' backing scripts: a web script is loaded by
         // `web_script`, from the same table
@@ -305,6 +304,7 @@ fn new_runtime(
             run,
         },
     );
+    functions::hand_over(&mut runtime, ops)?;
     // the isolate's own settings, never the snapshot's
     stack::install(runtime.v8_isolate());
     Ok(runtime)

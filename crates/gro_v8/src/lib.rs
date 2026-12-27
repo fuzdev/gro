@@ -16,7 +16,8 @@
 //!   isolate's own allocator, which V8 paces its collector by, written by
 //!   the host as `&mut [u8]` before any JS can see them.
 //! - [`read_into_view`] reads a file into the bytes a JS `Uint8Array`
-//!   spans, while no JS can run.
+//!   spans, and [`fill_random`] fills the bytes a view spans from the
+//!   operating system's random source, while no JS can run.
 //! - [`encode_utf8`] encodes a string as UTF-8 in memory it asks for and can
 //!   be refused.
 
@@ -270,7 +271,7 @@ impl PendingArrayBuffer {
     }
 }
 
-/// Why [`read_into_view`] read nothing into a view.
+/// Why [`read_into_view`] or [`fill_random`] wrote nothing into a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unfillable {
     /// Its buffer was detached, or the view spans past its store, which an
@@ -298,10 +299,6 @@ pub enum Unfillable {
 /// Returns why without reading when the view's buffer is detached, a
 /// `SharedArrayBuffer`, or resizable ([`Unfillable`]); the read's own
 /// error is the inner `Err`.
-#[expect(
-    unsafe_code,
-    reason = "`rusty_v8` gives a backing store's bytes as a pointer or as cells only"
-)]
 pub fn read_into_view(
     scope: &v8::PinScope<'_, '_>,
     view: v8::Local<'_, v8::Uint8Array>,
@@ -309,6 +306,46 @@ pub fn read_into_view(
 ) -> Result<std::io::Result<usize>, Unfillable> {
     use std::io::Read as _;
 
+    // the only code that runs is std's `Read for &File`, a `read(2)` of
+    // `file`'s descriptor, which reaches no other memory and calls into no V8
+    let read = |bytes: &mut [u8]| loop {
+        match (&*file).read(bytes) {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            read => break read,
+        }
+    };
+    with_view_bytes(scope, view.into(), read)
+}
+
+/// Fills the bytes `view` spans, where they are, from the operating
+/// system's random source; or says why it can't. A view of no bytes is
+/// filled with none.
+///
+/// # Errors
+///
+/// Returns why without filling any when the view's buffer is detached, a
+/// `SharedArrayBuffer`, or resizable ([`Unfillable`]); the source's own
+/// error is the inner `Err`.
+pub fn fill_random(
+    scope: &v8::PinScope<'_, '_>,
+    view: v8::Local<'_, v8::ArrayBufferView>,
+) -> Result<Result<(), getrandom::Error>, Unfillable> {
+    // the only code that runs is the `getrandom` crate's, which fills the
+    // bytes from the kernel, reaches them no other way, and calls into no V8
+    with_view_bytes(scope, view, getrandom::fill)
+}
+
+/// What `write` returns of the bytes `view` spans, or why it can't have
+/// them. `write` must call into no V8, which the two callers above hold.
+#[expect(
+    unsafe_code,
+    reason = "`rusty_v8` gives a backing store's bytes as a pointer or as cells only"
+)]
+fn with_view_bytes<R>(
+    scope: &v8::PinScope<'_, '_>,
+    view: v8::Local<'_, v8::ArrayBufferView>,
+    write: impl FnOnce(&mut [u8]) -> R,
+) -> Result<R, Unfillable> {
     let buffer = view.buffer(scope).ok_or(Unfillable::Detached)?;
     if buffer.was_detached() {
         return Err(Unfillable::Detached);
@@ -323,7 +360,7 @@ pub fn read_into_view(
     let (offset, len) = (view.byte_offset(), view.byte_length());
     let Some(data) = store.data() else {
         // a store of no bytes has no allocation, and a view of it spans none
-        return Ok(Ok(0));
+        return Ok(write(&mut []));
     };
     if offset
         .checked_add(len)
@@ -335,24 +372,19 @@ pub fn read_into_view(
     // SAFETY: `data` starts a backing store of at least `offset + len`
     // bytes, checked above, neither shared nor resizable, so its length is
     // fixed; `store`, a `SharedRef`, keeps it alive, and V8 never moves a
-    // store's bytes, while the slice lives, which is only for the reads
+    // store's bytes, while the slice lives, which is only for the call
     // below; every byte is initialized (a store's bytes are zeroed or
     // written as it's made). Nothing else reads or writes them while it
-    // lives: the only code that runs is std's `Read for &File`, a `read(2)`
-    // of `file`'s descriptor, which reaches no other memory, calls into no
-    // V8, so runs no JS and no collection, and this function holds no other
-    // view of the store; and no op of the runtime moves a non-shared
-    // buffer's bytes to another thread (a `JsBuffer` is `Send`, so that
-    // rests on the runtime's op set, not on a type). A `u8` needs no
-    // alignment, and an allocation never exceeds `isize::MAX` bytes.
+    // lives: the only code that runs is `write`, which each caller holds to
+    // call into no V8, so it runs no JS and no collection, and this function
+    // holds no other view of the store; and no op or native function of the
+    // runtime moves a non-shared buffer's bytes to another thread (a
+    // `JsBuffer` is `Send`, so that rests on what the runtime registers, not
+    // on a type). A `u8` needs no alignment, and an allocation never exceeds
+    // `isize::MAX` bytes.
     let bytes =
         unsafe { std::slice::from_raw_parts_mut(data.as_ptr().cast::<u8>().add(offset), len) };
-    Ok(loop {
-        match (&*file).read(bytes) {
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            read => break read,
-        }
-    })
+    Ok(write(bytes))
 }
 
 /// The least memory [`encode_utf8`] gives back, since doing so for less costs

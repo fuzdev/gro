@@ -21,9 +21,9 @@
 //! prefix, a row's or an instance's, the cache of its source
 //! ([`ScriptCache::find`]). The cache carries no name a run reads: V8 gives
 //! the script it deserializes the name of the origin it's compiled at, the
-//! row's or the instance's, which is how the namespace op knows the row
+//! row's or the instance's, which is how the namespace function knows the row
 //! (`host/native.rs`), so no row's script is served another's namespace,
-//! and were the name kept it would be no row's, and the op would refuse
+//! and were the name kept it would be no row's, and the function would refuse
 //! it. Only a run's blob holds them, and the cache of the fetch classes'
 //! script, which is found by its own name: an eval imports no builtin and has
 //! no `Response` ([`ScriptEngine::caches_gro_scripts`]).

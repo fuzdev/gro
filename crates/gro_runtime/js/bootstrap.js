@@ -8,25 +8,14 @@
 // less `MessageChannel` and `MessagePort`, which wait for a consumer, plus
 // gro's own `Headers` and `Response` (`fetch_classes.js`), and `crypto` with
 // `getRandomValues`, `randomUUID`, and `subtle.digest` alone, made here over
-// gro's own ops. `BroadcastChannel` is a by-name channel, so it carries
+// the host's functions. `BroadcastChannel` is a by-name channel, so it carries
 // authority, and gro builds deno_web without it. `reportError`, `self`, and
 // the global object as an `EventTarget` wait for a consumer.
 //
 // This file must stay 7-bit ASCII: the build fails otherwise.
 
 import { core, internals, primordials } from 'ext:core/mod.js';
-import {
-	op_gro_check_headroom,
-	op_gro_color,
-	op_gro_console_stderr,
-	op_gro_deny,
-	op_gro_digest,
-	op_gro_load_script,
-	op_gro_print,
-	op_gro_random_fill,
-	op_gro_structured_clone,
-	op_set_captured_bootstrap
-} from 'ext:core/ops';
+import { op_set_captured_bootstrap } from 'ext:core/ops';
 
 const {
 	ArrayBufferPrototypeGetDetached,
@@ -69,6 +58,20 @@ const {
 // patch of them.
 void primordials.SharedArrayBuffer;
 
+// The host's native functions this file calls, each handed over as a runtime
+// starts (`take_host`) and none held by a snapshot: nothing may call one, or
+// keep its value, while this file is evaluated.
+/** @type {BootstrapHost['check_headroom'] | undefined} */
+let host_check_headroom;
+/** @type {BootstrapHost['digest']} */
+let host_digest;
+/** @type {BootstrapHost['print']} */
+let host_print;
+/** @type {BootstrapHost['random_fill']} */
+let host_random_fill;
+/** @type {BootstrapHost['structured_clone']} */
+let host_structured_clone;
+
 // The one way a web script loads: each script is called with the bootstrap
 // object set here, so its `core.loadExtScript`, whenever it runs, is `load`,
 // as the bootstrap's own loads are, and every web script a run loads, by
@@ -79,7 +82,8 @@ void primordials.SharedArrayBuffer;
 // short is left half run, so a load too near V8's limit throws V8's own
 // `RangeError` first, with nothing run. The outermost load's check covers the
 // loads nested in it, so a nested one makes none, which would throw with the
-// outer script half run (`loader/headroom.rs` has the measurement). Fidelity,
+// outer script half run (`loader/headroom.rs` has the measurement). The
+// bootstrap's own loads, with the whole stack left, make none. Fidelity,
 // not a boundary: the object is the bootstrap's alone, no program's code
 // reaches it.
 
@@ -91,9 +95,10 @@ let loading;
 
 /**
  * Runs the script `specifier` and returns its exports: `deno_core`'s own
- * loader until the bootstrap's end, since a snapshot keeps the source of the
- * scripts `deno_core` ran and its maker embeds the rest, and gro's after it
- * (`web_script.rs`), set by this file's last line.
+ * loader while the bootstrap is evaluated, since a snapshot keeps the source
+ * of the scripts `deno_core` ran and its maker embeds the rest, and the
+ * host's once it's handed over (`web_script.rs`), when every script left is
+ * one no snapshot holds.
  */
 let run_script = core.loadExtScript;
 
@@ -150,7 +155,7 @@ const load = (specifier) => {
 	if (specifier in loaded) return loaded[specifier];
 	if (specifier === FILE && !file_group.loading) return settle(file_group, 'Blob');
 	const outer = loading;
-	if (outer === undefined) op_gro_check_headroom();
+	if (outer === undefined && host_check_headroom !== undefined) host_check_headroom();
 	for (let running = outer; running !== undefined; running = running.outer) {
 		if (running.specifier === specifier) {
 			throw new IntrinsicError(`Circular dependency detected when loading script "${specifier}"`);
@@ -172,7 +177,15 @@ const captured_core = ObjectAssign({ __proto__: null }, core, {
 	// value is of a class of its, which none is until it loads
 	loadedExtScript: (/** @type {string} */ specifier) => loaded[specifier]
 });
-const captured_bootstrap = { __proto__: null, primordials, core: captured_core, internals };
+/** @type {any} */
+const captured_bootstrap = {
+	__proto__: null,
+	primordials,
+	core: captured_core,
+	internals,
+	// the host's functions, for a script loaded once they're handed over
+	host: undefined
+};
 op_set_captured_bootstrap(captured_bootstrap);
 
 const console_ns = load('ext:deno_web/01_console.js');
@@ -882,7 +895,7 @@ const create_clone = () => {
 				fetch_prototypes[i] = loaded[FETCH_CLASSES][/** @type {string} */ (refused[i])].prototype;
 			}
 		}
-		return op_gro_structured_clone(
+		return host_structured_clone(
 			value,
 			transfer,
 			webidl.brand,
@@ -976,7 +989,7 @@ class Crypto {
 		if (TypedArrayPrototypeGetByteLength(view) > 65536) {
 			throw new dom_exception_ns.QuotaExceededError('The requested length exceeds 65,536 bytes');
 		}
-		op_gro_random_fill(view);
+		host_random_fill(view);
 		return array;
 	}
 
@@ -988,7 +1001,7 @@ class Crypto {
 	randomUUID() {
 		if (this !== the_crypto) throw invalid_this('Crypto');
 		const bytes = new IntrinsicUint8Array(16);
-		op_gro_random_fill(bytes);
+		host_random_fill(bytes);
 		// the version, 4, and the variant, `10`
 		bytes[6] = (/** @type {number} */ (bytes[6]) & 0x0f) | 0x40;
 		bytes[8] = (/** @type {number} */ (bytes[8]) & 0x3f) | 0x80;
@@ -1062,12 +1075,12 @@ let subtle;
  * Node's order: the receiver, the argument count, the algorithm's
  * conversion (a symbol refused), the buffer, then the algorithm's name, read
  * once from an object and matched ASCII case-insensitively, and every
- * failure rejects the returned promise rather than throwing. The op hashes
+ * failure rejects the returned promise rather than throwing. The host hashes
  * the bytes in the call, so a later change to the buffer changes nothing,
  * and reads a detached buffer, or a typed array a resize left out of its
  * buffer's bounds, as no bytes, as Node does; a `DataView` out of bounds
  * is refused by its length's getter, as Node's is. The
- * list's order is the op's (`web_crypto.rs`, whose test holds the two
+ * list's order is the host's (`web_crypto.rs`, whose test holds the two
  * equal).
  */
 const make_subtle = () => {
@@ -1172,7 +1185,7 @@ const make_subtle = () => {
 						DataViewPrototypeGetByteLength(view);
 					}
 				}
-				return PromiseResolve(op_gro_digest(index, bytes));
+				return PromiseResolve(host_digest(index, bytes));
 			} catch (error) {
 				return PromiseReject(error);
 			}
@@ -1192,7 +1205,7 @@ const globals = {
 				// `warn`, `error`, and `trace` (levels 2 and up) go to stderr, and the
 				// host sends every level there when the run says so; a reader that has
 				// left loses the message, and any other failure throws
-				return op_gro_print(message, level > 1);
+				return host_print(message, level > 1);
 			}
 		)
 	),
@@ -1380,6 +1393,33 @@ const wasm_streaming = {
 	}
 };
 
+/** Whether the start installs `determinism: deny`, as the host says. */
+let denied = true;
+
+// takes what the host hands over, which it has put on `__bootstrap`, in each
+// runtime once its state is in place and before anything else runs there. In
+// parentheses as `gro_start` is, below.
+/** @type {any} */ (globalThis).__bootstrap.take_host = /** @type {() => void} */ (
+	function () {
+		/** @type {BootstrapHost} */
+		const host = /** @type {any} */ (globalThis).__bootstrap.host;
+		({
+			check_headroom: host_check_headroom,
+			digest: host_digest,
+			print: host_print,
+			random_fill: host_random_fill,
+			structured_clone: host_structured_clone,
+			all_to_stderr,
+			color_stdout,
+			color_stderr,
+			deny: denied
+		} = host);
+		const { load_script } = host;
+		run_script = (specifier) => load_script(specifier, captured_bootstrap);
+		captured_bootstrap.host = host;
+	}
+);
+
 // the steps that must happen in each run, never in a snapshot: the
 // runtime calls this once it has started, from a snapshot or not. deno_core
 // reads `Deno.core` while it starts from a snapshot, so the internals stay
@@ -1395,12 +1435,9 @@ const wasm_streaming = {
 			wasm.compileStreaming = wasm_streaming.compileStreaming;
 			wasm.instantiateStreaming = wasm_streaming.instantiateStreaming;
 		}
-		all_to_stderr = op_gro_console_stderr();
-		color_stdout = op_gro_color(false);
-		color_stderr = op_gro_color(true);
-		if (op_gro_deny()) deny();
-		// deno_core's internals: `Deno.core` reaches every op, and gro has no
-		// `Deno` namespace. Hygiene, not a boundary: no grant check relies on this.
+		if (denied) deny();
+		// deno_core's internals, and the host's functions beside them: `Deno.core`
+		// reaches every op, and gro has no `Deno` namespace. Hygiene, not a boundary: no grant check relies on this.
 		delete (/** @type {any} */ (globalThis).__bootstrap);
 		delete (/** @type {any} */ (globalThis).Deno);
 	}
@@ -1714,6 +1751,3 @@ const deny = () => {
 	delete global.Headers;
 	delete global.Response;
 };
-
-// every script loaded from here on is one no snapshot holds
-run_script = (specifier) => op_gro_load_script(specifier, captured_bootstrap);

@@ -4,7 +4,7 @@
 mod builtins;
 mod error_classes;
 mod eval_refusals;
-mod host_ops;
+mod functions;
 mod native_members;
 mod ops;
 mod spawn_scopes;
@@ -21,11 +21,11 @@ use crate::STACK_SIZE;
 use crate::bootstrap::web_scripts;
 use crate::confine::{Confinement, Jit};
 use crate::engine::{EngineOptions, init_engine};
+use crate::host::NATIVE_MEMBERS;
 use crate::host::error_class::{DeclaredFamily, ErrorClasses};
 use crate::host::native::{
     self, Member, NativeMember, Place, Prototypes, ValueKind, hands_over_error,
 };
-use crate::host::{HOST_OPS, NATIVE_MEMBERS};
 use crate::loader::graph::Recording;
 use crate::process_tests::{make_startup_snapshot, residual_scripts_file, run_test_in_child};
 use crate::resolver::BUILTINS;
@@ -254,7 +254,7 @@ const PROBES: [(&str, Probe); 9] = [
     ("op_functions", ops::op_functions),
     ("unregistered_reads", ops::unregistered_reads),
     ("op_errors", ops::op_errors),
-    ("host_ops", host_ops::host_ops_results),
+    ("handed_functions", functions::handed_functions),
     ("refused_ops", eval_refusals::refused_ops_results),
     ("builtin_imports", builtins::builtin_imports),
     ("error_classes", error_classes::error_classes),
@@ -347,7 +347,7 @@ fn snapshot_child() {
 }
 
 /// The name `deno_core` compiles `row`'s backing script under, which
-/// the namespace op knows a row's script by.
+/// `namespace` knows a row's script by.
 fn backing_script(row: &str) -> &'static str {
     let at = BUILTINS
         .iter()

@@ -122,7 +122,7 @@ fn a_backing_script_s_cache_is_found_by_its_template() {
     ] {
         assert_eq!(cache.find(name, &first.code), Some(&caches[0][..]));
         assert_eq!(cache.find(name, &second.code), Some(&caches[1][..]));
-        let off = first.code.replacen("core", "cord", 1);
+        let off = first.code.replacen("host", "hose", 1);
         assert_eq!(off.len(), first.code.len());
         assert_eq!(cache.find(name, &off), None);
     }
@@ -161,7 +161,7 @@ fn a_run_caches_each_of_gro_s_scripts_once() {
 }
 
 /// The name of the script whose frame is on top of the stack, as the
-/// namespace op reads its caller's (`host/native.rs`'s `calling_row`).
+/// namespace's function reads its caller's (`host/native.rs`'s `calling_row`).
 fn caller<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     _args: v8::FunctionCallbackArguments<'s>,
@@ -176,7 +176,7 @@ fn caller<'s>(
 }
 
 /// Runs `code` as a run loads a lazy script at `specifier`, handed
-/// `cache`, with a bootstrap object whose namespace op returns its caller's
+/// `cache`, with a bootstrap object whose `namespace` returns its caller's
 /// script name: whether V8 rejected the cache, and the name.
 fn run_cached(
     scope: &mut v8::PinScope<'_, '_>,
@@ -187,17 +187,14 @@ fn run_cached(
     v8::tc_scope!(let scope, scope);
     let source = Cow::Owned(code.to_owned());
     let compiled = web_script::compile(scope, specifier, source, Compile::Cached(cache)).unwrap();
-    let op = v8::Function::new(scope, caller).unwrap();
-    let ops = v8::Object::new(scope);
-    let key = v8::String::new(scope, "op_gro_namespace").unwrap();
-    ops.set(scope, key.into(), op.into()).unwrap();
-    let core = v8::Object::new(scope);
-    let key = v8::String::new(scope, "ops").unwrap();
-    core.set(scope, key.into(), ops.into()).unwrap();
+    let namespace = v8::Function::new(scope, caller).unwrap();
+    let host = v8::Object::new(scope);
+    let key = v8::String::new(scope, "namespace").unwrap();
+    host.set(scope, key.into(), namespace.into()).unwrap();
     let primordials = v8::Object::new(scope);
     let bootstrap = v8::Object::new(scope);
-    let key = v8::String::new(scope, "core").unwrap();
-    bootstrap.set(scope, key.into(), core.into()).unwrap();
+    let key = v8::String::new(scope, "host").unwrap();
+    bootstrap.set(scope, key.into(), host.into()).unwrap();
     let key = v8::String::new(scope, "primordials").unwrap();
     bootstrap
         .set(scope, key.into(), primordials.into())
@@ -217,7 +214,7 @@ fn run_cached(
 /// row's script, in a runtime of its own, is accepted, and the script runs
 /// under the other row's name: V8 names a script it deserializes by the
 /// origin it's compiled at, never by the name the cache was made under,
-/// so the namespace op, which knows the row by its caller's script name,
+/// so the namespace's function, which knows the row by its caller's script name,
 /// gives every row its own namespace from one cache.
 #[test]
 fn a_template_s_cache_runs_as_the_script_it_is_handed_to() {

@@ -294,8 +294,9 @@ fn rust_files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
 
 /// No code of the crates linked into the binary (this one, `gro_cli`,
 /// `gro_v8`, `gro_sys`) makes a native function, or a native callback JS
-/// can reach, but this module, from the table, and the error classes
-/// (`error_class.rs`): a function a row's namespace or a handle held
+/// can reach, but this module, from the table, the error classes
+/// (`error_class.rs`), and the table of what the bootstrap is handed, which
+/// no program reaches (`bootstrap/functions.rs`): a function a row's namespace or a handle held
 /// that was made elsewhere would skip the form's check. Nor does any
 /// make a promise's resolver but this module, whose `async` members
 /// settle before they return, and `later.rs`, whose `later` members
@@ -317,7 +318,11 @@ fn no_native_function_is_made_outside_the_form() {
     ] {
         rust_files(&dir, &mut files);
     }
-    let allowed = [src.join("host/native.rs"), src.join("host/error_class.rs")];
+    let allowed = [
+        src.join("host/native.rs"),
+        src.join("host/error_class.rs"),
+        src.join("bootstrap/functions.rs"),
+    ];
     let resolving = [src.join("host/native.rs"), src.join("host/later.rs")];
     let mut found = Vec::new();
     for file in files {

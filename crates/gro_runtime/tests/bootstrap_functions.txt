@@ -1,0 +1,8 @@
+print kept
+check_headroom kept
+digest kept
+random_fill refused
+blob_bytes refused
+structured_clone kept
+load_script kept
+namespace kept

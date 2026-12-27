@@ -119,12 +119,12 @@ const NATIVE_VALUES: &str = "{
 }";
 
 /// What the native rows' namespaces are on a runtime started as
-/// `start` says: what the namespace op threw in a run that grants
+/// `start` says: what the namespace function threw in a run that grants
 /// nothing, first, called by a script that is no row's (one that names a
 /// row's script in a `sourceURL` among them), by the script of a row
 /// whose grant the run lacks, and by a row's script with an `Error` it
 /// refuses, and whether a trap ran; in a run that grants
-/// every row, what each row's namespace op answered its own script,
+/// every row, what each row's namespace function answered its own script,
 /// twice, and the shapes of its record and its functions; the shapes of
 /// each kind's prototype the host made with it and its methods; how many
 /// namespaces the run held before, after the refusals, and after; what a member
@@ -137,18 +137,18 @@ pub(super) fn native_members(start: Start) -> Value {
         let held = |runtime: &mut JsRuntime| read_run(runtime, |run| run.namespaces.len());
         let before = held(runtime);
         runtime.execute_script("<test>", NATIVE_HELPERS).unwrap();
-        // what each caller and each argument the op refuses gets, before
+        // what each caller and each argument the function refuses gets, before
         // anything is held
         let call = |arguments: &str| {
-            format!("JSON.stringify(thrown(() => Deno.core.ops.op_gro_namespace({arguments})))")
+            format!("JSON.stringify(thrown(() => __bootstrap.host.namespace({arguments})))")
         };
         let trap = "new Proxy({}, { get() { globalThis.trapped = true; } })";
         let blake3 = backing_script("@fuzdev/gro/blake3.ts");
-        // code of a caller's a row's script calls, which calls the op
+        // code of a caller's a row's script calls, which calls the function
         runtime
             .execute_script(
                 "<test>",
-                "globalThis.calls_op = () => Deno.core.ops.op_gro_namespace();",
+                "globalThis.calls_namespace = () => __bootstrap.host.namespace();",
             )
             .unwrap();
         let mut rows_refused = Vec::new();
@@ -156,7 +156,7 @@ pub(super) fn native_members(start: Start) -> Value {
             ("<test>", call("")),
             (
                 blake3,
-                "JSON.stringify(thrown(() => calls_op()))".to_owned(),
+                "JSON.stringify(thrown(() => calls_namespace()))".to_owned(),
             ),
             (
                 "file:///project/node_modules/x/@fuzdev/gro/blake3.ts",
@@ -194,11 +194,11 @@ pub(super) fn native_members(start: Start) -> Value {
             let arguments = if hands_over_error(row) { "Error" } else { "" };
             let source = format!(
                 "{{
-	const ops = Deno.core.ops;
-	const namespace = ops.op_gro_namespace({arguments});
+	const {{ host }} = __bootstrap;
+	const namespace = host.namespace({arguments});
 	namespaces['{row}'] = namespace;
 	JSON.stringify({{
-		same: namespace === ops.op_gro_namespace({arguments}),
+		same: namespace === host.namespace({arguments}),
 		record: shape(namespace),
 		default: namespace.default === undefined,
 		functions: functions(namespace, '{row}', {names}),
@@ -619,7 +619,7 @@ fn a_native_row_s_values_are_the_run_s() {
     }
 }
 
-/// The namespace op knows the row by the script that calls it, never by
+/// The namespace function knows the row by the script that calls it, never by
 /// what the script says, after its own check of an authority: a caller
 /// that is no row's backing script is a `TypeError`, one that names a
 /// row's script in a `sourceURL` and one of a name no row has among
@@ -641,13 +641,13 @@ fn the_namespace_op_knows_the_row_by_its_script() {
                 not_a_row,
                 not_a_row,
                 not_a_row,
-                "Error: not_granted: op_gro_namespace needs the grant 'args', which this \
+                "Error: not_granted: namespace needs the grant 'args', which this \
                      runtime doesn't hold",
                 not_handed,
                 not_handed,
                 not_handed,
                 not_handed,
-                "Error: not_granted: op_gro_namespace needs the grant 'env', which this \
+                "Error: not_granted: namespace needs the grant 'env', which this \
                      runtime doesn't hold",
                 not_a_row,
                 false,
@@ -680,7 +680,7 @@ fn a_hashers_native_state_is_dropped_once_its_handle_is_collected() {
             runtime
                 .execute_script(
                     backing_script("@fuzdev/gro/blake3.ts"),
-                    "const { create_hasher } = Deno.core.ops.op_gro_namespace();
+                    "const { create_hasher } = __bootstrap.host.namespace();
 globalThis.kept = create_hasher();
 for (let i = 0; i < 100; i++) create_hasher();",
                 )
@@ -734,15 +734,15 @@ fn a_spent_runtime_dropped_releases_the_native_state_of_live_handles() {
         for (specifier, source) in [
             (
                 "@fuzdev/gro/blake3.ts",
-                "globalThis.hasher = Deno.core.ops.op_gro_namespace().create_hasher();",
+                "globalThis.hasher = __bootstrap.host.namespace().create_hasher();",
             ),
             (
                 "@fuzdev/gro/tsv.ts",
-                "globalThis.stack = Deno.core.ops.op_gro_namespace().create_ignore_stack();",
+                "globalThis.stack = __bootstrap.host.namespace().create_ignore_stack();",
             ),
             (
                 "@fuzdev/gro/fs.ts",
-                "globalThis.file = Deno.core.ops.op_gro_namespace(Error).fs.project.open_read('a.txt');",
+                "globalThis.file = __bootstrap.host.namespace(Error).fs.project.open_read('a.txt');",
             ),
         ] {
             runtime
@@ -779,7 +779,7 @@ fn a_live_hasher_keeps_its_state_across_collections() {
         runtime
             .execute_script(
                 backing_script("@fuzdev/gro/blake3.ts"),
-                "globalThis.blake3 = Deno.core.ops.op_gro_namespace();
+                "globalThis.blake3 = __bootstrap.host.namespace();
 globalThis.live = [];
 for (let i = 0; i < 4; i++) blake3.create_hasher();
 for (let i = 0; i < 3; i++) {
@@ -827,7 +827,7 @@ fn an_ignore_stacks_native_state_is_dropped_once_its_handle_is_collected() {
             runtime
                 .execute_script(
                     backing_script("@fuzdev/gro/tsv.ts"),
-                    "const { create_ignore_stack } = Deno.core.ops.op_gro_namespace();
+                    "const { create_ignore_stack } = __bootstrap.host.namespace();
 globalThis.kept = create_ignore_stack();
 kept.push_gitignore('', 'dist/');
 for (let i = 0; i < 100; i++) create_ignore_stack().push_gitignore('a', 'xy');",

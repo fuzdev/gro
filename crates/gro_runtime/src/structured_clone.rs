@@ -36,13 +36,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use deno_core::error::ModuleLoaderError as JsErrorBox;
-use deno_core::op2;
 use gro_v8::PendingArrayBuffer;
 use v8::{
     ValueDeserializerHelper as _, ValueDeserializerImpl, ValueSerializerHelper as _,
     ValueSerializerImpl,
 };
+
+use crate::bootstrap::functions::passed;
+use crate::host::throw_range_error;
 
 /// Node's message for a buffer that can't be moved.
 const UNTRANSFERABLE: &str = "Cannot transfer object of unsupported type.";
@@ -406,7 +407,7 @@ fn read_stacks(
     Some(())
 }
 
-/// The clone [`op_gro_structured_clone`] returns, or `None` with what ended
+/// The clone [`structured_clone`] returns, or `None` with what ended
 /// it thrown.
 fn clone_of<'s>(
     scope: &v8::PinScope<'s, '_>,
@@ -467,22 +468,28 @@ fn clone_of<'s>(
 /// What the value's own code throws is thrown as it is, and so is V8's own
 /// error for a clone it can't write or read back, for want of stack or
 /// memory.
-// reentrant: the value's getters may call any op
-#[op2(reentrant)]
-pub fn op_gro_structured_clone<'s>(
+pub fn structured_clone<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    value: v8::Local<'s, v8::Value>,
-    transfer: Option<v8::Local<'s, v8::Array>>,
-    brand: v8::Local<'s, v8::Symbol>,
-    unbranded: Option<v8::Local<'s, v8::Array>>,
-    copy_ours: v8::Local<'s, v8::Function>,
-    refusal: v8::Local<'s, v8::Function>,
-) -> Result<v8::Local<'s, v8::Value>, JsErrorBox> {
+    [value, transfer, brand, unbranded, copy_ours, refusal]: [v8::Local<'s, v8::Value>; 6],
+) -> Option<v8::Local<'s, v8::Value>> {
+    let transfer = if transfer.is_undefined() {
+        None
+    } else {
+        Some(passed::<v8::Array>(scope, transfer)?)
+    };
     if transfer.is_none()
         && let Some(copy) = copy_of_bytes(scope, value)
     {
-        return Ok(copy);
+        return Some(copy);
     }
+    let brand = passed::<v8::Symbol>(scope, brand)?;
+    let unbranded = if unbranded.is_undefined() {
+        None
+    } else {
+        Some(passed::<v8::Array>(scope, unbranded)?)
+    };
+    let copy_ours = passed(scope, copy_ours)?;
+    let refusal = passed(scope, refusal)?;
     v8::tc_scope!(let scope, scope);
     let unbranded = unbranded.map_or_else(Vec::new, |list| {
         (0..list.length())
@@ -499,11 +506,11 @@ pub fn op_gro_structured_clone<'s>(
         copied: Cell::new(None),
     };
     if let Some(clone) = clone_of(scope, value, transfer, writer) {
-        return Ok(clone);
+        return Some(clone);
     }
     if !scope.has_caught() && !scope.has_terminated() {
-        return Err(JsErrorBox::range_error(UNCLONED));
+        throw_range_error(scope, UNCLONED);
     }
     scope.rethrow();
-    Ok(v8::undefined(scope).into())
+    None
 }

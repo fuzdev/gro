@@ -10,7 +10,7 @@
 
 The record of what a run actually used (files read, processes spawned, env read, hosts reached),
 taken by the host as each call happens.
-A host op isn't told which module called it: attributing a use to a package takes an instance of the host module per origin,
+A host function isn't told which module called it: attributing a use to a package takes an instance of the host module per origin,
 built for `fs` (a package's `fs` refusal names the package), and to a module a stack walk per call, so how finely a use is attributed (the entry, a package, or a module) is open.
 It's evidence of [use](#reach-need-and-use), and it enforces nothing.
 

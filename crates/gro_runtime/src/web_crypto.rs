@@ -2,7 +2,7 @@
 //! the bytes a run hands it, by an algorithm the bootstrap names by its
 //! place in [`DigestAlgorithm::ALL`]; and `getRandomValues`' and
 //! `randomUUID`'s, bytes from the operating system's random source
-//! ([`op_gro_random_fill`]).
+//! ([`random_fill`]).
 //!
 //! The digest is a pure function of its input: it reads nothing outside
 //! the run and decides nothing, so it carries no authority and protects
@@ -16,10 +16,12 @@
 //! buffer's bounds, reads as no bytes, as Node reads it (the bootstrap
 //! refuses a `DataView` out of bounds first, as Node does).
 
-use deno_core::error::ModuleLoaderError as JsErrorBox;
-use deno_core::op2;
+use gro_v8::Unfillable;
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256, Sha384, Sha512};
+
+use crate::bootstrap::functions::passed;
+use crate::host::{throw_error, throw_type_error};
 
 /// A digest `crypto.subtle.digest` computes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,8 +33,8 @@ pub enum DigestAlgorithm {
 }
 
 impl DigestAlgorithm {
-    /// Every one, in the order the bootstrap's list names them: the op's
-    /// index is a place in it.
+    /// Every one, in the order the bootstrap's list names them: the
+    /// index [`digest`] is passed is a place in it.
     pub const ALL: [Self; 4] = [Self::Sha1, Self::Sha256, Self::Sha384, Self::Sha512];
 
     /// Its name, as Web Crypto registers it, which the tests hold the
@@ -63,31 +65,57 @@ impl DigestAlgorithm {
     }
 }
 
-/// The digest of `data` by the algorithm at `algorithm` in
-/// [`DigestAlgorithm::ALL`], as a new `ArrayBuffer`; an index past it
-/// throws, which only a bootstrap out of step with the list could pass.
-#[op2]
-#[arraybuffer]
-pub fn op_gro_digest(
-    #[smi] algorithm: u32,
-    #[anybuffer] data: &[u8],
-) -> Result<Vec<u8>, JsErrorBox> {
-    let algorithm = DigestAlgorithm::from_index(algorithm)
-        .ok_or_else(|| JsErrorBox::generic("no digest algorithm has this index"))?;
-    Ok(algorithm.digest(data))
+/// The digest of `data`, an `ArrayBuffer` or a view, by the algorithm at
+/// `algorithm` in [`DigestAlgorithm::ALL`], as a new `ArrayBuffer`; an index
+/// past it throws, which only a bootstrap out of step with the list could
+/// pass.
+///
+/// Bytes off V8's heap are hashed where they are, never copied, since a
+/// buffer can be most of what eval may hold; a small view's that are still
+/// on the heap are copied to the stack.
+pub fn digest<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    [algorithm, data]: [v8::Local<'s, v8::Value>; 2],
+) -> Option<v8::Local<'s, v8::Value>> {
+    let algorithm = passed::<v8::Uint32>(scope, algorithm)?.value();
+    let Some(algorithm) = DigestAlgorithm::from_index(algorithm) else {
+        throw_error(scope, "no digest algorithm has this index");
+        return None;
+    };
+    // a resizable buffer's bytes are given safely only through a view of it
+    let view: v8::Local<'s, v8::ArrayBufferView> =
+        if let Ok(buffer) = v8::Local::<v8::ArrayBuffer>::try_from(data) {
+            // a detached buffer's length is zero
+            v8::Uint8Array::new(scope, buffer, 0, buffer.byte_length())?.into()
+        } else {
+            passed(scope, data)?
+        };
+    let mut storage = [0; v8::TYPED_ARRAY_MAX_SIZE_IN_HEAP];
+    let digest = algorithm.digest(view.get_contents(&mut storage));
+    let store = v8::ArrayBuffer::new_backing_store_from_vec(digest).make_shared();
+    Some(v8::ArrayBuffer::with_backing_store(scope, &store).into())
 }
 
-/// Fills `data` from the operating system's random source (`getrandom`,
-/// the source V8's own entropy comes from, `engine.rs`), for
-/// `crypto.getRandomValues` and `crypto.randomUUID`, whose checks the
-/// bootstrap runs first, a view on a resizable buffer refused among them.
-/// A detached buffer holds no bytes and is filled with none. Eval
-/// refuses it (`bootstrap::REFUSED_OPS`), as its `deny` refuses both
+/// Fills the bytes `data`, a view, spans from the operating system's random
+/// source (`getrandom`, the source V8's own entropy comes from,
+/// `engine.rs`), for `crypto.getRandomValues` and `crypto.randomUUID`, whose
+/// checks the bootstrap runs first, a view on a shared or resizable buffer
+/// refused among them. A detached buffer holds no bytes and is filled with
+/// none. Eval refuses it (`bootstrap::functions`), as its `deny` refuses both
 /// members.
-#[op2]
-pub fn op_gro_random_fill(#[anybuffer] data: &mut [u8]) -> Result<(), JsErrorBox> {
-    getrandom::fill(data)
-        .map_err(|_| JsErrorBox::generic("the operating system's random source failed"))
+pub fn random_fill<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    [data]: [v8::Local<'s, v8::Value>; 1],
+) -> Option<v8::Local<'s, v8::Value>> {
+    let view = passed::<v8::ArrayBufferView>(scope, data)?;
+    match gro_v8::fill_random(scope, view) {
+        Ok(Ok(())) | Err(Unfillable::Detached) => {}
+        Ok(Err(_)) => throw_error(scope, "the operating system's random source failed"),
+        Err(Unfillable::Shared | Unfillable::Resizable) => {
+            throw_type_error(scope, "random bytes fill a view on a fixed-length buffer");
+        }
+    }
+    None
 }
 
 #[cfg(test)]

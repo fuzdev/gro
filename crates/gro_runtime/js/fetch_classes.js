@@ -25,9 +25,9 @@
 // This file must stay 7-bit ASCII: the build fails otherwise.
 
 (function () {
-	const { core, primordials } = __bootstrap;
+	const { core, host, primordials } = __bootstrap;
 	const { array_iterator_next, array_values, search_params_to_string, url_href } = core;
-	const { op_encoding_decode, op_encoding_new_decoder, op_gro_blob_bytes } = core.ops;
+	const { op_encoding_decode, op_encoding_new_decoder } = core.ops;
 	const {
 		ArrayBufferIsView,
 		ArrayBufferPrototypeGetDetached,
@@ -1304,8 +1304,8 @@
 	 * @returns {Uint8Array}
 	 */
 	const blob_bytes = (blob) =>
-		// no prototype, so the op reading the list never runs a program's accessor
-		op_gro_blob_bytes(load_file().getParts(blob, ObjectSetPrototypeOf([], null)));
+		// no prototype, so the host's read of the list never runs a program's accessor
+		host.blob_bytes(load_file().getParts(blob, ObjectSetPrototypeOf([], null)));
 
 	/**
 	 * A reader of `stream` that is its own read request, the streams' own way

@@ -32,7 +32,7 @@
 //! row's: it reads none of the run's state and reaches nothing a grant
 //! guards, as the Node class doesn't, and a runtime with no authority,
 //! eval's, never makes a class, since its start puts no [`ErrorClasses`]
-//! and the namespace op refuses it before reading them.
+//! and the namespace function refuses it before reading them.
 //!
 //! Where it comes from: the realm's `Error.prototype` is the prototype of
 //! an error V8 makes, which no program can replace, and the realm's `Error`,

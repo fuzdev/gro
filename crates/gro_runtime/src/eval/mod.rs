@@ -27,7 +27,8 @@
 //! Each eval's runtime starts from the same snapshot as `gro run`'s and is
 //! made eval's per run, never in the snapshot: the bootstrap's `deny`
 //! (`js/bootstrap.js`) before the driver or any module runs, and beneath it
-//! the op middleware's refusals (`bootstrap::REFUSED_OPS`). An error's kind
+//! the refusals in place of the ops and the host functions eval refuses
+//! (`bootstrap::REFUSED_OPS`, `bootstrap::functions`). An error's kind
 //! comes from the step that failed and, for a load, from the failure the
 //! loader recorded for the graph's static load, never from a message.
 

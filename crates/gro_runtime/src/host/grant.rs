@@ -1,12 +1,10 @@
-//! The check every host op and every native member makes first:
+//! The check every native member and the namespace's function make first:
 //! [`require`] of the grant it names, the one place a [`Granted`] token is
-//! made, or, for a grant-free module's, [`require_run`]. The op that
+//! made, or, for a grant-free module's, [`require_run`]. The function that
 //! makes a row's namespace checks the row's grant, named at run time, with
 //! [`require_grant`].
 
 use std::marker::PhantomData;
-
-use deno_core::error::ModuleLoaderError as JsErrorBox;
 
 use crate::resolver::Capability;
 use crate::runtime_state::RunState;
@@ -56,19 +54,19 @@ pub struct Granted<G: Grant> {
     grant: PhantomData<G>,
 }
 
-/// A host op called without what it requires.
+/// A host function called without what it requires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotGranted {
     /// The grant it names, which the runtime's authority doesn't hold, or
     /// which a runtime with no authority can't.
     Grant(Capability),
-    /// Any authority at all: a grant-free module's op, called in a runtime
-    /// that holds none, eval's, which runs no host op.
+    /// Any authority at all: a grant-free module's member, or the
+    /// namespace's function, called in a runtime that holds none, eval's.
     Authority,
 }
 
 impl NotGranted {
-    /// What `name`, a host op or a native member, as `what` says, throws:
+    /// What `name`, a host function or value, as `what` says, throws:
     /// a message that starts `not_granted` and names it, and the grant
     /// when it requires one.
     pub fn message(self, name: &str, what: &str) -> String {
@@ -82,11 +80,6 @@ impl NotGranted {
                  none"
             ),
         }
-    }
-
-    /// The error the op named `op` throws: an `Error` of [`Self::message`].
-    pub fn into_js(self, op: &str) -> JsErrorBox {
-        JsErrorBox::generic(self.message(op, "host op"))
     }
 }
 
@@ -119,13 +112,13 @@ const fn require_capability(run: &RunState, capability: Capability) -> Result<()
 
 /// What a row whose grant is `grant` requires of `run`, named at run time:
 /// that grant, as [`require`] checks it, or nothing, for a grant-free row.
-/// For the op that serves every row with native members, which learns the row
+/// For the function that serves every row with native members, which learns the row
 /// from the script that calls it; it makes no token.
 pub fn require_grant(run: &RunState, grant: Option<Capability>) -> Result<(), NotGranted> {
     grant.map_or(Ok(()), |capability| require_capability(run, capability))
 }
 
-/// What a grant-free module's op requires: `run`, a runtime's run state,
+/// What a grant-free module's member, and the namespace's function, require: `run`, a runtime's run state,
 /// whatever it grants, which every run has and eval's runtime doesn't, or
 /// [`NotGranted::Authority`]. No grant is read: the module needs none.
 pub fn require_run(run: Option<&RunState>) -> Result<&RunState, NotGranted> {

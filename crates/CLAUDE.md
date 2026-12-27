@@ -13,7 +13,7 @@ crate root holds a `compile_error!` for any other OS, and none has a non-Linux
 arm (a `cfg` on the architecture or the C library is fine).
 
 - `gro_runtime` - the JS host, over deno_core and deno_web patched in `vendor/`:
-  the resolver, the loader, the builtin modules, the host ops behind them
+  the resolver, the loader, the builtin modules, the native members behind them
   (`host/`), the engine, the box (`confine/`), the machine's trust store
   (`trust_store.rs`), `gro eval`'s protocol (`eval/`), the policy file and its
   diff (`policy/`), and a command's closure (`verb/`). Start at its `lib.rs`
@@ -75,11 +75,16 @@ break without noticing, each with the file that owns it.
 - A backing script (`bootstrap/template.rs`) only asks the host for its
   namespace. It names no global but `undefined`, reads no member of an
   intrinsic, and decides nothing. It stays safe to end at any call and to run
-  again, and so must the op it calls; nothing checks that op.
+  again, and so must the function it calls; nothing checks that function.
 - Every row's members are native, declared through `native_members!`
-  (`host/native.rs`), and the one host op through `host::host_ops!`
-  (`host/mod.rs`): each checks the grant before anything else. No host op is a
-  `deno_core` async op; a member that settles later is `host/later.rs`'s.
+  (`host/native.rs`), and made by the one function a backing script calls,
+  `host::namespace`: each checks the grant before anything else. A member that
+  settles later is `host/later.rs`'s.
+- Gro declares no `deno_core` op but the refusal eval puts in place of the ops it
+  refuses. A native function the bootstrap or a web script calls joins the table
+  in `bootstrap/functions.rs`, which says whether eval gets it or the refusal.
+  They're handed over at each start and no snapshot holds one, so the bootstrap
+  calls none while it's evaluated.
 - What the host keeps for a runtime is a field of `RuntimeState`, and what only
   a run has, of its `RunState`, which eval's runtime lacks (`runtime_state.rs`).
   Nothing of gro's goes in `deno_core`'s `OpState`: clippy refuses its name
@@ -96,9 +101,9 @@ break without noticing, each with the file that owns it.
   read's fill of V8's buffer and an open file's methods.
 - These fail when the surface moves, and each is updated by review, not by
   regenerating it blind:
-  - `gro_runtime/tests/native_members.txt`, `op_names.txt`,
-    `dropped_op_names.txt`, and `refused_op_names.txt` pin the members and the
-    ops. `bootstrap::REFUSED_OPS` lists the ops eval refuses, and `WEB_OPS` and
+  - `gro_runtime/tests/native_members.txt`, `bootstrap_functions.txt`,
+    `op_names.txt`, `dropped_op_names.txt`, and `refused_op_names.txt` pin the
+    members, the functions the bootstrap is handed, and the ops. `bootstrap::REFUSED_OPS` lists the ops eval refuses, and `WEB_OPS` and
     `WEB_CLASSES` what is registered of `deno_web`
   - `gro_runtime/tests/host_modules.txt` pins the host modules, the one list
     `src/test/` reads too
@@ -160,12 +165,12 @@ break without noticing, each with the file that owns it.
   classified. A change to eval's allowlist reruns the census
   ([below](#evals-seccomp-allowlist)).
 - A start from the snapshot binds no op again, and every web script loads
-  through the bootstrap's `load`, a run's by gro's own op (`web_script.rs`),
+  through the bootstrap's `load`, a run's by gro's own loader (`web_script.rs`),
   never by `deno_core`'s `op_load_ext_script`. No snapshot is made of ops whose
   functions share an address with a refused one's (`snapshot.rs`'s module doc
   has both).
 - Every command exits through `end` in `gro_cli/src/main.rs`, a program's
-  `exit` from inside its host op, but for eval's out-of-memory backstop. A run
+  `exit` from inside its member, but for eval's out-of-memory backstop. A run
   that ends on its own hands its runtime back first (`SpentRuntime`), and
   `run::exit_code` alone decides a run's exit code. A host module that buffered
   stdout or stderr would have to write it before the runtime is handed back and

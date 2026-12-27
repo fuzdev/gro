@@ -278,6 +278,19 @@ fn array_buffer_memory_sits_outside_the_heap_cap() {
     eval_long(&["heap_external.js"]).assert_value(&json!(1_073_741_824_u64));
 }
 
+/// `crypto.subtle.digest` hashes a buffer's bytes where they are: a buffer
+/// of more than half the process's memory cap is hashed under it, which a copy
+/// of the bytes would pass.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn a_digest_copies_none_of_the_bytes_it_hashes() {
+    let _turn = memory_heavy_turn();
+    eval_long(&["digest_large.js"]).assert_value(&json!(32));
+}
+
 /// The message of a run stopped by an allocation outside the heap, and of
 /// the out-of-memory backstop's `memory` envelope.
 const MEMORY_STOPPED: &str = "the eval ran out of memory outside the heap's cap: an allocation \

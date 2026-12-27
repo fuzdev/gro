@@ -136,40 +136,48 @@ declare const __bootstrap: {
 			/** The text `data` ends, as `decoder` has it; more is to come when `stream` is true. */
 			op_encoding_decode: (data: Uint8Array, decoder: object, stream: boolean) => string;
 			op_encoding_new_decoder: (label: string, fatal: boolean, ignore_bom: boolean) => object;
-			/** The bytes of the blob parts `ids` name, in order, as one new array. */
-			op_gro_blob_bytes: (ids: Array<string>) => Uint8Array;
 		};
 	};
+	/** The host's functions, handed over as the runtime starts. */
+	host: BootstrapHost;
 	primordials: typeof import('ext:core/mod.js').primordials;
 };
 
-declare module 'ext:core/ops' {
+/**
+ * What the host hands the bootstrap as each runtime starts (`src/bootstrap/functions.rs`). In an
+ * eval, `random_fill` and `blob_bytes` throw.
+ */
+interface BootstrapHost {
+	/** Whether every level of the console goes to stderr. */
+	readonly all_to_stderr: boolean;
+	/** The bytes of the blob parts `ids` name, in order, as one new array. */
+	readonly blob_bytes: (ids: Array<string>) => Uint8Array;
 	/** Throws V8's stack-overflow `RangeError` when too little stack is left to load a web script. */
-	export const op_gro_check_headroom: () => void;
-	export const op_gro_color: (stderr: boolean) => boolean;
-	export const op_gro_console_stderr: () => boolean;
-	export const op_gro_deny: () => boolean;
+	readonly check_headroom: () => void;
+	readonly color_stderr: boolean;
+	readonly color_stdout: boolean;
+	/** Whether the start installs `determinism: deny`. */
+	readonly deny: boolean;
 	/** The digest of `data` by the algorithm at `algorithm` in the bootstrap's list. */
-	export const op_gro_digest: (
-		algorithm: number,
-		data: ArrayBuffer | ArrayBufferView
-	) => ArrayBuffer;
+	readonly digest: (algorithm: number, data: ArrayBuffer | ArrayBufferView) => ArrayBuffer;
 	/**
 	 * Runs the web script `specifier` with `bootstrap` and returns its exports. What its top level
 	 * throws is thrown as it is, and each call runs it again.
 	 */
-	export const op_gro_load_script: (specifier: string, bootstrap: object) => any;
+	readonly load_script: (specifier: string, bootstrap: object) => any;
+	/** The namespace of the builtin whose backing script calls it. */
+	readonly namespace: (error?: ErrorConstructor) => object;
 	/** Writes a console message to stdout, or to stderr when `stderr` is true or the run sends every level there. */
-	export const op_gro_print: (message: string, stderr: boolean) => void;
+	readonly print: (message: string, stderr: boolean) => void;
 	/** Fills `data`'s bytes from the operating system's random source. */
-	export const op_gro_random_fill: (data: ArrayBufferView) => void;
+	readonly random_fill: (data: ArrayBufferView) => void;
 	/**
 	 * A structured clone of `value`, the buffers `transfer` lists moved into it. `copy_ours` gets
 	 * each object that has `brand` as its own key or one of `unbranded` as a prototype, and returns
 	 * its copy, or the copy of a `DOMException` and a `stack` of it that isn't a string, or
 	 * `undefined` for one cloned as plain data; `refusal` makes the error a message is refused with.
 	 */
-	export const op_gro_structured_clone: (
+	readonly structured_clone: (
 		value: unknown,
 		transfer: Array<ArrayBuffer> | undefined,
 		brand: symbol,
@@ -177,6 +185,9 @@ declare module 'ext:core/ops' {
 		copy_ours: (object: object) => object | undefined | [copy: object, stack: unknown],
 		refusal: (message: string) => Error
 	) => unknown;
+}
+
+declare module 'ext:core/ops' {
 	/** Sets the bootstrap object `deno_core` hands each lazily loaded script. */
 	export const op_set_captured_bootstrap: (bootstrap: object) => void;
 }

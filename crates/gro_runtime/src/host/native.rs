@@ -12,18 +12,18 @@
 //! the data a row exports, a handle the host makes of a prototype it made
 //! with the namespace (`env`'s root), or a class the host makes
 //! (`error_class.rs`). The callback the macro writes for a function checks
-//! the grant first, as a host op does (`grant.rs`):
+//! the grant first (`grant.rs`):
 //! [`require`](super::grant::require) of the grant it names, or, for a
 //! grant-free module's member,
 //! [`require_run`](super::grant::require_run), throwing
 //! `not_granted` through the scope before the body runs. Then it
 //! hands the body its receiver, for a method, and each argument as the JS
 //! value passed, never converted, so the body reads each natively and runs
-//! no code of a caller's, as a host op's does; and throws what the body
+//! no code of a caller's; and throws what the body
 //! throws, the host's error classes and the realm's `TypeError` and
 //! `RangeError` among them, through the scope. A member's body is the
 //! member's result, `None` when it has none or when it threw. A value's
-//! maker makes the same check first, behind the namespace op's of the row.
+//! maker makes the same check first, behind the namespace function's of the row.
 //!
 //! A member that throws a host error declares the family whose error it
 //! throws, `throws FAMILY(name)`, and an error row's class declares the
@@ -35,8 +35,8 @@
 //! hands the realm's `Error` over ([`hands_over_error`]), so the rows that
 //! do are read from the table, never listed.
 //!
-//! A row's script reaches its namespace through one op, `op_gro_namespace`,
-//! which serves every row. The op takes the row, and the holder the
+//! A row's script reaches its namespace through one function,
+//! [`namespace`](super::namespace), which serves every row. It takes the row, and the holder the
 //! namespace is for, from the script that calls it, the backing script
 //! `deno_core` compiled under the row's specifier from the table, or under
 //! an instance's from the run's table of instances, never from an argument,
@@ -71,14 +71,15 @@
 //! Nothing at compile time makes a native function come from the table:
 //! the tests are the check. One fails on a native function or callback
 //! made anywhere in the code of the crates linked into the binary
-//! (`gro_runtime`, `gro_cli`, `gro_v8`, `gro_sys`) but here and the error
-//! classes (`error_class.rs`), read from the source by the type every native
+//! (`gro_runtime`, `gro_cli`, `gro_v8`, `gro_sys`) but here, the error
+//! classes (`error_class.rs`), and what the bootstrap is handed
+//! (`bootstrap/functions.rs`), read from the source by the type every native
 //! callback names and by each API that makes one, or on a promise's
 //! resolver made anywhere but here and `later.rs`; one on a member that
 //! runs without its grant or without an authority, or whose body ran before
 //! its refusal; one on a value made with no authority or without its
 //! grant; one on a member whose grant isn't its row's; one on the
-//! namespace op answering a script that isn't the row's or an instance's; one on a
+//! namespace function answering a script that isn't the row's or an instance's; one on a
 //! namespace whose exports or a prototype whose methods aren't the table's,
 //! or a function or record that isn't frozen; one on a declared family
 //! made anywhere but by the macro, read from the source as the makers of
@@ -142,7 +143,7 @@ use crate::resolver::Capability;
 use crate::resolver::{BUILTINS, Builtin};
 use crate::runtime_state::RunState;
 
-/// What the namespace op throws to a caller that is no row's backing
+/// What the namespace function throws to a caller that is no row's backing
 /// script.
 const NOT_A_ROW: &str = "a namespace is asked for by a builtin's own script";
 
@@ -150,7 +151,7 @@ const NOT_A_ROW: &str = "a namespace is asked for by a builtin's own script";
 /// with no holder, which only a function made outside a namespace is.
 pub const NO_HOLDER: &str = "this function was made with no holder to act as";
 
-/// What the namespace op throws for a value handed over as the realm's
+/// What the namespace function throws for a value handed over as the realm's
 /// `Error` by a row whose members declare no error family.
 const NOT_HANDED: &str = "a row whose members declare no error family hands over no Error";
 
@@ -779,9 +780,9 @@ macro_rules! native_members {
 pub(crate) use native_members;
 
 /// Whether the row `specifier` hands the realm's `Error` over to the
-/// namespace op: whether a member of it declares an error family, a
+/// namespace function: whether a member of it declares an error family, a
 /// function that throws one or the error row's class, as the table lists
-/// it. The row's backing script is made to hand it over then, and the op
+/// it. The row's backing script is made to hand it over then, and the function
 /// refuses an `Error` from any other row.
 pub fn hands_over_error(specifier: &str) -> bool {
     super::NATIVE_MEMBERS
@@ -848,7 +849,7 @@ pub fn namespace<'s>(
         return None;
     };
     if let Err(refused) = require_grant(state, builtin.grant) {
-        throw_error(scope, &refused.message("op_gro_namespace", "host op"));
+        throw_error(scope, &refused.message(super::NAMESPACE, "host function"));
         return None;
     }
     let module = builtin.specifier;
@@ -905,7 +906,7 @@ pub fn namespace<'s>(
     Some(made.namespace)
 }
 
-/// The row whose backing script called the op, and the holder the
+/// The row whose backing script called the function, and the holder the
 /// namespace is for: the one whose script the frame on top of the stack
 /// runs, by the name `deno_core` compiled it under, the row's backing
 /// specifier from the table ([`BACKING_SPECIFIERS`]), the project's, or an
@@ -954,7 +955,7 @@ pub fn prototype<'s>(
 /// holds it for the project, `false` when the run holds no such namespace:
 /// read natively from the host's own frozen record, running no code of a
 /// caller's. The export is compared, never returned, so no host code reaches
-/// a row's value, a root handle among them, past the namespace op's check
+/// a row's value, a root handle among them, past the namespace function's check
 /// of the row's grant.
 pub fn is_held_export(
     state: &RunState,
@@ -977,7 +978,7 @@ pub fn is_held_export(
 }
 
 /// A namespace made for a holder, and the prototypes its row's holders
-/// share, which the namespace op holds with the row's first.
+/// share, which the namespace function holds with the row's first.
 struct Made<'s> {
     /// The namespace.
     namespace: v8::Local<'s, v8::Object>,
@@ -1235,7 +1236,7 @@ pub mod probe {
         )
     }
 
-    /// The probe table's namespace, made as the namespace op makes a
+    /// The probe table's namespace, made as the namespace function makes a
     /// row's, whether it was made: not when a value's maker failed.
     pub fn namespace_made(state: &RunState, scope: &v8::PinScope<'_, '_>) -> bool {
         let module = NATIVE_MEMBERS[0].module;
@@ -1282,7 +1283,7 @@ pub mod probe {
     }
 
     /// The number of the holder [`bound`]'s export acts as when called from
-    /// a namespace made for `holder`, as the namespace op makes a row's;
+    /// a namespace made for `holder`, as the namespace function makes a row's;
     /// `None` with an exception pending when a step failed.
     pub fn bound_holder(
         state: &RunState,

@@ -846,6 +846,7 @@ dependencies = [
 name = "gro_v8"
 version = "0.0.0"
 dependencies = [
+ "getrandom",
  "v8",
 ]
 

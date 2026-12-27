@@ -168,7 +168,7 @@ fn main() {
 
 /// Ends the process with `code`, after a phases build writes its file: the
 /// one step every command exits by, a program's `exit` included, which
-/// reaches it from inside its host op (`run::exit_now`). Eval's
+/// reaches it from inside its member (`run::exit_now`). Eval's
 /// out-of-memory backstop is the exception: it ends the process from V8's
 /// out-of-memory callback without reaching this. Nothing a run or an eval
 /// made is torn down before it: their runtimes were left as they were for

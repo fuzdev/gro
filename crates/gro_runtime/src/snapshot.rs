@@ -52,22 +52,22 @@
 //!
 //! **A start from the snapshot.** It binds no op again
 //! (`skip_op_registration`, set in `runtime::new_runtime`): the snapshot's op
-//! functions, each without its fast call, are the only ones for the run (a
-//! builtin's backing script takes its op from the bootstrap object, which
-//! holds them). `deno_core` would make each op that has a fast call again at
+//! functions, each without its fast call, are the only ones for the run. `deno_core` would make each op that has a fast call again at
 //! the first call of `op_load_ext_script`, which no run calls: a web script
-//! the snapshot doesn't hold is loaded by gro's own op (`crate::web_script`),
+//! the snapshot doesn't hold is loaded by gro itself (`crate::web_script`),
 //! and calls the ops as the snapshot holds them.
 //! Nothing calls `op_lazy_load_esm`. Each op function reaches the
 //! starting runtime's implementation of its op, eval's refusal included, and
 //! that runtime's state, through the external-reference table
-//! `deno_core` builds from the runtime's ops.
+//! `deno_core` builds from the runtime's ops. gro's own functions are in no
+//! snapshot: each start hands them to the bootstrap
+//! (`bootstrap::functions`), eval's refusals in place of the ones it refuses.
 //!
 //! The runtime's tests start from a snapshot too, in child processes: one
 //! makes it (`process_tests::make_startup_snapshot`), and a second starts
 //! every runtime of its own from it (`runtime::tests::snapshot_child`), since
 //! a process's isolates share one read-only heap. They hold the op
-//! functions, eval's refusals, and the host op's check to what a start from
+//! functions, eval's refusals, and the namespace function's check to what a start from
 //! source gives, and eval's refusals on each of eval's engines, jitless and
 //! with the JIT, each engine a child's. `cargo xtask build --verify` runs
 //! them built with the build's profile, with one more

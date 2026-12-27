@@ -12,7 +12,7 @@
 //! module (a facade) named by its `builtin:` URL, over a backing script named
 //! for its specifier ([`BACKING_SPECIFIERS`]), which the row's own data makes
 //! (`template.rs`): one function, called with `deno_core`'s bootstrap object,
-//! taking the one op, and the realm's `Error` in a row that hands it over,
+//! taking the one function, `namespace`, and the realm's `Error` in a row that hands it over,
 //! and asking the host for the builtin's namespace, whose members are native
 //! (`host/native.rs`). So a run has one namespace of each builtin for the
 //! project. A package the run's policy file accepts a grant with a scope for
@@ -67,10 +67,10 @@
 //!   published and a second run starts from nothing.
 //! - State that is the run's and outlives a script, an ordered writer, a
 //!   table of handles, an exit code, is the host's, in the run's state, made by
-//!   the host whole: a script reaches it through the namespace op, and what
+//!   the host whole: a script reaches it through the namespace function, and what
 //!   one builtin must recognize of another's (a handle) its members read
 //!   natively.
-//! - The op a script calls can be called again: it's a get-or-make. An
+//! - The function a script calls can be called again: it's a get-or-make. An
 //!   effect that mustn't repeat is a member's, called by a program, never
 //!   by a script.
 //!
@@ -78,8 +78,8 @@
 //! exports, as `cwd` does when called, never at load. `deno_core` builds one
 //! module of a builtin however its loads interleave (gro's patch of it). The
 //! tests start every row's first import a frame apart up from the stack's
-//! limit and hold every import to one whole module; that an op is safe to
-//! repeat, nothing checks.
+//! limit and hold every import to one whole module; that the function is
+//! safe to repeat, nothing checks.
 //!
 //! The loader resolves an import to a `builtin:` URL only for a bare
 //! specifier in the table and only for an importer granted it
@@ -129,17 +129,17 @@
 //! own load inside a function (a blob's stream, a response's body) both reach
 //! it. `load` keeps each script's exports and refuses a script's load inside
 //! its own. While the bootstrap runs, `deno_core` runs the script, as a
-//! snapshot is made of what it ran; from the bootstrap's end on
-//! [`op_gro_load_script`] does (`crate::web_script`). A script cut short is
-//! left half run, so the outermost load of a script not yet loaded asks
-//! [`op_gro_check_headroom`] first, which throws V8's stack-overflow
+//! snapshot is made of what it ran; once the host's functions are handed
+//! over, the host does (`crate::web_script`). A script cut short is left half
+//! run, so the outermost load of a script not yet loaded asks
+//! [`check_headroom`] first, which throws V8's stack-overflow
 //! `RangeError` with too little stack left, before anything loads.
 //!
 //! The console's choices are the run's, never the snapshot's: which stream
 //! each level writes to and whether each stream is colored come from the
 //! run's [`ConsoleOptions`](crate::ConsoleOptions), which the embedder puts
-//! in the runtime's state: the bootstrap's start reads the colors once, and
-//! the console writes through [`op_gro_print`], which reads the routing at
+//! in the runtime's state: the bootstrap is handed the colors once, and
+//! the console writes through [`print()`], which reads the routing at
 //! each write and drops a message whose reader has left, so a run piped to
 //! `head` goes on to its own exit code. This module reads no environment and
 //! asks no stream whether it's a terminal.
@@ -153,30 +153,30 @@
 //! eval runtime is built with: it replaces each op in [`REFUSED_OPS`] with
 //! [`op_gro_refused`], which throws, so a path past the bootstrap's refusals
 //! still finds none of them.
+//!
+//! **gro's own functions**, the console's write and the loader's check among
+//! them, are native and no ops, handed to the bootstrap as each runtime
+//! starts (`functions`), where eval's gets the same refusal in place of the
+//! ones it refuses.
 
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use deno_core::error::JsError;
-use deno_core::error::ModuleLoaderError as JsErrorBox;
 use deno_core::{
     Extension, ExtensionFileSource, FastStaticString, JsRuntime, OpDecl, ascii_str,
     ascii_str_include, op2,
 };
 
-use crate::blob::op_gro_blob_bytes;
+use crate::bootstrap::functions::passed;
 use crate::host::copied::utf8_of;
-use crate::host::host_ops;
 use crate::host::native::Holder;
-use crate::host::stdio;
+use crate::host::{stdio, throw_error, throw_range_error};
 use crate::loader::headroom::{Headroom, LAZY_SCRIPT_STACK};
 use crate::policy::Installed;
 use crate::resolver::{BUILTINS, builtin_rows, builtin_url};
 use crate::runtime_state::state_of;
 use crate::snapshot::WebScripts;
-use crate::structured_clone::op_gro_structured_clone;
-use crate::web_crypto::{op_gro_digest, op_gro_random_fill};
-use crate::web_script::op_gro_load_script;
 use crate::{Authority, ConsoleRouting};
 
 /// The bootstrap module's specifier.
@@ -226,7 +226,7 @@ macro_rules! synthetic_module {
 
 /// Each row's backing specifier, in the table's order: the name
 /// `deno_core` compiles the row's backing script under, which nothing
-/// resolves and a stack frame shows, and the one the namespace op knows the
+/// resolves and a stack frame shows, and the one the namespace function knows the
 /// row's script by.
 pub const BACKING_SPECIFIERS: &[&str] = &builtin_rows!(backing_specifier_of_row);
 
@@ -274,7 +274,7 @@ pub struct Instance {
     /// number.
     pub url: &'static str,
     /// Its backing script's name: the row's backing specifier, `?holder=`,
-    /// and the holder's number, which the namespace op knows it by.
+    /// and the holder's number, which the namespace function knows it by.
     pub backing: &'static str,
     /// The row's own backing specifier, whose script's text it has.
     pub backing_row: &'static str,
@@ -405,27 +405,6 @@ pub fn source_residual_scripts() -> &'static [(&'static str, &'static str)] {
     })
 }
 
-/// Whether the console colors its output to stderr, or with `stderr` false to
-/// stdout, as the run's [`ConsoleOptions`](crate::ConsoleOptions) say. Asked
-/// when the run starts.
-#[op2]
-fn op_gro_color(scope: &v8::PinScope<'_, '_>, stderr: bool) -> bool {
-    state_of(scope).is_some_and(|state| {
-        if stderr {
-            state.console.color_stderr
-        } else {
-            state.console.color_stdout
-        }
-    })
-}
-
-/// Whether the console writes every level to stderr, as the run's
-/// [`ConsoleOptions`](crate::ConsoleOptions) say. Asked when the run starts.
-#[op2]
-fn op_gro_console_stderr(scope: &v8::PinScope<'_, '_>) -> bool {
-    is_all_stderr(scope)
-}
-
 /// Whether the runtime's [`ConsoleOptions`](crate::ConsoleOptions) send every
 /// level to stderr, as they are taken to where the runtime has none.
 fn is_all_stderr(scope: &v8::PinScope<'_, '_>) -> bool {
@@ -448,13 +427,12 @@ fn is_all_stderr(scope: &v8::PinScope<'_, '_>) -> bool {
 ///
 /// An ASCII message is written from V8's own bytes, and any other from its
 /// UTF-8, a `RangeError` when that can't be allocated.
-#[op2(fast)]
-fn op_gro_print(
-    scope: &mut v8::PinScope<'_, '_>,
-    message: v8::Local<'_, v8::String>,
-    stderr: bool,
-) -> Result<(), JsErrorBox> {
-    let stderr = stderr || is_all_stderr(scope);
+fn print<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    [message, stderr]: [v8::Local<'s, v8::Value>; 2],
+) -> Option<v8::Local<'s, v8::Value>> {
+    let message = passed::<v8::String>(scope, message)?;
+    let stderr = stderr.is_true() || is_all_stderr(scope);
     let stream = if stderr {
         stdio::Stream::Stderr
     } else {
@@ -467,17 +445,23 @@ fn op_gro_print(
     let written = if let Some(written) = ascii {
         written
     } else {
-        let message = utf8_of(scope, message)
-            .map_err(|unallocated| JsErrorBox::range_error(unallocated.message()))?;
-        stdio::write_all(stream, &message)
+        match utf8_of(scope, message) {
+            Ok(message) => stdio::write_all(stream, &message),
+            Err(unallocated) => {
+                throw_range_error(scope, unallocated.message());
+                return None;
+            }
+        }
     };
-    match written {
-        Err(error) if !stdio::is_reader_gone(&error) => Err(JsErrorBox::generic(format!(
-            "failed to write to {}: {error}",
-            stream.name()
-        ))),
-        _ => Ok(()),
+    if let Err(error) = written
+        && !stdio::is_reader_gone(&error)
+    {
+        throw_error(
+            scope,
+            &format!("failed to write to {}: {error}", stream.name()),
+        );
     }
+    None
 }
 
 /// Whether the run may read the clock, randomness, and the machine's facts,
@@ -491,93 +475,62 @@ pub enum Determinism {
     Denied,
 }
 
-/// Whether the bootstrap's start installs `determinism: deny`, as the run's
-/// [`Determinism`] says, and in a runtime that says nothing.
-#[op2]
-fn op_gro_deny(scope: &v8::PinScope<'_, '_>) -> bool {
-    state_of(scope).is_none_or(|state| state.determinism == Determinism::Denied)
-}
-
 /// Throws V8's own stack overflow, a `RangeError`, when less than
 /// [`LAZY_SCRIPT_STACK`] is left above V8's limit: what the bootstrap's
 /// load of a web script not yet loaded asks first, outside any other load
 /// (`js/bootstrap.js`), so a load too near the limit fails with nothing
 /// run, where it would leave its script half run (`loader/headroom.rs` has the
 /// measurement). Off glibc, where the limit isn't read, it never throws.
-#[op2]
-fn op_gro_check_headroom(scope: &v8::PinScope<'_, '_>) {
-    if Headroom::default().is_short_of(LAZY_SCRIPT_STACK)
-        && let Some(message) = v8::String::new(scope, STACK_OVERFLOW)
-    {
-        let error = v8::Exception::range_error(scope, message);
-        scope.throw_exception(error);
+fn check_headroom<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    []: [v8::Local<'s, v8::Value>; 0],
+) -> Option<v8::Local<'s, v8::Value>> {
+    if Headroom::default().is_short_of(LAZY_SCRIPT_STACK) {
+        throw_range_error(scope, STACK_OVERFLOW);
     }
+    None
 }
 
-/// V8's message for a stack overflow, which [`op_gro_check_headroom`]
+/// V8's message for a stack overflow, which [`check_headroom`]
 /// throws as V8 would.
 const STACK_OVERFLOW: &str = "Maximum call stack size exceeded";
 
-/// The ops of gro's extension that make no check: the console's, which
-/// read only the run's own settings or write its output, eval's, which
-/// refuse, `crypto.subtle.digest`'s, which hashes the bytes it's handed
-/// (`crate::web_crypto`), the check of the stack left before a web
-/// script loads, the read of a blob's bytes, which the run made
-/// (`crate::blob`), `structuredClone`'s, which copies what it's handed
-/// (`crate::structured_clone`), and the load of a web script, one of the
-/// binary's own (`crate::web_script`).
-/// Every other op the extension registers, whatever its name, is a host op,
-/// declared through the choke point (`crate::host`); a test fails on one
-/// that is neither.
-#[cfg(test)]
-pub const UNGATED_OPS: [&str; 11] = [
-    "op_gro_color",
-    "op_gro_console_stderr",
-    "op_gro_print",
-    "op_gro_deny",
-    "op_gro_digest",
-    "op_gro_random_fill",
-    "op_gro_refused",
-    "op_gro_check_headroom",
-    "op_gro_blob_bytes",
-    "op_gro_structured_clone",
-    "op_gro_load_script",
-];
-
-/// What [`op_gro_refused`] throws.
+/// What [`throw_refused`] throws.
 pub const REFUSED: &str = "a host operation eval refuses was called: eval has no timers, no \
                           clock, randomness, or machine reads, no blobs, no code generation \
                           from strings, no write to stdout, and no import past its loader";
 
+/// Throws the `Error` of a call eval refuses, an op's of [`REFUSED_OPS`] or
+/// a host function's (`functions`).
+fn throw_refused(scope: &v8::PinScope<'_, '_>) {
+    throw_error(scope, REFUSED);
+}
+
 /// The implementation [`refuse_ops`] puts in place of each op in
 /// [`REFUSED_OPS`]: it throws an `Error` saying so, whatever it's passed.
 /// Slow only (it takes the scope, which a fast call has none of), so no
-/// fast call can skip the throw, as `OpDecl::disable`'s fast path does.
+/// fast call can skip the throw, as `OpDecl::disable`'s fast path does. It's
+/// gro's one op, since only an op stands in for one.
 #[op2]
 fn op_gro_refused(scope: &v8::PinScope<'_, '_>) {
-    if let Some(message) = v8::String::new(scope, REFUSED) {
-        let error = v8::Exception::error(scope, message);
-        scope.throw_exception(error);
-    }
+    throw_refused(scope);
 }
 
-/// The ops an eval runtime refuses, each `deno_core`'s or `deno_web`'s but
-/// the last two: the timers (`setTimeout`'s and `AbortSignal.timeout`'s
+/// The ops an eval runtime refuses, each `deno_core`'s or `deno_web`'s: the
+/// timers (`setTimeout`'s and `AbortSignal.timeout`'s
 /// path), the clock and memory reads, the ops that compile code past the
 /// code-generation flag (`op_eval_context`, `op_compile_function`) or load
 /// a module past the loader (`op_import_sync*`), `op_print`, which writes
 /// past the console to stdout, the envelope's channel, and the blob ops,
 /// which only `Blob`, `File`, and the object URLs call (eval deletes all of
-/// them; a blob part's id is random), gro's random source
-/// (`op_gro_random_fill`, behind `crypto`'s two members `deny` refuses), and
-/// gro's own read of a blob (`op_gro_blob_bytes`, a `Response`'s, which eval
-/// deletes too).
+/// them; a blob part's id is random). The host functions eval refuses are
+/// `functions`' to say.
 /// None is reachable from user code, which sees no op; this is defence
 /// in depth. `op_time_origin` stays: the start calls it, before any user
 /// code. A snapshot is made only of a runtime where each one's function is
 /// at an address the snapshot can tell from those of the ops eval keeps
 /// (`crate::snapshot`).
-pub const REFUSED_OPS: [&str; 20] = [
+pub const REFUSED_OPS: [&str; 18] = [
     "op_timer_schedule",
     "op_timer_track",
     "op_timer_now",
@@ -596,8 +549,6 @@ pub const REFUSED_OPS: [&str; 20] = [
     "op_blob_create_object_url",
     "op_blob_revoke_object_url",
     "op_blob_from_object_url",
-    "op_gro_random_fill",
-    "op_gro_blob_bytes",
 ];
 
 /// The ops of `deno_web` the runtime registers, in the order `deno_web`
@@ -682,20 +633,7 @@ fn refuse_ops(op: OpDecl) -> OpDecl {
 deno_core::extension!(
     gro,
     deps = [deno_webidl, deno_web],
-    ops_fn = host_ops,
-    ops = [
-        op_gro_color,
-        op_gro_console_stderr,
-        op_gro_print,
-        op_gro_deny,
-        op_gro_digest,
-        op_gro_random_fill,
-        op_gro_refused,
-        op_gro_check_headroom,
-        op_gro_blob_bytes,
-        op_gro_structured_clone,
-        op_gro_load_script
-    ],
+    ops = [op_gro_refused],
     customizer = |extension: &mut Extension| {
         // the macro's own `esm` list reads files from the build tree at runtime
         extension.esm_files = Cow::Borrowed(BOOTSTRAP_ESM);
@@ -704,12 +642,14 @@ deno_core::extension!(
     },
 );
 
-/// Whether a runtime's ops run as their extensions declare them.
+/// Whether a runtime's ops run as their extensions declare them, and the
+/// host's functions as their table does (`functions`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ops {
-    /// Every op as declared: `gro run`'s, and the snapshot's.
+    /// Every one as declared: `gro run`'s, and the snapshot's ops.
     Kept,
-    /// The ops in [`REFUSED_OPS`] refused ([`refuse_ops`]): eval's.
+    /// The ops in [`REFUSED_OPS`] refused ([`refuse_ops`]), and the host
+    /// functions eval refuses: eval's.
     Refused,
 }
 
@@ -805,6 +745,7 @@ pub fn start(runtime: &mut JsRuntime) -> Result<(), Box<JsError>> {
         .map(drop)
 }
 
+pub mod functions;
 pub mod template;
 #[cfg(test)]
 pub mod web_scripts;
@@ -924,7 +865,7 @@ mod tests {
             synthetic_esm_modules: Cow::Borrowed(&[("builtin:foreign", "ext:foreign/x.js")]),
             lazy_loaded_esm_files: Cow::Borrowed(FOREIGN_LAZY),
             // an op of gro's stands in for an unlisted one
-            ops: Cow::Owned(vec![op_gro_deny()]),
+            ops: Cow::Owned(vec![op_gro_refused()]),
             ..Extension::default()
         };
         let restricted = restrict(vec![foreign, gro::init()], Ops::Kept);

@@ -13,6 +13,7 @@ description = "gro's V8 boundary: the V8 calls rusty_v8 exposes only as `unsafe`
 test = false
 
 [dependencies]
+getrandom.workspace = true
 v8.workspace = true
 
 # The workspace's lint table, re-declared whole (Cargo replaces the table, so a

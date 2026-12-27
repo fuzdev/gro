@@ -26,7 +26,7 @@ fn a_spawn_root_decides_from_the_scope_it_names() {
         named_script_json(
             runtime,
             backing_script("@fuzdev/gro/spawn.ts"),
-            "globalThis.project = Deno.core.ops.op_gro_namespace(Error).spawn;
+            "globalThis.project = __bootstrap.host.namespace(Error).spawn;
 'null'"
                 .to_owned(),
         );
@@ -133,14 +133,14 @@ fn program_in_decides_from_the_exec_roots_of_the_scope_it_names() {
         named_script_json(
             runtime,
             backing_script("@fuzdev/gro/fs.ts"),
-            "globalThis.project_dir = Deno.core.ops.op_gro_namespace(Error).fs.project;
+            "globalThis.project_dir = __bootstrap.host.namespace(Error).fs.project;
 'null'"
                 .to_owned(),
         );
         named_script_json(
             runtime,
             backing_script("@fuzdev/gro/spawn.ts"),
-            "globalThis.project = Deno.core.ops.op_gro_namespace(Error).spawn;
+            "globalThis.project = __bootstrap.host.namespace(Error).spawn;
 'null'"
                 .to_owned(),
         );

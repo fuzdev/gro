@@ -51,7 +51,7 @@ const hasher = seen.create_hasher();
 hasher.update(new Uint8Array([1, 2]));
 hasher.update(new Uint8Array([3]));
 check('a hasher', hex(hasher.finalize()) === hex(seen.hash(new Uint8Array([1, 2, 3]))));
-check('an op was made again', globalThis.core_ops.op_gro_print === globalThis.op_gro_print);
+check('an op was made again', globalThis.core_ops.op_now === globalThis.op_now);
 ",
         serde_json::to_string(&rows).unwrap(),
         std::process::id()
@@ -96,7 +96,7 @@ check('an op was made again', globalThis.core_ops.op_gro_print === globalThis.op
                     .execute_script(
                         "<test>",
                         "globalThis.core_ops = Deno.core.ops;
-globalThis.op_gro_print = Deno.core.ops.op_gro_print;",
+globalThis.op_now = Deno.core.ops.op_now;",
                     )
                     .map_err(|error| report_js(&error))?;
                 let mut runtime = super::super::start(runtime)?;

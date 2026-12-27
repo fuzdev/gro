@@ -180,7 +180,7 @@ fn script_names() -> BTreeSet<String> {
             }
         }
     }
-    assert!(names.contains("op_gro_namespace"), "{names:?}");
+    assert!(names.contains("namespace"), "{names:?}");
     names
 }
 
@@ -756,7 +756,7 @@ fn the_patched_realm_reports_what_a_builtin_must_not_do() {
         "get Object.prototype.default",
         "set Object.prototype.cwd",
         "get Object.prototype.narrow",
-        "get Object.prototype.op_gro_namespace",
+        "get Object.prototype.namespace",
         "get Object.prototype.then",
         "get Object.prototype.get",
         "get Array.prototype.5",

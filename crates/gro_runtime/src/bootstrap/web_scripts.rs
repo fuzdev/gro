@@ -9,7 +9,7 @@
 //! bootstrap and the fetch classes) and follows every script a walked one
 //! names, at its top level (the snapshot then holds it) or inside a function
 //! (a residual script, loaded when the function first runs). A builtin's
-//! backing script loads none and reads the one host op, which `template.rs`
+//! backing script loads none and reads one of the host's functions, which `template.rs`
 //! holds byte for byte.
 
 use std::collections::BTreeMap;

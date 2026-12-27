@@ -74,7 +74,7 @@
 //! - `host`: the native half of the builtins, their members, each declared
 //!   through the one choke point that checks the run's [`Grants`] first, or,
 //!   for a grant-free builtin's, that the runtime holds an [`Authority`],
-//!   and the one host op a row's script asks for its namespace by
+//!   and the one function a row's script asks for its namespace by
 //! - `stack`: an error's stack, with V8's detailed capture for uncaught
 //!   exceptions off, and its `.stack` text formatted as `deno_core` formats
 //!   it by a cheaper callback, with no source map applied (the vendored

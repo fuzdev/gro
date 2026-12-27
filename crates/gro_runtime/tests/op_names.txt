@@ -166,15 +166,4 @@ op_console_parse_css_color
 op_console_css_to_ansi
 op_console_get_string_width
 op_console_strip_vt
-op_gro_color
-op_gro_console_stderr
-op_gro_print
-op_gro_deny
-op_gro_digest
-op_gro_random_fill
 op_gro_refused
-op_gro_check_headroom
-op_gro_blob_bytes
-op_gro_structured_clone
-op_gro_load_script
-op_gro_namespace

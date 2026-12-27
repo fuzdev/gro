@@ -248,8 +248,8 @@ fn a_priced_build_turns_off_what_it_names() {
 
 /// The op refusals stand behind `determinism: deny` in a build that starts
 /// from its snapshot: with `deny` off, the clock, a blob, a timer, and
-/// randomness each reach an op eval refuses and throw its refusal, and with the refusals
-/// off too each runs.
+/// randomness each reach an op or a host function eval refuses and throw its
+/// refusal, and with the refusals off too each runs.
 #[cfg(feature = "prices")]
 #[test]
 #[cfg_attr(

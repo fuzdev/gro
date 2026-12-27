@@ -11,7 +11,7 @@
 //!
 //! **What stops a load goes on as it is.** The script's top level runs on the
 //! stack of the program's use, and can reach the program's code (a setter on
-//! `Object.prototype` it assigns through). [`op_gro_load_script`] catches
+//! `Object.prototype` it assigns through). [`load_script`] catches
 //! nothing, so what that code throws reaches the program's `catch` as thrown,
 //! read by nobody, and a termination (eval's limits, the report of an
 //! uncaught error) goes on stopping the run. Nothing is kept of a load that
@@ -30,11 +30,10 @@
 
 use std::borrow::Cow;
 
-use deno_core::error::ModuleLoaderError as JsErrorBox;
-use deno_core::op2;
-
+use crate::bootstrap::functions::passed;
 use crate::bootstrap::template::WRAP_OPEN;
 use crate::code_cache::scripts::ScriptCache;
+use crate::host::throw_error;
 use crate::runtime_state::state_of;
 use crate::snapshot::WebScripts;
 
@@ -171,44 +170,32 @@ pub fn compile<'s>(
 
 /// Runs the web script `specifier` with `bootstrap`, the bootstrap object, and
 /// returns its exports. What stops it, its own throw or a termination, is
-/// left as it is for the caller.
+/// left as it is for the caller. A script the run has no source of, which no
+/// script names, is an `Error`.
 ///
 /// Each call runs the script: the bootstrap's `load` keeps its exports, and
 /// refuses a script's load inside its own.
-///
-/// # Errors
-///
-/// An `Error` for a script the run has no source of, which no script names.
-// reentrant: the script calls ops, this one among them
-#[op2(reentrant)]
-pub fn op_gro_load_script<'s>(
+pub fn load_script<'s>(
     scope: &v8::PinScope<'s, '_>,
-    specifier: v8::Local<'s, v8::String>,
-    bootstrap: v8::Local<'s, v8::Object>,
-) -> Result<v8::Local<'s, v8::Value>, JsErrorBox> {
-    // owned: an op's borrowed string is a buffer in its frame, which would hold
-    // 8 KiB of the stack while the script runs
-    let specifier = specifier.to_rust_string_lossy(scope);
+    [specifier, bootstrap]: [v8::Local<'s, v8::Value>; 2],
+) -> Option<v8::Local<'s, v8::Value>> {
+    let specifier = passed::<v8::String>(scope, specifier)?.to_rust_string_lossy(scope);
     let sources = state_of(scope).map(|state| state.web_scripts);
-    let source = sources
-        .and_then(|sources| sources.source(&specifier))
-        .ok_or_else(|| JsErrorBox::generic(format!("the binary holds no script {specifier}")))?;
+    let Some(source) = sources.and_then(|sources| sources.source(&specifier)) else {
+        throw_error(scope, &format!("the binary holds no script {specifier}"));
+        return None;
+    };
     let cache = sources
         .and_then(|sources| ScriptCache::decode(sources.cache).ok())
         .and_then(|cache| cache.find(&specifier, &source));
     #[cfg(feature = "testing")]
     crate::code_cache::testing::script(&specifier, cache.is_some());
     let how = cache.map_or(Compile::Lazily, Compile::Cached);
-    let exports = compile(scope, &specifier, source, how).and_then(|compiled| {
-        #[cfg(feature = "testing")]
-        if compiled.is_cache_rejected {
-            crate::code_cache::testing::rejected(&specifier);
-        }
-        let undefined = v8::undefined(scope).into();
-        compiled
-            .function
-            .call(scope, undefined, &[bootstrap.into()])
-    });
-    // with none, what's returned is dropped for the pending throw or stop
-    Ok(exports.unwrap_or_else(|| v8::undefined(scope).into()))
+    let compiled = compile(scope, &specifier, source, how)?;
+    #[cfg(feature = "testing")]
+    if compiled.is_cache_rejected {
+        crate::code_cache::testing::rejected(&specifier);
+    }
+    let undefined = v8::undefined(scope).into();
+    compiled.function.call(scope, undefined, &[bootstrap])
 }

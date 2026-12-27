@@ -63,7 +63,8 @@ pub enum EvalDefault {
     /// `determinism: deny`: the clock, randomness, timers, and blobs refused
     /// in JS by the bootstrap.
     Deny,
-    /// The op middleware refusing `bootstrap::REFUSED_OPS`.
+    /// The refusals in place of the ops in `bootstrap::REFUSED_OPS` and of
+    /// the host functions eval refuses (`bootstrap::functions`).
     RefuseOps,
     /// Code generation from strings off (V8's
     /// `--disallow-code-generation-from-strings`).

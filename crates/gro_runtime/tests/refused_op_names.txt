@@ -16,5 +16,3 @@ op_blob_clone_part
 op_blob_create_object_url
 op_blob_revoke_object_url
 op_blob_from_object_url
-op_gro_random_fill
-op_gro_blob_bytes

@@ -114,7 +114,7 @@ const uses = [
 	},
 	// a method's name and a name a backing script reads, read through `Object.prototype`
 	() => /** @type {any} */ (record).narrow,
-	() => /** @type {any} */ (record).op_gro_namespace,
+	() => /** @type {any} */ (record).namespace,
 	// a thenable lookup, and a descriptor's fields
 	() => Promise.resolve(record),
 	() => Object.defineProperty(record, 'x', { value: 1 }),

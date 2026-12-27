@@ -1,22 +1,36 @@
 //! Tests of what eval refuses, from either start and on each of its engines.
 
 use super::*;
+use crate::bootstrap::functions::{FUNCTIONS, InEval};
 
 /// The calls of web globals whose own code calls an op eval refuses.
 const REFUSED_WEB_CALLS: [&str; 3] = ["performance.now()", "new Blob()", "setTimeout()"];
 
+/// The names of the host functions eval refuses.
+fn refused_functions() -> impl Iterator<Item = &'static str> {
+    FUNCTIONS
+        .iter()
+        .filter(|function| function.in_eval == InEval::Refused)
+        .map(|function| function.name)
+}
+
 /// What each refused op did, called through `Deno.core.ops` before the
-/// start removes it, whatever it's passed, and what each of
+/// start removes it, and each refused host function through the host's
+/// object, whatever it's passed, and what each of
 /// [`REFUSED_WEB_CALLS`] did, in an eval runtime and in `gro run`'s:
 /// `ran`, or what it threw. An async op's stub returns its throw as a
 /// rejected promise, read once the microtasks have run.
 pub(super) fn refused_ops_results(start: Start) -> Value {
+    let refused: Vec<&str> = bootstrap::REFUSED_OPS
+        .into_iter()
+        .chain(refused_functions())
+        .collect();
     let source = format!(
         "const results = (globalThis.results = {{}});
 const failed = (error) => `${{error.constructor.name}}: ${{error.message}}`;
 for (const name of {}) {{
 \ttry {{
-\t\tconst result = Deno.core.ops[name]('1', 1);
+\t\tconst result = (Deno.core.ops[name] ?? __bootstrap.host[name])('1', 1);
 \t\tresults[name] = 'ran';
 \t\tif (result instanceof Promise) {{
 \t\t\tresult.catch((error) => {{
@@ -39,7 +53,7 @@ for (const [name, call] of Object.entries({{
 \t\tresults[name] = failed(error);
 \t}}
 }}",
-        serde_json::to_string(&bootstrap::REFUSED_OPS).unwrap()
+        serde_json::to_string(&refused).unwrap()
     );
     let call = |source: String| {
         move |runtime: &mut JsRuntime| -> Value {
@@ -55,12 +69,16 @@ for (const [name, call] of Object.entries({{
 }
 
 /// Fails unless `results`, [`refused_ops_results`]' of the runtimes
-/// `runtimes` describes, are that every refused op and each of
+/// `runtimes` describes, are that every refused op and host function and each of
 /// [`REFUSED_WEB_CALLS`] threw the refusal in the eval runtime, and
 /// that the clock reads and the web calls ran in `gro run`'s.
 fn assert_eval_refused(results: &Value, runtimes: &str) {
     let refusal = format!("Error: {}", bootstrap::REFUSED);
-    for name in bootstrap::REFUSED_OPS.iter().chain(&REFUSED_WEB_CALLS) {
+    assert_eq!(refused_functions().count(), 2);
+    let refused = bootstrap::REFUSED_OPS
+        .into_iter()
+        .chain(refused_functions());
+    for name in refused.chain(REFUSED_WEB_CALLS) {
         assert_eq!(results["eval"][name], refusal.as_str(), "{name} {runtimes}");
     }
     // the clock reads run in `gro run`'s runtime, unrefused
@@ -70,7 +88,7 @@ fn assert_eval_refused(results: &Value, runtimes: &str) {
     }
 }
 
-/// In an eval runtime, each refused op throws the refusal, and so does
+/// In an eval runtime, each refused op and host function throws the refusal, and so does
 /// a web global whose own code calls one, before `determinism: deny`
 /// stands in front of it. In `gro run`'s runtime the same ops run.
 /// From either start: the snapshot is made with every op as declared,

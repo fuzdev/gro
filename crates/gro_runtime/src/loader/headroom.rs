@@ -72,7 +72,7 @@ pub const BUILTIN_IMPORT_STACK: usize = 96 * 1024;
 /// needs left above V8's limit after a run has started (`js/bootstrap.js`'s
 /// `load`, which every web script's `core.loadExtScript` is): with less, the
 /// load throws V8's stack-overflow `RangeError` before anything loads
-/// (`bootstrap::op_gro_check_headroom`). A global's getter can't defer to
+/// (`bootstrap::check_headroom`). A global's getter can't defer to
 /// the event loop as a builtin's first import does, since it returns the
 /// value in the call, nor can a web script's own load inside a call.
 ///
@@ -82,10 +82,10 @@ pub const BUILTIN_IMPORT_STACK: usize = 96 * 1024;
 /// the frame the check reads, each first load started a frame apart up from
 /// the limit, with the amount swept in steps of 1 KiB: the compression
 /// streams' first use needs most, their script loading the streams'. The
-/// sweep named below fails at 49,152 bytes in a debug build and passes at
-/// 50,176, and in the release build fails at 45,056 and passes at 46,080,
-/// alike in a run, an eval, and an eval with the JIT. 128 KiB leaves 79 KiB
-/// over the debug build's need and 83 KiB over the release build's. The
+/// sweep named below, in a run, fails at 47,104 bytes in a debug build and
+/// passes at 48,128, and in the release build fails at 44,032 and passes at
+/// 45,056. 128 KiB leaves 81 KiB over the debug build's need and 84 KiB over
+/// the release build's. The
 /// sweep, `gro_cli`'s tests
 /// `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works`
 /// (one in `run`, one in `eval`), starts every case's first load a frame

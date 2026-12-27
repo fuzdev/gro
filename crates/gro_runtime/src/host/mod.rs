@@ -1,7 +1,7 @@
 //! The host's half of the builtins: the native members every builtin's
 //! namespace holds (`native.rs`), the functions and values that reach past
-//! pure computation on a host module's behalf, and the one host op a row's
-//! script asks for its namespace by.
+//! pure computation on a host module's behalf, and the one function a row's
+//! script asks for its namespace by ([`namespace`]).
 //!
 //! Every native member is declared through `native_members!`, whose first
 //! step is a check in `grant.rs`: [`require`](grant::require) of the grant
@@ -11,15 +11,11 @@
 //! no authority at all, eval's, so every run's importers reach it and an
 //! eval reaches none.
 //!
-//! The host op, `op_gro_namespace`, is declared through `host_ops!`, whose
-//! first step is [`require_run`], and which lists it in `HOST_OPS`:
-//! it serves every row, the row its calling script's, and checks the row's
-//! grant before it makes anything. The runtime's tests hold the rest: every
-//! op gro's extension registers, whatever its name, is either a host op or
-//! on the bootstrap's ungated list, and each host op refuses a runtime with
-//! no authority.
+//! [`namespace`]'s first step is [`require_run`] too. It serves every row,
+//! the row its calling script's, and checks the row's grant before it makes
+//! anything.
 //!
-//! Nothing the host serves is a `deno_core` async op: not the host op, not
+//! Nothing the host serves is a `deno_core` op: not [`namespace`], not
 //! an `async` member, whose promise the host makes and settles before
 //! returning it (`native::settle`), so nothing of the call is left to the
 //! event loop, and not a `later` member, whose promise the host settles in
@@ -43,9 +39,6 @@ pub mod native;
 pub mod spawn;
 pub mod stdio;
 pub mod tsv;
-
-use deno_core::error::ModuleLoaderError as JsErrorBox;
-use deno_core::{OpDecl, op2};
 
 use copied::{Unallocated, bytes_of, well_formed_of};
 use error_class::{ENV_ERROR, FS_ERROR, NET_ERROR, SPAWN_ERROR, STDIO_ERROR};
@@ -110,57 +103,9 @@ pub struct HostData {
     pub spawn: Option<std::rc::Rc<spawn::SpawnRun>>,
 }
 
-/// Declares host ops, each an `#[op2]` whose first step is
-/// [`require_run`], refusing before its body runs in a runtime that
-/// holds no authority (eval's), and lists them in `HOST_OPS` (for the
-/// tests) and [`host_ops`]. The one host op serves every row and checks the
-/// row's grant itself, once it knows the row (`native::namespace`).
-///
-/// An op is written `fn name(state; scope, args...) { body }`. Each
-/// argument is the JS value as it was passed, a `v8::Local<'s, v8::Value>`,
-/// never converted on the way in: `#[op2]`'s typed arguments convert, and
-/// a conversion can run the caller's code or truncate, so the body reads
-/// the value natively and throws through the scope, an error V8 makes from
-/// the realm's intrinsic ([`throw_type_error`]) rather than returning an
-/// `Err`, which `deno_core` would turn into an error through a JS callback,
-/// running code the program can patch. The check still comes
-/// first, before the body sees an argument. The body is the op's result, a
-/// value made in the scope, `'s` the scope's lifetime, which the macro
-/// declares; an op that throws returns `undefined` beside the exception,
-/// which V8 throws in its place. Each is slow only, with no fast call.
-macro_rules! host_ops {
-    ($(
-        $(#[doc = $doc:literal])*
-        fn $name:ident($state:ident; $scope:ident $(, $arg:ident)*) $body:block
-    )*) => {
-        $(
-            $(#[doc = $doc])*
-            #[op2]
-            fn $name<'s>(
-                $scope: &v8::PinScope<'s, '_>
-                $(, $arg: v8::Local<'s, v8::Value>)*
-            ) -> Result<v8::Local<'s, v8::Value>, JsErrorBox> {
-                let state = state_of($scope);
-                let $state = require_run(state.as_deref().and_then(|state| state.run.as_ref()))
-                    .map_err(|refused| refused.into_js(stringify!($name)))?;
-                Ok($body)
-            }
-        )*
-
-        /// Every host op's name, in declaration order.
-        #[cfg(test)]
-        pub const HOST_OPS: &[&str] = &[$(stringify!($name)),*];
-
-        /// Every host op, for the bootstrap's extension.
-        pub fn host_ops() -> Vec<OpDecl> {
-            vec![$($name()),*]
-        }
-    };
-}
-
-/// Throws `message` as a `TypeError` through `scope`, for a value an op
-/// refuses: the realm's own, made by V8 from its intrinsic, whatever
-/// `globalThis.TypeError` has become; a `RangeError` when `message` is
+/// Throws `message` as a `TypeError` through `scope`, for a value a
+/// function refuses: the realm's own, made by V8 from its intrinsic,
+/// whatever `globalThis.TypeError` has become; a `RangeError` when `message` is
 /// longer than V8's longest string, as [`string`] throws, so a throw is
 /// never lost.
 pub fn throw_type_error(scope: &v8::PinScope<'_, '_>, message: &str) {
@@ -303,19 +248,34 @@ fn own_data<'s>(
         .ok_or(Thrown)
 }
 
-host_ops! {
-    /// The namespace of the row, and the holder, whose backing script calls
-    /// it: the host's, its members native functions and values made the
-    /// first time the run asks for the holder and held, so every later ask,
-    /// a rerun of a first import ended early among them, gets the same ones,
-    /// once the row's grant is checked; the script hands over the realm's
-    /// `Error`, from `primordials`, when it's a row of an error family's
-    /// ([`native::namespace`]).
-    fn op_gro_namespace(state; scope, error) {
-        native::namespace(state, scope, error)
-            .map_or_else(|| v8::undefined(scope).into(), Into::into)
+/// The namespace of the row, and the holder, whose backing script calls
+/// it: the host's, its members native functions and values made the
+/// first time the run asks for the holder and held, so every later ask,
+/// a rerun of a first import ended early among them, gets the same ones,
+/// once the row's grant is checked; the script hands over the realm's
+/// `Error`, from `primordials`, when it's a row of an error family's
+/// ([`native::namespace`]).
+///
+/// The bootstrap's scripts are handed it (`bootstrap::functions`), and it
+/// serves every row. Its first step is [`require_run`], before it reads its
+/// argument, so it throws `not_granted` in a runtime that holds no authority,
+/// eval's.
+pub fn namespace<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    [error]: [v8::Local<'s, v8::Value>; 1],
+) -> Option<v8::Local<'s, v8::Value>> {
+    let state = state_of(scope);
+    match require_run(state.as_deref().and_then(|state| state.run.as_ref())) {
+        Ok(run) => native::namespace(run, scope, error).map(Into::into),
+        Err(refused) => {
+            throw_error(scope, &refused.message(NAMESPACE, "host function"));
+            None
+        }
     }
 }
+
+/// The name [`namespace`]'s refusals give it.
+const NAMESPACE: &str = "namespace";
 
 native_members! {
     /// `args`, the script's arguments: a frozen array of strings, one for
@@ -379,7 +339,7 @@ native_members! {
 
     /// `EnvError`, the env host module's error class, the host's
     /// ([`error_class::exported_class`]), extending the realm's `Error` the
-    /// namespace op held.
+    /// namespace function held.
     value EnvError(state; scope) for "@fuzdev/gro/env_error.ts" class ENV_ERROR(family) {
         error_class::exported_class(state, scope, family)
     }
@@ -463,7 +423,7 @@ native_members! {
 
     /// `FsError`, the fs host module's error class, the host's
     /// ([`error_class::exported_class`]), extending the realm's `Error` the
-    /// namespace op held.
+    /// namespace function held.
     value FsError(state; scope) for "@fuzdev/gro/fs_error.ts" class FS_ERROR(family) {
         error_class::exported_class(state, scope, family)
     }
@@ -803,7 +763,7 @@ native_members! {
     }
     /// `SpawnError`, the spawn host module's error class, the host's
     /// ([`error_class::exported_class`]), extending the realm's `Error` the
-    /// namespace op held.
+    /// namespace function held.
     value SpawnError(state; scope) for "@fuzdev/gro/spawn_error.ts" class SPAWN_ERROR(family) {
         error_class::exported_class(state, scope, family)
     }
@@ -1027,7 +987,7 @@ native_members! {
 
     /// `StdioError`, the stdio host modules' error class, the host's
     /// ([`error_class::exported_class`]), extending the realm's `Error` the
-    /// namespace op held.
+    /// namespace function held.
     value StdioError(state; scope) for "@fuzdev/gro/stdio_error.ts" class STDIO_ERROR(family) {
         error_class::exported_class(state, scope, family)
     }
@@ -1070,7 +1030,7 @@ native_members! {
 
     /// `NetError`, the net host module's error class, the host's
     /// ([`error_class::exported_class`]), extending the realm's `Error` the
-    /// namespace op held.
+    /// namespace function held.
     value NetError(state; scope) for "@fuzdev/gro/net_error.ts" class NET_ERROR(family) {
         error_class::exported_class(state, scope, family)
     }
