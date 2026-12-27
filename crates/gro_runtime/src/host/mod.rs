@@ -44,6 +44,14 @@ mod grant;
 pub mod handle;
 pub mod later;
 pub mod native;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "what `net.fetch` and `net.narrow` decide by, which no member calls yet"
+    )
+)]
+pub mod net;
 pub mod spawn;
 pub mod stdio;
 pub mod tsv;
