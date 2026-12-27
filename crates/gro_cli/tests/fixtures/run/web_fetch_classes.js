@@ -237,6 +237,19 @@ for (const [name, owner, key] of /** @type {const} */ ([
 	any(owner)[key] = own;
 	check(`pairs_by_a_patched_${name}`, [calls, made.get('a')]);
 }
+/** @type {{proxy: Array<string>, revoke: () => void}} */
+const fleeting = Proxy.revocable(['a', '1'], {
+	get(pair, key) {
+		if (key === Symbol.iterator) fleeting.revoke();
+		return Reflect.get(pair, key);
+	}
+});
+await refusal('pair_revoked_as_it_opens', () => new Headers(any([fleeting.proxy])));
+const measured = Object.defineProperties(new Uint8Array([1, 2]), {
+	length: { value: 1 },
+	[Symbol.iterator]: { value: Array.prototype.values }
+});
+check('pair_of_a_typed_array', [...new Headers(any([measured]))]);
 /** @type {Array<string>} */
 const traps = [];
 const traced = (/** @type {object} */ target) =>
@@ -270,6 +283,31 @@ const changing = Object.defineProperty(
 	{ value: '3', configurable: true }
 );
 check('from_a_record_that_changes', [...new Headers(any(changing))]);
+// a member a program adds to `Object.prototype`, where a property's description would inherit it,
+// is neither read nor taken for a value
+/** @type {Array<string>} */
+const inherited = [];
+const described = {
+	a: '1',
+	get b() {
+		return '2';
+	},
+	set c(/** @type {string} */ _value) {}
+};
+for (const key of ['get', 'value', 'enumerable']) {
+	Object.defineProperty(
+		Object.prototype,
+		key,
+		any({
+			__proto__: null,
+			configurable: true,
+			get: () => (inherited.push(key), 'inherited')
+		})
+	);
+}
+const of_described = new Headers(any(described));
+for (const key of ['get', 'value', 'enumerable']) Reflect.deleteProperty(Object.prototype, key);
+check('from_a_record_beside_inherited_members', [[...of_described], inherited]);
 
 // what a body copies, and when
 const source = new Uint8Array([1, 2, 3, 4]);
@@ -325,6 +363,10 @@ const two = [new Response(new Uint8Array([1])), new Response(new Uint8Array([2])
 const [one] = [await two[0]?.bytes()];
 one?.fill(7);
 check('neighbors', await bytes_of(any(two[1])));
+const no_bytes = () => new Response(new Uint8Array(0));
+const [none, other] = [await no_bytes().bytes(), await no_bytes().bytes()];
+structuredClone(none.buffer, { transfer: [none.buffer] });
+check('empty_neighbors', [none === other, other.buffer.detached, await no_bytes().text()]);
 
 // a string's text is what its bytes decode to
 const BOM = '\ufeff';

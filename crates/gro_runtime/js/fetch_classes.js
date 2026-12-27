@@ -56,12 +56,12 @@
 		NumberPrototypeToString,
 		ObjectDefineProperty,
 		ObjectFreeze,
+		ObjectGetOwnPropertyDescriptor,
 		ObjectGetOwnPropertyNames,
 		ObjectGetOwnPropertySymbols,
 		ObjectGetPrototypeOf,
 		ObjectHasOwn,
 		ObjectPrototypeIsPrototypeOf,
-		ObjectPrototypePropertyIsEnumerable,
 		ObjectSetPrototypeOf,
 		Promise,
 		PromisePrototypeThen,
@@ -365,44 +365,46 @@
 		const iterator = ReflectApply(method, iterable, []);
 		if (!is_object(iterator)) return undefined;
 		const { next } = iterator;
+		// that iterator reads a typed array's own length, not its `length`
 		const by_index =
-			next === array_iterator_next &&
-			method === array_values &&
-			!core.isProxy(iterable) &&
-			ArrayIsArray(iterable);
+			next === array_iterator_next && method === array_values && !ArrayBufferIsView(iterable);
 		return { by_index, from: by_index ? iterable : iterator, next };
 	};
 
 	/**
 	 * The next value of what `open_sequence` gave, the one at `index`, which
-	 * counts up from 0; `END` past the last. An array is read by index, which
-	 * gives what its own iterator would without a result for each. A caller
-	 * converts the value itself, never in a callback, since an error's stack
-	 * holds few frames and has to reach the program's.
+	 * counts up from 0; `END` past the last. What an array's iterator would
+	 * read is read by index, in that iterator's steps, which take a `length`
+	 * as a whole number, without a result for each. A caller converts the
+	 * value itself, never in a callback, since an error's stack holds few
+	 * frames and has to reach the program's.
 	 * @param {{by_index: boolean, from: any, next: any} | undefined} sequence
 	 * @param {number} index
 	 */
 	const next_of = (sequence, index) => {
 		if (sequence === undefined) return NO_SEQUENCE;
 		const { from } = sequence;
-		if (sequence.by_index) return index < from.length ? from[index] : END;
+		if (sequence.by_index) return index < MathTrunc(from.length) ? from[index] : END;
 		const result = ReflectApply(sequence.next, from, []);
 		if (!is_object(result)) return NO_SEQUENCE;
 		return result.done ? END : result.value;
 	};
 
 	/**
-	 * What `add_entry` takes of the name and the value the iterable `pair`
-	 * holds: the name lowercased, the name, and the value cleaned. A pair of
-	 * another length fails only once the whole of the sequence is read, so its
-	 * error is returned.
+	 * Adds the name and the value the iterable `pair` holds to `list`, or
+	 * returns the error of a pair that couldn't be added. One of another length
+	 * fails only once the whole of the sequence is read, so its error is
+	 * returned too. After a `failure`, that of an earlier pair, `pair` is only
+	 * read, and `failure` returned.
+	 * @param {HeaderList} list
+	 * @param {TypeError | undefined} failure
 	 * @param {any} pair
 	 * @param {string} prefix
 	 * @param {string} context
 	 * @param {number} index the pair's in the sequence `context` names
-	 * @returns {[string | undefined, string, string | undefined] | TypeError}
+	 * @returns {TypeError | undefined}
 	 */
-	const read_pair = (pair, prefix, context, index) => {
+	const read_pair = (list, failure, pair, prefix, context, index) => {
 		let count = 0;
 		/** @type {string | undefined} */
 		let lower;
@@ -422,7 +424,8 @@
 			} else if (count === 1) value = read_value(text, lower, given, prefix);
 			count++;
 		}
-		if (count === 2) return [lower, given, value];
+		if (failure !== undefined) return failure;
+		if (count === 2) return add_entry(list, lower, given, value, prefix);
 		return new TypeError(
 			`${prefix}: ${context}, index ${index}: expected name/value pair to be length 2, found ${count}`
 		);
@@ -432,11 +435,12 @@
 	 * `ReflectOwnKeys(object)`, which V8 makes slowly, by the two calls it
 	 * answers fast for an object whose keys are all enumerable strings.
 	 * @param {object} object
+	 * @param {boolean} is_proxy
 	 * @returns {Array<string | symbol>}
 	 */
-	const own_keys = (object) => {
+	const own_keys = (object, is_proxy) => {
 		// a proxy's trap runs once
-		if (core.isProxy(object)) return ReflectOwnKeys(object);
+		if (is_proxy) return ReflectOwnKeys(object);
 		const names = ObjectGetOwnPropertyNames(object);
 		return ObjectGetOwnPropertySymbols(object).length === 0 ? names : ReflectOwnKeys(object);
 	};
@@ -472,19 +476,20 @@
 				const item = next_of(sequence, i);
 				if (item === END) break;
 				if (item === NO_SEQUENCE) throw not_a_sequence(prefix, context);
-				const pair = read_pair(item, prefix, context, i);
-				if (failure !== undefined) continue;
-				failure = ArrayIsArray(pair) ? add_entry(list, pair[0], pair[1], pair[2], prefix) : pair;
+				failure = read_pair(list, failure, item, prefix, context, i);
 			}
 		} else {
-			const keys = own_keys(init);
+			const is_proxy = core.isProxy(init);
+			const keys = own_keys(init, is_proxy);
 			for (let i = 0; i < keys.length; i++) {
 				const key = /** @type {string} */ (keys[i]);
-				if (!ObjectPrototypePropertyIsEnumerable(init, key)) continue;
+				const own = ObjectGetOwnPropertyDescriptor(init, key);
+				if (own === undefined || !own.enumerable) continue;
 				// a symbol throws here, as it converts to no string
 				const name = typeof key === 'string' ? key : webidl.converters.DOMString(key);
 				const lower = read_name(name, prefix);
-				const given = init[key];
+				// a getter or a trap has to run, and other values are at hand
+				const given = is_proxy || 'get' in own ? init[key] : own.value;
 				const text = typeof given === 'string' ? given : webidl.converters.DOMString(given);
 				const value = read_value(text, lower, name, prefix);
 				failure ??= add_entry(list, lower, name, value, prefix);
@@ -1102,8 +1107,8 @@
 			/** Whether it was read while it had no stream. */
 			this.used = false;
 			/**
-			 * Whether something else holds the source's bytes, a clone or the
-			 * pool, so what's handed out must be a copy.
+			 * Whether something else holds the source's bytes, a clone, the pool,
+			 * or every empty body, so what's handed out must be a copy.
 			 */
 			this.shared = false;
 		}
@@ -1139,14 +1144,32 @@
 	 */
 	const copy = (bytes) => new Uint8Array(bytes);
 
-	// V8 makes a small `ArrayBuffer` slowly, so a small body of bytes is copied
-	// into a buffer many share. Every body in it is `shared`, so what a program
-	// is handed is a copy, and no object a program's patch is handed holds it.
+	// V8 makes even an empty `ArrayBuffer` slowly, so a small body of bytes is
+	// copied into a buffer many share, and the empty ones are one array. Each is
+	// `shared`, so what a program is handed is a copy, and no object a program's
+	// patch is handed holds it.
 	const POOL_SIZE = 32 * 1024;
 	const POOLED = 4 * 1024;
 	/** @type {Uint8Array | undefined} */
 	let pool;
 	let pool_used = 0;
+	const NO_BYTES = new Uint8Array(0);
+
+	/**
+	 * A copy of `bytes`, `length` of them, in the pool.
+	 * @param {Uint8Array} bytes
+	 * @param {number} length
+	 */
+	const pooled_copy = (bytes, length) => {
+		if (pool === undefined || pool_used + length > POOL_SIZE) {
+			pool = new Uint8Array(POOL_SIZE);
+			pool_used = 0;
+		}
+		TypedArrayPrototypeSet(pool, bytes, pool_used);
+		const pooled = new Uint8Array(TypedArrayPrototypeGetBuffer(pool), pool_used, length);
+		pool_used += length;
+		return pooled;
+	};
 
 	/**
 	 * A body holding a copy of `bytes`, `length` of them.
@@ -1155,16 +1178,8 @@
 	 * @returns {Body}
 	 */
 	const copied_body = (bytes, length) => {
-		if (length === 0) return new Body(BYTES, new Uint8Array(0));
 		if (length > POOLED) return new Body(BYTES, copy(bytes));
-		if (pool === undefined || pool_used + length > POOL_SIZE) {
-			pool = new Uint8Array(POOL_SIZE);
-			pool_used = 0;
-		}
-		TypedArrayPrototypeSet(pool, bytes, pool_used);
-		const pooled = new Uint8Array(TypedArrayPrototypeGetBuffer(pool), pool_used, length);
-		pool_used += length;
-		const body = new Body(BYTES, pooled);
+		const body = new Body(BYTES, length === 0 ? NO_BYTES : pooled_copy(bytes, length));
 		body.shared = true;
 		return body;
 	};
@@ -1553,8 +1568,6 @@
 			fail(error);
 		}
 	}
-
-	const NO_BYTES = new Uint8Array(0);
 
 	/** What lets webidl take a shared chunk, as a `TextDecoderStream` does. */
 	const ALLOW_SHARED = ObjectFreeze({ __proto__: null, allowShared: true });
@@ -2344,11 +2357,13 @@
 	 */
 	const mime_type = (text) => {
 		if (text === null) return '';
+		// most hold one value, and this finds it sooner than a scan for its end
+		const is_one = StringPrototypeIndexOf(text, ',') === -1;
 		let type = '';
 		let essence = '';
 		let charset = '';
 		for (let at = 0; at < text.length; at++) {
-			const end = value_end(text, at);
+			const end = is_one ? text.length : value_end(text, at);
 			const parsed = parse_mime_type(text, at, end);
 			at = end;
 			// `*/*` is a type that names none, so the ones before it stand
