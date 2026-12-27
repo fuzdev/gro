@@ -161,7 +161,7 @@ use deno_core::error::JsError;
 use deno_core::error::ModuleLoaderError as JsErrorBox;
 use deno_core::{
     Extension, ExtensionFileSource, FastStaticString, JsRuntime, OpDecl, OpState, ascii_str,
-    ascii_str_include, op2, v8,
+    ascii_str_include, op2,
 };
 
 use crate::blob::op_gro_blob_bytes;

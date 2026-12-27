@@ -23,7 +23,7 @@
 //! data, so an accessor or a proxy reads as no name, where the Node module
 //! would run it.
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 
 use super::copied::{TextFault, nul_free_of};
 use super::error_class::{DeclaredFamily, ErrorClasses};

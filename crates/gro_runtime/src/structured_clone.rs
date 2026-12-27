@@ -37,7 +37,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use deno_core::error::ModuleLoaderError as JsErrorBox;
-use deno_core::{op2, v8};
+use deno_core::op2;
 use gro_v8::PendingArrayBuffer;
 use v8::{
     ValueDeserializerHelper as _, ValueDeserializerImpl, ValueSerializerHelper as _,

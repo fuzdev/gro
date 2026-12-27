@@ -97,7 +97,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 use gro_v8::PendingArrayBuffer;
 
 use super::copied::{TextFault, UNALLOCATED_BUFFER, Unallocated, nul_free_of};

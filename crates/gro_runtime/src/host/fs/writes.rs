@@ -68,7 +68,7 @@
 
 use std::time::Duration;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 use gro_sys::beneath::{Create, Links};
 
 use super::roots::{Held, MoveRefusal, RenameEnd};

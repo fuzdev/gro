@@ -49,7 +49,7 @@ use std::io::{self, IsTerminal as _};
 use std::os::fd::{AsFd as _, BorrowedFd};
 use std::time::Duration;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 
 use super::error_class::{DeclaredFamily, ErrorClasses};
 use super::handle::{self, HandleKind};

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::task::Poll;
 
 use deno_core::error::{CoreError, JsError};
-use deno_core::{JsRuntime, PollEventLoopOptions, v8};
+use deno_core::{JsRuntime, PollEventLoopOptions};
 use gro_v8::ArrayBufferRecord;
 use url::Url;
 

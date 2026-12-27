@@ -31,7 +31,7 @@
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 
 use super::copied::text_of;
 use super::handle::{self, BLAKE3_HASHER, NativeTable};

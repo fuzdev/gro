@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use deno_core::{JsRuntime, OpState, v8};
+use deno_core::{JsRuntime, OpState};
 use gro_sys::child::Ended;
 
 use super::child::{Child, ChildTask, Chunk, Closed, Pulled, StartedChild};

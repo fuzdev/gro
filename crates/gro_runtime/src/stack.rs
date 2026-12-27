@@ -37,7 +37,6 @@
 use std::fmt::Write as _;
 
 use deno_core::error::{call_site_evals_key, format_file_name, prepare_stack_trace_callback};
-use deno_core::v8;
 
 /// Turns off the isolate's capture of detailed stack traces for uncaught
 /// exceptions and puts [`prepare_stack_trace`] in place of `deno_core`'s

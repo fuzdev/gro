@@ -275,7 +275,7 @@ pub(crate) const BOM: &[u8] = b"\xef\xbb\xbf";
 
 /// The version string of the V8 the runtime embeds, as V8 reports it.
 pub fn v8_version() -> &'static str {
-    deno_core::v8::V8::get_version()
+    v8::V8::get_version()
 }
 
 /// How a runtime is constructed.

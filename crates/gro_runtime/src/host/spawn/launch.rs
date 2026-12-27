@@ -73,7 +73,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 use gro_sys::child::{Ended, Pidfd, PidfdWatch};
 use gro_sys::signal::{
     FORWARDED_CHILDREN, ForwardReservation, GUARDED_GROUPS, GroupGuard, GroupReservation,

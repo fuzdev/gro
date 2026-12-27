@@ -2,7 +2,7 @@
 //! runtime: what it accepts, checked against `JSON.stringify` where the two
 //! agree, and what it refuses, with the path and the reason.
 
-use deno_core::{JsRuntime, v8};
+use deno_core::JsRuntime;
 
 use super::{MAX_DEPTH, MAX_KEY_SHOWN, NonPlain, Reason, SerializeError, to_json};
 use crate::STACK_SIZE;

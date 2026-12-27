@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use deno_core::{PollEventLoopOptions, v8};
+use deno_core::PollEventLoopOptions;
 
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};

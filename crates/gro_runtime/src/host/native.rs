@@ -132,7 +132,7 @@
 
 use std::cell::RefCell;
 
-use deno_core::{JsRuntime, OpState, v8};
+use deno_core::{JsRuntime, OpState};
 
 use super::error_class::{ErrorClasses, ErrorFamily};
 use super::grant::require_grant;
@@ -553,7 +553,7 @@ macro_rules! native_members {
     };
     (@receiver $args:ident) => {};
     (@receiver $args:ident $receiver:ident) => {
-        let $receiver = deno_core::v8::Local::<deno_core::v8::Value>::from($args.this());
+        let $receiver = v8::Local::<v8::Value>::from($args.this());
     };
     (@prototype $scope:ident, $prototypes:ident) => {
         let _ = $prototypes;
@@ -586,7 +586,7 @@ macro_rules! native_members {
         Option<$crate::host::later::Deferred<'s>>
     };
     (@result $what:ident) => {
-        Option<deno_core::v8::Local<'s, deno_core::v8::Value>>
+        Option<v8::Local<'s, v8::Value>>
     };
     (
         @body $what:ident $name:expr, $module:literal, $state:ident,
@@ -595,8 +595,8 @@ macro_rules! native_members {
         $body:block
     ) => {{
         fn body<'s>(
-            $scope: &mut deno_core::v8::PinScope<'s, '_>,
-            args: &deno_core::v8::FunctionCallbackArguments<'s>,
+            $scope: &mut v8::PinScope<'s, '_>,
+            args: &v8::FunctionCallbackArguments<'s>,
         ) -> native_members!(@result $what) {
             let state = $crate::host::native::op_state($scope);
             let Ok(state) = state.try_borrow() else {
@@ -633,9 +633,9 @@ macro_rules! native_members {
             callback: || {
                 $(#[doc = $doc])*
                 fn callback<'s>(
-                    scope: &mut deno_core::v8::PinScope<'s, '_>,
-                    args: deno_core::v8::FunctionCallbackArguments<'s>,
-                    mut result: deno_core::v8::ReturnValue<'s, deno_core::v8::Value>,
+                    scope: &mut v8::PinScope<'s, '_>,
+                    args: v8::FunctionCallbackArguments<'s>,
+                    mut result: v8::ReturnValue<'s, v8::Value>,
                 ) {
                     let body = native_members!(
                         @body fn $name, $module, $state, [$($granted: $grant)?], $scope,
@@ -646,7 +646,7 @@ macro_rules! native_members {
                         result.set(value);
                     }
                 }
-                deno_core::v8::MapFnTo::map_fn_to(callback)
+                v8::MapFnTo::map_fn_to(callback)
             },
         }
     };
@@ -663,9 +663,9 @@ macro_rules! native_members {
             callback: || {
                 $(#[doc = $doc])*
                 fn callback<'s>(
-                    scope: &mut deno_core::v8::PinScope<'s, '_>,
-                    args: deno_core::v8::FunctionCallbackArguments<'s>,
-                    mut result: deno_core::v8::ReturnValue<'s, deno_core::v8::Value>,
+                    scope: &mut v8::PinScope<'s, '_>,
+                    args: v8::FunctionCallbackArguments<'s>,
+                    mut result: v8::ReturnValue<'s, v8::Value>,
                 ) {
                     let body = native_members!(
                         @body async $name, $module, $state, [$($granted: $grant)?], $scope,
@@ -676,7 +676,7 @@ macro_rules! native_members {
                         result.set(promise.into());
                     }
                 }
-                deno_core::v8::MapFnTo::map_fn_to(callback)
+                v8::MapFnTo::map_fn_to(callback)
             },
         }
     };
@@ -693,9 +693,9 @@ macro_rules! native_members {
             callback: || {
                 $(#[doc = $doc])*
                 fn callback<'s>(
-                    scope: &mut deno_core::v8::PinScope<'s, '_>,
-                    args: deno_core::v8::FunctionCallbackArguments<'s>,
-                    mut result: deno_core::v8::ReturnValue<'s, deno_core::v8::Value>,
+                    scope: &mut v8::PinScope<'s, '_>,
+                    args: v8::FunctionCallbackArguments<'s>,
+                    mut result: v8::ReturnValue<'s, v8::Value>,
                 ) {
                     let body = native_members!(
                         @body later $name, $module, $state, [$($granted: $grant)?], $scope,
@@ -708,7 +708,7 @@ macro_rules! native_members {
                         result.set(promise.into());
                     }
                 }
-                deno_core::v8::MapFnTo::map_fn_to(callback)
+                v8::MapFnTo::map_fn_to(callback)
             },
         }
     };
@@ -725,10 +725,10 @@ macro_rules! native_members {
                 $(#[doc = $doc])*
                 fn make<'s>(
                     $state: &deno_core::OpState,
-                    $scope: &deno_core::v8::PinScope<'s, '_>,
+                    $scope: &v8::PinScope<'s, '_>,
                     prototypes: &$crate::host::native::Prototypes<'s>,
                     holder: $crate::host::native::Holder,
-                ) -> Option<deno_core::v8::Local<'s, deno_core::v8::Value>> {
+                ) -> Option<v8::Local<'s, v8::Value>> {
                     native_members!(
                         @require
                         format!("{} of {}", $name, $module),
@@ -1225,7 +1225,7 @@ fn function<'s>(
 pub mod probe {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    use deno_core::{OpState, v8};
+    use deno_core::OpState;
 
     use crate::ArgsGrant;
     use crate::host::throw_error;
@@ -1294,8 +1294,6 @@ pub mod probe {
     /// A row of one export declared `bound holder`, for the test that an
     /// export acts as the holder its namespace was made for.
     pub mod bound {
-        use deno_core::v8;
-
         native_members! {
             /// The number of the holder it acts as.
             fn holder_number(state; scope) for "@fuzdev/gro/args.ts" bound holder {

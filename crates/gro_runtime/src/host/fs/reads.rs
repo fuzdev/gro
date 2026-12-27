@@ -13,7 +13,7 @@
 use std::fmt::Write as _;
 use std::os::unix::ffi::OsStringExt as _;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 use gro_v8::PendingArrayBuffer;
 
 use super::{
@@ -363,7 +363,7 @@ mod tests {
         use std::path::Path;
         use std::sync::Arc;
 
-        use deno_core::{JsRuntime, RuntimeOptions, v8};
+        use deno_core::{JsRuntime, RuntimeOptions};
 
         use super::{read_bytes, to_bytes};
 

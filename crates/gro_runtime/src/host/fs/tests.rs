@@ -160,7 +160,7 @@ fn a_real_path_is_named_beneath_its_root() {
 /// allocation never written, so it costs no memory to speak of.
 #[test]
 fn a_failure_longer_than_a_string_still_throws() {
-    use deno_core::{JsRuntime, RuntimeOptions, v8};
+    use deno_core::{JsRuntime, RuntimeOptions};
 
     use super::super::error_class::{DeclaredFamily, ErrorClasses, FS_ERROR};
     use super::throw;

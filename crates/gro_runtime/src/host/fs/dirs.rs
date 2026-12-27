@@ -3,7 +3,7 @@
 //! which reaches an entry as `fs.open_dir` reaches a directory
 //! ([`reach`]); and a temporary directory's disposal.
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 
 use super::roots::Root;
 use super::walk::reach;

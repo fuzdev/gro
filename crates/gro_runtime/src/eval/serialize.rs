@@ -66,8 +66,6 @@ use std::collections::hash_map::Entry;
 use std::fmt::{self, Write as _};
 use std::num::NonZeroI32;
 
-use deno_core::v8;
-
 use super::limits::format_size;
 
 /// How many arrays and objects deep a value may nest, the root counting as

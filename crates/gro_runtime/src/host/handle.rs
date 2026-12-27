@@ -46,8 +46,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use deno_core::v8;
-
 /// A kind of handle: the name its brand, a private symbol, is made for.
 /// Each row's own, so no row's member takes another's handle for one of its
 /// own.

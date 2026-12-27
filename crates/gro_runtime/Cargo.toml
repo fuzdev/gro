@@ -37,6 +37,7 @@ tsv_ignore.workspace = true
 tsv_svelte.workspace = true
 tsv_ts.workspace = true
 url.workspace = true
+v8.workspace = true
 
 [dev-dependencies]
 # the measurement harness, which keeps its own copies of the phases file's

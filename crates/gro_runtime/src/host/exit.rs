@@ -21,8 +21,6 @@
 
 use std::cell::Cell;
 
-use deno_core::v8;
-
 use crate::Refusals;
 use crate::loader::RefusalLog;
 

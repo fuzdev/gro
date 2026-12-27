@@ -48,8 +48,6 @@
 use std::io::Write as _;
 use std::sync::OnceLock;
 
-use deno_core::v8;
-
 use crate::confine::run::RunConfined;
 use crate::confine::{Confinement, EvalConfined, Jit};
 

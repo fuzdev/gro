@@ -54,7 +54,7 @@
 
 use std::fmt;
 
-use deno_core::{JsRuntime, v8};
+use deno_core::JsRuntime;
 use thiserror::Error;
 
 use crate::bootstrap::{self, Ops};

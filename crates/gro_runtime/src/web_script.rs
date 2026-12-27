@@ -31,7 +31,7 @@
 use std::borrow::Cow;
 
 use deno_core::error::ModuleLoaderError as JsErrorBox;
-use deno_core::{op2, v8};
+use deno_core::op2;
 
 use crate::bootstrap::template::WRAP_OPEN;
 use crate::code_cache::scripts::ScriptCache;

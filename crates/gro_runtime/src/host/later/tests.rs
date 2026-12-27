@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use deno_core::{
-    JsRuntime, OpState, PollEventLoopOptions, RuntimeOptions, V8CrossThreadTaskSpawner, v8,
+    JsRuntime, OpState, PollEventLoopOptions, RuntimeOptions, V8CrossThreadTaskSpawner,
 };
 use serde_json::{Value, json};
 

@@ -1,6 +1,6 @@
 //! Tests for the loader's reading of the stack left: held to V8's own limit.
 
-use deno_core::{JsRuntime, RuntimeOptions, v8};
+use deno_core::{JsRuntime, RuntimeOptions};
 
 use super::Headroom;
 use crate::STACK_SIZE;

@@ -71,7 +71,7 @@
 
 use std::cell::RefCell;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 
 use super::copied::word_of;
 use super::{

@@ -56,7 +56,7 @@
 use std::borrow::Cow;
 use std::path::Path;
 
-use deno_core::{JsRuntime, v8};
+use deno_core::JsRuntime;
 
 use super::CodeCacheError;
 use super::peers::{HashedEntry, PeerCache, encode_hashed};

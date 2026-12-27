@@ -10,7 +10,6 @@
 //! is and kills the process as it's written, and what a member then does
 //! with its copy allocates as any Rust does.
 
-use deno_core::v8;
 use gro_v8::encode_utf8;
 
 /// V8's message for an `ArrayBuffer` it can't allocate, which a program
@@ -152,7 +151,7 @@ pub fn word_of(scope: &v8::PinScope<'_, '_>, value: v8::Local<'_, v8::Value>) ->
 
 #[cfg(test)]
 mod tests {
-    use deno_core::{JsRuntime, RuntimeOptions, v8};
+    use deno_core::{JsRuntime, RuntimeOptions};
 
     use super::{TextFault, WORD_MAX, nul_free_of, text_of, well_formed_of, word_of};
 

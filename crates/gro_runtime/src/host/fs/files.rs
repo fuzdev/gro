@@ -32,7 +32,7 @@ use std::fs::File;
 use std::io::Write as _;
 use std::rc::Rc;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 use gro_sys::beneath::{Create, Links, OpenAs, READ_LIMIT, Reading};
 use gro_v8::{Unfillable, read_into_view};
 

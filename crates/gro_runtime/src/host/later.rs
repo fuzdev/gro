@@ -70,7 +70,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use deno_core::{ExternalOpsTracker, JsRuntime, OpState, V8CrossThreadTaskSpawner, v8};
+use deno_core::{ExternalOpsTracker, JsRuntime, OpState, V8CrossThreadTaskSpawner};
 
 use super::throw_error;
 

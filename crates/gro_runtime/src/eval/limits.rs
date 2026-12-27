@@ -68,7 +68,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use deno_core::{JsRuntime, v8};
+use deno_core::JsRuntime;
 use gro_v8::ArrayBufferRecord;
 
 use super::EvalOptions;

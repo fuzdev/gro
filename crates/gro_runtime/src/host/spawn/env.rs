@@ -4,8 +4,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use deno_core::v8;
-
 use super::{Failure, Root, SpawnNeed, array, checked_text, element, env_name, own_option, plain};
 use crate::host::copied::word_of;
 use crate::host::own_data;

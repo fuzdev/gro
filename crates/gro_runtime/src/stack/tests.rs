@@ -6,7 +6,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use deno_core::error::{JsError, prepare_stack_trace_callback};
-use deno_core::{JsRuntime, PollEventLoopOptions, v8};
+use deno_core::{JsRuntime, PollEventLoopOptions};
 
 use super::prepare_stack_trace;
 use crate::confine::Confinement;

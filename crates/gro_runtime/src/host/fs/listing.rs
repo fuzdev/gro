@@ -8,7 +8,7 @@
 
 use std::os::unix::ffi::OsStringExt as _;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 
 use super::reads::not_utf8;
 use super::{Access, Failure, Op, file_kind_name, finish, sys};

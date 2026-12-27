@@ -50,7 +50,7 @@ use std::fmt::Write as _;
 use std::rc::Rc;
 use std::string::FromUtf8Error;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 use tsv_ignore::{IgnoreStack, PathKind};
 use tsv_ts::{Error, FormatOptions, Goal, ImportPhase, Imports, ImportsOptions, TypeOnly};
 

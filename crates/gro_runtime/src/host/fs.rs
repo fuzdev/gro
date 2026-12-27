@@ -91,7 +91,7 @@ use std::ffi::OsString;
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::sync::Arc;
 
-use deno_core::{OpState, v8};
+use deno_core::OpState;
 use gro_sys::beneath::FileKind;
 
 use super::copied::{TextFault, Unallocated, nul_free_of, text_of};

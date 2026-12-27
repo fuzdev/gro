@@ -45,7 +45,7 @@ pub mod stdio;
 pub mod tsv;
 
 use deno_core::error::ModuleLoaderError as JsErrorBox;
-use deno_core::{OpDecl, OpState, op2, v8};
+use deno_core::{OpDecl, OpState, op2};
 
 use copied::{Unallocated, bytes_of, well_formed_of};
 use error_class::{ENV_ERROR, FS_ERROR, NET_ERROR, SPAWN_ERROR, STDIO_ERROR};

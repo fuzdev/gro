@@ -830,6 +830,7 @@ dependencies = [
  "tsv_svelte",
  "tsv_ts",
  "url",
+ "v8",
 ]
 
 [[package]]

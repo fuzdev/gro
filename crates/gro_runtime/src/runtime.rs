@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use deno_core::{JsRuntime, v8};
+use deno_core::JsRuntime;
 use gro_v8::ArrayBufferRecord;
 
 use crate::bootstrap::{self, Determinism, Ops};

@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use deno_core::{JsRuntime, PollEventLoopOptions, RuntimeOptions, v8};
+use deno_core::{JsRuntime, PollEventLoopOptions, RuntimeOptions};
 use gro_sys::child::Pidfd;
 use gro_sys::signal::GroupGuard;
 use tokio::net::unix::pipe;
