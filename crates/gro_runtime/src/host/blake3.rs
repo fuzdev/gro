@@ -23,7 +23,7 @@
 //! A hasher is a handle of [`BLAKE3_HASHER`]'s kind (`handle.rs`), made of
 //! the prototype the host made with the module's namespace, whose state is
 //! a number naming its `blake3::Hasher` in the run's [`NativeTable`], in
-//! `OpState` ([`Blake3State`]), so a hasher lives as long as its handle can
+//! the run's state ([`Blake3State`]), so a hasher lives as long as its handle can
 //! be reached, and no longer, with no call to end it: the module has none.
 //!
 //! A digest is 32 bytes, a new `Uint8Array` of its own buffer each call.
@@ -31,13 +31,12 @@
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use deno_core::OpState;
-
 use super::copied::text_of;
 use super::handle::{self, BLAKE3_HASHER, NativeTable};
 use super::{
     is_detached, native, throw_error, throw_range_error, throw_type_error, throw_unallocated,
 };
+use crate::runtime_state::RunState;
 
 /// What a member throws for bytes that aren't a `Uint8Array`.
 pub const NOT_BYTES: &str = "blake3 hashes a Uint8Array";
@@ -63,14 +62,14 @@ pub const NOT_A_HASHER: &str = "a hasher's methods are called on a hasher, not a
 /// only a factory reached some other way than through the namespace meets.
 const NO_PROTOTYPE: &str = "this run made no blake3 namespace, so it holds no hasher prototype";
 
-/// What a member throws in a runtime started without the module's state,
-/// which only a runtime made outside a run's start is.
-const NO_BLAKE3_STATE: &str = "this runtime was started without blake3's state";
+/// What a method throws when the run's table holds no hasher its handle
+/// names, which only a handle of another runtime's can meet.
+const NO_HASHER: &str = "this hasher names none the run holds";
 
 /// The length of a key and of a digest, in bytes.
 const LENGTH: usize = 32;
 
-/// The blake3 host module's state, put in every run's `OpState` when it
+/// The blake3 host module's state, kept in every run's state from when it
 /// starts, empty: the table joins when a run makes its first hasher.
 #[derive(Default)]
 pub struct Blake3State {
@@ -83,6 +82,19 @@ impl Blake3State {
     #[cfg(test)]
     pub fn hashers_len(&self) -> usize {
         self.hashers.get().map_or(0, |hashers| hashers.len())
+    }
+
+    /// The run's table, once it has made a hasher.
+    #[cfg(test)]
+    pub fn hashers_table(&self) -> Option<Rc<NativeTable<blake3::Hasher>>> {
+        self.hashers.get().cloned()
+    }
+
+    /// Drops every hasher ([`NativeTable::clear`]).
+    pub fn clear(&self) {
+        if let Some(hashers) = self.hashers.get() {
+            hashers.clear();
+        }
     }
 }
 
@@ -114,7 +126,7 @@ pub enum Mode<'s> {
 /// run's table. The argument is checked first, then the run's state.
 /// `None` with an exception pending when a step failed.
 pub fn hasher<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     mode: Mode<'s>,
 ) -> Option<v8::Local<'s, v8::Value>> {
@@ -143,15 +155,11 @@ pub fn hasher<'s>(
             }
         }
     };
-    let Some(blake3) = state.try_borrow::<Blake3State>() else {
-        throw_error(scope, NO_BLAKE3_STATE);
-        return None;
-    };
     let Some(prototype) = native::prototype(state, scope, &BLAKE3_HASHER) else {
         throw_error(scope, NO_PROTOTYPE);
         return None;
     };
-    let made = blake3.hashers.get_or_init(Rc::default).make(
+    let made = state.blake3.hashers.get_or_init(Rc::default).make(
         scope,
         &BLAKE3_HASHER,
         prototype,
@@ -165,7 +173,7 @@ pub fn hasher<'s>(
 /// hasher's input, or a `TypeError` thrown when the receiver is no hasher
 /// or `data` isn't a `Uint8Array`, the receiver checked first.
 pub fn update<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     data: v8::Local<'s, v8::Value>,
@@ -183,7 +191,7 @@ pub fn update<'s>(
     })
     .is_none()
     {
-        throw_error(scope, NO_BLAKE3_STATE);
+        throw_error(scope, NO_HASHER);
     }
 }
 
@@ -191,31 +199,26 @@ pub fn update<'s>(
 /// far, which leaves the hasher as it was, or a `TypeError` thrown when the
 /// receiver is no hasher.
 pub fn finalize<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let id = read(scope, receiver)?;
     let Some(digest) = with_hasher(state, id, |hasher| hasher.finalize()) else {
-        throw_error(scope, NO_BLAKE3_STATE);
+        throw_error(scope, NO_HASHER);
         return None;
     };
     digest_array(scope, digest.as_bytes())
 }
 
 /// `step` run on the hasher `id` names in the run's table, `None` when the
-/// run holds no such hasher, which only a runtime started without the
-/// module's state, or a handle of another runtime's, can be.
+/// run holds no such hasher, as for a handle of another runtime's.
 fn with_hasher<R>(
-    state: &OpState,
+    state: &RunState,
     id: u64,
     step: impl FnOnce(&mut blake3::Hasher) -> R,
 ) -> Option<R> {
-    state
-        .try_borrow::<Blake3State>()?
-        .hashers
-        .get()?
-        .with(id, step)
+    state.blake3.hashers.get()?.with(id, step)
 }
 
 /// The number the hasher `receiver` is holds, or `None` with a `TypeError`

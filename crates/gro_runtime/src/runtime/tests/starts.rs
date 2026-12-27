@@ -10,7 +10,16 @@ use crate::snapshot::WebScripts;
 #[test]
 fn a_start_with_neither_a_snapshot_nor_web_scripts_is_refused() {
     let refused = on_loader("no_web_scripts", |loader| {
-        new_runtime(None, None, loader, Mode::Run, None).err()
+        new_runtime(
+            None,
+            None,
+            loader,
+            Mode::Run,
+            None,
+            ConsoleOptions::default(),
+            None,
+        )
+        .err()
     });
     assert_eq!(refused.as_deref(), Some(NO_WEB_SCRIPTS));
 }

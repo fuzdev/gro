@@ -23,14 +23,14 @@
 //!
 //! Each module's handle is a frozen object of its own kind (`handle.rs`),
 //! [`STDOUT`](super::handle::STDOUT) or [`STDERR`](super::handle::STDERR),
-//! holding `is_terminal`, read once when the run first imports the module,
-//! as `pid` is, as its own data: Node's is a getter on the prototype that
-//! asks each time. Beside it, `colors` is whether output to the stream is
-//! colored, the console's own decision for it, read from the run's
-//! [`ConsoleOptions`] and never decided again here, so a run's code colors
-//! exactly as its console does and the runtime still reads no environment.
-//! Its state is which stream, plain data; it holds no descriptor, since the
-//! process's own are the only ones written.
+//! holding `is_terminal`, read once when the run first imports the module, as
+//! `pid` is, as its own data: Node's is a getter on the prototype that asks
+//! each time. Beside it, `colors` is whether output to the stream is colored,
+//! the console's own decision for it, read from the run's
+//! [`ConsoleOptions`](crate::ConsoleOptions) and never decided again here, so
+//! a run's code colors exactly as its console does and the runtime still
+//! reads no environment. Its state is which stream, plain data; it holds no
+//! descriptor, since the process's own are the only ones written.
 //!
 //! `write(data)` reads its data natively ([`read_chunk`]): a string as
 //! UTF-8, a lone surrogate a `TypeError`, or a `Uint8Array`, copied, one of
@@ -49,15 +49,10 @@ use std::io::{self, IsTerminal as _};
 use std::os::fd::{AsFd as _, BorrowedFd};
 use std::time::Duration;
 
-use deno_core::OpState;
-
-use super::error_class::{DeclaredFamily, ErrorClasses};
+use super::error_class::DeclaredFamily;
 use super::handle::{self, HandleKind};
-use super::{
-    ChunkMessages, NO_ERROR_CLASSES, Unread, read_chunk, string, throw_error, throw_type_error,
-    throw_unallocated,
-};
-use crate::ConsoleOptions;
+use super::{ChunkMessages, Unread, read_chunk, string, throw_type_error, throw_unallocated};
+use crate::runtime_state::{RunState, state_of};
 
 /// The first pause before a write the descriptor refused for now is tried
 /// again.
@@ -99,16 +94,13 @@ impl Stream {
         }
     }
 
-    /// Whether output to it is colored, as the run's [`ConsoleOptions`] in
-    /// `state` decided; uncolored in a runtime given none, as their default
-    /// is.
-    fn colors(self, state: &OpState) -> bool {
-        state
-            .try_borrow::<ConsoleOptions>()
-            .is_some_and(|console| match self {
-                Self::Stdout => console.color_stdout,
-                Self::Stderr => console.color_stderr,
-            })
+    /// Whether output to it is colored, as the runtime's
+    /// [`ConsoleOptions`](crate::ConsoleOptions) decided.
+    fn colors(self, scope: &v8::PinScope<'_, '_>) -> bool {
+        state_of(scope).is_some_and(|state| match self {
+            Self::Stdout => state.console.color_stdout,
+            Self::Stderr => state.console.color_stderr,
+        })
     }
 
     /// Whether it's a terminal, asked of the OS now.
@@ -198,9 +190,8 @@ pub fn is_reader_gone(error: &io::Error) -> bool {
 /// The handle of `stream`, of `kind` and `prototype`: its state the
 /// stream's name, whether the stream is a terminal as its `is_terminal`,
 /// asked of the OS now, and whether output to it is colored as its
-/// `colors`, the run's [`ConsoleOptions`] for it.
+/// `colors`, the run's [`ConsoleOptions`](crate::ConsoleOptions) for it.
 pub fn output<'s>(
-    state: &OpState,
     scope: &v8::PinScope<'s, '_>,
     kind: &'static HandleKind,
     prototype: v8::Local<'s, v8::Object>,
@@ -208,7 +199,7 @@ pub fn output<'s>(
 ) -> Option<v8::Local<'s, v8::Value>> {
     let name = string(scope, stream.name())?;
     let is_terminal = v8::Boolean::new(scope, stream.is_terminal());
-    let colors = v8::Boolean::new(scope, stream.colors(state));
+    let colors = v8::Boolean::new(scope, stream.colors(scope));
     handle::make(
         scope,
         kind,
@@ -227,7 +218,7 @@ pub fn output<'s>(
 /// and `StdioError` `io_error` from `errors` for any other failure, each
 /// thrown for the member's promise to reject with.
 pub fn write<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     stream: Stream,
     kind: &'static HandleKind,
@@ -266,15 +257,12 @@ pub fn write<'s>(
 /// Throws `StdioError` `io_error` about `stream` through `scope`, its
 /// `cause` an `Error` holding what the OS said of `error`.
 fn throw_io_error(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     stream: Stream,
     error: &io::Error,
     errors: DeclaredFamily,
 ) {
-    let Some(classes) = state.try_borrow::<ErrorClasses>() else {
-        return throw_error(scope, NO_ERROR_CLASSES);
-    };
     let (Some(target), Some(cause)) = (
         string(scope, stream.name()),
         string(scope, &error.to_string()),
@@ -282,7 +270,9 @@ fn throw_io_error(
         return;
     };
     let cause = v8::Exception::error(scope, cause);
-    classes.throw(scope, errors, IO_ERROR, target, Some(cause));
+    state
+        .classes
+        .throw(scope, errors, IO_ERROR, target, Some(cause));
 }
 
 #[cfg(test)]

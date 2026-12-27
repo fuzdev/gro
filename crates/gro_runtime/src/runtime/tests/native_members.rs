@@ -3,15 +3,9 @@
 use super::*;
 use crate::host::native::Holder;
 
-/// Puts what the native rows' namespaces, hashers, and stacks need in `runtime`'s
-/// `OpState`, in a run that grants nothing, as a run's start does.
-fn put_native_state(runtime: &JsRuntime) {
-    let state = runtime.op_state();
-    state.borrow_mut().put(Authority::default());
-    state.borrow_mut().put(ErrorClasses::default());
-    state.borrow_mut().put(NativeNamespaces::default());
-    state.borrow_mut().put(Blake3State::default());
-    state.borrow_mut().put(TsvState::default());
+/// Gives `runtime` the state of a run that grants nothing.
+fn put_native_state(runtime: &mut JsRuntime) {
+    put_new_run(runtime, Authority::default(), host_data());
 }
 
 /// The JS the native members' probe defines first: `thrown`, what a
@@ -140,17 +134,7 @@ const NATIVE_VALUES: &str = "{
 pub(super) fn native_members(start: Start) -> Value {
     on_runtime("native_members", start, Mode::Run, move |runtime| {
         put_native_state(runtime);
-        let state = runtime.op_state();
-        state.borrow_mut().put(host_data());
-        state.borrow_mut().put(ErrorClasses::default());
-        drop(state);
-        let held = |runtime: &mut JsRuntime| {
-            runtime
-                .op_state()
-                .borrow()
-                .borrow::<NativeNamespaces>()
-                .len()
-        };
+        let held = |runtime: &mut JsRuntime| read_run(runtime, |run| run.namespaces.len());
         let before = held(runtime);
         runtime.execute_script("<test>", NATIVE_HELPERS).unwrap();
         // what each caller and each argument the op refuses gets, before
@@ -195,25 +179,14 @@ pub(super) fn native_members(start: Start) -> Value {
             runtime,
             "JSON.stringify(globalThis.trapped ?? false)",
         ));
-        let errors_held = runtime
-            .op_state()
-            .borrow()
-            .borrow::<NativeNamespaces>()
-            .len();
+        let errors_held = held(runtime);
         // a refused row's script hands its `Error` over to nothing
-        rows_refused.push(json!(
-            runtime
-                .op_state()
-                .borrow()
-                .borrow::<ErrorClasses>()
-                .holds_error()
-        ));
+        rows_refused.push(json!(read_run(runtime, |run| run.classes.holds_error())));
         let mut namespaces = serde_json::Map::new();
         // every row's namespace is made in a run that grants each row
-        runtime
-            .op_state()
-            .borrow_mut()
-            .put(crate::test_support::run_authority());
+        change_run(runtime, |run| {
+            run.authority = crate::test_support::run_authority();
+        });
         for row in native_rows() {
             let names = function_names(row, Place::Export);
             // what the row's script hands over, the realm's `Error` from
@@ -238,16 +211,16 @@ pub(super) fn native_members(start: Start) -> Value {
         let namespaces = Value::Object(namespaces);
         let after = held(runtime);
         let values = script_json(runtime, NATIVE_VALUES);
-        runtime.op_state().borrow_mut().put(Authority::default());
+        change_run(runtime, |run| run.authority = Authority::default());
         {
-            let state = runtime.op_state();
-            let state = state.borrow();
+            let state = state_of(runtime.v8_isolate()).unwrap();
+            let run = state.run.as_ref().unwrap();
             deno_core::scope!(scope, runtime);
             let global = scope.get_current_context().global(scope);
             let prototypes = v8::Object::new(scope);
             for (_, kind) in native_kinds() {
                 // none when the run holds no namespace of its row
-                if let Some(prototype) = native::prototype(&state, scope, kind) {
+                if let Some(prototype) = native::prototype(run, scope, kind) {
                     let key = v8::String::new(scope, kind.brand).unwrap();
                     prototypes.set(scope, key.into(), prototype.into()).unwrap();
                 }
@@ -317,42 +290,30 @@ pub(super) fn native_members(start: Start) -> Value {
         );
         let probe = "JSON.stringify(thrown(() => { globalThis.probed = probe(); }) ?? probed)";
         let probe_empty = script_json(runtime, probe);
-        runtime
-            .op_state()
-            .borrow_mut()
-            .put(Authority::confined(Grants {
+        change_run(runtime, |run| {
+            run.authority = Authority::confined(Grants {
                 args: Some(ArgsGrant {}),
                 ..Grants::default()
-            }));
+            });
+        });
         let probe_granted = script_json(runtime, probe);
-        runtime.op_state().borrow_mut().take::<Authority>();
+        let run = put_run(runtime, None).unwrap();
         let probe_none = script_json(runtime, probe);
-        let hashers = |runtime: &mut JsRuntime| {
-            runtime
-                .op_state()
-                .borrow()
-                .borrow::<Blake3State>()
-                .hashers_len()
-        };
-        let hashers_before = hashers(runtime);
         let refused = script_json(
             runtime,
             "JSON.stringify(Object.fromEntries(members.map(([label, fn]) => [label, thrown(() => fn())])))",
         );
-        let hashers_after = hashers(runtime);
         // each value made with no authority: whether it was, and what
         // its maker threw
         let mut value_refusals = serde_json::Map::new();
         {
-            let state = runtime.op_state();
-            let state = state.borrow();
             deno_core::scope!(scope, runtime);
             v8::tc_scope!(let tc, scope);
             for member in NATIVE_MEMBERS {
                 let Member::Value { make, .. } = member.member else {
                     continue;
                 };
-                let made = make(&state, tc, &Prototypes::none(), Holder::PROJECT).is_some();
+                let made = make(None, tc, &Prototypes::none(), Holder::PROJECT).is_some();
                 let thrown = tc.exception().map(|thrown| thrown.to_rust_string_lossy(tc));
                 tc.reset();
                 let label = format!("{} of {}", member.name, member.module);
@@ -369,30 +330,27 @@ pub(super) fn native_members(start: Start) -> Value {
             ..Grants::default()
         });
         let mut value_probe = Vec::new();
+        let mut run = run;
         for authority in [Some(Authority::default()), Some(granted_args.clone()), None] {
-            match authority {
-                Some(authority) => runtime.op_state().borrow_mut().put(authority),
-                None => drop(runtime.op_state().borrow_mut().try_take::<Authority>()),
-            }
-            let state = runtime.op_state();
-            let state = state.borrow();
+            let held = authority.map(|authority| {
+                run.authority = authority;
+                &run
+            });
             deno_core::scope!(scope, runtime);
             v8::tc_scope!(let tc, scope);
-            let made = native::probe::value(&state, tc).map(|made| made.to_rust_string_lossy(tc));
+            let made = native::probe::value(held, tc).map(|made| made.to_rust_string_lossy(tc));
             let thrown = tc.exception().map(|thrown| thrown.to_rust_string_lossy(tc));
             tc.reset();
             value_probe.push(json!([made, thrown]));
         }
         let value_made = native::probe::MADE.load(std::sync::atomic::Ordering::Relaxed);
-        runtime.op_state().borrow_mut().put(granted_args);
+        run.authority = granted_args;
         let mut namespace_probe = Vec::new();
         for fail in [false, true] {
             native::probe::FAIL.store(fail, std::sync::atomic::Ordering::Relaxed);
-            let state = runtime.op_state();
-            let state = state.borrow();
             deno_core::scope!(scope, runtime);
             v8::tc_scope!(let tc, scope);
-            let made = native::probe::namespace_made(&state, tc);
+            let made = native::probe::namespace_made(&run, tc);
             let thrown = tc.exception().map(|thrown| thrown.to_rust_string_lossy(tc));
             tc.reset();
             namespace_probe.push(json!([made, thrown]));
@@ -407,7 +365,7 @@ pub(super) fn native_members(start: Start) -> Value {
             "held": [before, errors_held, after],
             "probe": [probe_empty, probe_granted, probe_none],
             "refused": refused,
-            "refused_effects": [hashers_before, hashers_after, probe_ran],
+            "refused_effects": probe_ran,
             "value_refusals": value_refusals,
             "value_probe": [value_probe, value_made, namespace_probe],
             "pid": std::process::id(),
@@ -574,9 +532,9 @@ fn every_native_member_refuses_without_its_grant() {
             ]),
             "{start:?}"
         );
-        // no refused call's body ran: no hasher was made, and the
-        // probe's body ran once, in the run that grants it
-        assert_eq!(results["refused_effects"], json!([0, 0, 1]), "{start:?}");
+        // no refused call's body ran: the probe's ran once, in the run that
+        // grants it
+        assert_eq!(results["refused_effects"], json!(1), "{start:?}");
     }
 }
 
@@ -727,13 +685,7 @@ globalThis.kept = create_hasher();
 for (let i = 0; i < 100; i++) create_hasher();",
                 )
                 .unwrap();
-            let len = |runtime: &mut JsRuntime| {
-                runtime
-                    .op_state()
-                    .borrow()
-                    .borrow::<Blake3State>()
-                    .hashers_len()
-            };
+            let len = |runtime: &mut JsRuntime| read_run(runtime, |run| run.blake3.hashers_len());
             let made = len(runtime);
             let made_external = external(runtime) - before;
             runtime.v8_isolate().low_memory_notification();
@@ -751,6 +703,69 @@ JSON.stringify(globalThis.kept.finalize().length)",
     assert_eq!(digest, 32);
     let size = i64::try_from(size_of::<blake3::Hasher>()).unwrap();
     assert_eq!(external, (101 * size, size));
+}
+
+/// A spent runtime dropped with a hasher, an ignore stack, and an open file
+/// still reachable empties each one's table while the isolate lives, so V8 is
+/// torn down with no weak reference of theirs left to call back through. Torn
+/// down with the tables full, each would be found here still holding its
+/// value.
+#[test]
+fn a_spent_runtime_dropped_releases_the_native_state_of_live_handles() {
+    let dir = TestDir::on_disk("native_state_released_project");
+    std::fs::write(dir.path().join("a.txt"), "a").unwrap();
+    let project = dir.path().canonicalize().unwrap();
+    let (before, after) = on_loader("native_state_released", |loader| {
+        let mut runtime = new_runtime(
+            None,
+            Some(crate::test_support::web_scripts()),
+            loader,
+            Mode::Run,
+            None,
+            ConsoleOptions::default(),
+            None,
+        )
+        .unwrap();
+        let data = HostData {
+            project: Some(project),
+            ..host_data()
+        };
+        put_new_run(&mut runtime, crate::test_support::run_authority(), data);
+        for (specifier, source) in [
+            (
+                "@fuzdev/gro/blake3.ts",
+                "globalThis.hasher = Deno.core.ops.op_gro_namespace().create_hasher();",
+            ),
+            (
+                "@fuzdev/gro/tsv.ts",
+                "globalThis.stack = Deno.core.ops.op_gro_namespace().create_ignore_stack();",
+            ),
+            (
+                "@fuzdev/gro/fs.ts",
+                "globalThis.file = Deno.core.ops.op_gro_namespace(Error).fs.project.open_read('a.txt');",
+            ),
+        ] {
+            runtime
+                .execute_script(backing_script(specifier), source)
+                .unwrap();
+        }
+        let (hashers, stacks, files) = read_run(&mut runtime, |run| {
+            (
+                run.blake3.hashers_table().unwrap(),
+                run.tsv.stacks_table().unwrap(),
+                run.fs.files_table(),
+            )
+        });
+        let held = || [hashers.len(), stacks.len(), files.len()];
+        let before = held();
+        let event_loop = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        drop(SpentRuntime::new(runtime, event_loop));
+        (before, held())
+    });
+    assert_eq!(before, [1, 1, 1]);
+    assert_eq!(after, [0, 0, 0]);
 }
 
 /// A hasher's number is never one another had: a live hasher keeps its
@@ -818,13 +833,7 @@ kept.push_gitignore('', 'dist/');
 for (let i = 0; i < 100; i++) create_ignore_stack().push_gitignore('a', 'xy');",
                 )
                 .unwrap();
-            let len = |runtime: &mut JsRuntime| {
-                runtime
-                    .op_state()
-                    .borrow()
-                    .borrow::<TsvState>()
-                    .stacks_len()
-            };
+            let len = |runtime: &mut JsRuntime| read_run(runtime, |run| run.tsv.stacks_len());
             let made = len(runtime);
             let made_external = external(runtime) - before;
             runtime.v8_isolate().low_memory_notification();
@@ -857,13 +866,13 @@ for (let i = 0; i < 100; i++) create_ignore_stack().push_gitignore('a', 'xy');",
 fn an_export_acts_as_the_holder_its_namespace_was_made_for() {
     let seen = on_new_runtime("bound_export", Mode::Run, |runtime| {
         put_native_state(runtime);
-        let state = runtime.op_state();
-        let state = state.borrow();
+        let state = state_of(runtime.v8_isolate()).unwrap();
+        let run = state.run.as_ref().unwrap();
         deno_core::scope!(scope, runtime);
         let package = Holder::package(0).unwrap();
         [Holder::PROJECT, package]
             .into_iter()
-            .map(|holder| native::probe::bound_holder(&state, scope, holder))
+            .map(|holder| native::probe::bound_holder(run, scope, holder))
             .collect::<Vec<_>>()
     });
     assert_eq!(seen, [Some(0), Some(1)]);

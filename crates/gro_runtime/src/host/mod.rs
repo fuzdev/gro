@@ -7,12 +7,12 @@
 //! step is a check in `grant.rs`: [`require`](grant::require) of the grant
 //! it names, the one place a [`Granted`](grant::Granted) token is made,
 //! refusing a run that doesn't hold it, or, for a grant-free module's
-//! member, [`require_authority`], which refuses only a runtime that holds
+//! member, [`require_run`], which refuses only a runtime that holds
 //! no authority at all, eval's, so every run's importers reach it and an
 //! eval reaches none.
 //!
 //! The host op, `op_gro_namespace`, is declared through `host_ops!`, whose
-//! first step is [`require_authority`], and which lists it in `HOST_OPS`:
+//! first step is [`require_run`], and which lists it in `HOST_OPS`:
 //! it serves every row, the row its calling script's, and checks the row's
 //! grant before it makes anything. The runtime's tests hold the rest: every
 //! op gro's extension registers, whatever its name, is either a host op or
@@ -45,12 +45,12 @@ pub mod stdio;
 pub mod tsv;
 
 use deno_core::error::ModuleLoaderError as JsErrorBox;
-use deno_core::{OpDecl, OpState, op2};
+use deno_core::{OpDecl, op2};
 
 use copied::{Unallocated, bytes_of, well_formed_of};
 use error_class::{ENV_ERROR, FS_ERROR, NET_ERROR, SPAWN_ERROR, STDIO_ERROR};
-use exit::{ExitState, NOT_A_CODE, to_exit_code};
-use grant::require_authority;
+use exit::{NOT_A_CODE, to_exit_code};
+use grant::require_run;
 use handle::{
     BLAKE3_HASHER, ENV_HANDLE, FS_DIR, FS_LISTING, FS_READ_DIR, FS_READ_FILE, FS_ROOT, FS_TEMP_DIR,
     FS_WRITE_FILE, SPAWN, SPAWN_CHILD, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR, SPAWN_PROGRAM,
@@ -59,7 +59,7 @@ use handle::{
 use native::native_members;
 use native::{ASYNC_DISPOSE, ASYNC_ITERATOR};
 
-use crate::loader::RefusalLog;
+use crate::runtime_state::state_of;
 use crate::{
     ArgsGrant, EnvGrant, EnvVars, ExitGrant, FsGrant, SpawnGrant, StderrGrant, StdoutGrant,
 };
@@ -72,14 +72,9 @@ const NO_EXIT_STATE: &str = "exit is granted, but this runtime was started witho
 /// What `cwd` throws when the working directory's path isn't UTF-8.
 const CWD_NOT_UTF8: &str = "the working directory's path isn't UTF-8, so Gro can't name it";
 
-/// What the host throws where it needs the run's error classes in a runtime
-/// started without them, which only a runtime made outside a run's start
-/// is.
-const NO_ERROR_CLASSES: &str = "this runtime was started without the run's error classes";
-
-/// What the native members make of the run, put in the runtime's
-/// `OpState` with the run's [`Authority`](crate::Authority) when `gro
-/// run`'s runtime starts: data the embedder gives, none of it read from the
+/// What the native members make of the run, kept in the run's
+/// state with its [`Authority`](crate::Authority) from when `gro run`'s
+/// runtime starts: data the embedder gives, none of it read from the
 /// process here.
 #[derive(Debug, Clone, Default)]
 pub struct HostData {
@@ -116,7 +111,7 @@ pub struct HostData {
 }
 
 /// Declares host ops, each an `#[op2]` whose first step is
-/// [`require_authority`], refusing before its body runs in a runtime that
+/// [`require_run`], refusing before its body runs in a runtime that
 /// holds no authority (eval's), and lists them in `HOST_OPS` (for the
 /// tests) and [`host_ops`]. The one host op serves every row and checks the
 /// row's grant itself, once it knows the row (`native::namespace`).
@@ -132,8 +127,7 @@ pub struct HostData {
 /// first, before the body sees an argument. The body is the op's result, a
 /// value made in the scope, `'s` the scope's lifetime, which the macro
 /// declares; an op that throws returns `undefined` beside the exception,
-/// which V8 throws in its place. An op that takes the scope has no
-/// signature a fast call could serve, so it's slow.
+/// which V8 throws in its place. Each is slow only, with no fast call.
 macro_rules! host_ops {
     ($(
         $(#[doc = $doc:literal])*
@@ -143,11 +137,12 @@ macro_rules! host_ops {
             $(#[doc = $doc])*
             #[op2]
             fn $name<'s>(
-                $state: &OpState,
                 $scope: &v8::PinScope<'s, '_>
                 $(, $arg: v8::Local<'s, v8::Value>)*
             ) -> Result<v8::Local<'s, v8::Value>, JsErrorBox> {
-                require_authority($state).map_err(|refused| refused.into_js(stringify!($name)))?;
+                let state = state_of($scope);
+                let $state = require_run(state.as_deref().and_then(|state| state.run.as_ref()))
+                    .map_err(|refused| refused.into_js(stringify!($name)))?;
                 Ok($body)
             }
         )*
@@ -327,7 +322,7 @@ native_members! {
     /// every importer.
     value args(state, _granted: ArgsGrant; scope) for "@fuzdev/gro/args.ts" {
         let mut elements = Vec::new();
-        for arg in &state.borrow::<HostData>().args {
+        for arg in &state.data.args {
             elements.push(string(scope, arg)?.into());
         }
         let args = v8::Array::new_with_elements(scope, &elements);
@@ -339,7 +334,7 @@ native_members! {
     /// path isn't UTF-8, which a JS string can't hold, an `Error` thrown
     /// saying so.
     fn cwd(state; scope) for "@fuzdev/gro/cwd.ts" {
-        let cwd = state.borrow::<HostData>().cwd.as_deref();
+        let cwd = state.data.cwd.as_deref();
         let Some(cwd) = cwd else {
             throw_error(scope, CWD_NOT_UTF8);
             return None;
@@ -356,16 +351,16 @@ native_members! {
         } else {
             to_exit_code(code).map(Some)
         };
-        match (code, state.try_borrow::<ExitState>(), state.try_borrow::<RefusalLog>()) {
-            (None, ..) => throw_type_error(scope, NOT_A_CODE),
-            (Some(code), Some(exit), Some(refusals)) => {
+        match (code, &state.exit) {
+            (None, _) => throw_type_error(scope, NOT_A_CODE),
+            (Some(code), Some(exit)) => {
                 // no child outlives the run, which ends here
-                if let Some(spawn) = state.try_borrow::<HostData>().and_then(|data| data.spawn.as_deref()) {
+                if let Some(spawn) = state.data.spawn.as_deref() {
                     spawn.kill_children();
                 }
-                exit.exit(code, refusals)
+                exit.exit(code, &state.refusals)
             }
-            (Some(_), ..) => throw_error(scope, NO_EXIT_STATE),
+            (Some(_), None) => throw_error(scope, NO_EXIT_STATE),
         }
         None
     }
@@ -374,7 +369,7 @@ native_members! {
     /// ends on its own, or throws a `TypeError` for a value that is no
     /// code.
     fn set_exit_code(state, _granted: ExitGrant; scope, code) for "@fuzdev/gro/exit.ts" {
-        match (to_exit_code(code), state.try_borrow::<ExitState>()) {
+        match (to_exit_code(code), &state.exit) {
             (None, _) => throw_type_error(scope, NOT_A_CODE),
             (Some(code), Some(exit)) => exit.set_code(code),
             (Some(_), None) => throw_error(scope, NO_EXIT_STATE),
@@ -430,7 +425,7 @@ native_members! {
 
     /// `runtime_version`, the runtime's name and version.
     value runtime_version(state; scope) for "@fuzdev/gro/runtime_version.ts" {
-        string(scope, &state.borrow::<HostData>().runtime_version).map(Into::into)
+        string(scope, &state.data.runtime_version).map(Into::into)
     }
 
     /// `hash(data)`, the BLAKE3 digest of `data` ([`blake3::hash`]).
@@ -1048,7 +1043,7 @@ native_members! {
     value stdout(state, _granted: StdoutGrant; scope) for "@fuzdev/gro/stdout.ts"
         handle STDOUT(prototype)
     {
-        stdio::output(state, scope, &STDOUT, prototype, stdio::Stream::Stdout)
+        stdio::output(scope, &STDOUT, prototype, stdio::Stream::Stdout)
     }
 
     /// `stdout.write(data)`, called on `handle` ([`stdio::write`]).
@@ -1063,7 +1058,7 @@ native_members! {
     value stderr(state, _granted: StderrGrant; scope) for "@fuzdev/gro/stderr.ts"
         handle STDERR(prototype)
     {
-        stdio::output(state, scope, &STDERR, prototype, stdio::Stream::Stderr)
+        stdio::output(scope, &STDERR, prototype, stdio::Stream::Stderr)
     }
 
     /// `stderr.write(data)`, called on `handle` ([`stdio::write`]).

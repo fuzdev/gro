@@ -91,34 +91,26 @@ use std::ffi::OsString;
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::sync::Arc;
 
-use deno_core::OpState;
 use gro_sys::beneath::FileKind;
 
 use super::copied::{TextFault, Unallocated, nul_free_of, text_of};
-use super::error_class::{DeclaredFamily, ErrorClasses};
+use super::error_class::DeclaredFamily;
 use super::handle::{self, HandleKind};
 use super::native::Holder;
-use super::{
-    HostData, NO_ERROR_CLASSES, name, string, throw_error, throw_type_error, throw_unallocated,
-};
-use crate::loader::RefusalLog;
+use super::{HostData, name, string, throw_error, throw_type_error, throw_unallocated};
 use crate::loader::refused::{FsHolder, NOT_GRANTED, NotGranted};
+use crate::runtime_state::RunState;
 use crate::{Authority, FsNeed};
 use roots::{Root, Table, View, holds_a_root};
 use walk::{one_root_holds, scope_needed};
 
-/// What a member throws in a runtime started without the run's fs state,
-/// which only a runtime made outside a run's start is.
-const NO_FS_STATE: &str = "this runtime was started without the fs host module's state";
+/// What a failure throws from a member that declares no error family, which
+/// none that can fail so does.
+const NO_FAMILY: &str = "this fs member declares no error family to throw its failure as";
 
 /// What a method called on anything but a handle of its kind throws.
 const NOT_A_HANDLE: &str = "fs's methods are called on an fs handle of their kind, not another \
                             object";
-
-/// What a refused reach throws in a runtime started without the run's
-/// record of refusals, which only a runtime made outside a run's start is.
-const NO_REFUSAL_STATE: &str = "fs refused a path, but this runtime was started without the \
-                                run's record of refusals, so the refusal can't fail the run";
 
 /// The keys of a handle's state.
 const ROOT: &str = "root";
@@ -127,7 +119,7 @@ const READ: &str = "read";
 const WRITE: &str = "write";
 const HOLDER: &str = "holder";
 
-/// The run's fs state, put in its `OpState` when it starts, empty: its
+/// The run's fs state, kept in its state from when it starts, empty: its
 /// roots join when the fs namespace is first made.
 #[derive(Debug, Default)]
 pub struct FsState {
@@ -248,7 +240,7 @@ impl FsState {
     fn append(
         &self,
         data: &HostData,
-        authority: Option<&Authority>,
+        authority: &Authority,
         root: Root,
         scope: Scope,
         holder: Holder,
@@ -261,7 +253,7 @@ impl FsState {
         table
             .as_mut()
             .map(|table| table.append(root, scope, holder))
-            .ok_or_else(|| Failure::Plain(NO_FS_STATE.to_owned()))
+            .ok_or_else(|| Failure::Plain(ROOTS_BUSY.to_owned()))
     }
 
     /// Retires the root at `place` ([`Table::retire`]), its ops failing as
@@ -407,7 +399,7 @@ impl Failure {
 /// member declares it, for an `FsError`; a refusal recorded in the run's
 /// record first.
 fn throw(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     errors: Option<DeclaredFamily>,
     failure: Failure,
@@ -420,25 +412,21 @@ fn throw(
         Failure::Fs { kind, path, cause } => (kind, path, cause),
         Failure::Mount { path, cause } => (FsErrorKind::IoError, path, Some(cause)),
         Failure::OutsideGranted { path, cause } => {
-            let Some(log) = state.try_borrow::<RefusalLog>() else {
-                return throw_error(scope, NO_REFUSAL_STATE);
-            };
-            log.record_outside_granted(&path);
+            state.refusals.record_outside_granted(&path);
             (FsErrorKind::OutsideRoot, path, Some(cause))
         }
         Failure::NotGranted { path, need, holder } => {
-            let Some(log) = state.try_borrow::<RefusalLog>() else {
-                return throw_error(scope, NO_REFUSAL_STATE);
-            };
             let holder = fs_holder(state, holder, need, &path);
             // recorded as it's thrown, so the run fails whatever the
             // program does with the error
-            log.record_not_granted(NotGranted::Fs { need, holder }, &path);
+            state
+                .refusals
+                .record_not_granted(NotGranted::Fs { need, holder }, &path);
             (FsErrorKind::NotGranted, path, None)
         }
     };
-    let (Some(errors), Some(classes)) = (errors, state.try_borrow::<ErrorClasses>()) else {
-        return throw_error(scope, NO_ERROR_CLASSES);
+    let Some(errors) = errors else {
+        return throw_error(scope, NO_FAMILY);
     };
     let Some(target) = string(scope, &path) else {
         return;
@@ -452,7 +440,9 @@ fn throw(
         },
         None => None,
     };
-    classes.throw(scope, errors, kind.as_str(), target, cause);
+    state
+        .classes
+        .throw(scope, errors, kind.as_str(), target, cause);
 }
 
 /// Whose refusal of `path`, needing `need`, a refusal of `holder`'s is, as
@@ -465,16 +455,14 @@ fn throw(
 /// for a symlink leaving an entry, or a handle the package holds already,
 /// its entry's hint alone; and neither for a path outside the project's
 /// root, which no entry names.
-fn fs_holder(state: &OpState, holder: Holder, need: Option<FsNeed>, path: &str) -> FsHolder {
+fn fs_holder(state: &RunState, holder: Holder, need: Option<FsNeed>, path: &str) -> FsHolder {
     let Some(index) = holder.package_index() else {
         return FsHolder::Project;
     };
-    let authority = state.try_borrow::<Authority>();
-    let (project, package) = match authority {
-        Some(Authority::Confined { project, packages }) => (project, packages.get(index)),
-        _ => return FsHolder::Project,
+    let Authority::Confined { project, packages } = &state.authority else {
+        return FsHolder::Project;
     };
-    let Some(package) = package else {
+    let Some(package) = packages.get(index) else {
         return FsHolder::Project;
     };
     let accepted = package.accepted.fs.as_ref();
@@ -485,10 +473,8 @@ fn fs_holder(state: &OpState, holder: Holder, need: Option<FsNeed>, path: &str) 
             } else {
                 Access::Read
             };
-            let table = run_roots(state).ok();
-            let root = table
-                .as_ref()
-                .and_then(|table| table.roots().first().and_then(Root::path));
+            let table = run_roots(state);
+            let root = table.roots().first().and_then(Root::path);
             // a package's view holds nothing outside the project's root, so
             // neither half lets such a path through
             if !root.is_some_and(|root| roots::at_or_beneath(path, root)) {
@@ -501,9 +487,7 @@ fn fs_holder(state: &OpState, holder: Holder, need: Option<FsNeed>, path: &str) 
             let in_entry = root.zip(accepted).is_some_and(|(root, accepted)| {
                 roots::accepted_scope(root, accepted, path).meets(access.scope())
             });
-            let in_run = table.as_ref().is_some_and(|table| {
-                one_root_holds(table.roots(), table.project(), &[(path, access)])
-            });
+            let in_run = one_root_holds(table.roots(), table.project(), &[(path, access)]);
             ((!in_entry).then_some(need), (!in_run).then_some(need))
         }
         Some(FsNeed::Temp) => (
@@ -528,7 +512,7 @@ fn fs_holder(state: &OpState, holder: Holder, need: Option<FsNeed>, path: &str) 
 
 /// `result` as a member returns it, its failure thrown.
 fn finish<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     errors: Option<DeclaredFamily>,
     result: Result<v8::Local<'s, v8::Value>, Failure>,
@@ -567,7 +551,7 @@ enum Resolve {
 /// refusal of paths the box writes stays the `io_error` it is in no box: a
 /// disk read-only itself, or a move between two of the run's directories.
 fn finish_write<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     errors: Option<DeclaredFamily>,
     result: Result<v8::Local<'s, v8::Value>, Failure>,
@@ -579,18 +563,15 @@ fn finish_write<'s>(
             ..
         }
         | Failure::Mount { .. }) => {
-            let walled = state
-                .try_borrow::<HostData>()
-                .and_then(|data| data.denied_write_cause.as_ref())
-                .filter(|walled| {
-                    written.iter().any(|(target, how)| {
-                        let resolved = resolved_for_cause(state, target, *how);
-                        !walled
-                            .writable
-                            .iter()
-                            .any(|writable| std::path::Path::new(&resolved).starts_with(writable))
-                    })
-                });
+            let walled = state.data.denied_write_cause.as_ref().filter(|walled| {
+                written.iter().any(|(target, how)| {
+                    let resolved = resolved_for_cause(state, target, *how);
+                    !walled
+                        .writable
+                        .iter()
+                        .any(|writable| std::path::Path::new(&resolved).starts_with(writable))
+                })
+            });
             match (failure, walled) {
                 (
                     Failure::Fs {
@@ -623,7 +604,7 @@ fn finish_write<'s>(
 /// as [`finish`] returns it, since Landlock gates no mode or time, so what
 /// refused one is the file's owner or a directory's mode, never the box.
 fn finish_attributes<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     errors: Option<DeclaredFamily>,
     result: Result<v8::Local<'s, v8::Value>, Failure>,
@@ -642,15 +623,13 @@ fn finish_attributes<'s>(
 /// `how` says and it exists, else the directory holding it, resolved where
 /// it exists, else as given. It reads nothing outside the roots, so it
 /// tells the run nothing `fs.real_path` wouldn't.
-fn resolved_for_cause(state: &OpState, target: &str, how: Resolve) -> String {
+fn resolved_for_cause(state: &RunState, target: &str, how: Resolve) -> String {
     let parent = || match target.rsplit_once('/') {
         Some(("", _)) => "/",
         Some((parent, _)) => parent,
         None => target,
     };
-    let Ok(table) = run_roots(state) else {
-        return parent().to_owned();
-    };
+    let table = run_roots(state);
     let real = |path: &str| {
         walk::reach(
             table.roots(),
@@ -677,26 +656,9 @@ fn resolved_for_cause(state: &OpState, target: &str, how: Resolve) -> String {
         .unwrap_or_else(|| parent().to_owned())
 }
 
-/// The run's fs state, or a plain `Error` in a runtime made outside a
-/// run's start.
-fn run_state(state: &OpState) -> Result<&FsState, Failure> {
-    match (
-        state.try_borrow::<FsState>(),
-        state.try_borrow::<HostData>(),
-    ) {
-        (Some(fs), Some(_)) => Ok(fs),
-        _ => Err(Failure::Plain(NO_FS_STATE.to_owned())),
-    }
-}
-
-/// The run's roots, opened now if they weren't ([`FsState::roots`]), or a
-/// plain `Error` in a runtime made outside a run's start.
-fn run_roots(state: &OpState) -> Result<Ref<'_, Table>, Failure> {
-    let fs = run_state(state)?;
-    let data = state
-        .try_borrow::<HostData>()
-        .ok_or_else(|| Failure::Plain(NO_FS_STATE.to_owned()))?;
-    Ok(fs.roots(data, state.try_borrow::<Authority>()))
+/// The run's roots, opened now if they weren't ([`FsState::roots`]).
+fn run_roots(state: &RunState) -> Ref<'_, Table> {
+    state.fs.roots(&state.data, &state.authority)
 }
 
 /// An op on a handle, the run's roots borrowed while it runs: each path
@@ -731,22 +693,20 @@ impl<'r> Op<'r> {
     /// The op called on `receiver`, a handle of `kind` or a kind extending
     /// it, once the kernel is found to serve `openat2` ([`FsState::ready`]).
     fn new(
-        state: &'r OpState,
+        state: &'r RunState,
         scope: &v8::PinScope<'_, '_>,
         kind: &HandleKind,
         receiver: v8::Local<'_, v8::Value>,
     ) -> Result<Self, Failure> {
-        run_state(state)?.ready()?;
+        state.fs.ready()?;
         let handle = read_handle(scope, kind, receiver)?;
-        let table = run_roots(state)?;
+        let table = run_roots(state);
         let root = table
             .roots()
             .get(handle.root)
             .ok_or_else(|| Failure::Plain("an fs handle names no root of the run".to_owned()))?;
         let handle_path = join(root.handle_base(), &handle.beneath);
-        let boxed = state
-            .try_borrow::<HostData>()
-            .is_some_and(|data| data.denied_write_cause.is_some());
+        let boxed = state.data.denied_write_cause.is_some();
         Ok(Self {
             table,
             handle,
@@ -1068,13 +1028,13 @@ impl From<Failure> for HandleDirFault {
 /// the handle may do isn't asked: a handle that names a directory lets its
 /// holder name it.
 pub(in crate::host) fn open_handle_dir(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     kind: &HandleKind,
     value: v8::Local<'_, v8::Value>,
 ) -> Result<(OwnedFd, String), HandleDirFault> {
     let handle = read_handle(scope, kind, value)?;
-    let table = run_roots(state).map_err(|_| HandleDirFault::NotAHandle)?;
+    let table = run_roots(state);
     let root = table
         .roots()
         .get(handle.root)
@@ -1094,13 +1054,13 @@ pub(in crate::host) fn open_handle_dir(
 /// own grant, as spawn finds the exec root holding one. Nothing is opened
 /// or looked up, and what the handle may do isn't asked.
 pub(in crate::host) fn handle_dir_path(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     kind: &HandleKind,
     value: v8::Local<'_, v8::Value>,
 ) -> Result<String, HandleDirFault> {
     let handle = read_handle(scope, kind, value)?;
-    let table = run_roots(state).map_err(|_| HandleDirFault::NotAHandle)?;
+    let table = run_roots(state);
     let root = table
         .roots()
         .get(handle.root)

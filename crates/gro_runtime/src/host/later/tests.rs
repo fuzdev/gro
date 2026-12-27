@@ -5,22 +5,19 @@
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Condvar, Mutex};
-use std::task::{Context, Poll, Wake, Waker};
+use std::task::{Context, Wake, Waker};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use deno_core::{
-    JsRuntime, OpState, PollEventLoopOptions, RuntimeOptions, V8CrossThreadTaskSpawner,
-};
+use deno_core::{JsRuntime, PollEventLoopOptions, RuntimeOptions, V8CrossThreadTaskSpawner};
 use serde_json::{Value, json};
 
-use super::{
-    DROPPED, Deferred, LaterState, NO_EVENT_LOOP, NO_LATER_STATE, NO_SPAWNER, Settler, defer,
-    defer_task,
-};
+use super::{DROPPED, Deferred, NO_EVENT_LOOP, Settler, defer, defer_task};
 use crate::host::native::{self, Member, native_members};
-use crate::host::{string, throw_error, throw_type_error};
+use crate::host::{HostData, string, throw_error, throw_type_error};
 use crate::runtime::SpentRuntime;
+use crate::runtime_state::testing::{put_new_run, read_run};
+use crate::runtime_state::{RunState, state_of};
 use crate::{ArgsGrant, Authority, Grants};
 
 /// How long a drained event loop may take before a test calls it hung.
@@ -99,7 +96,7 @@ impl Drop for Counted {
 /// that meets the rest of its [`HERD`] at the barrier and then spins for
 /// `ms`, a fraction of a millisecond (`herd`).
 fn wait<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     producer: v8::Local<'s, v8::Value>,
     outcome: v8::Local<'s, v8::Value>,
@@ -210,8 +207,7 @@ globalThis.record = (label, promise) => promise.then(
 );";
 
 /// Makes a runtime from source over a fresh event loop's runtime, entered,
-/// holding `authority` (none for `None`) and an empty table of pending
-/// settlements, with the test table's members as globals and [`HELPERS`]
+/// with a run's state of `authority` (none for `None`), with the test table's members as globals and [`HELPERS`]
 /// run, and hands both to `test`.
 fn on_runtime<R>(
     authority: Option<Authority>,
@@ -234,12 +230,9 @@ fn event_loop() -> tokio::runtime::Runtime {
 /// [`on_runtime`]'s runtime, made inside the event loop's runtime.
 fn new_runtime(authority: Option<Authority>) -> JsRuntime {
     let mut runtime = JsRuntime::new(RuntimeOptions::default());
-    let state = runtime.op_state();
     if let Some(authority) = authority {
-        state.borrow_mut().put(authority);
+        put_new_run(&mut runtime, authority, HostData::default());
     }
-    state.borrow_mut().put(LaterState::default());
-    drop(state);
     {
         deno_core::scope!(scope, &mut runtime);
         let global = scope.get_current_context().global(scope);
@@ -277,8 +270,10 @@ fn results(runtime: &mut JsRuntime) -> Value {
 }
 
 /// How many settlements the run's table holds.
-fn pending(runtime: &JsRuntime) -> usize {
-    runtime.op_state().borrow().borrow::<LaterState>().len()
+fn pending(runtime: &mut JsRuntime) -> usize {
+    state_of(runtime.v8_isolate())
+        .and_then(|state| state.run.as_ref().map(|run| run.later.len()))
+        .unwrap_or_default()
 }
 
 /// Runs the event loop until nothing is pending: `false` when it's still
@@ -392,35 +387,6 @@ fn a_top_level_await_waits_for_a_later_settlement() {
     });
 }
 
-/// A settlement whose task finds the run's `OpState` borrowed mutably comes
-/// again in a later turn, its entry counted until then, rather than
-/// leaving its entry counted with nothing to settle it, and uncounting
-/// nothing when it comes again: a thread's settlement pending beside it
-/// still holds the event loop open.
-#[test]
-fn a_settlement_that_finds_the_state_busy_comes_again() {
-    on_runtime(Some(Authority::default()), |runtime, event_loop| {
-        run(
-            runtime,
-            "record('busy', wait('now', 'fulfil', 3)); record('beside', wait('thread', 'fulfil', 100));",
-        );
-        let state = runtime.op_state();
-        let held = state.borrow_mut();
-        let mut context = Context::from_waker(Waker::noop());
-        let polled = runtime.poll_event_loop(&mut context, PollEventLoopOptions::default());
-        drop(held);
-        assert!(matches!(polled, Poll::Pending));
-        assert_eq!(results(runtime), json!({}));
-        assert_eq!(pending(runtime), 2);
-        assert!(drain(runtime, event_loop), "the event loop hung");
-        assert_eq!(
-            results(runtime),
-            json!({"busy": ["fulfilled", 3], "beside": ["fulfilled", 100]})
-        );
-        assert_eq!(pending(runtime), 0);
-    });
-}
-
 /// A later member refuses without its grant before its body runs: the
 /// promise it returns is rejected with the refusal, nothing is counted,
 /// and the event loop ends; granted, it runs. One that throws before it
@@ -437,6 +403,7 @@ fn a_refused_later_member_defers_nothing() {
         (Some(granting_args()), json!(["fulfilled", 1])),
     ] {
         let granted = expected[0] == "fulfilled";
+        let holds_a_run = authority.is_some();
         on_runtime(authority, |runtime, event_loop| {
             let ran = GRANTED_RAN.load(Ordering::Relaxed);
             run(
@@ -449,7 +416,7 @@ fn a_refused_later_member_defers_nothing() {
                 ran + usize::from(granted)
             );
             assert!(drain(runtime, event_loop), "the event loop hung");
-            let bad = if authority_holds(runtime) {
+            let bad = if holds_a_run {
                 json!(["rejected", "TypeError: wait takes two strings and a number"])
             } else {
                 json!([
@@ -465,18 +432,10 @@ fn a_refused_later_member_defers_nothing() {
     }
 }
 
-/// Whether the runtime holds an authority.
-fn authority_holds(runtime: &JsRuntime) -> bool {
-    runtime.op_state().borrow().has::<Authority>()
-}
-
-/// A later member's call in a runtime that lacks what [`defer`] needs
-/// rejects naming what's missing: the table of pending settlements, or,
-/// with the table there, the queue a settlement is posted to; and one whose
-/// work is a task, called outside the event loop's runtime, rejects naming
-/// that. None counts anything.
+/// A later member whose work is a task, called outside the event loop's
+/// runtime, rejects naming what's missing, and counts nothing.
 #[test]
-fn a_later_member_names_what_its_runtime_lacks() {
+fn a_task_outside_the_event_loop_s_runtime_is_refused() {
     let event_loop = event_loop();
     let mut runtime = {
         let _entered = event_loop.enter();
@@ -487,29 +446,11 @@ fn a_later_member_names_what_its_runtime_lacks() {
         "record('no event loop', wait('task', 'fulfil', 3));",
     );
     let _entered = event_loop.enter();
-    let state = runtime.op_state();
-    let later = state.borrow_mut().take::<LaterState>();
-    run(
-        &mut runtime,
-        "record('no table', wait('now', 'fulfil', 1));",
-    );
-    state.borrow_mut().put(later);
-    let spawner = state.borrow_mut().take::<V8CrossThreadTaskSpawner>();
-    run(
-        &mut runtime,
-        "record('no queue', wait('now', 'fulfil', 2));",
-    );
-    state.borrow_mut().put(spawner);
-    drop(state);
-    assert_eq!(pending(&runtime), 0);
+    assert_eq!(pending(&mut runtime), 0);
     assert!(drain(&mut runtime, &event_loop), "the event loop hung");
     assert_eq!(
         results(&mut runtime),
-        json!({
-            "no event loop": ["rejected", format!("Error: {NO_EVENT_LOOP}")],
-            "no table": ["rejected", format!("Error: {NO_LATER_STATE}")],
-            "no queue": ["rejected", format!("Error: {NO_SPAWNER}")],
-        })
+        json!({"no event loop": ["rejected", format!("Error: {NO_EVENT_LOOP}")]})
     );
 }
 
@@ -576,7 +517,7 @@ record('counted', wait('now', 'object', 1));",
 #[test]
 fn a_spent_runtime_dropped_with_settlements_pending_takes_late_posts() {
     let event_loop = event_loop();
-    let runtime = {
+    let mut runtime = {
         let _entered = event_loop.enter();
         let mut runtime = new_runtime(Some(Authority::default()));
         run(
@@ -587,7 +528,7 @@ record('now', wait('now', 'object', 1));",
         );
         runtime
     };
-    assert_eq!(pending(&runtime), 3);
+    assert_eq!(pending(&mut runtime), 3);
     let tasks_dropped = TASKS_DROPPED.get();
     drop(SpentRuntime::new(runtime, event_loop));
     assert_eq!(TASKS_DROPPED.get(), tasks_dropped + 1);
@@ -677,11 +618,7 @@ fn a_post_after_a_turn_that_ran_every_posted_task_wakes_the_event_loop() {
     let mut capped = false;
     for length in 1..=8 {
         on_runtime(Some(Authority::default()), |runtime, _| {
-            let spawner = runtime
-                .op_state()
-                .borrow()
-                .borrow::<V8CrossThreadTaskSpawner>()
-                .clone();
+            let spawner = read_run(runtime, |run| run.later.spawner.clone());
             let ran = Arc::new(AtomicUsize::new(0));
             chain(spawner.clone(), length, Arc::clone(&ran));
             let wakes = Arc::new(Wakes::default());

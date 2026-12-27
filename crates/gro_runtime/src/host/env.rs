@@ -23,14 +23,12 @@
 //! data, so an accessor or a proxy reads as no name, where the Node module
 //! would run it.
 
-use deno_core::OpState;
-
 use super::copied::{TextFault, nul_free_of};
-use super::error_class::{DeclaredFamily, ErrorClasses};
+use super::error_class::DeclaredFamily;
 use super::handle::{self, ENV_HANDLE};
-use super::{HostData, native, own_data, string, throw_error, throw_type_error, throw_unallocated};
-use crate::loader::RefusalLog;
+use super::{native, own_data, string, throw_error, throw_type_error, throw_unallocated};
 use crate::loader::refused::{NOT_GRANTED, NotGranted};
+use crate::runtime_state::RunState;
 use crate::{Authority, EnvNameFault, Grants, env_name_fault};
 
 /// What a method called on anything but an env handle throws.
@@ -54,17 +52,17 @@ const MODULE: &str = "@fuzdev/gro/env.ts";
 /// origin in an unconfined one. `None` with an exception pending when a
 /// step failed.
 pub fn root<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     prototype: v8::Local<'s, v8::Object>,
 ) -> Option<v8::Local<'s, v8::Object>> {
-    let granted = match state.try_borrow::<Authority>() {
-        Some(Authority::Unconfined) => None,
-        Some(Authority::Confined {
+    let granted = match &state.authority {
+        Authority::Unconfined => None,
+        Authority::Confined {
             project: Grants { env: Some(env), .. },
             ..
-        }) => Some(&env.names),
-        _ => {
+        } => Some(&env.names),
+        Authority::Confined { .. } => {
             throw_error(scope, NOT_GRANTED_ENV);
             return None;
         }
@@ -81,7 +79,7 @@ pub fn root<'s>(
         }
     };
     let vars = record(scope);
-    for (name, value) in state.borrow::<HostData>().env.iter() {
+    for (name, value) in state.data.env.iter() {
         if granted.is_none_or(|granted| granted.contains(name)) {
             let value = string(scope, value)?;
             vars.create_data_property(scope, string(scope, name)?.into(), value.into())?;
@@ -95,7 +93,7 @@ pub fn root<'s>(
 /// member declares it, for a name the handle may not read. `None` with the
 /// exception pending when it throws.
 pub fn get<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     name: v8::Local<'s, v8::Value>,
@@ -128,7 +126,7 @@ pub fn get_all<'s>(
 /// isn't, of `errors`, as [`get`] throws it. A name given twice is one
 /// name. `None` with the exception pending when it throws.
 pub fn narrow<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     names: v8::Local<'s, v8::Value>,
@@ -224,10 +222,9 @@ fn make<'s>(
 
 /// Throws `not_granted` of `errors`, `EnvError`'s family, for `name` when
 /// `handle`'s set lacks it, and records the refusal of `text`, the name as
-/// [`check_name`] checked it, in the run's [`RefusalLog`], which fails the
-/// run, or, in a runtime with no record,
-/// throws an `Error` saying so; every name is granted when the handle has no
-/// set. `None` with the exception pending when it threw.
+/// [`check_name`] checked it, in the run's record of refusals, which fails
+/// the run; every name is granted when the handle has no set. `None` with the
+/// exception pending when it threw.
 ///
 /// A refusal by the root, the handle made from the run's grant, is
 /// recorded with the grant that would have allowed it, the name for
@@ -239,7 +236,7 @@ fn make<'s>(
 /// so its refusal needs none; nor does any in an unconfined run, whose
 /// root holds every name.
 fn check_granted<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     handle: &Handle<'s>,
     name: v8::Local<'s, v8::String>,
@@ -252,41 +249,27 @@ fn check_granted<'s>(
     if names.has_own_property(scope, name.into())? {
         return Some(());
     }
-    // a run's start puts both before anything runs, so only a runtime made
-    // outside one lacks them, and a refusal there fails, never passes
-    // unrecorded
-    let (Some(classes), Some(log)) = (
-        state.try_borrow::<ErrorClasses>(),
-        state.try_borrow::<RefusalLog>(),
-    ) else {
-        throw_error(scope, NO_REFUSAL_STATE);
-        return None;
-    };
     // read before the throw, as no call into V8 is made with an exception
     // pending
     let root = is_root(state, scope, handle.object);
-    classes.throw(scope, errors, NOT_GRANTED, name, None);
+    state.classes.throw(scope, errors, NOT_GRANTED, name, None);
     // recorded as it's thrown, so the run fails whatever the program does
     // with the error; the name, never a value
-    log.record_not_granted(NotGranted::Env { needed: root }, text);
+    state
+        .refusals
+        .record_not_granted(NotGranted::Env { needed: root }, text);
     None
 }
 
 /// Whether `object` is the run's root handle, the one made from its grant,
 /// which the namespace the run holds holds as its `env`.
 fn is_root(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     object: v8::Local<'_, v8::Object>,
 ) -> bool {
     native::is_held_export(state, scope, MODULE, "env", object.into())
 }
-
-/// What a refused name throws in a runtime started without the run's error
-/// classes or its record of refusals, which only a runtime made outside a
-/// run's start is: a refusal that couldn't fail the run is an error itself.
-const NO_REFUSAL_STATE: &str = "env refused a name, but this runtime was started without the \
-                                run's record of refusals, so the refusal can't fail the run";
 
 /// `value` as a variable's name, checked as the Node module checks one,
 /// `what` naming it in a refusal's message, a `*` refused unless `glob`:

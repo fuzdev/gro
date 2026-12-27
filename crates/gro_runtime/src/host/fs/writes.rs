@@ -68,7 +68,6 @@
 
 use std::time::Duration;
 
-use deno_core::OpState;
 use gro_sys::beneath::{Create, Links};
 
 use super::roots::{Held, MoveRefusal, RenameEnd};
@@ -82,6 +81,7 @@ use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::FS_DIR;
 use crate::host::is_detached;
 use crate::host::string;
+use crate::runtime_state::RunState;
 
 /// The permission bits a file `write` or `open_write` makes gets when its
 /// options name none, less the process's umask, as Node's `writeFile`
@@ -125,7 +125,7 @@ impl Op<'_> {
 /// ([`sys::write_atomic`]). A final symlink is refused unless
 /// `options.follow`, which neither `create_new` nor `atomic` heeds.
 pub fn write<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -290,7 +290,7 @@ fn given_mode(
 /// anything else is `already_exists`. The handle's own directory is one
 /// that's there.
 pub fn mkdir<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -320,7 +320,7 @@ pub fn mkdir<'s>(
 /// `missing_ok`, nothing there is no failure. The handle's own directory,
 /// a root's, and one holding a root's are refused `io_error`.
 pub fn remove<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -367,7 +367,7 @@ pub fn remove<'s>(
 /// cause naming both ends (`Op::failure_between`), and the kernel's
 /// refusal to move between two directories (`EXDEV`) is `io_error`.
 pub fn rename<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     from: v8::Local<'s, v8::Value>,
@@ -440,7 +440,7 @@ const MAX_TIME_MS: f64 = 8.64e15;
 /// itself, but for a path naming a directory (a trailing `/`) or the
 /// handle's own, which no symlink is.
 pub fn set_times<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -518,7 +518,7 @@ fn to_duration(ms: f64) -> Duration {
 /// Node module's `to_permission_mode` checks it, else a `TypeError`, never
 /// converted.
 pub fn set_mode<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -548,7 +548,7 @@ pub fn set_mode<'s>(
 /// write: a handle that doesn't read is refused it `not_granted`, naming
 /// its own directory.
 pub fn sync<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
@@ -575,7 +575,7 @@ pub fn sync<'s>(
 /// path naming a directory, by a trailing `/`, `/.`, or `/..`, is a
 /// `TypeError`, as the kernel would follow it, never make it.
 pub fn symlink<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -642,7 +642,7 @@ fn link_target(
 /// A failure names `from` or `to`, never an entry inside, as the Node
 /// module names it, its cause naming both (`Op::failure_between`).
 pub fn copy<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     from: v8::Local<'s, v8::Value>,

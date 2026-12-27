@@ -71,12 +71,9 @@
 
 use std::cell::RefCell;
 
-use deno_core::OpState;
-
 use super::copied::word_of;
-use super::{
-    NO_ERROR_CLASSES, Thrown, name, own_data, throw_error, throw_range_error, throw_type_error,
-};
+use super::{Thrown, name, own_data, throw_error, throw_range_error, throw_type_error};
+use crate::runtime_state::RunState;
 
 /// A family of host-module errors, as its class is named.
 #[derive(Debug, PartialEq, Eq)]
@@ -215,7 +212,7 @@ enum RealmError {
 }
 
 /// The error classes made in a run, and the realm's `Error` they extend,
-/// put in its `OpState` when it starts, empty: the `Error` joins when it's
+/// kept in its state from when it starts, empty: the `Error` joins when it's
 /// first handed over, and a class once it's whole.
 #[derive(Default)]
 pub struct ErrorClasses {
@@ -350,18 +347,13 @@ impl ErrorClasses {
 
 /// What an error row exports as its class (`EnvError`, `FsError`): the
 /// run's class of `family` ([`ErrorClasses::class`]). `None` when making it
-/// threw, the exception pending, an `Error` saying so among them when the
-/// runtime was started without the run's error classes.
+/// threw, the exception pending.
 pub(super) fn exported_class<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     family: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
-    let Some(classes) = state.try_borrow::<ErrorClasses>() else {
-        throw_error(scope, NO_ERROR_CLASSES);
-        return None;
-    };
-    classes.class(scope, family).map(Into::into)
+    state.classes.class(scope, family).map(Into::into)
 }
 
 /// The realm's `Error.prototype`, the prototype of an error V8 makes,

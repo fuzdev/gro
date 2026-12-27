@@ -195,13 +195,13 @@ fn no_refused_op_shares_a_function_s_address() {
     });
     let listed = |name: &str| *ops.iter().find(|op| op.name == name).unwrap();
     let declared = bootstrap::gro::init().ops;
-    let color = declared
+    let print = declared
         .iter()
-        .find(|op| op.name == "op_gro_color")
+        .find(|op| op.name == "op_gro_print")
         .unwrap();
-    let color_fast = color.fast_fn().address() as usize;
-    assert_eq!(listed("op_gro_color").fast, Some(color_fast));
-    assert_ne!(listed("op_gro_color").slow, color_fast);
+    let print_fast = print.fast_fn().address() as usize;
+    assert_eq!(listed("op_gro_print").fast, Some(print_fast));
+    assert_ne!(listed("op_gro_print").slow, print_fast);
     assert_eq!(listed("op_gro_refused").fast, None);
     crate::snapshot::check_refused_functions(&ops, &bootstrap::REFUSED_OPS).unwrap();
 }

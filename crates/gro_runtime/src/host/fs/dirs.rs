@@ -3,42 +3,39 @@
 //! which reaches an entry as `fs.open_dir` reaches a directory
 //! ([`reach`]); and a temporary directory's disposal.
 
-use deno_core::OpState;
-
 use super::roots::Root;
 use super::walk::reach;
 use super::{
-    Access, Failure, NO_FS_STATE, Op, Scope, beneath_of, finish, join, make_dir, path_text,
-    read_handle, run_roots, run_state, sys,
+    Access, Failure, Op, Scope, beneath_of, finish, join, make_dir, path_text, read_handle,
+    run_roots, sys,
 };
+use crate::FsNeed;
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::{FS_DIR, FS_READ_DIR, FS_TEMP_DIR, HandleKind};
 use crate::host::native::{self, Holder};
-use crate::host::{HostData, string};
-use crate::{Authority, FsNeed};
+use crate::host::string;
+use crate::runtime_state::RunState;
 
 /// `fs.project`: an `FsDir` on the project's root, made of `prototype`, the
 /// `FsDir`s' prototype the namespace is being made with, acting as
 /// `holder`, the one the namespace is made for, of the scope `holder`'s view
 /// gives the root's own directory, opening the run's roots if they weren't. It throws nothing for a reason of the
 /// run's, as a value the namespace holds mustn't: a root that couldn't
-/// open, or, in a runtime made outside a run's start, no root table, is
-/// reported by every op through the handle. `None` with an exception
+/// open is reported by every op through the handle. `None` with an exception
 /// pending only when V8 failed.
 pub fn project<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     prototype: v8::Local<'s, v8::Object>,
     holder: Holder,
 ) -> Option<v8::Local<'s, v8::Value>> {
-    // a runtime made outside a run's start has no root, which every op
-    // through the handle reports
-    let table = run_roots(state).ok();
-    let first = table.as_ref().and_then(|table| table.roots().first());
-    let path = first.map_or_else(String::new, |root| root.handle_base().to_owned());
-    // a package's is what its view gives the project's root itself, nothing
-    // unless it's accepted `.`
-    let access = table.map_or_else(Scope::default, |table| table.view(holder).scope_of(0));
+    let (path, access) = {
+        let table = run_roots(state);
+        let path = table.roots().first().map_or("", Root::handle_base);
+        // a package's is what its view gives the project's root itself,
+        // nothing unless it's accepted `.`
+        (path.to_owned(), table.view(holder).scope_of(0))
+    };
     make_dir(scope, &FS_DIR, prototype, 0, &path, "", access, holder).map(Into::into)
 }
 
@@ -49,16 +46,16 @@ pub fn project<'s>(
 /// its entry by a `..` or a symlink; `errors`, `FsError`'s family as the
 /// member declares it.
 pub fn open_dir<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     holder: Holder,
     path: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
-        run_state(state)?.ready()?;
+        state.fs.ready()?;
         let path = path_text(scope, path)?;
-        let table = run_roots(state)?;
+        let table = run_roots(state);
         let reached = reach(
             table.roots(),
             table.view(holder),
@@ -92,16 +89,16 @@ pub fn open_dir<'s>(
 /// root only written holding none, and `io_error` when the entry left its
 /// root while it was opened, acting as `holder`.
 pub fn real_path<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     holder: Holder,
     path: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
-        run_state(state)?.ready()?;
+        state.fs.ready()?;
         let path = path_text(scope, path)?;
-        let table = run_roots(state)?;
+        let table = run_roots(state);
         let reached = reach(
             table.roots(),
             table.view(holder),
@@ -130,7 +127,7 @@ pub fn real_path<'s>(
 /// an entry by the receiver as every other is, so no path leaves the entry.
 /// It narrows the receiver, never widening its scope to the entry's.
 pub fn dir<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     kind: &'static HandleKind,
     receiver: v8::Local<'s, v8::Value>,
@@ -196,7 +193,7 @@ pub fn dir<'s>(
 /// directory, which no op writes through, reading as the receiver reads, as
 /// its holder.
 pub fn readonly<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
 ) -> Option<v8::Local<'s, v8::Value>> {
@@ -244,14 +241,14 @@ fn retired_why(path: &str) -> String {
 /// the temporary directory's joined with the prefix. Its handle acts as
 /// `holder`.
 pub fn temp_dir<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     holder: Holder,
     prefix: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
-        let fs = run_state(state)?;
+        let fs = &state.fs;
         fs.ready()?;
         let prefix = if prefix.is_undefined() {
             TEMP_PREFIX.to_owned()
@@ -271,17 +268,15 @@ pub fn temp_dir<'s>(
         };
         // the view says, as the table made it from the run's grant and, for
         // a package's, its entry's `temp`
-        if !run_roots(state)?.view(holder).temp() {
+        if !run_roots(state).view(holder).temp() {
             return Err(Failure::NotGranted {
                 path: prefix,
                 need: Some(FsNeed::Temp),
                 holder,
             });
         }
-        let data = state
-            .try_borrow::<HostData>()
-            .ok_or_else(|| Failure::Plain(NO_FS_STATE.to_owned()))?;
-        let temp = data
+        let temp = state
+            .data
             .temp_dir
             .clone()
             .ok_or_else(|| Failure::Plain(NO_TEMP_DIR.to_owned()))?;
@@ -289,8 +284,7 @@ pub fn temp_dir<'s>(
         let made = sys::make_temp(temp, prefix).map_err(|error| Failure::io(&template, &error))?;
         let path = made.path.clone();
         let root = Root::made(made.path, made.fd, made.parent, made.name);
-        let authority = state.try_borrow::<Authority>();
-        let place = fs.append(data, authority, root, Scope::ALL, holder)?;
+        let place = fs.append(&state.data, &state.authority, root, Scope::ALL, holder)?;
         let prototype = native::prototype(state, scope, &FS_TEMP_DIR).ok_or(Failure::Thrown)?;
         make_dir(
             scope,
@@ -324,17 +318,17 @@ const NO_TEMP_DIR: &str = "this run grants fs.temp_dir but was started naming no
 /// kind the OS said, naming its path, and keeps the root, so a call after
 /// can try again.
 pub fn dispose<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
-        let fs = run_state(state)?;
+        let fs = &state.fs;
         fs.ready()?;
         let handle = read_handle(scope, &FS_TEMP_DIR, receiver)?;
         let (made_in, path, fd) = {
-            let table = run_roots(state)?;
+            let table = run_roots(state);
             let root = table.roots().get(handle.root).ok_or_else(|| {
                 Failure::Plain("an fs handle names no root of the run".to_owned())
             })?;

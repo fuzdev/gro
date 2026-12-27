@@ -73,7 +73,6 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use deno_core::OpState;
 use gro_sys::child::{Ended, Pidfd, PidfdWatch};
 use gro_sys::signal::{
     FORWARDED_CHILDREN, ForwardReservation, GUARDED_GROUPS, GroupGuard, GroupReservation,
@@ -96,6 +95,7 @@ use crate::host::fs::{HandleDirFault, open_handle_dir};
 use crate::host::handle::{FS_READ_DIR, SPAWN_PROGRAM};
 use crate::host::later::{self, Deferred};
 use crate::host::{is_detached, name, own_data, string, throw_range_error};
+use crate::runtime_state::RunState;
 
 /// The most bytes a captured call keeps of each stream by default, the
 /// Node module's `DEFAULT_MAX_BYTES`.
@@ -182,7 +182,7 @@ pub struct Program {
 /// to the child's watch, or `None` with the exception pending; `errors`,
 /// `SpawnError`'s family as the member declares it.
 pub fn call<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     capture: Capture,
     receiver: v8::Local<'s, v8::Value>,
@@ -287,7 +287,7 @@ fn safe_integer(value: v8::Local<'_, v8::Value>) -> Option<f64> {
 /// `cwd`, `timeout_ms`, `signal`, then, as `reads` says, for a captured
 /// call `max_bytes` and `stdin`, and for `start` `stdio`.
 pub(super) fn read_call_options(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     reads: Reads,
     options: v8::Local<'_, v8::Value>,

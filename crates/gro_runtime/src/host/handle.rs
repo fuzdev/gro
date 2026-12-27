@@ -25,7 +25,7 @@
 //! `env`'s is a record of the names a handle may read and their values,
 //! and the state of a handle with native state, `blake3`'s hasher and
 //! `tsv`'s ignore stack, is a number naming a Rust value in a
-//! [`NativeTable`] of the run's `OpState`, which a weak reference to the
+//! [`NativeTable`] of the run's state, which a weak reference to the
 //! handle drops when the handle is collected.
 //! A handle of another row's kind is no handle of this one's, and a row
 //! that must recognize another's handle (`spawn` taking an `fs` directory)
@@ -345,7 +345,7 @@ pub fn prototype_of<'s>(
 }
 
 /// The native state behind a kind of handle, one Rust value per handle, in
-/// a table of the run's `OpState`: a handle's state is a number naming its
+/// a table of the run's state: a handle's state is a number naming its
 /// value, held beside a weak reference to the handle, whose finalizer takes
 /// the value out once the handle is collected, so a value lives as long as
 /// its handle can be reached, and no longer, with no call to end it.
@@ -462,6 +462,18 @@ impl<T: 'static> NativeTable<T> {
         if grown {
             isolate.adjust_amount_of_external_allocated_memory(bytes);
         }
+    }
+
+    /// Drops every value, each with its weak reference, which cancels the
+    /// reference's finalizer: for a runtime about to be torn down, while its
+    /// isolate lives ([`RunState::release`](crate::runtime_state::RunState::release)).
+    pub fn clear(&self) {
+        // dropped once the table's borrow ended, as in `remove`
+        let entries = self
+            .table
+            .try_borrow_mut()
+            .map(|mut table| std::mem::take(&mut *table));
+        drop(entries);
     }
 
     /// Takes the value `id` names out of the table, when the table is free,

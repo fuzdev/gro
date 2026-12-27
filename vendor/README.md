@@ -806,13 +806,14 @@ Reportable upstream: no, it's for gro's snapshot.
    doesn't get the module.
 8. For `deno_core`, check what the later form
    (`crates/gro_runtime/src/host/later.rs`) takes from it: the
-   `ExternalOpsTracker` in `OpState`, whose count keeps the event loop
-   pending (`EventLoopPendingState::is_pending`) and keeps a top-level
-   `await` from reading as stalled; the `V8CrossThreadTaskSpawner` it puts
-   in each runtime's `OpState`; `dispatch_task_spawner`'s drain of that
-   spawner's queue, up to three times a poll with a microtask checkpoint
-   after each and then a wake, which the module doc's busy delivery rests
-   on; and the patch above that registers the queue's waker first.
+   `ExternalOpsTracker` in `OpState`, read once as a run's state is made
+   (`runtime_state.rs`), whose count keeps the event loop pending
+   (`EventLoopPendingState::is_pending`) and keeps a top-level `await`
+   from reading as stalled; the `V8CrossThreadTaskSpawner` it puts in each
+   runtime's `OpState`; `dispatch_task_spawner`'s drain of that spawner's
+   queue, up to three times a poll with a microtask checkpoint after each
+   and then a wake; and the patch above that registers the queue's waker
+   first.
    `gro_runtime`'s `host::later` tests fail on the first two
    (`a_top_level_await_waits_for_a_later_settlement` on the stalled-await
    check), and

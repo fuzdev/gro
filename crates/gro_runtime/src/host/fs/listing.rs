@@ -8,13 +8,12 @@
 
 use std::os::unix::ffi::OsStringExt as _;
 
-use deno_core::OpState;
-
 use super::reads::not_utf8;
 use super::{Access, Failure, Op, file_kind_name, finish, sys};
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::{self, FS_LISTING, FS_READ_DIR};
 use crate::host::{name, native, string};
+use crate::runtime_state::RunState;
 
 /// The keys of a listing's state.
 const LISTED_DIR: &str = "dir";
@@ -36,7 +35,7 @@ const NOT_A_LISTING: &str = "a listing's methods are called on a listing `list` 
 /// no descriptor between calls, only its entries, and one abandoned,
 /// returned from, or thrown into holds nothing a collection doesn't free.
 pub fn list<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -147,7 +146,7 @@ fn iterator_result<'s>(
 /// the first call's failure rejects, and ends the listing, as an async
 /// generator's body throwing ends it.
 pub fn listing_next<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
@@ -200,7 +199,7 @@ pub fn listing_next<'s>(
 /// `next()` is done, and settles to `{ value, done: true }`, `value` as
 /// given, never awaited, so no `then` of it is read.
 pub fn listing_return<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     value: v8::Local<'s, v8::Value>,
@@ -216,7 +215,7 @@ pub fn listing_return<'s>(
 /// `next()` is done, and rejects with `error`, as an async generator thrown
 /// into where nothing catches.
 pub fn listing_throw<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     error: v8::Local<'s, v8::Value>,
@@ -237,7 +236,7 @@ pub fn listing_throw<'s>(
 /// UTF-8 fails the whole listing with `io_error`, naming the least such
 /// name by its bytes in its cause, as the Node module's does.
 fn listed<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     dir: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,

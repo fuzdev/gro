@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::os::unix::process::CommandExt as _;
 use std::process::{Command, Stdio};
+use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -14,9 +15,14 @@ use gro_sys::child::Pidfd;
 use gro_sys::signal::GroupGuard;
 use tokio::net::unix::pipe;
 
+use super::super::run_of_scopes;
 use super::super::watch::{Children, Guard, Held};
 use super::{Child, Chunk, Pulled, Source, StartedChild};
-use crate::host::later::{LaterState, defer};
+use crate::Authority;
+use crate::host::HostData;
+use crate::host::later::defer;
+use crate::runtime_state::state_of;
+use crate::runtime_state::testing::put_new_run;
 
 /// How long a drained event loop may take before a test calls it hung.
 const HUNG: Duration = Duration::from_secs(10);
@@ -57,7 +63,7 @@ fn with_child(test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime, &Arc<C
         .unwrap();
     let _entered = event_loop.enter();
     let mut runtime = JsRuntime::new(RuntimeOptions::default());
-    runtime.op_state().borrow_mut().put(LaterState::default());
+    put_new_run(&mut runtime, Authority::default(), HostData::default());
     let mut process = Command::new("sleep")
         .arg("60")
         .stdin(Stdio::null())
@@ -88,9 +94,9 @@ fn with_child(test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime, &Arc<C
 /// A reader's `next()` on stdout, pending, its settlement read by
 /// [`finish`].
 fn next(runtime: &mut JsRuntime, child: &Arc<Child>) {
-    let state = runtime.op_state();
+    let state = state_of(runtime.v8_isolate()).unwrap();
     deno_core::scope!(scope, runtime);
-    defer(&state.borrow(), scope, finish, |settler| {
+    defer(state.run.as_ref().unwrap(), scope, finish, |settler| {
         child.next(0, settler);
     })
     .unwrap();
@@ -113,6 +119,31 @@ fn drain(runtime: &mut JsRuntime, event_loop: &tokio::runtime::Runtime) {
         })
         .unwrap()
         .unwrap();
+}
+
+/// A run released lets go of a started child whose token can still be
+/// reached, and cancels the finalizer that would have.
+#[test]
+fn a_released_run_lets_go_of_a_child_still_named() {
+    with_child(|runtime, _, child| {
+        let data = HostData {
+            spawn: Some(Rc::new(run_of_scopes(Vec::new()))),
+            ..HostData::default()
+        };
+        put_new_run(runtime, Authority::default(), data);
+        let state = state_of(runtime.v8_isolate()).unwrap();
+        let run = state.run.as_ref().unwrap();
+        let started = &run.data.spawn.as_ref().unwrap().started;
+        let holders = Arc::strong_count(child);
+        deno_core::scope!(scope, runtime);
+        let token = v8::Object::new(scope);
+        started.insert(scope, 0, token, child);
+        assert_eq!(Rc::strong_count(started), 2);
+        assert_eq!(Arc::strong_count(child), holders + 1);
+        run.release();
+        assert_eq!(Rc::strong_count(started), 1);
+        assert_eq!(Arc::strong_count(child), holders);
+    });
 }
 
 /// After a lost chunk, a chunk already handed to another pending `next()`

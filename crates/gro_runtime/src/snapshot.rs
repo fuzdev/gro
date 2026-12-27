@@ -60,7 +60,7 @@
 //! and calls the ops as the snapshot holds them.
 //! Nothing calls `op_lazy_load_esm`. Each op function reaches the
 //! starting runtime's implementation of its op, eval's refusal included, and
-//! that runtime's `OpState`, through the external-reference table
+//! that runtime's state, through the external-reference table
 //! `deno_core` builds from the runtime's ops.
 //!
 //! The runtime's tests start from a snapshot too, in child processes: one

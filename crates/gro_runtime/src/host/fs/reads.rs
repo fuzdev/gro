@@ -13,7 +13,6 @@
 use std::fmt::Write as _;
 use std::os::unix::ffi::OsStringExt as _;
 
-use deno_core::OpState;
 use gro_v8::PendingArrayBuffer;
 
 use super::{
@@ -24,6 +23,7 @@ use crate::host::copied::UNALLOCATED_MEMORY;
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::FS_READ_DIR;
 use crate::host::{name, string};
+use crate::runtime_state::RunState;
 
 /// What `stat` and `exists` answer: the entry's info, or none when nothing
 /// is there.
@@ -40,7 +40,7 @@ enum Found {
 /// `options` says `follow: false`, which a trailing `/` overrides, as in the
 /// kernel.
 pub fn stat<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -57,7 +57,7 @@ pub fn stat<'s>(
 /// `exists(path)` called on `receiver`: whether an entry is at `path`,
 /// following a final symlink; any failure but a missing entry throws.
 pub fn exists<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -72,7 +72,7 @@ pub fn exists<'s>(
 /// or one it extends, as `stat` reads it with `options`, or as `exists`
 /// does with none.
 fn find<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -114,7 +114,7 @@ pub enum Contents {
 /// device, `io_error`, refused before any byte is read, where the Node
 /// module would wait on a FIFO or read a device without end.
 pub fn read<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -243,7 +243,7 @@ fn copied(
 /// An entry that isn't a symlink is `io_error`, and so is a target that
 /// isn't UTF-8, since no string spells it.
 pub fn read_link<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,

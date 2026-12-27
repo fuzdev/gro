@@ -1,15 +1,15 @@
 //! The check every host op and every native member makes first:
 //! [`require`] of the grant it names, the one place a [`Granted`] token is
-//! made, or, for a grant-free module's, [`require_authority`]. The op that
+//! made, or, for a grant-free module's, [`require_run`]. The op that
 //! makes a row's namespace checks the row's grant, named at run time, with
 //! [`require_grant`].
 
 use std::marker::PhantomData;
 
-use deno_core::OpState;
 use deno_core::error::ModuleLoaderError as JsErrorBox;
 
 use crate::resolver::Capability;
+use crate::runtime_state::RunState;
 use crate::{
     ArgsGrant, Authority, EnvGrant, ExitGrant, FsGrant, SpawnGrant, StderrGrant, StdoutGrant,
 };
@@ -90,24 +90,25 @@ impl NotGranted {
     }
 }
 
-/// Proof that the runtime's [`Authority`] holds the grant `G`, or
-/// [`NotGranted::Grant`] when it doesn't: no authority in `state` at all
-/// (eval's runtime), or a confined one that doesn't grant `G`. An
-/// unconfined run holds every grant. The proof carries none of the grant's
-/// data: an op that decides by a scope decides by the one it's handed (a
-/// handle's), never by the run's.
-pub fn require<G: Grant>(state: &OpState) -> Result<Granted<G>, NotGranted> {
-    require_capability(state, G::CAPABILITY).map(|()| Granted { grant: PhantomData })
+/// `run`, a runtime's run state, with proof that its [`Authority`] holds the
+/// grant `G`, or [`NotGranted::Grant`] when it doesn't: no run state at all
+/// (eval's runtime), or a confined run that isn't granted `G`. An unconfined
+/// run holds every grant. The proof carries none of the grant's data: an op
+/// that decides by a scope decides by the one it's handed (a handle's), never
+/// by the run's.
+pub fn require<G: Grant>(run: Option<&RunState>) -> Result<(&RunState, Granted<G>), NotGranted> {
+    let run = run.ok_or(NotGranted::Grant(G::CAPABILITY))?;
+    require_capability(run, G::CAPABILITY)?;
+    Ok((run, Granted { grant: PhantomData }))
 }
 
-/// That the runtime's [`Authority`] holds `capability`, or
-/// [`NotGranted::Grant`]: the one reading of the grants, which [`require`]
-/// and [`require_grant`] share.
-fn require_capability(state: &OpState, capability: Capability) -> Result<(), NotGranted> {
-    let granted = match state.try_borrow::<Authority>() {
-        Some(Authority::Confined { project, .. }) => project.holds(capability),
-        Some(Authority::Unconfined) => true,
-        None => false,
+/// That `run`'s [`Authority`] holds `capability`, or [`NotGranted::Grant`]:
+/// the one reading of the grants, which [`require`] and [`require_grant`]
+/// share.
+const fn require_capability(run: &RunState, capability: Capability) -> Result<(), NotGranted> {
+    let granted = match &run.authority {
+        Authority::Confined { project, .. } => project.holds(capability),
+        Authority::Unconfined => true,
     };
     if granted {
         Ok(())
@@ -116,36 +117,32 @@ fn require_capability(state: &OpState, capability: Capability) -> Result<(), Not
     }
 }
 
-/// What a row whose grant is `grant` requires, named at run time: that
-/// grant, as [`require`] checks it, or, for a grant-free row, an authority
-/// ([`require_authority`]). For the op that serves every row with native
-/// members, which learns the row from the script that calls it; it makes
-/// no token.
-pub fn require_grant(state: &OpState, grant: Option<Capability>) -> Result<(), NotGranted> {
-    grant.map_or_else(
-        || require_authority(state),
-        |capability| require_capability(state, capability),
-    )
+/// What a row whose grant is `grant` requires of `run`, named at run time:
+/// that grant, as [`require`] checks it, or nothing, for a grant-free row.
+/// For the op that serves every row with native members, which learns the row
+/// from the script that calls it; it makes no token.
+pub fn require_grant(run: &RunState, grant: Option<Capability>) -> Result<(), NotGranted> {
+    grant.map_or(Ok(()), |capability| require_capability(run, capability))
 }
 
-/// What a grant-free module's op requires: that the runtime holds an
-/// [`Authority`], whatever it grants, as every run's does and eval's
-/// doesn't, or [`NotGranted::Authority`]. No grant is read: the module
-/// needs none.
-pub fn require_authority(state: &OpState) -> Result<(), NotGranted> {
-    match state.try_borrow::<Authority>() {
-        Some(Authority::Confined { .. } | Authority::Unconfined) => Ok(()),
-        None => Err(NotGranted::Authority),
-    }
+/// What a grant-free module's op requires: `run`, a runtime's run state,
+/// whatever it grants, which every run has and eval's runtime doesn't, or
+/// [`NotGranted::Authority`]. No grant is read: the module needs none.
+pub fn require_run(run: Option<&RunState>) -> Result<&RunState, NotGranted> {
+    run.ok_or(NotGranted::Authority)
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
+    use deno_core::{JsRuntime, RuntimeOptions};
+
     use super::*;
     use crate::Grants;
+    use crate::host::HostData;
     use crate::policy::{AcceptedGrants, AcceptedPackage, Installed};
+    use crate::runtime_state::testing::run_state;
 
     /// What a package is accepted grants a run nothing: every native check is
     /// of the run's own grants, whichever module the call came from.
@@ -159,20 +156,32 @@ mod tests {
                 ..AcceptedGrants::default()
             },
         }];
+        let runtime = JsRuntime::new(RuntimeOptions::default());
         for granted in [false, true] {
-            let mut state = OpState::new(None);
-            state.put(Authority::Confined {
+            let authority = Authority::Confined {
                 project: Grants {
                     args: granted.then_some(ArgsGrant {}),
                     ..Grants::default()
                 },
                 packages: packages.clone(),
-            });
-            assert_eq!(require::<ArgsGrant>(&state).is_ok(), granted);
-            assert_eq!(
-                require_grant(&state, Some(Capability::Args)).is_ok(),
-                granted
-            );
+            };
+            let run = run_state(&runtime, authority, HostData::default());
+            assert_eq!(require::<ArgsGrant>(Some(&run)).is_ok(), granted);
+            assert_eq!(require_grant(&run, Some(Capability::Args)).is_ok(), granted);
         }
+    }
+
+    /// With no run state, as in eval's runtime, a check refuses: for the
+    /// grant it names, or, for a grant-free module's, for the authority.
+    #[test]
+    fn no_run_state_passes_no_check() {
+        assert_eq!(
+            require::<ArgsGrant>(None).map(drop).unwrap_err(),
+            NotGranted::Grant(Capability::Args)
+        );
+        assert_eq!(
+            require_run(None).map(drop).unwrap_err(),
+            NotGranted::Authority
+        );
     }
 }

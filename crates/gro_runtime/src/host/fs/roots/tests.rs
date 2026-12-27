@@ -201,7 +201,7 @@ fn a_view_joins_the_scopes_of_its_own_roots_holding_each() {
         }),
         ..Grants::default()
     });
-    let table = root_table(Some(&at("p")), false, Some(&authority));
+    let table = root_table(Some(&at("p")), false, &authority);
     let path = |name: &str| at(name).display().to_string();
     let scopes: Vec<(Option<String>, Scope)> = show(&table)
         .into_iter()
@@ -255,15 +255,15 @@ fn an_unbounded_root_grants_only_what_a_flag_joins() {
             ..Grants::default()
         })
     };
-    let table = root_table(Some(&at("p")), true, Some(&flagged(false)));
+    let table = root_table(Some(&at("p")), true, &flagged(false));
     assert_eq!(table.project().scope_of(0), Scope::default());
     assert!(table.in_unbounded_root(&[&path("p"), &path("p/a/b")]));
     assert!(!table.in_unbounded_root(&[&path("px/a")]));
     assert!(!table.in_unbounded_root(&[&path("p/a"), &path("px/a")]));
     assert!(!table.in_unbounded_root(&[]));
-    let joined = root_table(Some(&at("p")), true, Some(&flagged(true)));
+    let joined = root_table(Some(&at("p")), true, &flagged(true));
     assert_eq!(joined.project().scope_of(0), Scope::READ);
-    let bounded = root_table(Some(&at("p")), false, Some(&flagged(false)));
+    let bounded = root_table(Some(&at("p")), false, &flagged(false));
     assert_eq!(bounded.project().scope_of(0), Scope::READ);
     assert!(!bounded.in_unbounded_root(&[&path("p/a")]));
 }
@@ -380,7 +380,7 @@ fn a_root_replaced_since_its_grant_is_held_as_why() {
         }),
         ..Grants::default()
     });
-    let table = root_table(Some(&at("p")), false, Some(&authority));
+    let table = root_table(Some(&at("p")), false, &authority);
     let path = |name: &str| at(name).display().to_string();
     let shown = show(&table);
     let replaced = |name: &str| {
@@ -445,7 +445,7 @@ fn a_real_path_is_opened_again_after_its_first_path_is_refused() {
         }),
         ..Grants::default()
     });
-    let table = root_table(Some(&at("p")), false, Some(&authority));
+    let table = root_table(Some(&at("p")), false, &authority);
     let path = |name: &str| at(name).display().to_string();
     let shown = show(&table);
     assert_eq!(
@@ -539,7 +539,7 @@ fn a_root_nests_as_its_directory_did_when_granted() {
     std::fs::remove_file(at("wl")).unwrap();
     std::os::unix::fs::symlink("r/w", at("wl")).unwrap();
     std::fs::rename(at("r/out"), at("away/out")).unwrap();
-    let table = root_table(Some(&at("p")), false, Some(&authority));
+    let table = root_table(Some(&at("p")), false, &authority);
     let path = |name: &str| at(name).display().to_string();
     let shown = show(&table);
     let gone = |granted: &str, real: &str| {
@@ -607,10 +607,10 @@ fn the_root_table_joins_each_real_path_s_grants() {
     let table = root_table(
         Some(&at("p")),
         false,
-        Some(&grants(
+        &grants(
             &[at("r"), at("p/./out"), at("missing")],
             &[at("p/out"), at("to_w"), at("w"), at("r/../w"), at("r")],
-        )),
+        ),
     );
     let shown: Vec<(Option<String>, Vec<String>, Scope, bool)> = show(&table)
         .into_iter()
@@ -634,7 +634,7 @@ fn the_root_table_joins_each_real_path_s_grants() {
         "{:?}",
         table.roots()[1].fd
     );
-    let unconfined = root_table(Some(&at("p")), false, Some(&Authority::Unconfined));
+    let unconfined = root_table(Some(&at("p")), false, &Authority::Unconfined);
     let shown: Vec<(Option<&str>, Scope, bool)> = unconfined
         .roots()
         .iter()
@@ -851,17 +851,16 @@ fn a_view_makes_a_temporary_directory_where_the_run_and_the_entry_both_do() {
         }],
     };
     let package = Holder::package(0).unwrap();
-    let temps = |authority: Option<&Authority>| {
+    let temps = |authority: &Authority| {
         let table = root_table(Some(&project), false, authority);
         (table.project().temp(), table.view(package).temp())
     };
-    assert_eq!(temps(Some(&confined(true, true))), (true, true));
-    assert_eq!(temps(Some(&confined(true, false))), (true, false));
-    assert_eq!(temps(Some(&confined(false, true))), (false, false));
-    assert_eq!(temps(Some(&confined(false, false))), (false, false));
-    assert_eq!(temps(Some(&Authority::Unconfined)), (true, false));
-    assert_eq!(temps(Some(&Authority::default())), (false, false));
-    assert_eq!(temps(None), (false, false));
-    let table = root_table(Some(&project), false, Some(&confined(true, true)));
+    assert_eq!(temps(&confined(true, true)), (true, true));
+    assert_eq!(temps(&confined(true, false)), (true, false));
+    assert_eq!(temps(&confined(false, true)), (false, false));
+    assert_eq!(temps(&confined(false, false)), (false, false));
+    assert_eq!(temps(&Authority::Unconfined), (true, false));
+    assert_eq!(temps(&Authority::default()), (false, false));
+    let table = root_table(Some(&project), false, &confined(true, true));
     assert!(!table.view(Holder::package(1).unwrap()).temp());
 }

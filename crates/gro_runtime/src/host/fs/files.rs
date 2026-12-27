@@ -32,7 +32,6 @@ use std::fs::File;
 use std::io::Write as _;
 use std::rc::Rc;
 
-use deno_core::OpState;
 use gro_sys::beneath::{Create, Links, OpenAs, READ_LIMIT, Reading};
 use gro_v8::{Unfillable, read_into_view};
 
@@ -40,7 +39,7 @@ use super::reads::{file_info, read_bytes, to_bytes};
 use super::writes::{FILE_MODE, create_mode, write_data};
 use super::{
     Access, Failure, FsErrorKind, Op, Resolve, finish, finish_write, read_follow, read_integer,
-    read_option, run_state, sys,
+    read_option, sys,
 };
 use crate::host::copied::word_of;
 use crate::host::error_class::DeclaredFamily;
@@ -48,6 +47,7 @@ use crate::host::handle::{
     self, FS_DIR, FS_READ_DIR, FS_READ_FILE, FS_WRITE_FILE, HandleKind, NativeTable,
 };
 use crate::host::native;
+use crate::runtime_state::RunState;
 
 /// What a file's method called on anything but a file of its kind throws.
 const NOT_A_FILE: &str = "a file's methods are called on a file of their kind, which \
@@ -69,7 +69,7 @@ pub struct OpenFiles(OnceCell<Rc<NativeTable<OpenFile>>>);
 
 impl OpenFiles {
     /// The table, joined now when the run had none.
-    fn table(&self) -> Rc<NativeTable<OpenFile>> {
+    pub(super) fn table(&self) -> Rc<NativeTable<OpenFile>> {
         Rc::clone(self.0.get_or_init(Rc::default))
     }
 
@@ -77,6 +77,13 @@ impl OpenFiles {
     /// it and isn't borrowed.
     fn with<R>(&self, id: u64, step: impl FnOnce(&mut OpenFile) -> R) -> Option<R> {
         self.0.get().and_then(|files| files.with(id, step))
+    }
+
+    /// Drops every open file, closing it ([`NativeTable::clear`]).
+    pub(super) fn clear(&self) {
+        if let Some(files) = self.0.get() {
+            files.clear();
+        }
     }
 }
 
@@ -100,7 +107,7 @@ pub struct OpenFile {
 /// `path`, opened to read, as an `FsReadFile`; a final symlink followed
 /// beneath the handle unless `options.follow` is `false`, which refuses it.
 pub fn open_read<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -130,7 +137,7 @@ pub fn open_read<'s>(
 /// final symlink is refused unless `options.follow` is `true`, which follows
 /// it beneath the handle, though `'new'` never follows one.
 pub fn open_write<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -201,13 +208,13 @@ fn read_create(
 /// A handle of `kind` of the prototype the run made for it, holding `path`
 /// as its own `path`, whose state names `file` in the run's table.
 fn make<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     kind: &'static HandleKind,
     file: File,
     path: String,
 ) -> Result<v8::Local<'s, v8::Value>, Failure> {
-    let files = run_state(state)?.files.table();
+    let files = state.fs.files.table();
     let prototype = native::prototype(state, scope, kind).ok_or_else(|| {
         Failure::Plain(format!("the fs namespace made no {} prototype", kind.brand))
     })?;
@@ -236,13 +243,14 @@ fn file_id(
 /// `TypeError` when it's no such file, and `io_error` about its path once
 /// it's closed.
 fn held_file(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     kind: &HandleKind,
     receiver: v8::Local<'_, v8::Value>,
 ) -> Result<(Rc<File>, String), Failure> {
     let id = file_id(scope, kind, receiver)?;
-    let held = run_state(state)?
+    let held = state
+        .fs
         .files
         .with(id, |open| (open.file.clone(), open.path.clone()));
     match held {
@@ -263,7 +271,7 @@ fn held_file(
 /// `TypeError`, as anything but a `Uint8Array` is, the receiver checked
 /// first.
 pub fn read<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     buffer: v8::Local<'s, v8::Value>,
@@ -302,7 +310,7 @@ const fn unfillable_text(unfillable: Unfillable) -> &'static str {
 /// `io_error` before a byte is read, and so is one that grows past it as
 /// it's read.
 pub fn read_all<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     options: v8::Local<'s, v8::Value>,
@@ -336,7 +344,7 @@ fn read_max_bytes(
 /// file is now, read from its descriptor, as `stat` reports an entry, so
 /// it's the file opened, wherever its names have gone.
 pub fn stat<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     kind: &HandleKind,
     receiver: v8::Local<'s, v8::Value>,
@@ -355,7 +363,7 @@ pub fn stat<'s>(
 /// or at its end when opened to append. A write the disk has no room for
 /// is `no_space`, and a write that fails partway may leave part written.
 pub fn write<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     data: v8::Local<'s, v8::Value>,
@@ -375,7 +383,7 @@ pub fn write<'s>(
 /// `file.sync()` called on `receiver`: flushes what was written to the
 /// file, and its metadata, to storage (`fsync`), so it outlasts a crash.
 pub fn sync<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
@@ -394,14 +402,14 @@ pub fn sync<'s>(
 /// as it is. A `TypeError` when the receiver
 /// is no such file.
 pub fn close<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     kind: &HandleKind,
     receiver: v8::Local<'s, v8::Value>,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
         let id = file_id(scope, kind, receiver)?;
-        let closed = run_state(state)?.files.with(id, |open| open.file.take());
+        let closed = state.fs.files.with(id, |open| open.file.take());
         // dropped once the table's borrow ended
         drop(closed);
         Ok(v8::undefined(scope).into())

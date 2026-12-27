@@ -15,7 +15,7 @@
 //! the grant first, as a host op does (`grant.rs`):
 //! [`require`](super::grant::require) of the grant it names, or, for a
 //! grant-free module's member,
-//! [`require_authority`](super::grant::require_authority), throwing
+//! [`require_run`](super::grant::require_run), throwing
 //! `not_granted` through the scope before the body runs. Then it
 //! hands the body its receiver, for a method, and each argument as the JS
 //! value passed, never converted, so the body reads each natively and runs
@@ -132,20 +132,15 @@
 
 use std::cell::RefCell;
 
-use deno_core::{JsRuntime, OpState};
-
-use super::error_class::{ErrorClasses, ErrorFamily};
+use super::error_class::ErrorFamily;
 use super::grant::require_grant;
 use super::handle::HandleKind;
-use super::{NO_ERROR_CLASSES, name, throw_error, throw_type_error};
-use crate::bootstrap::{BACKING_SPECIFIERS, Instances};
+use super::{name, throw_error, throw_type_error};
+use crate::bootstrap::BACKING_SPECIFIERS;
 #[cfg(test)]
 use crate::resolver::Capability;
 use crate::resolver::{BUILTINS, Builtin};
-
-/// What a member throws when the runtime's state is borrowed mutably as it
-/// runs, which no host code does while JS runs.
-pub const STATE_BUSY: &str = "the host's state is in use, so a native member can't run";
+use crate::runtime_state::RunState;
 
 /// What the namespace op throws to a caller that is no row's backing
 /// script.
@@ -158,10 +153,6 @@ pub const NO_HOLDER: &str = "this function was made with no holder to act as";
 /// What the namespace op throws for a value handed over as the realm's
 /// `Error` by a row whose members declare no error family.
 const NOT_HANDED: &str = "a row whose members declare no error family hands over no Error";
-
-/// What the namespace op throws in a runtime started without the holder
-/// of the namespaces, which only a runtime made outside a run's start is.
-const NO_NAMESPACES: &str = "this runtime was started without the native namespaces' holder";
 
 /// What a value of a row throws when the row makes no handles of `kind`.
 fn no_prototype(kind: &HandleKind) -> String {
@@ -268,12 +259,13 @@ impl<'s> Prototypes<'s> {
     }
 }
 
-/// What makes a value member: the callback `native_members!` wrote, given
-/// the runtime's state, the scope, the prototypes the row's namespace is
-/// being made with, and the holder it's made for, whose first step is the
-/// check. `None` with an exception pending when a step failed.
+/// What makes a value member: the callback `native_members!` wrote, given the
+/// run's state, `None` in a runtime with none, the scope, the prototypes the
+/// row's namespace is being made with, and the holder it's made for, whose
+/// first step is the check. `None` with an exception pending when a step
+/// failed.
 pub type Maker = for<'s> fn(
-    &OpState,
+    Option<&RunState>,
     &v8::PinScope<'s, '_>,
     &Prototypes<'s>,
     Holder,
@@ -410,12 +402,6 @@ pub fn arguments<'s, const N: usize>(
     std::array::from_fn(|index| args.get(i32::try_from(index).unwrap_or(i32::MAX)))
 }
 
-/// What a member's callback borrows the runtime's `OpState` from: the
-/// state of the runtime whose isolate calls it, as an op's is.
-pub fn op_state(isolate: &v8::Isolate) -> std::rc::Rc<RefCell<OpState>> {
-    JsRuntime::op_state_from(isolate)
-}
-
 /// Declares native members, each a function the host makes of the
 /// callback written here, or a value it makes with the namespace, whose
 /// first step is the check of what it names, refusing before its body
@@ -484,23 +470,29 @@ pub fn op_state(isolate: &v8::Isolate) -> std::rc::Rc<RefCell<OpState>> {
 /// ([`hands_over_error`]).
 macro_rules! native_members {
     (
-        @require $what:expr, $kind:literal, $state:ident, $scope:ident,
+        @require $what:expr, $kind:literal, $held:expr, $state:ident, $scope:ident,
         $granted:ident: $grant:ty
     ) => {
-        let $granted: $crate::host::grant::Granted<$grant> =
-            match $crate::host::grant::require::<$grant>($state) {
-                Ok(granted) => granted,
+        let ($state, $granted): (
+            &$crate::runtime_state::RunState,
+            $crate::host::grant::Granted<$grant>,
+        ) = match $crate::host::grant::require::<$grant>($held) {
+            Ok(passed) => passed,
+            Err(refused) => {
+                $crate::host::throw_error($scope, &refused.message(&$what, $kind));
+                return None;
+            }
+        };
+    };
+    (@require $what:expr, $kind:literal, $held:expr, $state:ident, $scope:ident) => {
+        let $state: &$crate::runtime_state::RunState =
+            match $crate::host::grant::require_run($held) {
+                Ok(state) => state,
                 Err(refused) => {
                     $crate::host::throw_error($scope, &refused.message(&$what, $kind));
                     return None;
                 }
             };
-    };
-    (@require $what:expr, $kind:literal, $state:ident, $scope:ident) => {
-        if let Err(refused) = $crate::host::grant::require_authority($state) {
-            $crate::host::throw_error($scope, &refused.message(&$what, $kind));
-            return None;
-        }
     };
     (@grant $grant:ty) => {
         Some(<$grant as $crate::host::grant::Grant>::CAPABILITY)
@@ -598,20 +590,17 @@ macro_rules! native_members {
             $scope: &mut v8::PinScope<'s, '_>,
             args: &v8::FunctionCallbackArguments<'s>,
         ) -> native_members!(@result $what) {
-            let state = $crate::host::native::op_state($scope);
-            let Ok(state) = state.try_borrow() else {
-                $crate::host::throw_error($scope, $crate::host::native::STATE_BUSY);
-                return None;
-            };
-            let $state: &deno_core::OpState = &state;
+            let state = $crate::runtime_state::state_of($scope);
             native_members!(
                 @require
                 format!("{} of {}", $name, $module),
                 "host function",
+                state.as_deref().and_then(|state| state.run.as_ref()),
                 $state,
                 $scope
                 $(, $granted: $grant)?
             );
+            let _ = $state;
             native_members!(@receiver args $($receiver)?);
             native_members!(@holder $scope, args $($holder)?);
             native_members!(@declared $($family($declared))?);
@@ -724,7 +713,7 @@ macro_rules! native_members {
             make: {
                 $(#[doc = $doc])*
                 fn make<'s>(
-                    $state: &deno_core::OpState,
+                    held: Option<&$crate::runtime_state::RunState>,
                     $scope: &v8::PinScope<'s, '_>,
                     prototypes: &$crate::host::native::Prototypes<'s>,
                     holder: $crate::host::native::Holder,
@@ -733,10 +722,12 @@ macro_rules! native_members {
                         @require
                         format!("{} of {}", $name, $module),
                         "host value",
+                        held,
                         $state,
                         $scope
                         $(, $granted: $grant)?
                     );
+                    let _ = $state;
                     native_members!(@prototype $scope, prototypes $($handle($prototype))?);
                     native_members!(@value_holder holder $($holder)?);
                     native_members!(@declared $($family($declared))?);
@@ -798,7 +789,7 @@ pub fn hands_over_error(specifier: &str) -> bool {
         .any(|member| member.module == specifier && member.family.is_some())
 }
 
-/// The namespaces the run's native rows have made, put in its `OpState`
+/// The namespaces the run's native rows have made, kept in its state
 /// when it starts, empty: a row's prototypes and a holder's namespace join
 /// once the namespace is whole.
 #[derive(Default)]
@@ -841,14 +832,14 @@ impl NativeNamespaces {
 /// checked and what the script hands over is: `error`, the realm's `Error`,
 /// from a row whose members declare an error family alone
 /// ([`hands_over_error`]), which the run holds, checked when a class is
-/// first made of it ([`ErrorClasses::hand_over`]), and `undefined` from every
+/// first made of it ([`hand_over`](super::error_class::ErrorClasses::hand_over)), and `undefined` from every
 /// other row. A holder's namespace after the row's first is made over the
 /// prototypes the row holds. `None` with an exception pending when a step
 /// failed: a `TypeError` for a caller that is no row's backing script nor
 /// an instance's, `not_granted` for a row whose grant the run doesn't hold,
 /// and an `Error` from a row that hands over none.
 pub fn namespace<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     error: v8::Local<'s, v8::Value>,
 ) -> Option<v8::Local<'s, v8::Object>> {
@@ -862,19 +853,12 @@ pub fn namespace<'s>(
     }
     let module = builtin.specifier;
     if hands_over_error(module) {
-        let Some(classes) = state.try_borrow::<ErrorClasses>() else {
-            throw_error(scope, NO_ERROR_CLASSES);
-            return None;
-        };
-        classes.hand_over(scope, error);
+        state.classes.hand_over(scope, error);
     } else if !error.is_undefined() {
         throw_type_error(scope, NOT_HANDED);
         return None;
     }
-    let Some(namespaces) = state.try_borrow::<NativeNamespaces>() else {
-        throw_error(scope, NO_NAMESPACES);
-        return None;
-    };
+    let namespaces = &state.namespaces;
     let held = namespaces
         .namespaces
         .borrow()
@@ -930,7 +914,7 @@ pub fn namespace<'s>(
 /// gives nor one taken apart, so no row's script can ask for another row's
 /// namespace, nor a holder's for another's. `None` for any other caller.
 fn calling_row(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
 ) -> Option<(&'static Builtin, Holder)> {
     let trace = v8::StackTrace::current_stack_trace(scope, 1)?;
@@ -946,7 +930,7 @@ fn calling_row(
     if let Some(builtin) = row(&script) {
         return Some((builtin, Holder::PROJECT));
     }
-    let instance = state.try_borrow::<Instances>()?.backed_by(&script)?;
+    let instance = state.instances.backed_by(&script)?;
     Some((row(instance.backing_row)?, instance.holder))
 }
 
@@ -955,12 +939,11 @@ fn calling_row(
 /// row's namespace wasn't made, which only a factory reached some other way
 /// than through the namespace meets, and for a record's kind, its holder's.
 pub fn prototype<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     kind: &HandleKind,
 ) -> Option<v8::Local<'s, v8::Object>> {
-    let namespaces = state.try_borrow::<NativeNamespaces>()?;
-    let rows = namespaces.rows.borrow();
+    let rows = state.namespaces.rows.borrow();
     rows.iter()
         .flat_map(|row| &row.prototypes)
         .find(|(held, _)| *held == kind)
@@ -974,16 +957,13 @@ pub fn prototype<'s>(
 /// a row's value, a root handle among them, past the namespace op's check
 /// of the row's grant.
 pub fn is_held_export(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     module: &str,
     name: &str,
     value: v8::Local<'_, v8::Value>,
 ) -> bool {
-    let Some(namespaces) = state.try_borrow::<NativeNamespaces>() else {
-        return false;
-    };
-    let made = namespaces.namespaces.borrow();
+    let made = state.namespaces.namespaces.borrow();
     let Some(made) = made
         .iter()
         .find(|made| made.module == module && made.holder == Holder::PROJECT)
@@ -1021,7 +1001,7 @@ fn is_holders(members: &[&NativeMember], kind: &'static HandleKind) -> bool {
 /// `holder`, and its functions carrying it. `None` with an exception pending
 /// when a step failed.
 fn make<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     module: &'static str,
     members: &[NativeMember],
@@ -1127,7 +1107,7 @@ fn kinds_in_order(members: &[&NativeMember]) -> Vec<&'static HandleKind> {
     reason = "each is one part of the record, and a struct of them would be built at one call"
 )]
 fn record<'s, 'm>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     members: impl Iterator<Item = &'m &'m NativeMember>,
     prototypes: &Prototypes<'s>,
@@ -1147,7 +1127,7 @@ fn record<'s, 'm>(
             Member::Function {
                 length, callback, ..
             } => function(scope, member.name, length, callback, data)?.into(),
-            Member::Value { make, .. } => make(state, scope, prototypes, holder)?,
+            Member::Value { make, .. } => make(Some(state), scope, prototypes, holder)?,
         });
     }
     if let Some(key) = undefined_at {
@@ -1225,10 +1205,9 @@ fn function<'s>(
 pub mod probe {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    use deno_core::OpState;
-
     use crate::ArgsGrant;
     use crate::host::throw_error;
+    use crate::runtime_state::RunState;
 
     /// How many times the probe's body ran, past its check, so a test
     /// sees a body that ran before a refusal.
@@ -1242,7 +1221,7 @@ pub mod probe {
 
     /// The probe value, as the host makes a namespace's value.
     pub fn value<'s>(
-        state: &OpState,
+        state: Option<&RunState>,
         scope: &v8::PinScope<'s, '_>,
     ) -> Option<v8::Local<'s, v8::Value>> {
         let super::Member::Value { make, .. } = NATIVE_MEMBERS[1].member else {
@@ -1258,7 +1237,7 @@ pub mod probe {
 
     /// The probe table's namespace, made as the namespace op makes a
     /// row's, whether it was made: not when a value's maker failed.
-    pub fn namespace_made(state: &OpState, scope: &v8::PinScope<'_, '_>) -> bool {
+    pub fn namespace_made(state: &RunState, scope: &v8::PinScope<'_, '_>) -> bool {
         let module = NATIVE_MEMBERS[0].module;
         super::make(
             state,
@@ -1306,7 +1285,7 @@ pub mod probe {
     /// a namespace made for `holder`, as the namespace op makes a row's;
     /// `None` with an exception pending when a step failed.
     pub fn bound_holder(
-        state: &OpState,
+        state: &RunState,
         scope: &v8::PinScope<'_, '_>,
         holder: super::Holder,
     ) -> Option<u32> {

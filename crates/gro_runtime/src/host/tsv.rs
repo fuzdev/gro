@@ -40,7 +40,7 @@
 //! An ignore stack is a handle of [`TSV_IGNORE_STACK`]'s kind (`handle.rs`),
 //! made of the prototype the host made with the module's namespace, whose
 //! state is a number naming its `tsv_ignore::IgnoreStack` in the run's
-//! [`NativeTable`], in `OpState` ([`TsvState`]), so a stack lives as long as
+//! [`NativeTable`], in the run's state ([`TsvState`]), so a stack lives as long as
 //! its handle can be reached. It's counted to V8 by its size and its layers'
 //! text as they're pushed, not the rules parsed from it, and a pop
 //! subtracts nothing; nothing bounds a stack's memory but the process's.
@@ -50,7 +50,6 @@ use std::fmt::Write as _;
 use std::rc::Rc;
 use std::string::FromUtf8Error;
 
-use deno_core::OpState;
 use tsv_ignore::{IgnoreStack, PathKind};
 use tsv_ts::{Error, FormatOptions, Goal, ImportPhase, Imports, ImportsOptions, TypeOnly};
 
@@ -60,6 +59,7 @@ use super::{
     Thrown, native, own_data, string, throw_error, throw_range_error, throw_type_error,
     throw_unallocated,
 };
+use crate::runtime_state::RunState;
 
 /// What a stack's method called on anything but a stack throws.
 pub const NOT_A_STACK: &str =
@@ -76,15 +76,15 @@ pub const NOT_A_PATH: &str = "is_ignored takes a path string and an is_dir boole
 /// only a factory reached some other way than through the namespace meets.
 const NO_PROTOTYPE: &str = "this run made no tsv namespace, so it holds no ignore stack prototype";
 
-/// What a member throws in a runtime started without the module's state,
-/// which only a runtime made outside a run's start is.
-const NO_TSV_STATE: &str = "this runtime was started without tsv's state";
+/// What a method throws when the run's table holds no stack its handle
+/// names, which only a handle of another runtime's can meet.
+const NO_STACK: &str = "this ignore stack names none the run holds";
 
 /// The longest string a refusal quotes whole, in UTF-16 units, as tsv's
 /// options reader quotes one.
 const QUOTED_MAX: usize = 40;
 
-/// The tsv host module's state, put in every run's `OpState` when it
+/// The tsv host module's state, kept in every run's state from when it
 /// starts, empty: the table joins when a run makes its first stack.
 #[derive(Default)]
 pub struct TsvState {
@@ -97,6 +97,19 @@ impl TsvState {
     #[cfg(test)]
     pub fn stacks_len(&self) -> usize {
         self.stacks.get().map_or(0, |stacks| stacks.len())
+    }
+
+    /// The run's table, once it has made a stack.
+    #[cfg(test)]
+    pub fn stacks_table(&self) -> Option<Rc<NativeTable<IgnoreStack>>> {
+        self.stacks.get().cloned()
+    }
+
+    /// Drops every stack ([`NativeTable::clear`]).
+    pub fn clear(&self) {
+        if let Some(stacks) = self.stacks.get() {
+            stacks.clear();
+        }
     }
 }
 
@@ -258,11 +271,12 @@ fn imports_result<'s>(
     Some(made.into())
 }
 
-/// `{ok: false, error}` of `error`, as tsv's binding returns a failure it
-/// can point at in the source: `kind` `'refused'` for a format's refusal,
-/// `'too_deep'` for a source past tsv's depth limits, `'parse'` for anything else, its `message`, `frame`, `start`, `end`, and
-/// `loc`. One with no point, a source past tsv's size cap, is thrown as an
-/// `Error` of its text. `None` with an exception pending.
+/// `{ok: false, error}` of `error`, as tsv's binding returns a failure it can
+/// point at in the source: `kind` `'refused'` for a format's refusal,
+/// `'too_deep'` for a source past tsv's depth limits, `'parse'` for anything
+/// else, its `message`, `frame`, `start`, `end`, and `loc`. One with no
+/// point, a source past tsv's size cap, is thrown as an `Error` of its text.
+/// `None` with an exception pending.
 fn failure<'s>(scope: &v8::PinScope<'s, '_>, error: &Error) -> Option<v8::Local<'s, v8::Value>> {
     let Some(report) = error.to_report() else {
         throw_error(scope, &format!("{error:#}"));
@@ -626,18 +640,14 @@ pub enum Layers {
 /// made with the namespace, ignoring nothing. `None` with an exception
 /// pending when a step failed.
 pub fn create_ignore_stack<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
 ) -> Option<v8::Local<'s, v8::Value>> {
-    let Some(tsv) = state.try_borrow::<TsvState>() else {
-        throw_error(scope, NO_TSV_STATE);
-        return None;
-    };
     let Some(prototype) = native::prototype(state, scope, &TSV_IGNORE_STACK) else {
         throw_error(scope, NO_PROTOTYPE);
         return None;
     };
-    let made = tsv.stacks.get_or_init(Rc::default).make(
+    let made = state.tsv.stacks.get_or_init(Rc::default).make(
         scope,
         &TSV_IGNORE_STACK,
         prototype,
@@ -652,7 +662,7 @@ pub fn create_ignore_stack<'s>(
 /// anchor or content isn't a string, the receiver checked first, or a
 /// `RangeError` when either can't be allocated.
 pub fn push(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'_, '_>,
     receiver: v8::Local<'_, v8::Value>,
     layer: Layer,
@@ -679,7 +689,7 @@ pub fn push(
         }
     };
     let Some(stacks) = stacks(state) else {
-        throw_error(scope, NO_TSV_STATE);
+        throw_error(scope, NO_STACK);
         return;
     };
     let pushed = stacks.with(id, |stack| match layer {
@@ -688,7 +698,7 @@ pub fn push(
         Layer::Prettierignore => stack.push_prettierignore(&anchor, &content),
     });
     if pushed.is_none() {
-        throw_error(scope, NO_TSV_STATE);
+        throw_error(scope, NO_STACK);
         return;
     }
     stacks.grow(scope, id, anchor.len() + content.len());
@@ -698,7 +708,7 @@ pub fn push(
 /// the last layer of `layers` popped, if any, or a `TypeError` thrown when
 /// the receiver is no stack.
 pub fn pop(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     receiver: v8::Local<'_, v8::Value>,
     layers: Layers,
@@ -713,7 +723,7 @@ pub fn pop(
         })
     });
     if popped.is_none() {
-        throw_error(scope, NO_TSV_STATE);
+        throw_error(scope, NO_STACK);
     }
 }
 
@@ -722,7 +732,7 @@ pub fn pop(
 /// path isn't a string, or `is_dir` isn't a boolean, the receiver checked
 /// first, or a `RangeError` when the path can't be allocated.
 pub fn is_ignored<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     path: v8::Local<'s, v8::Value>,
@@ -748,16 +758,15 @@ pub fn is_ignored<'s>(
     let Some(ignored) =
         stacks(state).and_then(|stacks| stacks.with(id, |stack| stack.is_ignored(&path, kind)))
     else {
-        throw_error(scope, NO_TSV_STATE);
+        throw_error(scope, NO_STACK);
         return None;
     };
     Some(v8::Boolean::new(scope, ignored).into())
 }
 
-/// The run's table of stacks, `None` when the runtime holds no tsv state
-/// or has made no stack.
-fn stacks(state: &OpState) -> Option<Rc<NativeTable<IgnoreStack>>> {
-    state.try_borrow::<TsvState>()?.stacks.get().cloned()
+/// The run's table of stacks, `None` when it has made none.
+fn stacks(state: &RunState) -> Option<Rc<NativeTable<IgnoreStack>>> {
+    state.tsv.stacks.get().cloned()
 }
 
 /// The number the stack `receiver` is holds, or `None` with a `TypeError`

@@ -199,36 +199,34 @@ use reads::Reads;
 use refused::{NotGranted, Refusals};
 use resolve::{Granting, resolve_into};
 
-/// The run's record of refusals as the runtime's `OpState` holds it, where
-/// any native member reaches it: the loader's, which lists each `import()`
+/// The run's record of refusals as the run's state holds it, where any
+/// native member reaches it: the loader's, which lists each `import()`
 /// it refuses by rule, and each call a native member refuses for a grant,
 /// which the member records as it throws. `exit` takes it and hands it to the
 /// embedder's step, so a run its program ends reports its refusals as one
 /// that ends on its own does.
 #[derive(Debug, Clone)]
-pub struct RefusalLog(Rc<Loader>);
+#[cfg_attr(test, derive(Default))]
+pub struct RefusalLog(Rc<RefCell<Refusals>>);
 
 impl RefusalLog {
     /// The refusals recorded so far, taken: the record starts again.
     pub fn take(&self) -> Refusals {
-        self.0.take_refused()
+        self.0.take()
     }
 
     /// Records a call a native member refused about `target`, throwing
     /// `not_granted`, `refused` naming its module and what would have
     /// allowed it ([`Refusals::record_not_granted`]).
     pub fn record_not_granted(&self, refused: NotGranted, target: &str) {
-        self.0
-            .refused
-            .borrow_mut()
-            .record_not_granted(refused, target);
+        self.0.borrow_mut().record_not_granted(refused, target);
     }
 
     /// Records an `fs` call refused `outside_root` about `target`, a path
     /// a root of the run already grants the call
     /// ([`Refusals::record_outside_granted`]).
     pub fn record_outside_granted(&self, target: &str) {
-        self.0.refused.borrow_mut().record_outside_granted(target);
+        self.0.borrow_mut().record_outside_granted(target);
     }
 }
 
@@ -243,7 +241,7 @@ pub struct Loader {
     graph: RefCell<Graph>,
     /// What was refused by rule so far: `import()`s, and the native
     /// members' calls a [`RefusalLog`] records.
-    refused: RefCell<Refusals>,
+    refused: Rc<RefCell<Refusals>>,
     /// [`Rules::refuse_dynamic_import`].
     refuse_dynamic_import: bool,
     /// [`Rules::driver`].
@@ -394,7 +392,7 @@ impl Loader {
     fn of(graph: Graph) -> Self {
         Self {
             graph: RefCell::new(graph),
-            refused: RefCell::default(),
+            refused: Rc::default(),
             refuse_dynamic_import: false,
             driver: None,
             box_check: BoxCheck::new(None, OutsideBoxFix::NoFlag),
@@ -616,9 +614,9 @@ impl Loader {
     }
 
     /// The run's record of refusals, the loader's, as the runtime's
-    /// `OpState` holds it for the native members.
-    pub fn refusal_log(self: &Rc<Self>) -> RefusalLog {
-        RefusalLog(Rc::clone(self))
+    /// state holds it for the native members.
+    pub fn refusal_log(&self) -> RefusalLog {
+        RefusalLog(Rc::clone(&self.refused))
     }
 
     /// The graph, taken from the loader.

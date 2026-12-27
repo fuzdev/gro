@@ -192,6 +192,7 @@ mod report;
 pub mod resolver;
 mod run;
 mod runtime;
+mod runtime_state;
 pub mod snapshot;
 mod stack;
 mod structured_clone;
@@ -429,7 +430,7 @@ pub enum ConsoleRouting {
 /// import, and so which native members can run, and what each grant
 /// reaches.
 ///
-/// Grants are per run: they go into the loader and the runtime's `OpState`
+/// Grants are per run: they go into the loader and the run's state
 /// when it starts, never into the snapshot or the extension list. Eval's
 /// runtime is started with none at all, not with an empty set: its start
 /// takes no authority.

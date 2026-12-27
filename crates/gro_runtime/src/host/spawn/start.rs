@@ -36,13 +36,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use deno_core::{JsRuntime, OpState};
 use gro_sys::child::Ended;
 
 use super::child::{Child, ChildTask, Chunk, Closed, Pulled, StartedChild};
 use super::launch::{self, Reads, Stream};
 use super::watch::{Capture, Outcome};
-use super::{Failure, HostData, frozen_record, read_handle, run_state, throw};
+use super::{Failure, frozen_record, read_handle, run_state, throw};
 use crate::host::copied::word_of;
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::{
@@ -53,6 +52,7 @@ use crate::host::{
     ChunkMessages, Unread, name, native, read_chunk, throw_error, throw_type_error,
     throw_unallocated,
 };
+use crate::runtime_state::{RunState, state_of};
 
 /// What a stream's second iteration throws, the Node module's message.
 const ONE_READER: &str = "a child output stream has one reader, once";
@@ -131,6 +131,43 @@ impl StartedChildren {
             .map(|entry| Arc::clone(&entry.child))
     }
 
+    /// Holds `child`, numbered `id`, until `token`, its handles' own, is
+    /// collected.
+    pub(super) fn insert(
+        self: &Rc<Self>,
+        scope: &mut v8::PinScope<'_, '_>,
+        id: u64,
+        token: v8::Local<'_, v8::Object>,
+        child: &Arc<Child>,
+    ) {
+        let table = Rc::clone(self);
+        let weak = v8::Weak::with_finalizer(
+            scope,
+            token,
+            Box::new(move |_: &mut v8::Isolate| table.remove(id)),
+        );
+        self.table.borrow_mut().insert(
+            id,
+            Entry {
+                child: Arc::clone(child),
+                pending: None,
+                _token: weak,
+            },
+        );
+    }
+
+    /// Drops every child, each with its weak reference, which cancels the
+    /// reference's finalizer: for a runtime about to be torn down, while its
+    /// isolate lives ([`RunState::release`](crate::runtime_state::RunState::release)).
+    pub(super) fn clear(&self) {
+        // dropped once the table's borrow ended, as in `remove`
+        let entries = self
+            .table
+            .try_borrow_mut()
+            .map(|mut table| std::mem::take(&mut *table));
+        drop(entries);
+    }
+
     /// Takes the child numbered `id` out, when the table is free, which it
     /// always is when a finalizer runs.
     fn remove(&self, id: u64) {
@@ -151,7 +188,7 @@ impl StartedChildren {
 /// `SpawnChild` in a later turn; `None` with the exception pending when a
 /// step threw; `errors`, `SpawnError`'s family as the member declares it.
 pub fn start<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     args: v8::Local<'s, v8::Value>,
@@ -212,7 +249,7 @@ pub fn start<'s>(
 /// the `SpawnChild` of them, `pid`, and `closed`, frozen. The number and the
 /// `SpawnChild`, or `None` with an exception pending.
 fn make_child<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     child: &Arc<Child>,
     pid: u32,
@@ -285,30 +322,25 @@ fn make_child<'s>(
         token.into(),
         &own,
     )?;
-    let table = Rc::clone(&run.started);
-    let weak = v8::Weak::with_finalizer(
-        scope,
-        token,
-        Box::new(move |_: &mut v8::Isolate| table.remove(id)),
-    );
-    started.table.borrow_mut().insert(
-        id,
-        Entry {
-            child: Arc::clone(child),
-            pending: None,
-            _token: weak,
-        },
-    );
+    started.insert(scope, id, token, child);
     Some((id, made))
 }
 
 /// `start`'s promise's value, made on the isolate's thread: the
 /// `SpawnChild` of the child numbered `id`, taken from the table.
 fn finish_start<'s>(scope: &mut v8::PinScope<'s, '_>, id: u64) -> Option<v8::Local<'s, v8::Value>> {
-    let state = JsRuntime::op_state_from(scope);
-    let pending = state.try_borrow().ok().and_then(|state| {
-        let data = state.try_borrow::<HostData>()?;
-        let mut table = data.spawn.as_deref()?.started.table.try_borrow_mut().ok()?;
+    let state = state_of(scope);
+    let pending = state.as_deref().and_then(|state| {
+        let mut table = state
+            .run
+            .as_ref()?
+            .data
+            .spawn
+            .as_deref()?
+            .started
+            .table
+            .try_borrow_mut()
+            .ok()?;
         table.get_mut(&id)?.pending.take()
     });
     drop(state);
@@ -349,7 +381,7 @@ fn finish_closed<'s>(
 /// state names for a stream's or an iterator's, or a `TypeError` when it's
 /// no handle of `kind`.
 fn read_child<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     kind: &HandleKind,
     receiver: v8::Local<'s, v8::Value>,
@@ -394,7 +426,7 @@ fn read_child<'s>(
 /// or `false` once it has exited; a `TypeError` for a receiver that's no
 /// `SpawnChild` or a signal `SpawnSignal` doesn't name.
 pub fn kill<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     signal: v8::Local<'s, v8::Value>,
@@ -420,7 +452,7 @@ pub fn kill<'s>(
 /// stopped, `SIGTERM` then `SIGKILL` after the grace, unless it has ended,
 /// and the promise settled once `closed` has.
 pub fn dispose<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
 ) -> Option<Deferred<'s>> {
@@ -440,7 +472,7 @@ pub fn dispose<'s>(
 /// of a detached buffer, and a `RangeError` one for data whose copy can't be
 /// allocated, each refused after `close` too, as the Node module's.
 pub fn write<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     data: v8::Local<'s, v8::Value>,
@@ -465,7 +497,7 @@ pub fn write<'s>(
 /// `stdin.close()` called on `receiver`: the pipe closed once every write
 /// before it is done, the promise settled then; closing twice is harmless.
 pub fn close<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
 ) -> Option<Deferred<'s>> {
@@ -480,7 +512,7 @@ pub fn close<'s>(
 /// reader's iterator, a handle of the stream's state, or a `TypeError` for
 /// a second call.
 pub fn iterate<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
 ) -> Option<v8::Local<'s, v8::Value>> {
@@ -503,7 +535,7 @@ pub fn iterate<'s>(
 /// `{ done: false, value }`, or `{ done: true, value: undefined }` once
 /// it's done, settled in a later turn.
 pub fn next<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
 ) -> Option<Deferred<'s>> {
@@ -519,7 +551,7 @@ pub fn next<'s>(
 /// An iterator's `return()` called on `receiver`: the rest of its stream
 /// dropped, `{ done: true, value: undefined }`.
 pub fn iterator_return<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
 ) -> Option<v8::Local<'s, v8::Value>> {
@@ -535,7 +567,7 @@ pub fn iterator_return<'s>(
 /// stream dropped, and `error` thrown, as an async generator thrown into
 /// where nothing catches.
 pub fn iterator_throw<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     error: v8::Local<'s, v8::Value>,

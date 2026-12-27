@@ -23,14 +23,15 @@ use crate::confine::{Confinement, Jit};
 use crate::engine::{EngineOptions, init_engine};
 use crate::host::error_class::{DeclaredFamily, ErrorClasses};
 use crate::host::native::{
-    self, Member, NativeMember, NativeNamespaces, Place, Prototypes, ValueKind, hands_over_error,
+    self, Member, NativeMember, Place, Prototypes, ValueKind, hands_over_error,
 };
 use crate::host::{HOST_OPS, NATIVE_MEMBERS};
 use crate::loader::graph::Recording;
 use crate::process_tests::{make_startup_snapshot, residual_scripts_file, run_test_in_child};
 use crate::resolver::BUILTINS;
+use crate::runtime_state::testing::{change_run, put_new_run, put_run, read_run};
 use crate::test_support::TestDir;
-use crate::{ArgsGrant, EnvGrant, Grants};
+use crate::{ArgsGrant, Grants};
 
 /// What a test's runtime starts from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,6 +138,8 @@ fn on_runtime<T: Send + 'static>(
                 loader,
                 mode,
                 create_params,
+                ConsoleOptions::default(),
+                None,
             )
             .unwrap()
         },
@@ -183,13 +186,23 @@ fn on_started_runtime<T: Send + 'static>(
 }
 
 /// Runs `test` on the runtime `make` builds over the loader of an empty
-/// entry in a fresh directory named for `name`, as [`on_loader`] does.
+/// entry in a fresh directory named for `name`, as [`on_loader`] does, then
+/// releases the run's state, if `test` gave it any, as a spent runtime's drop
+/// does.
 fn on_made_runtime<T: Send + 'static>(
     name: &str,
     make: impl FnOnce(Rc<Loader>) -> JsRuntime + Send + 'static,
     test: impl FnOnce(&mut JsRuntime) -> T + Send + 'static,
 ) -> T {
-    on_loader(name, move |loader| test(&mut make(loader)))
+    on_loader(name, move |loader| {
+        let mut runtime = make(loader);
+        let result = test(&mut runtime);
+        let state = state_of(runtime.v8_isolate());
+        if let Some(run) = state.as_ref().and_then(|state| state.run.as_ref()) {
+            run.release();
+        }
+        result
+    })
 }
 
 /// Runs `test` on the loader of an empty entry in a fresh directory named

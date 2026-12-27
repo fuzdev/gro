@@ -541,9 +541,22 @@ static EMPTY_VIEW: View = View {
 };
 
 impl FsState {
+    /// The run's table of open files.
+    #[cfg(test)]
+    pub fn files_table(
+        &self,
+    ) -> std::rc::Rc<crate::host::handle::NativeTable<super::files::OpenFile>> {
+        self.files.table()
+    }
+
+    /// Closes every file a handle of the run's names still.
+    pub fn close_files(&self) {
+        self.files.clear();
+    }
+
     /// The run's roots, opened now if they weren't, from the run's data
     /// and authority ([`root_table`]).
-    pub(super) fn roots(&self, data: &HostData, authority: Option<&Authority>) -> Ref<'_, Table> {
+    pub(super) fn roots(&self, data: &HostData, authority: &Authority) -> Ref<'_, Table> {
         if self.roots.borrow().is_none() {
             let table = root_table(data.project.as_deref(), data.project_unbounded, authority);
             *self.roots.borrow_mut() = Some(table);
@@ -843,7 +856,7 @@ impl<'g> Joined<'g> {
 /// makes a temporary directory where the authority grants one, unconfined
 /// or by its fs grant's `temp`, and a package's where its entry's `temp`
 /// accepts one too.
-fn root_table(project: Option<&Path>, unbounded: bool, authority: Option<&Authority>) -> Table {
+fn root_table(project: Option<&Path>, unbounded: bool, authority: &Authority) -> Table {
     let mut wanted = vec![Wanted {
         real: project.map(Path::to_path_buf),
         scope: if unbounded {
@@ -854,12 +867,12 @@ fn root_table(project: Option<&Path>, unbounded: bool, authority: Option<&Author
         granted: None,
     }];
     match authority {
-        Some(Authority::Unconfined) => wanted.push(Wanted {
+        Authority::Unconfined => wanted.push(Wanted {
             real: Some(PathBuf::from("/")),
             scope: Scope::ALL,
             granted: None,
         }),
-        Some(Authority::Confined { project, .. }) => {
+        Authority::Confined { project, .. } => {
             if let Some(FsGrant { read, write, .. }) = &project.fs {
                 for (dirs, scope) in [(read, Scope::READ), (write, Scope::WRITE)] {
                     for (dir, at_start) in dirs {
@@ -872,7 +885,6 @@ fn root_table(project: Option<&Path>, unbounded: bool, authority: Option<&Author
                 }
             }
         }
-        None => {}
     }
     let mut table: Vec<Joined<'_>> = Vec::new();
     for (index, want) in wanted.iter().enumerate() {
@@ -929,16 +941,15 @@ fn root_table(project: Option<&Path>, unbounded: bool, authority: Option<&Author
     // the run's grant of a temporary directory, read once as the views are
     // made, which `fs.temp_dir` decides by
     let temp = match authority {
-        Some(Authority::Unconfined) => true,
-        Some(Authority::Confined { project, .. }) => project.fs.as_ref().is_some_and(|fs| fs.temp),
-        None => false,
+        Authority::Unconfined => true,
+        Authority::Confined { project, .. } => project.fs.as_ref().is_some_and(|fs| fs.temp),
     };
     let project = View::joined(&roots, &granted, temp);
     let mut packages = Vec::new();
     if let (
-        Some(Authority::Confined {
+        Authority::Confined {
             packages: accepted, ..
-        }),
+        },
         Some(project_root),
     ) = (authority, roots.first().and_then(Root::path))
     {

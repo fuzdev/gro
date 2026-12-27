@@ -47,8 +47,8 @@ pub struct Exit {
 /// ends the process.
 pub type ExitStep = fn(&Exit) -> !;
 
-/// The exit host module's state for a run that grants it, in the runtime's
-/// `OpState`.
+/// The exit host module's state for a run that grants it, in the run's
+/// state.
 pub struct ExitState {
     /// The code `set_exit_code` last set, for a run that ends on its own
     /// and for an `exit` given none.

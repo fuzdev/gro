@@ -80,6 +80,10 @@ break without noticing, each with the file that owns it.
   (`host/native.rs`), and the one host op through `host::host_ops!`
   (`host/mod.rs`): each checks the grant before anything else. No host op is a
   `deno_core` async op; a member that settles later is `host/later.rs`'s.
+- What the host keeps for a runtime is a field of `RuntimeState`, and what only
+  a run has, of its `RunState`, which eval's runtime lacks (`runtime_state.rs`).
+  Nothing of gro's goes in `deno_core`'s `OpState`: clippy refuses its name
+  and `JsRuntime::op_state`. A table of `v8::Weak`s joins `RunState::release`.
 - A member throws only a family it declares (`throws FAMILY(name)`,
   `host/error_class.rs`).
 - A handle's method refuses a receiver without the brand, and decides from the

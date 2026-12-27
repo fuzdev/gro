@@ -11,13 +11,10 @@ use crate::host::spawn;
 /// grants, refusing the rest, a variable to forward included; a root
 /// narrowed from either keeps its parent's scope, through a chain of
 /// narrows. Every program is found nowhere, so one a scope grants is
-/// `null` from `find`, and one it doesn't is refused, here with no record
-/// of refusals to land in.
+/// `null` from `find`, and one it doesn't is refused.
 #[test]
 fn a_spawn_root_decides_from_the_scope_it_names() {
     let results = on_new_runtime("spawn_root_scopes", Mode::Run, |runtime| {
-        let state = runtime.op_state();
-        state.borrow_mut().put(crate::test_support::run_authority());
         let data = HostData {
             spawn: Some(Rc::new(spawn::run_of_scopes(vec![
                 (&[("b", &[]), ("c", &[])], Vec::new()),
@@ -25,10 +22,7 @@ fn a_spawn_root_decides_from_the_scope_it_names() {
             ]))),
             ..host_data()
         };
-        state.borrow_mut().put(data);
-        state.borrow_mut().put(ErrorClasses::default());
-        state.borrow_mut().put(NativeNamespaces::default());
-        drop(state);
+        put_new_run(runtime, crate::test_support::run_authority(), data);
         named_script_json(
             runtime,
             backing_script("@fuzdev/gro/spawn.ts"),
@@ -52,7 +46,7 @@ fn a_spawn_root_decides_from_the_scope_it_names() {
 	try {
 		return call() === null ? 'found nothing' : 'made';
 	} catch (error) {
-		return error.message.startsWith('spawn refused')
+		return error.kind === 'not_granted'
 			? 'refused'
 			: `${error.constructor.name}: ${error.message}`;
 	}
@@ -116,8 +110,6 @@ fn program_in_decides_from_the_exec_roots_of_the_scope_it_names() {
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     let project = dir.path().to_str().unwrap().to_owned();
     let results = on_new_runtime("spawn_exec_root_scopes", Mode::Run, move |runtime| {
-        let state = runtime.op_state();
-        state.borrow_mut().put(crate::test_support::run_authority());
         let data = HostData {
             project: Some(project.clone().into()),
             spawn: Some(Rc::new(spawn::run_of_scopes(vec![
@@ -137,11 +129,7 @@ fn program_in_decides_from_the_exec_roots_of_the_scope_it_names() {
             ]))),
             ..host_data()
         };
-        state.borrow_mut().put(data);
-        state.borrow_mut().put(ErrorClasses::default());
-        state.borrow_mut().put(FsState::default());
-        state.borrow_mut().put(NativeNamespaces::default());
-        drop(state);
+        put_new_run(runtime, crate::test_support::run_authority(), data);
         named_script_json(
             runtime,
             backing_script("@fuzdev/gro/fs.ts"),
@@ -175,7 +163,7 @@ fn program_in_decides_from_the_exec_roots_of_the_scope_it_names() {
 		const made = call();
 		return made === null ? 'found nothing' : `made ${made.name}`;
 	} catch (error) {
-		if (error.message.startsWith('spawn refused')) return 'refused';
+		if (error.kind === 'not_granted') return 'refused';
 		return `${error.constructor.name}: ${error.message}: ${error.cause?.message}: ${error.cause?.cause?.message}`;
 	}
 };

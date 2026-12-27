@@ -9,25 +9,25 @@
 //!
 //! **The builtin modules.** Each row of the resolver's builtin table
 //! ([`crate::resolver::BUILTINS`]) is served as a `deno_core` synthetic
-//! module (a facade) named by its `builtin:` URL, over a backing script
-//! named for its specifier ([`BACKING_SPECIFIERS`]), which the row's own
-//! data makes (`template.rs`): one function, called with `deno_core`'s
-//! bootstrap object, taking the one op, and the realm's `Error` in a row
-//! that hands it over, and asking the host for the builtin's namespace,
-//! whose members are native (`host/native.rs`). So a run has one namespace
-//! of each builtin for the project. A package the run's policy file accepts
-//! a grant with a scope for (`fs`) has an instance of the row of its own
-//! ([`Instances`]), declared as the run starts: a facade named by the
-//! row's URL with `?holder=` and the package's number, over a backing
-//! script of the same text named the same way, which the host knows by its
-//! name in the run's table, never by taking the name apart, and gives a
-//! namespace of the package's own. Whatever has identity or state, a
-//! member, a class, a brand, a registry, is the host's, and no row has JS of
-//! its own. No snapshot holds any of it. `deno_core` compiles and runs a backing script
-//! the first time a run imports its facade, after the start, and the
-//! facade's exports are the own properties of what the script returns,
-//! with a `default` of `undefined`. Until then a builtin costs a run its
-//! facade's name, and an eval, which imports none, never more.
+//! module (a facade) named by its `builtin:` URL, over a backing script named
+//! for its specifier ([`BACKING_SPECIFIERS`]), which the row's own data makes
+//! (`template.rs`): one function, called with `deno_core`'s bootstrap object,
+//! taking the one op, and the realm's `Error` in a row that hands it over,
+//! and asking the host for the builtin's namespace, whose members are native
+//! (`host/native.rs`). So a run has one namespace of each builtin for the
+//! project. A package the run's policy file accepts a grant with a scope for
+//! (`fs`) has an instance of the row of its own ([`Instances`]), declared as
+//! the run starts: a facade named by the row's URL with `?holder=` and the
+//! package's number, over a backing script of the same text named the same
+//! way, which the host knows by its name in the run's table, never by taking
+//! the name apart, and gives a namespace of the package's own. Whatever has
+//! identity or state, a member, a class, a brand, a registry, is the host's,
+//! and no row has JS of its own. No snapshot holds any of it. `deno_core`
+//! compiles and runs a backing script the first time a run imports its
+//! facade, after the start, and the facade's exports are the own properties
+//! of what the script returns, with a `default` of `undefined`. Until then a
+//! builtin costs a run its facade's name, and an eval, which imports none,
+//! never more.
 //!
 //! The scripts reach `deno_core` as its table of residual lazy scripts,
 //! each wrapped as the function body `deno_core` compiles: a snapshot's
@@ -66,7 +66,7 @@
 //!   module once the script has returned, so a half-made one is never
 //!   published and a second run starts from nothing.
 //! - State that is the run's and outlives a script, an ordered writer, a
-//!   table of handles, an exit code, is the host's, in `OpState`, made by
+//!   table of handles, an exit code, is the host's, in the run's state, made by
 //!   the host whole: a script reaches it through the namespace op, and what
 //!   one builtin must recognize of another's (a handle) its members read
 //!   natively.
@@ -137,12 +137,12 @@
 //!
 //! The console's choices are the run's, never the snapshot's: which stream
 //! each level writes to and whether each stream is colored come from the
-//! run's [`ConsoleOptions`], which the embedder puts in the runtime's
-//! `OpState`: the bootstrap's start reads the colors once, and the console
-//! writes through [`op_gro_print`], which reads the routing at each write
-//! and drops a message whose reader has left, so a run piped to `head`
-//! goes on to its own exit code. This module reads no environment and asks
-//! no stream whether it's a terminal.
+//! run's [`ConsoleOptions`](crate::ConsoleOptions), which the embedder puts
+//! in the runtime's state: the bootstrap's start reads the colors once, and
+//! the console writes through [`op_gro_print`], which reads the routing at
+//! each write and drops a message whose reader has left, so a run piped to
+//! `head` goes on to its own exit code. This module reads no environment and
+//! asks no stream whether it's a terminal.
 //!
 //! So does eval's [`Determinism`]: denied, the start installs
 //! `determinism: deny` (the bootstrap's `deny`, which refuses the clock,
@@ -160,7 +160,7 @@ use std::sync::OnceLock;
 use deno_core::error::JsError;
 use deno_core::error::ModuleLoaderError as JsErrorBox;
 use deno_core::{
-    Extension, ExtensionFileSource, FastStaticString, JsRuntime, OpDecl, OpState, ascii_str,
+    Extension, ExtensionFileSource, FastStaticString, JsRuntime, OpDecl, ascii_str,
     ascii_str_include, op2,
 };
 
@@ -172,11 +172,12 @@ use crate::host::stdio;
 use crate::loader::headroom::{Headroom, LAZY_SCRIPT_STACK};
 use crate::policy::Installed;
 use crate::resolver::{BUILTINS, builtin_rows, builtin_url};
+use crate::runtime_state::state_of;
 use crate::snapshot::WebScripts;
 use crate::structured_clone::op_gro_structured_clone;
 use crate::web_crypto::{op_gro_digest, op_gro_random_fill};
 use crate::web_script::op_gro_load_script;
-use crate::{Authority, ConsoleOptions, ConsoleRouting};
+use crate::{Authority, ConsoleRouting};
 
 /// The bootstrap module's specifier.
 const BOOTSTRAP_SPECIFIER: &str = "ext:gro/bootstrap.js";
@@ -404,30 +405,38 @@ pub fn source_residual_scripts() -> &'static [(&'static str, &'static str)] {
     })
 }
 
-/// Whether the console colors its output to stderr, or with `stderr` false
-/// to stdout, as the run's [`ConsoleOptions`] say. Asked when the run starts.
-#[op2(fast)]
-fn op_gro_color(state: &OpState, stderr: bool) -> bool {
-    let console = state.borrow::<ConsoleOptions>();
-    if stderr {
-        console.color_stderr
-    } else {
-        console.color_stdout
-    }
+/// Whether the console colors its output to stderr, or with `stderr` false to
+/// stdout, as the run's [`ConsoleOptions`](crate::ConsoleOptions) say. Asked
+/// when the run starts.
+#[op2]
+fn op_gro_color(scope: &v8::PinScope<'_, '_>, stderr: bool) -> bool {
+    state_of(scope).is_some_and(|state| {
+        if stderr {
+            state.console.color_stderr
+        } else {
+            state.console.color_stdout
+        }
+    })
 }
 
 /// Whether the console writes every level to stderr, as the run's
-/// [`ConsoleOptions`] say. Asked when the run starts.
-#[op2(fast)]
-fn op_gro_console_stderr(state: &OpState) -> bool {
-    state.borrow::<ConsoleOptions>().routing == ConsoleRouting::Stderr
+/// [`ConsoleOptions`](crate::ConsoleOptions) say. Asked when the run starts.
+#[op2]
+fn op_gro_console_stderr(scope: &v8::PinScope<'_, '_>) -> bool {
+    is_all_stderr(scope)
 }
 
-/// Writes a console message to stderr when `stderr` is true (`warn`,
-/// `error`, and `trace`) or the run's [`ConsoleOptions`] send every level
-/// there, as eval's do, and to stdout otherwise: the host decides, so no
-/// script's argument puts a message on eval's stdout. It writes through the
-/// path the stdout and stderr host modules write by
+/// Whether the runtime's [`ConsoleOptions`](crate::ConsoleOptions) send every
+/// level to stderr, as they are taken to where the runtime has none.
+fn is_all_stderr(scope: &v8::PinScope<'_, '_>) -> bool {
+    state_of(scope).is_none_or(|state| state.console.routing == ConsoleRouting::Stderr)
+}
+
+/// Writes a console message to stderr when `stderr` is true (`warn`, `error`,
+/// and `trace`) or the run's [`ConsoleOptions`](crate::ConsoleOptions) send
+/// every level there, as eval's do, and to stdout otherwise: the host
+/// decides, so no script's argument puts a message on eval's stdout. It
+/// writes through the path the stdout and stderr host modules write by
 /// ([`stdio::write_all`]), so the run's output keeps program order across
 /// them.
 ///
@@ -441,12 +450,11 @@ fn op_gro_console_stderr(state: &OpState) -> bool {
 /// UTF-8, a `RangeError` when that can't be allocated.
 #[op2(fast)]
 fn op_gro_print(
-    state: &OpState,
     scope: &mut v8::PinScope<'_, '_>,
     message: v8::Local<'_, v8::String>,
     stderr: bool,
 ) -> Result<(), JsErrorBox> {
-    let stderr = stderr || state.borrow::<ConsoleOptions>().routing == ConsoleRouting::Stderr;
+    let stderr = stderr || is_all_stderr(scope);
     let stream = if stderr {
         stdio::Stream::Stderr
     } else {
@@ -473,7 +481,7 @@ fn op_gro_print(
 }
 
 /// Whether the run may read the clock, randomness, and the machine's facts,
-/// and set timers: put in the runtime's `OpState` before the bootstrap's
+/// and set timers: in the runtime's state before the bootstrap's
 /// start reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Determinism {
@@ -484,10 +492,10 @@ pub enum Determinism {
 }
 
 /// Whether the bootstrap's start installs `determinism: deny`, as the run's
-/// [`Determinism`] says.
-#[op2(fast)]
-fn op_gro_deny(state: &OpState) -> bool {
-    *state.borrow::<Determinism>() == Determinism::Denied
+/// [`Determinism`] says, and in a runtime that says nothing.
+#[op2]
+fn op_gro_deny(scope: &v8::PinScope<'_, '_>) -> bool {
+    state_of(scope).is_none_or(|state| state.determinism == Determinism::Denied)
 }
 
 /// Throws V8's own stack overflow, a `RangeError`, when less than
@@ -780,10 +788,10 @@ pub fn declared_extensions(web_scripts: Option<WebScripts>) -> Vec<Extension> {
 /// Runs the bootstrap's per-run steps on a started runtime, from a snapshot
 /// or not: what a snapshot must not carry (the time origin, the handler
 /// `WebAssembly.compileStreaming` and `instantiateStreaming` reject through,
-/// the console's [`ConsoleOptions`] and the run's [`Determinism`], which must
-/// be in the runtime's `OpState` by now, and denied, `determinism: deny`) and
-/// what `deno_core` still reads while it starts from one (`Deno.core`, removed
-/// here with `__bootstrap`).
+/// the console's [`ConsoleOptions`](crate::ConsoleOptions) and the run's
+/// [`Determinism`], which must be in the runtime's state by now, and denied,
+/// `determinism: deny`) and what `deno_core` still reads while it starts from
+/// one (`Deno.core`, removed here with `__bootstrap`).
 ///
 /// # Errors
 ///

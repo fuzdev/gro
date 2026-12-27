@@ -51,7 +51,7 @@ const hasher = seen.create_hasher();
 hasher.update(new Uint8Array([1, 2]));
 hasher.update(new Uint8Array([3]));
 check('a hasher', hex(hasher.finalize()) === hex(seen.hash(new Uint8Array([1, 2, 3]))));
-check('an op was made again', globalThis.core_ops.op_gro_color === globalThis.op_gro_color);
+check('an op was made again', globalThis.core_ops.op_gro_print === globalThis.op_gro_print);
 ",
         serde_json::to_string(&rows).unwrap(),
         std::process::id()
@@ -67,6 +67,7 @@ check('an op was made again', globalThis.core_ops.op_gro_color === globalThis.op
             let loader = Loader::new(&entry, roots, Recording::Off);
             let loader = Rc::new(loader.with_authority(authority.clone()));
             let refusals = loader.refusal_log();
+            let loader_instances = loader.instances();
             let tokio = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -78,28 +79,28 @@ check('an op was made again', globalThis.core_ops.op_gro_color === globalThis.op
                     loader,
                     Mode::Run,
                     None,
+                    ConsoleOptions::default(),
+                    Some(RunParts {
+                        instances: loader_instances,
+                        authority,
+                        data: HostData {
+                            args: vec!["the start's".to_owned()],
+                            ..host_data()
+                        },
+                        refusals,
+                        exit: Some(ExitState::new(crate::test_support::never_exits)),
+                    }),
                 )?;
                 // a fast op's function, and the object the remaking writes to
                 runtime
                     .execute_script(
                         "<test>",
                         "globalThis.core_ops = Deno.core.ops;
-globalThis.op_gro_color = Deno.core.ops.op_gro_color;",
+globalThis.op_gro_print = Deno.core.ops.op_gro_print;",
                     )
                     .map_err(|error| report_js(&error))?;
-                let state = runtime.op_state();
-                state.borrow_mut().put(authority);
-                state.borrow_mut().put(HostData {
-                    args: vec!["the start's".to_owned()],
-                    ..host_data()
-                });
-                state.borrow_mut().put(ErrorClasses::default());
-                state.borrow_mut().put(NativeNamespaces::default());
-                state.borrow_mut().put(Blake3State::default());
-                state.borrow_mut().put(refusals);
-                let mut runtime =
-                    super::super::start(runtime, ConsoleOptions::default(), Mode::Run)?;
-                state.borrow_mut().put(host_data());
+                let mut runtime = super::super::start(runtime)?;
+                change_run(&mut runtime, |run| run.data = host_data());
                 let id = runtime
                     .load_main_es_module(&entry.url)
                     .await

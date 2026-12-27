@@ -4,8 +4,8 @@ use super::*;
 
 /// Calls every host op through `Deno.core.ops`, before the start
 /// removes it, on a runtime started as `start` says and built as `mode`
-/// says whose `OpState` holds `authority` (none at all when unset, as
-/// eval's) and [`host_data`], returning each op's result as JSON or
+/// says whose run state holds `authority` and [`host_data`] (no run state
+/// when unset, as eval's), returning each op's result as JSON or
 /// what it threw. Each op is called with no argument: a host op that
 /// takes one takes it as the value passed, converting nothing
 /// (`host_ops!`), so its check comes first here too.
@@ -24,13 +24,9 @@ JSON.stringify(results)",
         serde_json::to_string(&names).unwrap()
     );
     on_runtime(name, start, mode, move |runtime| {
-        let state = runtime.op_state();
         if let Some(authority) = authority {
-            state.borrow_mut().put(authority);
+            put_new_run(runtime, authority, host_data());
         }
-        state.borrow_mut().put(host_data());
-        state.borrow_mut().put(ErrorClasses::default());
-        drop(state);
         script_json(runtime, source)
     })
 }
@@ -58,7 +54,7 @@ pub(super) fn host_ops_results(start: Start) -> Value {
 /// a run whatever it grants, nothing included, so its refusals are the
 /// missing authority's: the namespace op, called by a script that is no
 /// row's, gets past its check to refuse the caller. From either start:
-/// an op reads the `OpState` of the runtime that calls it, and the
+/// an op reads the state of the runtime that calls it, and the
 /// snapshot was made by a process that held none of this.
 #[test]
 fn every_host_op_refuses_without_an_authority() {

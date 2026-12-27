@@ -7,7 +7,7 @@
 //! The pieces are `deno_core`'s public API, so nothing here is an op, async
 //! or not, nothing is in the snapshot, and no external reference is added.
 //! A pending settlement is an entry in the run's table ([`LaterState`], in
-//! `OpState`): its resolver, a `v8::Global<v8::PromiseResolver>`, under a
+//! the run's state): its resolver, a `v8::Global<v8::PromiseResolver>`, under a
 //! number. The work holds a [`Settler`], which is `Send` and holds no V8
 //! value: the number, a `V8CrossThreadTaskSpawner` (the queue `deno_core`
 //! drains on the isolate's thread each turn of the event loop, a microtask
@@ -35,20 +35,15 @@
 //!   dropped) posts a rejection, so a lost worker never holds the event
 //!   loop open; one leaked (`mem::forget`, a cycle, a worker blocked for
 //!   good) keeps its entry counted, and the event loop open, until the
-//!   process ends. A task that finds the run's `OpState` borrowed mutably,
-//!   which no host code leaves borrowed while JS can run, posts itself
-//!   again rather than return with its entry still counted: `deno_core`
-//!   runs what's posted up to three times in one poll, then wakes the event
-//!   loop for another turn, so a borrow that outlasted a poll would spin
-//!   the event loop, not leave it waiting.
+//!   process ends.
 //! - **No borrow is held while V8 runs a program's code.** Settling a value
-//!   can read its `then`, which a program can define on a prototype, and
-//!   that getter can call a native member, a later one included, so the
-//!   entry is out of the table and every borrow of `OpState` and of the
-//!   table dropped before the promise is resolved. A call makes its
-//!   resolver, which can throw, before it inserts the entry, and hands its
-//!   [`Deferred`] back only once the entry is counted, so a call ended at
-//!   any step leaves the table and the count agreeing.
+//!   can read its `then`, which a program can define on a prototype, and that
+//!   getter can call a native member, a later one included, so the entry is
+//!   out of the table and every borrow of the table dropped before the
+//!   promise is resolved. A call makes its resolver, which can throw, before
+//!   it inserts the entry, and hands its [`Deferred`] back only once the
+//!   entry is counted, so a call ended at any step leaves the table and the
+//!   count agreeing.
 //! - **The promise is returned as made.** A later member's body returns a
 //!   [`Deferred`], which only [`defer`] makes, so its callback returns the
 //!   promise the host made, never one wrapped in another, which would read
@@ -61,7 +56,7 @@
 //! left pending when a run ends goes with the process: `exit` ends every
 //! thread, and a run that fails ends as it does with any work pending. An
 //! embedder that drops a [`SpentRuntime`](crate::SpentRuntime) drops the
-//! table's resolvers with the runtime's `OpState`, and the event loop's
+//! table's resolvers with the runtime's state, and the event loop's
 //! runtime with the tasks it runs, whose settlers post into a queue nothing
 //! drains, as does a worker that posts after: a post touches no V8 value,
 //! and what's posted stays in the queue, which the spawner each post holds
@@ -70,18 +65,10 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use deno_core::{ExternalOpsTracker, JsRuntime, OpState, V8CrossThreadTaskSpawner};
+use deno_core::{ExternalOpsTracker, V8CrossThreadTaskSpawner};
 
 use super::throw_error;
-
-/// What a later member throws in a runtime started without the table of
-/// pending settlements, which only a runtime made outside a run's start is.
-const NO_LATER_STATE: &str = "this runtime was started without the host's pending settlements";
-
-/// What a later member throws in a runtime whose `OpState` holds no
-/// `V8CrossThreadTaskSpawner`, which `deno_core` puts in every runtime it
-/// makes, so only a `deno_core` that stopped putting it there would throw it.
-const NO_SPAWNER: &str = "this runtime holds no queue to settle a promise from in a later turn";
+use crate::runtime_state::{RunState, state_of};
 
 /// What a later member whose work is a task throws outside the event
 /// loop's runtime, which only a test's runtime is.
@@ -95,17 +82,31 @@ pub const DROPPED: &str = "the host's work for this call ended without a result"
 /// `None` with none fulfils with `undefined`.
 pub type Finish<T> = for<'s> fn(&mut v8::PinScope<'s, '_>, T) -> Option<v8::Local<'s, v8::Value>>;
 
-/// The run's pending settlements, put in its `OpState` when it starts,
+/// The run's pending settlements, kept in its state from when it starts,
 /// touched only on the isolate's thread.
-#[derive(Default)]
 pub struct LaterState {
     /// The number the next entry takes.
     next: Cell<u64>,
     /// Each pending settlement's resolver, by its number.
     pending: RefCell<HashMap<u64, v8::Global<v8::PromiseResolver>>>,
+    /// The queue a settlement is posted to.
+    spawner: V8CrossThreadTaskSpawner,
+    /// The count each entry is in.
+    tracker: ExternalOpsTracker,
 }
 
 impl LaterState {
+    /// None pending, each to be posted to `spawner` and counted in
+    /// `tracker`, the runtime's own.
+    pub fn new(spawner: V8CrossThreadTaskSpawner, tracker: ExternalOpsTracker) -> Self {
+        Self {
+            next: Cell::default(),
+            pending: RefCell::default(),
+            spawner,
+            tracker,
+        }
+    }
+
     /// Inserts `resolver` under a number of its own, which it returns.
     fn insert(&self, resolver: v8::Global<v8::PromiseResolver>) -> u64 {
         let id = self.next.get();
@@ -202,20 +203,12 @@ impl<T: Send + 'static> Delivery<T> {
 
 /// On the isolate's thread: takes `delivery`'s entry out, uncounts it, and
 /// settles its promise with what `finish` makes of the value, or rejects it
-/// with [`DROPPED`] for none. Nothing when the entry is gone; posted again
-/// when the run's `OpState` is borrowed mutably, its entry still counted.
+/// with [`DROPPED`] for none. Nothing when the entry is gone.
 fn deliver<T: Send + 'static>(scope: &mut v8::PinScope<'_, '_>, delivery: Delivery<T>) {
-    let state = JsRuntime::op_state_from(scope);
-    let resolver = {
-        let Ok(borrowed) = state.try_borrow() else {
-            delivery.post();
-            return;
-        };
-        borrowed
-            .try_borrow::<LaterState>()
-            .and_then(|later| later.take(delivery.id))
-    };
-    drop(state);
+    let resolver = state_of(scope)
+        .as_deref()
+        .and_then(|state| state.run.as_ref())
+        .and_then(|run| run.later.take(delivery.id));
     let Some(resolver) = resolver else {
         return;
     };
@@ -265,28 +258,21 @@ fn deliver<T: Send + 'static>(scope: &mut v8::PinScope<'_, '_>, delivery: Delive
 /// an exception pending when the promise couldn't be made, and then nothing
 /// was counted or started.
 pub fn defer<'s, T: Send + 'static>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     finish: Finish<T>,
     start: impl FnOnce(Settler<T>),
 ) -> Option<Deferred<'s>> {
-    let Some(later) = state.try_borrow::<LaterState>() else {
-        throw_error(scope, NO_LATER_STATE);
-        return None;
-    };
-    let Some(spawner) = state.try_borrow::<V8CrossThreadTaskSpawner>() else {
-        throw_error(scope, NO_SPAWNER);
-        return None;
-    };
+    let later = &state.later;
     let resolver = v8::PromiseResolver::new(scope)?;
     let promise = resolver.get_promise(scope);
     let id = later.insert(v8::Global::new(scope, resolver));
-    let tracker = state.external_ops_tracker.clone();
+    let tracker = later.tracker.clone();
     tracker.ref_op();
     start(Settler {
         delivery: Some(Delivery {
             id,
-            spawner: spawner.clone(),
+            spawner: later.spawner.clone(),
             tracker,
             finish,
             value: None,
@@ -299,7 +285,7 @@ pub fn defer<'s, T: Send + 'static>(
 /// needs no thread: a timer, or a descriptor its reactor watches. `None`
 /// with an `Error` thrown outside one.
 pub fn defer_task<'s, T, F>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     finish: Finish<T>,
     work: impl FnOnce(Settler<T>) -> F,

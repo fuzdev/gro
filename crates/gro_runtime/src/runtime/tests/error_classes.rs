@@ -42,15 +42,11 @@ JSON.stringify({
 	error: new a.EnvError('not_granted', 'HOME') instanceof Error,
 })";
     on_runtime("error_classes", start, Mode::Run, move |runtime| {
-        let state = runtime.op_state();
-        state.borrow_mut().put(Authority::default());
-        state.borrow_mut().put(ErrorClasses::default());
-        state.borrow_mut().put(NativeNamespaces::default());
-        let before = state.borrow().borrow::<ErrorClasses>().len();
-        drop(state);
+        put_new_run(runtime, Authority::default(), host_data());
+        let before = read_run(runtime, |run| run.classes.len());
         let row = backing_script("@fuzdev/gro/env_error.ts");
         let calls = named_script_json(runtime, row, source.to_owned());
-        let after = runtime.op_state().borrow().borrow::<ErrorClasses>().len();
+        let after = read_run(runtime, |run| run.classes.len());
         json!({"before": before, "calls": calls, "after": after})
     })
 }
@@ -133,12 +129,7 @@ fn the_realm_s_error_is_checked_when_a_class_is_first_made() {
     use crate::host::error_class::ENV_ERROR;
 
     let results = on_new_runtime("error_checked_at_class", Mode::Run, |runtime| {
-        let state = runtime.op_state();
-        state.borrow_mut().put(crate::test_support::run_authority());
-        state.borrow_mut().put(host_data());
-        state.borrow_mut().put(ErrorClasses::default());
-        state.borrow_mut().put(NativeNamespaces::default());
-        drop(state);
+        put_new_run(runtime, crate::test_support::run_authority(), host_data());
         let env = backing_script("@fuzdev/gro/env.ts");
         let import = |runtime: &mut JsRuntime, error: &str| {
             named_script_json(
@@ -151,9 +142,8 @@ fn the_realm_s_error_is_checked_when_a_class_is_first_made() {
             )
         };
         let make_class = |runtime: &mut JsRuntime| {
-            let state = runtime.op_state();
-            let state = state.borrow();
-            let classes = state.borrow::<ErrorClasses>();
+            let state = state_of(runtime.v8_isolate()).unwrap();
+            let classes = &state.run.as_ref().unwrap().classes;
             deno_core::scope!(scope, runtime);
             v8::tc_scope!(let tc, scope);
             let made = classes
@@ -174,7 +164,7 @@ fn the_realm_s_error_is_checked_when_a_class_is_first_made() {
         let right = import(runtime, "Error");
         let made = make_class(runtime);
         // the first held is the one checked: a later value is ignored
-        runtime.op_state().borrow_mut().put(ErrorClasses::default());
+        change_run(runtime, |run| run.classes = ErrorClasses::default());
         import(runtime, "Error");
         import(runtime, "TypeError");
         let first = make_class(runtime);
@@ -188,48 +178,6 @@ fn the_realm_s_error_is_checked_when_a_class_is_first_made() {
             "right": ["env", "default"],
             "made": [true, null, 1],
             "first": [true, null, 1],
-        })
-    );
-}
-
-/// A refused env name in a runtime with no record of refusals, which no
-/// run's start leaves out, throws an `Error` saying the refusal can't
-/// fail the run, never an `EnvError` that would pass unrecorded; a
-/// granted name still reads.
-#[test]
-fn a_refusal_with_no_record_to_land_in_fails_loudly() {
-    let results = on_new_runtime("no_refusal_log", Mode::Run, |runtime| {
-        let state = runtime.op_state();
-        state.borrow_mut().put(Authority::confined(Grants {
-            env: Some(EnvGrant {
-                names: ["A".to_owned()].into(),
-            }),
-            ..Grants::default()
-        }));
-        state.borrow_mut().put(host_data());
-        state.borrow_mut().put(ErrorClasses::default());
-        state.borrow_mut().put(NativeNamespaces::default());
-        drop(state);
-        named_script_json(
-            runtime,
-            backing_script("@fuzdev/gro/env.ts"),
-            "const { env } = Deno.core.ops.op_gro_namespace(Error);
-let thrown;
-try {
-	env.get('B');
-} catch (error) {
-	thrown = `${error.constructor.name}: ${error.message}`;
-}
-JSON.stringify({ thrown, read: env.get('A') })"
-                .to_owned(),
-        )
-    });
-    assert_eq!(
-        results,
-        json!({
-            "thrown": "Error: env refused a name, but this runtime was started without the \
-                           run's record of refusals, so the refusal can't fail the run",
-            "read": "1",
         })
     );
 }

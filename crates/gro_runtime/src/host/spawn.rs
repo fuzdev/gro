@@ -97,23 +97,22 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use deno_core::OpState;
 use gro_v8::PendingArrayBuffer;
 
 use super::copied::{TextFault, UNALLOCATED_BUFFER, Unallocated, nul_free_of};
-use super::error_class::{DeclaredFamily, ErrorClasses};
+use super::error_class::DeclaredFamily;
 use super::fs::HandleDirFault;
 use super::handle::{self, FS_READ_DIR, HandleKind, SPAWN, SPAWN_PROGRAM};
 use super::{
-    HostData, NO_ERROR_CLASSES, name, native, own_data, string, throw_error, throw_range_error,
-    throw_type_error, throw_unallocated,
+    name, native, own_data, string, throw_error, throw_range_error, throw_type_error,
+    throw_unallocated,
 };
 use crate::confine::plan::ProgramFile;
 use crate::confine::program::{ProgramBox, ProgramBoxes, ProgramRules, ProgramWrites};
-use crate::loader::RefusalLog;
 use crate::loader::refused::{NOT_GRANTED, NotGranted, SpawnNeed};
 use crate::prices::{self, RunDefault};
 use crate::run::ChildFailure;
+use crate::runtime_state::RunState;
 use crate::{Authority, EnvVars, Grants, ProgramGrant};
 use env::{
     ProgramOptions, check_forwarded_names, check_forwarding, check_narrowed_options, program_env,
@@ -138,12 +137,6 @@ const NOT_AN_FS_HANDLE: &str = "expected an fs directory handle from this copy o
 /// What a member throws in a runtime started without the run's spawn
 /// state, which only a runtime made outside a run's start is.
 const NO_SPAWN_STATE: &str = "this runtime was started without the spawn host module's state";
-
-/// What a refused call throws in a runtime started without the run's error
-/// classes or its record of refusals, which only a runtime made outside a
-/// run's start is: a refusal that couldn't fail the run is an error itself.
-const NO_REFUSAL_STATE: &str = "spawn refused a call, but this runtime was started without the \
-                                run's record of refusals, so the refusal can't fail the run";
 
 /// What a root names that no scope of the run's is at, which no root the
 /// host made does.
@@ -389,6 +382,13 @@ impl SpawnRun {
         self.children.failure()
     }
 
+    /// Lets go of every child `start` made a handle of
+    /// ([`RunState::release`]), which kills none: a running child's task holds
+    /// it still.
+    pub fn release_children(&self) {
+        self.started.clear();
+    }
+
     /// Kills every child launched and not reaped yet, each group it leads
     /// with it ([`Children::kill_all`]): what a run's end, and its `exit`,
     /// do before the process goes on, so no child outlives the run that
@@ -596,7 +596,7 @@ impl Failure {
 /// Throws `failure` through `scope`: a `SpawnError` of `errors`, the
 /// family the member declares, its refusal recorded in the run's record
 /// first.
-fn throw(state: &OpState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily, failure: Failure) {
+fn throw(state: &RunState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily, failure: Failure) {
     let mut inner = None;
     let (kind, program, cause) = match failure {
         Failure::Thrown => return,
@@ -617,17 +617,13 @@ fn throw(state: &OpState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily, 
             cause,
             needed,
         } => {
-            let Some(log) = state.try_borrow::<RefusalLog>() else {
-                return throw_error(scope, NO_REFUSAL_STATE);
-            };
             // recorded as it's thrown, so the run fails whatever the
             // program does with the error
-            log.record_not_granted(NotGranted::Spawn(needed), &program);
+            state
+                .refusals
+                .record_not_granted(NotGranted::Spawn(needed), &program);
             (NOT_GRANTED, program, cause)
         }
-    };
-    let Some(classes) = state.try_borrow::<ErrorClasses>() else {
-        return throw_error(scope, NO_ERROR_CLASSES);
     };
     let Some(target) = string(scope, &program) else {
         return;
@@ -654,12 +650,14 @@ fn throw(state: &OpState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily, 
             return;
         }
     }
-    classes.throw(scope, errors, kind, target, Some(cause));
+    state
+        .classes
+        .throw(scope, errors, kind, target, Some(cause));
 }
 
 /// `result` as a member returns it, its failure thrown.
 fn finish<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     errors: DeclaredFamily,
     result: Result<v8::Local<'s, v8::Value>, Failure>,
@@ -671,10 +669,11 @@ fn finish<'s>(
 
 /// The run's spawn state, or a plain `Error` in a runtime made outside a
 /// run's start.
-fn run_state(state: &OpState) -> Result<&SpawnRun, Failure> {
+fn run_state(state: &RunState) -> Result<&SpawnRun, Failure> {
     state
-        .try_borrow::<HostData>()
-        .and_then(|data| data.spawn.as_deref())
+        .data
+        .spawn
+        .as_deref()
         .ok_or_else(|| Failure::Plain(NO_SPAWN_STATE.to_owned()))
 }
 
@@ -839,7 +838,7 @@ pub enum Missing {
 /// `not_found` as `missing` says; `errors`, `SpawnError`'s family as the
 /// member declares it. `None` with the exception pending when it throws.
 pub fn program<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     name: v8::Local<'s, v8::Value>,
@@ -892,7 +891,7 @@ pub fn program<'s>(
     reason = "a member's receiver, its three arguments, and what the macro hands it"
 )]
 pub fn program_in<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     missing: Missing,
     receiver: v8::Local<'s, v8::Value>,
@@ -966,7 +965,7 @@ pub fn program_in<'s>(
 /// [`program`] throws it. A name given twice is one name. `None` with the
 /// exception pending when it throws.
 pub fn narrow<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     receiver: v8::Local<'s, v8::Value>,
     names: v8::Local<'s, v8::Value>,
@@ -1172,7 +1171,7 @@ fn own_option<'s>(
 /// `key`, held in the run's table of programs, its children's environment
 /// made by `options`.
 fn make_program<'s>(
-    state: &OpState,
+    state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     run: &SpawnRun,
     at: usize,

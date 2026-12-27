@@ -6,14 +6,12 @@
 //! its own store, and a part is named by the id its blob keeps. Eval, which
 //! has no blobs, refuses it with `deno_web`'s ops on them.
 
-use std::sync::Arc;
-
 use deno_core::error::ModuleLoaderError as JsErrorBox;
 use deno_core::futures::FutureExt as _;
-use deno_core::{OpState, op2};
-use deno_web::BlobStoreTrait;
+use deno_core::op2;
 
 use crate::host::copied::{UNALLOCATED_BUFFER, with_room};
+use crate::runtime_state::state_of;
 
 /// The bytes of the parts `ids` name, in order, as one new `Uint8Array`. An
 /// id that names no part throws, which only a script out of step with
@@ -24,11 +22,11 @@ use crate::host::copied::{UNALLOCATED_BUFFER, with_room};
 #[op2]
 #[buffer]
 pub fn op_gro_blob_bytes(
-    state: &OpState,
+    scope: &v8::PinScope<'_, '_>,
     #[scoped] ids: Vec<String>,
 ) -> Result<Vec<u8>, JsErrorBox> {
-    let store = state.borrow::<Arc<dyn BlobStoreTrait>>();
     let missing = || JsErrorBox::type_error("Blob part not found");
+    let store = &state_of(scope).ok_or_else(missing)?.blobs;
     let mut parts = Vec::with_capacity(ids.len());
     for id in ids {
         let id = id.parse().map_err(|_| missing())?;

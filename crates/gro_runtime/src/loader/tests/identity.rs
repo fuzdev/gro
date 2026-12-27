@@ -120,10 +120,13 @@ fn a_file_removed_and_remade_is_refused() {
 }
 
 /// A FIFO put in the file's place after it was resolved is refused
-/// without blocking on the open. The load runs on its own thread, so a
-/// blocking open fails the test by its timeout rather than hanging it.
+/// without blocking on the open. A thread beside the load releases an open
+/// still blocked at its timeout, so one fails the test rather than hanging
+/// it.
 #[test]
 fn a_fifo_swapped_in_is_refused_without_blocking() {
+    use std::os::unix::fs::OpenOptionsExt as _;
+
     let fixtures = DiskFixtures::new("fifo", &[("main.ts", ""), ("a.js", SOURCE)]);
     let loader = fixtures.loader("main.ts");
     let url = loader
@@ -142,23 +145,30 @@ fn a_fifo_swapped_in_is_refused_without_blocking() {
         .unwrap();
     assert!(made.success());
     std::fs::rename(fifo, fixtures.path("a.js")).unwrap();
-    let (send, receive) = std::sync::mpsc::channel();
-    let load_url = url.clone();
-    std::thread::spawn(move || {
-        let _ = send.send((load_disk(&loader, &load_url), graph(&loader)));
+    let (loaded, load_ended) = std::sync::mpsc::channel();
+    let blocked_at = fixtures.path("a.js");
+    let watch = std::thread::spawn(move || {
+        let blocked = load_ended
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .is_err();
+        if blocked {
+            // a writer releases the blocked open, so the load ends; it waits
+            // for no reader itself, where the load is only slow
+            let mut writer = std::fs::OpenOptions::new();
+            writer.write(true).custom_flags(libc::O_NONBLOCK);
+            drop(writer.open(blocked_at));
+        }
+        blocked
     });
-    let Ok((result, graph)) = receive.recv_timeout(std::time::Duration::from_secs(5)) else {
-        // a writer releases the blocked open, so the thread ends
-        drop(
-            std::fs::OpenOptions::new()
-                .write(true)
-                .open(fixtures.path("a.js")),
-        );
-        panic!("opening a FIFO in the file's place blocked");
-    };
+    let result = load_disk(&loader, &url);
+    let _ = loaded.send(());
+    assert!(
+        !watch.join().unwrap(),
+        "opening a FIFO in the file's place blocked"
+    );
     result.unwrap_err();
     assert_failed(
-        &graph,
+        &graph(&loader),
         url.as_str(),
         &FailureReason::Load(LoadFailure::ReplacedSinceLookup),
     );

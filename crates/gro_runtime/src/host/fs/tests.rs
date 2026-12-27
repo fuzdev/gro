@@ -162,21 +162,22 @@ fn a_real_path_is_named_beneath_its_root() {
 fn a_failure_longer_than_a_string_still_throws() {
     use deno_core::{JsRuntime, RuntimeOptions};
 
-    use super::super::error_class::{DeclaredFamily, ErrorClasses, FS_ERROR};
+    use super::super::error_class::{DeclaredFamily, FS_ERROR};
     use super::throw;
+    use crate::Authority;
+    use crate::host::HostData;
+    use crate::runtime_state::testing::run_state;
 
     // longer than V8's longest string
     let long = || String::from_utf8(vec![0; v8::String::MAX_LENGTH + 1]).unwrap();
     let mut runtime = JsRuntime::new(RuntimeOptions::default());
-    let state = runtime.op_state();
-    state.borrow_mut().put(ErrorClasses::default());
-    let state = state.borrow();
+    let state = run_state(&runtime, Authority::default(), HostData::default());
     deno_core::scope!(scope, &mut runtime);
     let global = scope.get_current_context().global(scope);
     let key = v8::String::new(scope, "Error").unwrap();
     let error = global.get(scope, key.into()).unwrap();
     v8::tc_scope!(let tc, scope);
-    state.borrow::<ErrorClasses>().hand_over(tc, error);
+    state.classes.hand_over(tc, error);
     let failures = [
         (
             "an FsError's cause",

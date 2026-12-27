@@ -10,17 +10,12 @@ use crate::bootstrap::{self, Determinism, Ops};
 use crate::code_cache::scripts::{ScriptCaches, ScriptEngine};
 use crate::engine;
 use crate::host::HostData;
-use crate::host::blake3::Blake3State;
-use crate::host::error_class::ErrorClasses;
 use crate::host::exit::{ExitState, ExitStep};
-use crate::host::fs::FsState;
-use crate::host::later::LaterState;
-use crate::host::native::NativeNamespaces;
-use crate::host::tsv::TsvState;
 use crate::loader::Loader;
 use crate::phases::{self, Phase};
 use crate::prices::{self, EvalDefault};
 use crate::report::{report, report_js};
+use crate::runtime_state::{RunParts, RuntimeParts, install, state_of};
 use crate::snapshot::{StartupSnapshot, WebScripts};
 use crate::stack;
 use crate::web_script::WebScriptSources;
@@ -68,9 +63,8 @@ impl SpentRuntime {
     /// The exit code the run's program set with `set_exit_code`, if it
     /// did, and if the runtime is a run's.
     pub(crate) fn exit_code(&mut self) -> Option<u8> {
-        let state = self.runtime.as_mut()?.op_state();
-        let state = state.borrow();
-        state.try_borrow::<ExitState>()?.code()
+        let state = state_of(self.runtime.as_mut()?.v8_isolate())?;
+        state.run.as_ref()?.exit.as_ref()?.code()
     }
 
     /// Leaves the runtime as it is and never tears it down: its memory
@@ -92,11 +86,20 @@ impl Drop for SpentRuntime {
     fn drop(&mut self) {
         // the JS runtime first, inside the event loop's context, as it was made
         let _context = self.event_loop.enter();
-        self.runtime.take();
+        let Some(mut runtime) = self.runtime.take() else {
+            return;
+        };
+        let state = state_of(runtime.v8_isolate());
+        if let Some(run) = state.as_ref().and_then(|state| state.run.as_ref()) {
+            run.release();
+        }
+        // the isolate's slot holds the last of it
+        drop(state);
+        drop(runtime);
     }
 }
 
-/// What `gro run`'s native members read, put in the runtime's `OpState`
+/// What `gro run`'s native members read, put in the run's state
 /// before anything runs: the run's authority, which every native member
 /// and the host op check first, the run's data the members make, and the
 /// step `exit` ends the process by. The default grants nothing.
@@ -140,26 +143,24 @@ pub fn start_runtime(
         (_, Some(step)) => Some(ExitState::new(step)),
         (_, None) => return Err(StartError::NoExitStep),
     };
-    let refusals = loader.refusal_log();
-    let instances = loader.instances();
-    let runtime =
-        new_runtime(snapshot, web_scripts, loader, Mode::Run, None).map_err(StartError::Runtime)?;
-    let state = runtime.op_state();
-    state.borrow_mut().put(authority);
-    state.borrow_mut().put(instances);
-    state.borrow_mut().put(data);
-    state.borrow_mut().put(refusals);
-    state.borrow_mut().put(ErrorClasses::default());
-    state.borrow_mut().put(NativeNamespaces::default());
-    state.borrow_mut().put(Blake3State::default());
-    state.borrow_mut().put(FsState::default());
-    state.borrow_mut().put(TsvState::default());
-    state.borrow_mut().put(LaterState::default());
-    if let Some(exit) = exit {
-        state.borrow_mut().put(exit);
-    }
-    drop(state);
-    start(runtime, console, Mode::Run).map_err(StartError::Runtime)
+    let run = RunParts {
+        authority,
+        data,
+        instances: loader.instances(),
+        refusals: loader.refusal_log(),
+        exit,
+    };
+    let runtime = new_runtime(
+        snapshot,
+        web_scripts,
+        loader,
+        Mode::Run,
+        None,
+        console,
+        Some(run),
+    )
+    .map_err(StartError::Runtime)?;
+    start(runtime).map_err(StartError::Runtime)
 }
 
 /// Starts eval's runtime as [`start_runtime`] starts `gro run`'s, built as
@@ -180,25 +181,15 @@ pub fn start_eval_runtime(
         loader,
         Mode::Eval,
         Some(create_params),
+        console,
+        None,
     )?;
-    Ok((start(runtime, console, Mode::Eval)?, record))
+    Ok((start(runtime)?, record))
 }
 
-/// Runs the bootstrap's per-run steps on `runtime`, built as `mode` says,
-/// with the console as `console` says.
-fn start(mut runtime: JsRuntime, console: ConsoleOptions, mode: Mode) -> Result<JsRuntime, String> {
+/// Runs the bootstrap's per-run steps on `runtime`.
+fn start(mut runtime: JsRuntime) -> Result<JsRuntime, String> {
     phases::mark(Phase::Runtime);
-    // before the bootstrap's start reads them
-    let state = runtime.op_state();
-    state.borrow_mut().put(console);
-    state
-        .borrow_mut()
-        .put(if mode == Mode::Eval && !prices::off(EvalDefault::Deny) {
-            Determinism::Denied
-        } else {
-            Determinism::Allowed
-        });
-    drop(state);
     bootstrap::start(&mut runtime).map_err(|error| report_js(&error))?;
     phases::mark(Phase::Bootstrap);
     Ok(runtime)
@@ -235,14 +226,17 @@ const NO_WEB_SCRIPTS: &str = "a start without a snapshot reads deno_web's script
 /// A runtime over `loader` from `snapshot` when there is one, else from
 /// the extensions' sources with `deno_web`'s read from `web_scripts`, its
 /// isolate built from `create_params` (V8's defaults with none), its extensions as
-/// `mode` says, with the instances the loader's authority declares, before
-/// the bootstrap's per-run steps.
+/// `mode` says, with the instances the loader's authority declares, its
+/// console as `console` says and its run state begun with `run`, `None` for
+/// eval's, before the bootstrap's per-run steps.
 fn new_runtime(
     snapshot: Option<StartupSnapshot>,
     web_scripts: Option<WebScripts>,
     loader: Rc<Loader>,
     mode: Mode,
     create_params: Option<v8::CreateParams>,
+    console: ConsoleOptions,
+    run: Option<RunParts>,
 ) -> Result<JsRuntime, String> {
     // a start from a snapshot reads no web script from disk
     let web_scripts = match (snapshot, web_scripts) {
@@ -280,8 +274,8 @@ fn new_runtime(
         // `web_script`, from the same table
         residual_lazy_js_sources: table,
         // a snapshot holds every op's function already, and each calls this
-        // runtime's implementation of its op and reads this runtime's
-        // `OpState`: V8 resolves an op's implementation and its context
+        // runtime's implementation of its op with this runtime's
+        // context: V8 resolves an op's implementation and its context
         // through the external-reference table, which `deno_core` builds
         // from this runtime's ops, a refused op's refusal included. Unset,
         // `deno_core` would make every function again at each start and
@@ -294,11 +288,23 @@ fn new_runtime(
         ..Default::default()
     })
     .map_err(|error| report(&error))?;
-    runtime.op_state().borrow_mut().put(WebScriptSources {
-        table,
-        files: web_scripts,
-        cache,
-    });
+    install(
+        &mut runtime,
+        RuntimeParts {
+            console,
+            determinism: if mode == Mode::Eval && !prices::off(EvalDefault::Deny) {
+                Determinism::Denied
+            } else {
+                Determinism::Allowed
+            },
+            web_scripts: WebScriptSources {
+                table,
+                files: web_scripts,
+                cache,
+            },
+            run,
+        },
+    );
     // the isolate's own settings, never the snapshot's
     stack::install(runtime.v8_isolate());
     Ok(runtime)

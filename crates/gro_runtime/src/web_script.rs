@@ -35,13 +35,13 @@ use deno_core::op2;
 
 use crate::bootstrap::template::WRAP_OPEN;
 use crate::code_cache::scripts::ScriptCache;
-use crate::host::native::op_state;
+use crate::runtime_state::state_of;
 use crate::snapshot::WebScripts;
 
 /// The parameter a script's body is compiled with.
 const BOOTSTRAP_PARAMETER: &str = "__bootstrap";
 
-/// Where a run finds the scripts it loads, put in the runtime's `OpState`
+/// Where a run finds the scripts it loads, kept in the runtime's state
 /// before the bootstrap's start.
 #[derive(Debug, Clone, Copy)]
 pub struct WebScriptSources {
@@ -189,10 +189,7 @@ pub fn op_gro_load_script<'s>(
     // owned: an op's borrowed string is a buffer in its frame, which would hold
     // 8 KiB of the stack while the script runs
     let specifier = specifier.to_rust_string_lossy(scope);
-    let sources = op_state(scope)
-        .borrow()
-        .try_borrow::<WebScriptSources>()
-        .copied();
+    let sources = state_of(scope).map(|state| state.web_scripts);
     let source = sources
         .and_then(|sources| sources.source(&specifier))
         .ok_or_else(|| JsErrorBox::generic(format!("the binary holds no script {specifier}")))?;

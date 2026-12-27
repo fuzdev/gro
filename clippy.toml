@@ -5,3 +5,7 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+# gro's state is its own (`gro_runtime`'s `runtime_state.rs`): what it needs of
+# `deno_core`'s is taken there, once, as a runtime is made
+disallowed-types = ["deno_core::OpState"]
+disallowed-methods = ["deno_core::JsRuntime::op_state", "deno_core::JsRuntime::op_state_from"]
