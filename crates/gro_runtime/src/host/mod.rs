@@ -27,6 +27,14 @@
 //! a member past the loader.
 
 pub mod blake3;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "a response's body as `net.fetch` will read it, which no member makes yet"
+    )
+)]
+pub mod body;
 pub mod copied;
 pub mod env;
 pub mod error_class;
@@ -40,10 +48,11 @@ pub mod spawn;
 pub mod stdio;
 pub mod tsv;
 
-use copied::{Unallocated, bytes_of, well_formed_of};
+use copied::{UNALLOCATED_BUFFER, Unallocated, bytes_of, well_formed_of};
 use error_class::{ENV_ERROR, FS_ERROR, NET_ERROR, SPAWN_ERROR, STDIO_ERROR};
 use exit::{NOT_A_CODE, to_exit_code};
 use grant::require_run;
+use gro_v8::PendingArrayBuffer;
 use handle::{
     BLAKE3_HASHER, ENV_HANDLE, FS_DIR, FS_LISTING, FS_READ_DIR, FS_READ_FILE, FS_ROOT, FS_TEMP_DIR,
     FS_WRITE_FILE, SPAWN, SPAWN_CHILD, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR, SPAWN_PROGRAM,
@@ -153,6 +162,41 @@ fn name<'s>(scope: &v8::PinScope<'s, '_>, text: &str) -> Option<v8::Local<'s, v8
 /// no room for, as a `RangeError` through `scope`.
 fn throw_unallocated(scope: &v8::PinScope<'_, '_>, unallocated: Unallocated) {
     throw_range_error(scope, unallocated.message());
+}
+
+/// `bytes` copied into a `Uint8Array` of its own buffer, from the isolate's
+/// allocator, none when V8 makes none, with a `RangeError` pending when the
+/// buffer can't be allocated.
+fn bytes_value<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    bytes: &[u8],
+) -> Option<v8::Local<'s, v8::Uint8Array>> {
+    let Some(mut buffer) = PendingArrayBuffer::new(scope, bytes.len()) else {
+        throw_range_error(scope, UNALLOCATED_BUFFER);
+        return None;
+    };
+    buffer.bytes_mut().copy_from_slice(bytes);
+    let length = buffer.len();
+    let buffer = buffer.into_array_buffer(scope);
+    v8::Uint8Array::new(scope, buffer, 0, length)
+}
+
+/// An iterator's result for `chunk`, a null-prototype record, so a promise
+/// settled with it finds no `then` of the realm's: `{ done: false, value }`
+/// with the chunk a `Uint8Array` of its own buffer, from the isolate's
+/// allocator, or `{ done: true, value: undefined }` for none.
+fn chunk_result<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    chunk: Option<Vec<u8>>,
+) -> Option<v8::Local<'s, v8::Value>> {
+    let (done, value): (bool, v8::Local<v8::Value>) = match chunk {
+        None => (true, v8::undefined(scope).into()),
+        Some(bytes) => (false, bytes_value(scope, &bytes)?.into()),
+    };
+    let keys = [name(scope, "done")?, name(scope, "value")?];
+    let values = [v8::Boolean::new(scope, done).into(), value];
+    let null = v8::null(scope).into();
+    Some(v8::Object::with_prototype_and_properties(scope, null, &keys, &values).into())
 }
 
 /// Why [`read_chunk`] read no bytes.

@@ -29,7 +29,8 @@
 //! handle drops when the handle is collected.
 //! A handle of another row's kind is no handle of this one's, and a row
 //! that must recognize another's handle (`spawn` taking an `fs` directory)
-//! reads it with that row's kind.
+//! reads it with that row's kind. A handle only the host's own scripts hold
+//! (`body.rs`'s) is no row's: it has no methods, so its prototype is `null`.
 //!
 //! A kind can extend another, its `parent` (`fs`'s `FsDir` over
 //! `FsReadDir`): its prototype's own prototype is the parent's, and a
@@ -59,7 +60,7 @@ pub struct HandleKind {
     /// (`stderr`'s `ProcessOutput`, which `stdout.ts` declares), else
     /// TypeScript's own (`AsyncIterableIterator`, what `fs`'s `list`
     /// returns), which `src/test/builtin_types.test.ts` holds the kind's
-    /// methods to.
+    /// methods to. A kind that's no row's is named for its module here.
     pub brand: &'static str,
     /// The kind it extends, whose prototype its prototype's is and whose
     /// brand its handles hold too, if any.
@@ -286,15 +287,15 @@ fn not_its_fields(kind: &HandleKind) -> String {
 }
 
 /// Makes a handle of `kind`: a new object whose prototype is `prototype`,
-/// holding `own`, a value for each of the kind's fields in order
-/// ([`HandleKind::all_fields`]), as its own data, and `state` under the
-/// brand of the kind and of each kind it extends, then frozen. `None` when
+/// an object or `null`, holding `own`, a value for each of the kind's fields
+/// in order ([`HandleKind::all_fields`]), as its own data, and `state` under
+/// the brand of the kind and of each kind it extends, then frozen. `None` when
 /// V8 failed to make it, or with an `Error` thrown when `own` isn't one
 /// value a field, an exception pending.
 pub fn make<'s>(
     scope: &v8::PinScope<'s, '_>,
     kind: &'static HandleKind,
-    prototype: v8::Local<'s, v8::Object>,
+    prototype: impl Into<v8::Local<'s, v8::Value>>,
     state: v8::Local<'s, v8::Value>,
     own: &[v8::Local<'s, v8::Value>],
 ) -> Option<v8::Local<'s, v8::Object>> {
@@ -360,8 +361,9 @@ pub fn prototype_of<'s>(
 /// and what it [`grow`](Self::grow)s by, so collections come as the native
 /// state grows, not only as the handles do. What a row grows a value by is
 /// its own estimate (a `tsv` ignore stack's, its layers' text, not the rules
-/// parsed from it), nothing is ever subtracted before the value is dropped,
-/// and nothing bounds a value's memory but the process's.
+/// parsed from it), nothing is subtracted before the value is dropped but
+/// what a row [`shrink`](Self::shrink)s it by, and nothing bounds a value's
+/// memory but the process's.
 pub struct NativeTable<T> {
     /// Each value, by the bits of its number, beside the weak reference to
     /// its handle whose finalizer removes it.
@@ -408,7 +410,7 @@ impl<T: 'static> NativeTable<T> {
         self: &Rc<Self>,
         scope: &mut v8::PinScope<'s, '_>,
         kind: &'static HandleKind,
-        prototype: v8::Local<'s, v8::Object>,
+        prototype: impl Into<v8::Local<'s, v8::Value>>,
         value: T,
         own: &[v8::Local<'s, v8::Value>],
     ) -> Option<v8::Local<'s, v8::Object>> {
@@ -448,19 +450,31 @@ impl<T: 'static> NativeTable<T> {
     /// Counts `bytes` more of native state to the value `id` names, when
     /// the table holds it, telling `isolate`.
     pub fn grow(&self, isolate: &mut v8::Isolate, id: u64, bytes: usize) {
-        let bytes = i64::try_from(bytes).unwrap_or(i64::MAX);
-        let grown = self
+        self.recount(isolate, id, i64::try_from(bytes).unwrap_or(i64::MAX));
+    }
+
+    /// Counts `bytes` less of native state to the value `id` names, when the
+    /// table holds it, telling `isolate`: what it was grown by and has let
+    /// go.
+    pub fn shrink(&self, isolate: &mut v8::Isolate, id: u64, bytes: usize) {
+        self.recount(isolate, id, -i64::try_from(bytes).unwrap_or(i64::MAX));
+    }
+
+    /// Counts `change` bytes to the value `id` names, when the table holds
+    /// it, telling `isolate`.
+    fn recount(&self, isolate: &mut v8::Isolate, id: u64, change: i64) {
+        let counted = self
             .table
             .try_borrow_mut()
             .ok()
             .and_then(|mut table| {
                 let entry = table.get_mut(&id)?;
-                entry.counted = entry.counted.saturating_add(bytes);
+                entry.counted = entry.counted.saturating_add(change);
                 Some(())
             })
             .is_some();
-        if grown {
-            isolate.adjust_amount_of_external_allocated_memory(bytes);
+        if counted {
+            isolate.adjust_amount_of_external_allocated_memory(change);
         }
     }
 

@@ -29,6 +29,7 @@ use deno_web::BlobStoreTrait;
 use crate::bootstrap::{Determinism, Instances};
 use crate::host::HostData;
 use crate::host::blake3::Blake3State;
+use crate::host::body::BodiesState;
 use crate::host::error_class::ErrorClasses;
 use crate::host::exit::ExitState;
 use crate::host::fs::FsState;
@@ -69,6 +70,8 @@ pub struct RunState {
     pub namespaces: NativeNamespaces,
     /// The blake3 module's hashers.
     pub blake3: Blake3State,
+    /// The bodies that arrive in pieces.
+    pub bodies: BodiesState,
     /// The fs module's roots and open files.
     pub fs: FsState,
     /// The tsv module's ignore stacks.
@@ -130,6 +133,7 @@ impl RunState {
             classes: ErrorClasses::default(),
             namespaces: NativeNamespaces::default(),
             blake3: Blake3State::default(),
+            bodies: BodiesState::default(),
             fs: FsState::default(),
             tsv: TsvState::default(),
             later: LaterState::new(
@@ -140,13 +144,15 @@ impl RunState {
         }
     }
 
-    /// Drops what the run's handles name, a hasher, an open file, a started
-    /// child, and every weak reference to a handle with it, while the isolate
-    /// lives: for a runtime no code runs on again, before it's torn down. A
-    /// child still running is killed later, as its task goes with the event
-    /// loop's runtime.
+    /// Drops what the run's handles name, a hasher, a body's source, an open
+    /// file, a started child, and every weak reference to a handle with it,
+    /// while the isolate lives: for a runtime no code runs on again, before
+    /// it's torn down. A child still running is killed later, as its task goes
+    /// with the event loop's runtime, and so does a pending read's source,
+    /// but for one whose result is posted (`later.rs`).
     pub fn release(&self) {
         self.blake3.clear();
+        self.bodies.clear();
         self.fs.close_files();
         self.tsv.clear();
         if let Some(spawn) = &self.data.spawn {

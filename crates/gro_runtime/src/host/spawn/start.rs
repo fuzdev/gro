@@ -38,7 +38,7 @@ use std::sync::Arc;
 
 use gro_sys::child::Ended;
 
-use super::child::{Child, ChildTask, Chunk, Closed, Pulled, StartedChild};
+use super::child::{Child, ChildTask, Closed, Pulled, StartedChild};
 use super::launch::{self, Reads, Stream};
 use super::watch::{Capture, Outcome};
 use super::{Failure, frozen_record, read_handle, run_state, throw};
@@ -49,7 +49,7 @@ use crate::host::handle::{
 };
 use crate::host::later::{self, Deferred};
 use crate::host::{
-    ChunkMessages, Unread, name, native, read_chunk, throw_error, throw_type_error,
+    ChunkMessages, Unread, chunk_result, name, native, read_chunk, throw_error, throw_type_error,
     throw_unallocated,
 };
 use crate::runtime_state::{RunState, state_of};
@@ -647,22 +647,4 @@ fn finish_chunk<'s>(
         source.lose();
     }
     result
-}
-
-/// An iterator's result for `chunk`, a null-prototype record, so a promise
-/// settled with it finds no `then` of the realm's: `{ done: false, value }`
-/// with the chunk a `Uint8Array` of its own buffer, from the isolate's
-/// allocator, or `{ done: true, value: undefined }` for none.
-fn chunk_result<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    chunk: Chunk,
-) -> Option<v8::Local<'s, v8::Value>> {
-    let (done, value): (bool, v8::Local<v8::Value>) = match chunk {
-        None => (true, v8::undefined(scope).into()),
-        Some(bytes) => (false, super::bytes_value(scope, &bytes)?.into()),
-    };
-    let keys = [name(scope, "done")?, name(scope, "value")?];
-    let values = [v8::Boolean::new(scope, done).into(), value];
-    let null = v8::null(scope).into();
-    Some(v8::Object::with_prototype_and_properties(scope, null, &keys, &values).into())
 }

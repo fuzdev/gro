@@ -7,12 +7,13 @@
 //! The pieces are `deno_core`'s public API, so nothing here is an op, async
 //! or not, nothing is in the snapshot, and no external reference is added.
 //! A pending settlement is an entry in the run's table ([`LaterState`], in
-//! the run's state): its resolver, a `v8::Global<v8::PromiseResolver>`, under a
-//! number. The work holds a [`Settler`], which is `Send` and holds no V8
-//! value: the number, a `V8CrossThreadTaskSpawner` (the queue `deno_core`
-//! drains on the isolate's thread each turn of the event loop, a microtask
-//! checkpoint after), the `ExternalOpsTracker` the entry counts in, which
-//! keeps the event loop from ending while the entry is pending, and the
+//! the run's state): its resolver, a `v8::Global<v8::PromiseResolver>`, and,
+//! for work that's a task, what aborts it, under a number. The table counts
+//! each in the runtime's `ExternalOpsTracker`, which keeps the event loop
+//! from ending while the entry is pending. The work holds a [`Settler`],
+//! which is `Send` and holds no V8 value: the number, a
+//! `V8CrossThreadTaskSpawner` (the queue `deno_core` drains on the isolate's
+//! thread each turn of the event loop, a microtask checkpoint after), and the
 //! member's `finish`, which makes the JS value of the work's `Send` result.
 //! Settling posts a task that takes the entry out, uncounts it, makes the
 //! value, and resolves or rejects; a task that finds no entry does nothing.
@@ -26,24 +27,33 @@
 //!   worker can't reach V8 however late it posts.
 //! - **The count is the number of entries.** An entry is counted when it's
 //!   made, on the call ([`defer`]), and uncounted when it's taken out, in
-//!   the posted task, both on the isolate's thread, so whatever the threads
-//!   do, nothing is uncounted unless an entry was removed: a second post
-//!   for one entry, or one after the entry is gone, finds nothing and
-//!   uncounts nothing.
+//!   the posted task or by what ends it early ([`end`]), each on the
+//!   isolate's thread, so whatever the threads do, nothing is uncounted
+//!   unless an entry was removed: a second post for one entry, or one after
+//!   the entry is gone, finds nothing and uncounts nothing.
 //! - **A settlement always comes, unless its [`Settler`] is leaked.** A
 //!   settler dropped unsettled (a worker that ended, a task its runtime
 //!   dropped) posts a rejection, so a lost worker never holds the event
 //!   loop open; one leaked (`mem::forget`, a cycle, a worker blocked for
-//!   good) keeps its entry counted, and the event loop open, until the
-//!   process ends.
+//!   good) keeps its entry counted, and the event loop open, until it's
+//!   ended early or the process ends.
+//! - **A settlement can be ended before its work is done.** [`end`] takes
+//!   the entry out, uncounts it, aborts the work when it's a task
+//!   ([`defer_task`]), and rejects the promise with the value it's given, as
+//!   it is: a rejection reads no `then`. The aborted task's future is dropped
+//!   as the event loop's runtime next runs its tasks, whatever it was waiting
+//!   for, or with that runtime when the run ends first, and work on a thread
+//!   runs on. A result posted but not yet delivered is dropped, as is whatever
+//!   the work posts after. Ending one that's settled, being settled, or ended
+//!   already does nothing.
 //! - **No borrow is held while V8 runs a program's code.** Settling a value
 //!   can read its `then`, which a program can define on a prototype, and that
 //!   getter can call a native member, a later one included, so the entry is
 //!   out of the table and every borrow of the table dropped before the
-//!   promise is resolved. A call makes its resolver, which can throw, before
-//!   it inserts the entry, and hands its [`Deferred`] back only once the
-//!   entry is counted, so a call ended at any step leaves the table and the
-//!   count agreeing.
+//!   promise is resolved or rejected. A call makes its resolver, which can
+//!   throw, before it inserts the entry, and hands its [`Deferred`] back only
+//!   once the entry is counted, so a call ended at any step leaves the table
+//!   and the count agreeing.
 //! - **The promise is returned as made.** A later member's body returns a
 //!   [`Deferred`], which only [`defer`] makes, so its callback returns the
 //!   promise the host made, never one wrapped in another, which would read
@@ -66,13 +76,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use deno_core::{ExternalOpsTracker, V8CrossThreadTaskSpawner};
+use tokio::task::AbortHandle;
 
 use super::throw_error;
 use crate::runtime_state::{RunState, state_of};
 
 /// What a later member whose work is a task throws outside the event
 /// loop's runtime, which only a test's runtime is.
-const NO_EVENT_LOOP: &str = "a later member's task runs inside the event loop's runtime";
+pub const NO_EVENT_LOOP: &str = "a later member's task runs inside the event loop's runtime";
 
 /// The rejection of a settlement whose work ended without a result.
 pub const DROPPED: &str = "the host's work for this call ended without a result";
@@ -87,12 +98,25 @@ pub type Finish<T> = for<'s> fn(&mut v8::PinScope<'s, '_>, T) -> Option<v8::Loca
 pub struct LaterState {
     /// The number the next entry takes.
     next: Cell<u64>,
-    /// Each pending settlement's resolver, by its number.
-    pending: RefCell<HashMap<u64, v8::Global<v8::PromiseResolver>>>,
+    /// Each pending settlement, by its number.
+    pending: RefCell<HashMap<LaterId, Pending>>,
     /// The queue a settlement is posted to.
     spawner: V8CrossThreadTaskSpawner,
     /// The count each entry is in.
     tracker: ExternalOpsTracker,
+}
+
+/// The number of a settlement, which no other of its run has: what [`end`]
+/// ends it by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LaterId(u64);
+
+/// A pending settlement.
+struct Pending {
+    /// What settles its promise.
+    resolver: v8::Global<v8::PromiseResolver>,
+    /// What aborts its work, for work that's a task.
+    task: Option<AbortHandle>,
 }
 
 impl LaterState {
@@ -107,17 +131,33 @@ impl LaterState {
         }
     }
 
-    /// Inserts `resolver` under a number of its own, which it returns.
-    fn insert(&self, resolver: v8::Global<v8::PromiseResolver>) -> u64 {
-        let id = self.next.get();
-        self.next.set(id.wrapping_add(1));
-        self.pending.borrow_mut().insert(id, resolver);
+    /// Inserts `resolver` under a number of its own, which it returns, and
+    /// counts it.
+    fn insert(&self, resolver: v8::Global<v8::PromiseResolver>) -> LaterId {
+        let number = self.next.get();
+        self.next.set(number.wrapping_add(1));
+        let id = LaterId(number);
+        let pending = Pending {
+            resolver,
+            task: None,
+        };
+        self.pending.borrow_mut().insert(id, pending);
+        self.tracker.ref_op();
         id
     }
 
-    /// Takes entry `id` out, `None` when there is none.
-    fn take(&self, id: u64) -> Option<v8::Global<v8::PromiseResolver>> {
-        self.pending.borrow_mut().remove(&id)
+    /// Takes entry `id` out and uncounts it, `None` when there is none.
+    fn take(&self, id: LaterId) -> Option<Pending> {
+        let taken = self.pending.borrow_mut().remove(&id);
+        if taken.is_some() {
+            self.tracker.unref_op();
+        }
+        taken
+    }
+
+    /// Whether settlement `id` is pending.
+    pub fn holds(&self, id: LaterId) -> bool {
+        self.pending.borrow().contains_key(&id)
     }
 
     /// How many settlements are pending.
@@ -138,13 +178,23 @@ impl std::fmt::Debug for LaterState {
 /// A promise a later member's body made with [`defer`], pending: the one
 /// thing such a body returns, so its callback returns the promise as made.
 #[derive(Debug)]
-pub struct Deferred<'s>(v8::Local<'s, v8::Promise>);
+pub struct Deferred<'s> {
+    /// The promise.
+    promise: v8::Local<'s, v8::Promise>,
+    /// Its settlement's number.
+    id: LaterId,
+}
 
 impl<'s> Deferred<'s> {
     /// The promise, for a value a member makes beside the one it returns,
     /// held as made, as a started child's `closed` is.
     pub const fn promise(&self) -> v8::Local<'s, v8::Promise> {
-        self.0
+        self.promise
+    }
+
+    /// Its settlement's number, for what may [`end`] it early to keep.
+    pub const fn id(&self) -> LaterId {
+        self.id
     }
 }
 
@@ -182,12 +232,11 @@ impl<T: Send + 'static> std::fmt::Debug for Settler<T> {
 }
 
 /// A settlement on its way to the isolate's thread: its entry's number,
-/// the queue it's posted to, the count its entry is in, how its value is
-/// made, and the value, or none for one whose work ended without a result.
+/// the queue it's posted to, how its value is made, and the value, or none
+/// for one whose work ended without a result.
 struct Delivery<T: Send + 'static> {
-    id: u64,
+    id: LaterId,
     spawner: V8CrossThreadTaskSpawner,
-    tracker: ExternalOpsTracker,
     finish: Finish<T>,
     value: Option<T>,
 }
@@ -205,21 +254,15 @@ impl<T: Send + 'static> Delivery<T> {
 /// settles its promise with what `finish` makes of the value, or rejects it
 /// with [`DROPPED`] for none. Nothing when the entry is gone.
 fn deliver<T: Send + 'static>(scope: &mut v8::PinScope<'_, '_>, delivery: Delivery<T>) {
-    let resolver = state_of(scope)
+    // out and uncounted now, whatever settling it does
+    let pending = state_of(scope)
         .as_deref()
         .and_then(|state| state.run.as_ref())
         .and_then(|run| run.later.take(delivery.id));
-    let Some(resolver) = resolver else {
+    let Some(Pending { resolver, .. }) = pending else {
         return;
     };
-    let Delivery {
-        tracker,
-        finish,
-        value,
-        ..
-    } = delivery;
-    // the entry is out: uncounted now, whatever settling it does
-    tracker.unref_op();
+    let Delivery { finish, value, .. } = delivery;
     let resolver = v8::Local::new(scope, resolver);
     v8::tc_scope!(let tc, scope);
     let made = if let Some(value) = value {
@@ -267,23 +310,20 @@ pub fn defer<'s, T: Send + 'static>(
     let resolver = v8::PromiseResolver::new(scope)?;
     let promise = resolver.get_promise(scope);
     let id = later.insert(v8::Global::new(scope, resolver));
-    let tracker = later.tracker.clone();
-    tracker.ref_op();
     start(Settler {
         delivery: Some(Delivery {
             id,
             spawner: later.spawner.clone(),
-            tracker,
             finish,
             value: None,
         }),
     });
-    Some(Deferred(promise))
+    Some(Deferred { promise, id })
 }
 
 /// [`defer`] with the work a task on the event loop's own runtime, which
-/// needs no thread: a timer, or a descriptor its reactor watches. `None`
-/// with an `Error` thrown outside one.
+/// needs no thread: a timer, or a descriptor its reactor watches. [`end`]
+/// aborts it. `None` with an `Error` thrown outside one.
 pub fn defer_task<'s, T, F>(
     state: &RunState,
     scope: &v8::PinScope<'s, '_>,
@@ -298,9 +338,34 @@ where
         throw_error(scope, NO_EVENT_LOOP);
         return None;
     };
-    defer(state, scope, finish, |settler| {
-        handle.spawn(work(settler));
-    })
+    let mut task = None;
+    let deferred = defer(state, scope, finish, |settler| {
+        task = Some(handle.spawn(work(settler)).abort_handle());
+    })?;
+    // the entry is there still: only a turn of the event loop delivers
+    if let Some(pending) = state.later.pending.borrow_mut().get_mut(&deferred.id) {
+        pending.task = task;
+    }
+    Some(deferred)
+}
+
+/// Ends settlement `id` before its work does: rejects its promise with
+/// `reason`, any value, given as it is, and aborts its work when it's a
+/// task, which drops what the task holds without waiting for it to wake.
+/// Nothing when it isn't pending.
+pub fn end(
+    state: &RunState,
+    scope: &v8::PinScope<'_, '_>,
+    id: LaterId,
+    reason: v8::Local<'_, v8::Value>,
+) {
+    let Some(Pending { resolver, task }) = state.later.take(id) else {
+        return;
+    };
+    if let Some(task) = task {
+        task.abort();
+    }
+    v8::Local::new(scope, resolver).reject(scope, reason);
 }
 
 /// The promise a later member returns: the one its body made with
@@ -318,7 +383,7 @@ pub fn settle_later<'s>(
         tc.rethrow();
         return None;
     }
-    if let Some(Deferred(promise)) = deferred {
+    if let Some(Deferred { promise, .. }) = deferred {
         tc.reset();
         return Some(promise);
     }
@@ -338,5 +403,7 @@ pub fn settle_later<'s>(
     Some(resolver.get_promise(tc))
 }
 
+#[cfg(test)]
+pub mod testing;
 #[cfg(test)]
 mod tests;

@@ -94,7 +94,7 @@ use crate::host::error_class::DeclaredFamily;
 use crate::host::fs::{HandleDirFault, open_handle_dir};
 use crate::host::handle::{FS_READ_DIR, SPAWN_PROGRAM};
 use crate::host::later::{self, Deferred};
-use crate::host::{is_detached, name, own_data, string, throw_range_error};
+use crate::host::{bytes_value, is_detached, name, own_data, string, throw_range_error};
 use crate::runtime_state::RunState;
 
 /// The most bytes a captured call keeps of each stream by default, the
@@ -1031,7 +1031,7 @@ pub(super) fn finish<'s>(
                     throw_range_error(scope, UNALLOCATED_BUFFER);
                     return None;
                 }
-                entries.push((key, super::bytes_value(scope, bytes)?.into()));
+                entries.push((key, bytes_value(scope, bytes)?.into()));
             }
         }
     }

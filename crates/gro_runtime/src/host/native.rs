@@ -126,10 +126,9 @@
 //! handle drops it once the handle is collected.
 //!
 //! What the form doesn't have yet: for a
-//! `later` member, a call's work cancelled with its promise settled early,
-//! an `AbortSignal` read natively, an entry left uncounted so it doesn't
-//! hold the event loop open (Node's `unref`), and a bounded pool for work
-//! moved off the thread in place of a thread a call.
+//! `later` member, an `AbortSignal` read natively, an entry left uncounted
+//! so it doesn't hold the event loop open (Node's `unref`), and a bounded
+//! pool for work moved off the thread in place of a thread a call.
 
 use std::cell::RefCell;
 

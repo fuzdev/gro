@@ -9,19 +9,19 @@ use std::task::{Context, Wake, Waker};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use deno_core::{JsRuntime, PollEventLoopOptions, RuntimeOptions, V8CrossThreadTaskSpawner};
+use deno_core::{PollEventLoopOptions, V8CrossThreadTaskSpawner};
 use serde_json::{Value, json};
 
-use super::{DROPPED, Deferred, NO_EVENT_LOOP, Settler, defer, defer_task};
-use crate::host::native::{self, Member, native_members};
-use crate::host::{HostData, string, throw_error, throw_type_error};
+use super::testing::{
+    HUNG, drain, drain_within, event_loop, new_runtime, on_runtime, pending, results, run,
+};
+use super::{DROPPED, Deferred, LaterId, NO_EVENT_LOOP, Settler, defer, defer_task, end};
+use crate::host::native::{Member, native_members};
+use crate::host::{string, throw_error, throw_type_error};
 use crate::runtime::SpentRuntime;
-use crate::runtime_state::testing::{put_new_run, read_run};
-use crate::runtime_state::{RunState, state_of};
+use crate::runtime_state::RunState;
+use crate::runtime_state::testing::read_run;
 use crate::{ArgsGrant, Authority, Grants};
-
-/// How long a drained event loop may take before a test calls it hung.
-const HUNG: Duration = Duration::from_secs(10);
 
 /// How many times `granted_wait`'s body ran, past its check.
 static GRANTED_RAN: AtomicUsize = AtomicUsize::new(0);
@@ -40,6 +40,13 @@ thread_local! {
     /// they settled or not: each test runs its event loop on its own
     /// thread, so another test's tasks never count here.
     static TASKS_DROPPED: Cell<usize> = const { Cell::new(0) };
+
+    /// How many `task` futures this thread's event loop began to run.
+    static TASKS_BEGUN: Cell<usize> = const { Cell::new(0) };
+
+    /// The number of each settlement `wait` made on this thread, in order,
+    /// for `end`.
+    static IDS: RefCell<Vec<LaterId>> = const { RefCell::new(Vec::new()) };
 
     /// The barrier this thread's `herd` workers meet at, set for each
     /// round.
@@ -137,6 +144,7 @@ fn wait<'s>(
             let counted = Counted;
             async move {
                 let _counted = counted;
+                TASKS_BEGUN.set(TASKS_BEGUN.get() + 1);
                 tokio::time::sleep(delay).await;
                 end(settler);
             }
@@ -186,7 +194,9 @@ fn wait<'s>(
 native_members! {
     /// `wait(producer, outcome, ms)` ([`wait`]).
     later wait(state; scope, producer, outcome, ms) for "@fuzdev/gro/blake3.ts" {
-        wait(state, scope, producer, outcome, ms)
+        let deferred = wait(state, scope, producer, outcome, ms)?;
+        IDS.with_borrow_mut(|ids| ids.push(deferred.id()));
+        Some(deferred)
     }
 
     /// `granted_wait()`: fulfils with 1, from the call, once the run's
@@ -196,54 +206,15 @@ native_members! {
         GRANTED_RAN.fetch_add(1, Ordering::Relaxed);
         defer(state, scope, finish, |settler| settler.settle(Outcome::Fulfil(1.0)))
     }
-}
 
-/// The JS the tests define first: `results`, each settlement's by its
-/// label, and `record`, which records one there.
-const HELPERS: &str = "globalThis.results = {};
-globalThis.record = (label, promise) => promise.then(
-	(value) => { results[label] = ['fulfilled', typeof value === 'object' ? { ...value } : value]; },
-	(error) => { results[label] = ['rejected', `${error.constructor.name}: ${error.message}`]; },
-);";
-
-/// Makes a runtime from source over a fresh event loop's runtime, entered,
-/// with a run's state of `authority` (none for `None`), with the test table's members as globals and [`HELPERS`]
-/// run, and hands both to `test`.
-fn on_runtime<R>(
-    authority: Option<Authority>,
-    test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime) -> R,
-) -> R {
-    let event_loop = event_loop();
-    let _entered = event_loop.enter();
-    let mut runtime = new_runtime(authority);
-    test(&mut runtime, &event_loop)
-}
-
-/// A current-thread event loop's runtime, as a run's is.
-fn event_loop() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-}
-
-/// [`on_runtime`]'s runtime, made inside the event loop's runtime.
-fn new_runtime(authority: Option<Authority>) -> JsRuntime {
-    let mut runtime = JsRuntime::new(RuntimeOptions::default());
-    if let Some(authority) = authority {
-        put_new_run(&mut runtime, authority, HostData::default());
+    /// `end_wait(index, reason)`: ends the `index`th settlement `wait` made
+    /// on this thread, with `reason`.
+    fn end_wait(state; scope, index, reason) for "@fuzdev/gro/blake3.ts" {
+        let index = usize::try_from(index.uint32_value(scope)?).ok()?;
+        let id = IDS.with_borrow(|ids| ids.get(index).copied())?;
+        end(state, scope, id, reason);
+        None
     }
-    {
-        deno_core::scope!(scope, &mut runtime);
-        let global = scope.get_current_context().global(scope);
-        for member in NATIVE_MEMBERS {
-            let function = native::probe::function_of(scope, member).unwrap();
-            let key = v8::String::new(scope, member.name).unwrap();
-            global.set(scope, key.into(), function.into()).unwrap();
-        }
-    }
-    runtime.execute_script("<test>", HELPERS).unwrap();
-    runtime
 }
 
 /// A run that grants `args` alone.
@@ -251,51 +222,6 @@ fn granting_args() -> Authority {
     Authority::confined(Grants {
         args: Some(ArgsGrant {}),
         ..Grants::default()
-    })
-}
-
-/// Runs `source`.
-fn run(runtime: &mut JsRuntime, source: &str) {
-    runtime.execute_script("<test>", source.to_owned()).unwrap();
-}
-
-/// The settlements recorded so far.
-fn results(runtime: &mut JsRuntime) -> Value {
-    let value = runtime
-        .execute_script("<test>", "JSON.stringify(results)")
-        .unwrap();
-    deno_core::scope!(scope, runtime);
-    let json = v8::Local::new(scope, value).to_rust_string_lossy(scope);
-    serde_json::from_str(&json).unwrap()
-}
-
-/// How many settlements the run's table holds.
-fn pending(runtime: &mut JsRuntime) -> usize {
-    state_of(runtime.v8_isolate())
-        .and_then(|state| state.run.as_ref().map(|run| run.later.len()))
-        .unwrap_or_default()
-}
-
-/// Runs the event loop until nothing is pending: `false` when it's still
-/// pending after [`HUNG`], or failed.
-fn drain(runtime: &mut JsRuntime, event_loop: &tokio::runtime::Runtime) -> bool {
-    drain_within(runtime, event_loop, HUNG)
-}
-
-/// Runs the event loop until nothing is pending: `false` when it's still
-/// pending after `limit`, or failed.
-fn drain_within(
-    runtime: &mut JsRuntime,
-    event_loop: &tokio::runtime::Runtime,
-    limit: Duration,
-) -> bool {
-    event_loop.block_on(async {
-        tokio::time::timeout(
-            limit,
-            runtime.run_event_loop(PollEventLoopOptions::default()),
-        )
-        .await
-        .is_ok_and(|ended| ended.is_ok())
     })
 }
 
@@ -323,38 +249,42 @@ fn a_later_member_is_an_async_function() {
 /// event loop ends, which it does only with the count at zero.
 #[test]
 fn a_later_member_settles_from_each_producer() {
-    on_runtime(Some(Authority::default()), |runtime, event_loop| {
-        let producers = ["now", "task", "thread"];
-        let outcomes = ["fulfil", "reject", "drop"];
-        let calls: String = producers
-            .iter()
-            .flat_map(|producer| {
-                outcomes.iter().map(move |outcome| {
-                    format!(
-                        "record('{producer} {outcome}', wait('{producer}', '{outcome}', 20));\n"
-                    )
+    on_runtime(
+        NATIVE_MEMBERS,
+        Some(Authority::default()),
+        |runtime, event_loop| {
+            let producers = ["now", "task", "thread"];
+            let outcomes = ["fulfil", "reject", "drop"];
+            let calls: String = producers
+                .iter()
+                .flat_map(|producer| {
+                    outcomes.iter().map(move |outcome| {
+                        format!(
+                            "record('{producer} {outcome}', wait('{producer}', '{outcome}', 20));\n"
+                        )
+                    })
                 })
-            })
-            .collect();
-        run(runtime, &calls);
-        assert_eq!(results(runtime), json!({}));
-        assert_eq!(pending(runtime), producers.len() * outcomes.len());
-        assert!(drain(runtime, event_loop), "the event loop hung");
-        let mut expected = serde_json::Map::new();
-        for producer in producers {
-            expected.insert(format!("{producer} fulfil"), json!(["fulfilled", 20]));
-            expected.insert(
-                format!("{producer} reject"),
-                json!(["rejected", "Error: rejected 20"]),
-            );
-            expected.insert(
-                format!("{producer} drop"),
-                json!(["rejected", format!("Error: {DROPPED}")]),
-            );
-        }
-        assert_eq!(results(runtime), Value::Object(expected));
-        assert_eq!(pending(runtime), 0);
-    });
+                .collect();
+            run(runtime, &calls);
+            assert_eq!(results(runtime), json!({}));
+            assert_eq!(pending(runtime), producers.len() * outcomes.len());
+            assert!(drain(runtime, event_loop), "the event loop hung");
+            let mut expected = serde_json::Map::new();
+            for producer in producers {
+                expected.insert(format!("{producer} fulfil"), json!(["fulfilled", 20]));
+                expected.insert(
+                    format!("{producer} reject"),
+                    json!(["rejected", "Error: rejected 20"]),
+                );
+                expected.insert(
+                    format!("{producer} drop"),
+                    json!(["rejected", format!("Error: {DROPPED}")]),
+                );
+            }
+            assert_eq!(results(runtime), Value::Object(expected));
+            assert_eq!(pending(runtime), 0);
+        },
+    );
 }
 
 /// A module's top-level `await` on a later member's promise waits for a
@@ -362,29 +292,33 @@ fn a_later_member_settles_from_each_producer() {
 /// the module's evaluation pending as it keeps the event loop open.
 #[test]
 fn a_top_level_await_waits_for_a_later_settlement() {
-    on_runtime(Some(Authority::default()), |runtime, event_loop| {
-        let ended = event_loop.block_on(async {
-            let specifier = deno_core::ModuleSpecifier::parse("file:///main.js").unwrap();
-            let id = runtime
-                .load_main_es_module_from_code(
-                    &specifier,
-                    "results.awaited = await wait('thread', 'fulfil', 20);",
-                )
+    on_runtime(
+        NATIVE_MEMBERS,
+        Some(Authority::default()),
+        |runtime, event_loop| {
+            let ended = event_loop.block_on(async {
+                let specifier = deno_core::ModuleSpecifier::parse("file:///main.js").unwrap();
+                let id = runtime
+                    .load_main_es_module_from_code(
+                        &specifier,
+                        "results.awaited = await wait('thread', 'fulfil', 20);",
+                    )
+                    .await
+                    .unwrap();
+                let evaluated = runtime.mod_evaluate(id);
+                tokio::time::timeout(HUNG, async {
+                    runtime
+                        .run_event_loop(PollEventLoopOptions::default())
+                        .await?;
+                    evaluated.await
+                })
                 .await
-                .unwrap();
-            let evaluated = runtime.mod_evaluate(id);
-            tokio::time::timeout(HUNG, async {
-                runtime
-                    .run_event_loop(PollEventLoopOptions::default())
-                    .await?;
-                evaluated.await
-            })
-            .await
-        });
-        assert!(matches!(ended, Ok(Ok(()))), "{ended:?}");
-        assert_eq!(results(runtime), json!({"awaited": 20}));
-        assert_eq!(pending(runtime), 0);
-    });
+            });
+            assert!(matches!(ended, Ok(Ok(()))), "{ended:?}");
+            assert_eq!(results(runtime), json!({"awaited": 20}));
+            assert_eq!(pending(runtime), 0);
+        },
+    );
 }
 
 /// A later member refuses without its grant before its body runs: the
@@ -404,7 +338,7 @@ fn a_refused_later_member_defers_nothing() {
     ] {
         let granted = expected[0] == "fulfilled";
         let holds_a_run = authority.is_some();
-        on_runtime(authority, |runtime, event_loop| {
+        on_runtime(NATIVE_MEMBERS, authority, |runtime, event_loop| {
             let ran = GRANTED_RAN.load(Ordering::Relaxed);
             run(
                 runtime,
@@ -439,7 +373,7 @@ fn a_task_outside_the_event_loop_s_runtime_is_refused() {
     let event_loop = event_loop();
     let mut runtime = {
         let _entered = event_loop.enter();
-        new_runtime(Some(Authority::default()))
+        new_runtime(NATIVE_MEMBERS, Some(Authority::default()))
     };
     run(
         &mut runtime,
@@ -461,10 +395,13 @@ fn a_task_outside_the_event_loop_s_runtime_is_refused() {
 /// of those settles, and the table empties.
 #[test]
 fn a_hostile_then_is_read_once_and_finds_the_host_free() {
-    on_runtime(Some(Authority::default()), |runtime, event_loop| {
-        run(
-            runtime,
-            "globalThis.reads = 0;
+    on_runtime(
+        NATIVE_MEMBERS,
+        Some(Authority::default()),
+        |runtime, event_loop| {
+            run(
+                runtime,
+                "globalThis.reads = 0;
 globalThis.mode = 'count';
 Object.defineProperty(Object.prototype, 'then', {
 	configurable: true,
@@ -482,32 +419,33 @@ Object.defineProperty(Object.prototype, 'then', {
 	},
 });
 record('counted', wait('now', 'object', 1));",
-        );
-        assert!(drain(runtime, event_loop), "the event loop hung");
-        run(
-            runtime,
-            "results.reads = reads; mode = 'throw'; record('thrown', wait('thread', 'object', 2));",
-        );
-        assert!(drain(runtime, event_loop), "the event loop hung");
-        run(
-            runtime,
-            "mode = 'reenter'; record('reentered', wait('now', 'object', 3));",
-        );
-        assert!(drain(runtime, event_loop), "the event loop hung");
-        assert_eq!(
-            results(runtime),
-            json!({
-                "counted": ["fulfilled", {"value": 1}],
-                "reads": 1,
-                "thrown": ["rejected", "Error: then threw"],
-                "reentered": ["fulfilled", {"value": 3}],
-                "inner now": ["fulfilled", 4],
-                "inner thread": ["fulfilled", 5],
-                "inner bad": ["rejected", "TypeError: wait takes two strings and a number"],
-            })
-        );
-        assert_eq!(pending(runtime), 0);
-    });
+            );
+            assert!(drain(runtime, event_loop), "the event loop hung");
+            run(
+                runtime,
+                "results.reads = reads; mode = 'throw'; record('thrown', wait('thread', 'object', 2));",
+            );
+            assert!(drain(runtime, event_loop), "the event loop hung");
+            run(
+                runtime,
+                "mode = 'reenter'; record('reentered', wait('now', 'object', 3));",
+            );
+            assert!(drain(runtime, event_loop), "the event loop hung");
+            assert_eq!(
+                results(runtime),
+                json!({
+                    "counted": ["fulfilled", {"value": 1}],
+                    "reads": 1,
+                    "thrown": ["rejected", "Error: then threw"],
+                    "reentered": ["fulfilled", {"value": 3}],
+                    "inner now": ["fulfilled", 4],
+                    "inner thread": ["fulfilled", 5],
+                    "inner bad": ["rejected", "TypeError: wait takes two strings and a number"],
+                })
+            );
+            assert_eq!(pending(runtime), 0);
+        },
+    );
 }
 
 /// An embedder that drops a spent runtime with settlements pending drops
@@ -519,7 +457,7 @@ fn a_spent_runtime_dropped_with_settlements_pending_takes_late_posts() {
     let event_loop = event_loop();
     let mut runtime = {
         let _entered = event_loop.enter();
-        let mut runtime = new_runtime(Some(Authority::default()));
+        let mut runtime = new_runtime(NATIVE_MEMBERS, Some(Authority::default()));
         run(
             &mut runtime,
             "record('gated', wait('gated', 'fulfil', 1));
@@ -553,31 +491,35 @@ fn a_herd_of_threads_posting_at_once_never_leaves_the_event_loop_asleep() {
     const THREADS: usize = 8;
     const ROUNDS: usize = 10_000;
     const STALLED: Duration = Duration::from_secs(1);
-    on_runtime(Some(Authority::default()), |runtime, event_loop| {
-        let mut stalled = Vec::new();
-        for round in 0..ROUNDS {
-            HERD.set(Some(Arc::new(Barrier::new(THREADS))));
-            run(
+    on_runtime(
+        NATIVE_MEMBERS,
+        Some(Authority::default()),
+        |runtime, event_loop| {
+            let mut stalled = Vec::new();
+            for round in 0..ROUNDS {
+                HERD.set(Some(Arc::new(Barrier::new(THREADS))));
+                run(
                 runtime,
                 &format!(
                     "results = {{}};
 for (let i = 0; i < {THREADS}; i++) record(i, wait('herd', 'fulfil', (({round} * 7 + i * 13) % 50) / 1000));"
                 ),
             );
-            let started = Instant::now();
-            let ended = drain_within(runtime, event_loop, STALLED);
-            if started.elapsed() >= STALLED {
-                stalled.push(round);
+                let started = Instant::now();
+                let ended = drain_within(runtime, event_loop, STALLED);
+                if started.elapsed() >= STALLED {
+                    stalled.push(round);
+                }
+                assert!(ended || drain(runtime, event_loop), "the event loop hung");
+                assert_eq!(
+                    results(runtime).as_object().map(serde_json::Map::len),
+                    Some(THREADS)
+                );
+                assert_eq!(pending(runtime), 0);
             }
-            assert!(ended || drain(runtime, event_loop), "the event loop hung");
-            assert_eq!(
-                results(runtime).as_object().map(serde_json::Map::len),
-                Some(THREADS)
-            );
-            assert_eq!(pending(runtime), 0);
-        }
-        assert!(stalled.is_empty(), "rounds that stalled: {stalled:?}");
-    });
+            assert!(stalled.is_empty(), "rounds that stalled: {stalled:?}");
+        },
+    );
 }
 
 /// A waker that counts its wakes.
@@ -617,7 +559,7 @@ fn chain(spawner: V8CrossThreadTaskSpawner, left: usize, ran: Arc<AtomicUsize>) 
 fn a_post_after_a_turn_that_ran_every_posted_task_wakes_the_event_loop() {
     let mut capped = false;
     for length in 1..=8 {
-        on_runtime(Some(Authority::default()), |runtime, _| {
+        on_runtime(NATIVE_MEMBERS, Some(Authority::default()), |runtime, _| {
             let spawner = read_run(runtime, |run| run.later.spawner.clone());
             let ran = Arc::new(AtomicUsize::new(0));
             chain(spawner.clone(), length, Arc::clone(&ran));
@@ -640,4 +582,195 @@ fn a_post_after_a_turn_that_ran_every_posted_task_wakes_the_event_loop() {
         });
     }
     assert!(capped, "no chain outran one turn's looks at the queue");
+}
+
+/// How long a task a test means to end waits, far past any test's body.
+const NEVER_MS: u32 = 600_000;
+
+/// A settlement is ended at each point its work can be at: the promise
+/// rejects with the reason, the entry and
+/// its count are gone at once, so the event loop ends without the work's
+/// result, and nothing the work posts settles it again.
+#[test]
+fn a_settlement_is_ended_wherever_its_work_is() {
+    let ended = json!({"ended": ["rejected", "Error: ended"]});
+    for (work, begin) in [
+        // before the task began, and while it waits
+        (format!("wait('task', 'fulfil', {NEVER_MS})"), false),
+        (format!("wait('task', 'fulfil', {NEVER_MS})"), true),
+        // its result posted, and not delivered
+        ("wait('now', 'fulfil', 1)".to_owned(), false),
+        ("wait('now', 'drop', 1)".to_owned(), false),
+        // on a thread, which posts after
+        ("wait('thread', 'fulfil', 20)".to_owned(), false),
+    ] {
+        on_runtime(
+            NATIVE_MEMBERS,
+            Some(Authority::default()),
+            |runtime, event_loop| {
+                IDS.take();
+                let begun = TASKS_BEGUN.get();
+                run(runtime, &format!("record('ended', {work});"));
+                if begin {
+                    event_loop.block_on(tokio::task::yield_now());
+                }
+                assert_eq!(TASKS_BEGUN.get() - begun, usize::from(begin));
+                assert_eq!(pending(runtime), 1, "{work}");
+                run(runtime, "end_wait(0, new Error('ended'));");
+                assert_eq!(pending(runtime), 0, "{work}");
+                assert!(drain(runtime, event_loop), "the event loop hung: {work}");
+                assert_eq!(results(runtime), ended, "{work}");
+                // past the thread's post, with the event loop held open by another
+                run(runtime, "record('after', wait('thread', 'fulfil', 60));");
+                assert!(drain(runtime, event_loop), "the event loop hung: {work}");
+                assert_eq!(
+                    results(runtime),
+                    json!({"ended": ended["ended"], "after": ["fulfilled", 60]}),
+                    "{work}"
+                );
+            },
+        );
+    }
+}
+
+/// An ended settlement's task is dropped as the event loop's runtime next
+/// runs its tasks, though nothing it waits for woke it, and not before.
+#[test]
+fn an_ended_task_is_dropped_without_waking() {
+    on_runtime(
+        NATIVE_MEMBERS,
+        Some(Authority::default()),
+        |runtime, event_loop| {
+            for begin in [false, true] {
+                IDS.take();
+                let dropped = TASKS_DROPPED.get();
+                run(
+                    runtime,
+                    &format!("record('ended', wait('task', 'fulfil', {NEVER_MS}));"),
+                );
+                if begin {
+                    event_loop.block_on(tokio::task::yield_now());
+                }
+                run(runtime, "end_wait(0);");
+                assert_eq!(TASKS_DROPPED.get(), dropped);
+                event_loop.block_on(tokio::task::yield_now());
+                assert_eq!(TASKS_DROPPED.get(), dropped + 1);
+            }
+        },
+    );
+}
+
+/// The reason is the promise's rejection as it's given: `undefined`, a
+/// primitive, and a thenable, whose `then` is never read.
+#[test]
+fn a_settlement_is_ended_with_the_reason_as_given() {
+    on_runtime(
+        NATIVE_MEMBERS,
+        Some(Authority::default()),
+        |runtime, event_loop| {
+            IDS.take();
+            run(
+                runtime,
+                &format!(
+                    "results.reads = 0;
+const thenable = {{ get then() {{ results.reads++; return (resolve) => resolve(1); }} }};
+[undefined, null, 0, thenable, Promise.resolve(2)].forEach((reason, index) => {{
+	wait('task', 'fulfil', {NEVER_MS}).then(
+		() => {{ results[index] = 'fulfilled'; }},
+		(error) => {{ results[index] = Object.is(error, reason); }},
+	);
+	end_wait(index, reason);
+}});"
+                ),
+            );
+            assert!(drain(runtime, event_loop), "the event loop hung");
+            assert_eq!(
+                results(runtime),
+                json!({"reads": 0, "0": true, "1": true, "2": true, "3": true, "4": true})
+            );
+        },
+    );
+}
+
+/// Ending a settlement that's gone, ended or settled, does nothing: it
+/// uncounts no other, so the event loop still waits for one pending.
+#[test]
+fn ending_a_settlement_that_is_gone_does_nothing() {
+    on_runtime(
+        NATIVE_MEMBERS,
+        Some(Authority::default()),
+        |runtime, event_loop| {
+            IDS.take();
+            run(
+                runtime,
+                &format!(
+                    "record('ended', wait('task', 'fulfil', {NEVER_MS}));
+record('settled', wait('now', 'fulfil', 1));"
+                ),
+            );
+            run(runtime, "end_wait(0, new Error('first'));");
+            assert!(drain(runtime, event_loop), "the event loop hung");
+            run(
+                runtime,
+                "record('waited for', wait('thread', 'fulfil', 50));
+for (let i = 0; i < 3; i++) {
+	end_wait(0, new Error('again'));
+	end_wait(1, new Error('late'));
+}",
+            );
+            assert_eq!(pending(runtime), 1);
+            assert!(drain(runtime, event_loop), "the event loop hung");
+            assert_eq!(
+                results(runtime),
+                json!({
+                    "ended": ["rejected", "Error: first"],
+                    "settled": ["fulfilled", 1],
+                    "waited for": ["fulfilled", 50],
+                })
+            );
+        },
+    );
+}
+
+/// A `then` getter a program defined, run as the host settles a promise,
+/// ends another settlement as any code does, and the one being settled,
+/// whose entry is out, not at all.
+#[test]
+fn a_settlement_is_ended_from_within_another_s_settling() {
+    on_runtime(
+        NATIVE_MEMBERS,
+        Some(Authority::default()),
+        |runtime, event_loop| {
+            IDS.take();
+            run(
+                runtime,
+                &format!(
+                    "Object.defineProperty(Object.prototype, 'then', {{
+	configurable: true,
+	get() {{
+		if (Object.hasOwn(this, 'value')) {{
+			end_wait(0, new Error('its own'));
+			end_wait(1, new Error('from within'));
+			end_wait(1, new Error('twice'));
+		}}
+		return undefined;
+	}},
+}});
+record('settling', wait('now', 'object', 1));
+record('other', wait('task', 'fulfil', {NEVER_MS}));
+record('third', wait('thread', 'fulfil', 20));"
+                ),
+            );
+            assert!(drain(runtime, event_loop), "the event loop hung");
+            assert_eq!(
+                results(runtime),
+                json!({
+                    "settling": ["fulfilled", {"value": 1}],
+                    "other": ["rejected", "Error: from within"],
+                    "third": ["fulfilled", 20],
+                })
+            );
+            assert_eq!(pending(runtime), 0);
+        },
+    );
 }

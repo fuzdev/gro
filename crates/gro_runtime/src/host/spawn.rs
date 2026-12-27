@@ -97,16 +97,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gro_v8::PendingArrayBuffer;
-
-use super::copied::{TextFault, UNALLOCATED_BUFFER, Unallocated, nul_free_of};
+use super::copied::{TextFault, Unallocated, nul_free_of};
 use super::error_class::DeclaredFamily;
 use super::fs::HandleDirFault;
 use super::handle::{self, FS_READ_DIR, HandleKind, SPAWN, SPAWN_PROGRAM};
-use super::{
-    name, native, own_data, string, throw_error, throw_range_error, throw_type_error,
-    throw_unallocated,
-};
+use super::{name, native, own_data, string, throw_error, throw_type_error, throw_unallocated};
 use crate::confine::plan::ProgramFile;
 use crate::confine::program::{ProgramBox, ProgramBoxes, ProgramRules, ProgramWrites};
 use crate::loader::refused::{NOT_GRANTED, NotGranted, SpawnNeed};
@@ -732,23 +727,6 @@ fn make_root<'s>(
     let place = v8::Integer::new_from_unsigned(scope, u32::try_from(place).ok()?).into();
     let held = frozen_record(scope, &[(SCOPE, place), (NAMES, names)])?;
     handle::make(scope, &SPAWN, prototype, held.into(), &[])
-}
-
-/// `bytes` copied into a `Uint8Array` of its own buffer, from the isolate's
-/// allocator, none when V8 makes none, with a `RangeError` pending when the
-/// buffer can't be allocated.
-fn bytes_value<'s>(
-    scope: &mut v8::PinScope<'s, '_>,
-    bytes: &[u8],
-) -> Option<v8::Local<'s, v8::Uint8Array>> {
-    let Some(mut buffer) = PendingArrayBuffer::new(scope, bytes.len()) else {
-        throw_range_error(scope, UNALLOCATED_BUFFER);
-        return None;
-    };
-    buffer.bytes_mut().copy_from_slice(bytes);
-    let length = buffer.len();
-    let buffer = buffer.into_array_buffer(scope);
-    v8::Uint8Array::new(scope, buffer, 0, length)
 }
 
 /// A new frozen null-prototype record of `entries`.
