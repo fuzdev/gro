@@ -27,6 +27,7 @@
 		{"name": "headers_record", "script": "headers_record.js", "warmup": 1},
 		{"name": "headers_pairs", "script": "headers_pairs.js", "warmup": 1},
 		{"name": "headers_iterate", "script": "headers_iterate.js", "warmup": 1},
+		{"name": "headers_sort", "script": "headers_sort.js", "warmup": 1},
 		{"name": "response_text", "script": "response_text.js", "warmup": 1},
 		{"name": "response_bytes", "script": "response_bytes.js", "warmup": 1},
 		{"name": "response_blob", "script": "response_blob.js", "warmup": 1},

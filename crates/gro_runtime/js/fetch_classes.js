@@ -619,6 +619,26 @@
 		return pairs;
 	};
 
+	/**
+	 * `pairs`, `sort_and_combine`'s, brought up to date with their list once
+	 * `value` is the one value of `name` in it, or once `name` is gone from it,
+	 * for no `value`; `undefined` when they're to be made again.
+	 * @param {Array<string> | undefined} pairs
+	 * @param {string} name
+	 * @param {string | undefined} value
+	 */
+	const update_pairs = (pairs, name, value) => {
+		// `set-cookie` can have several pairs
+		if (pairs === undefined || name === 'set-cookie') return undefined;
+		const at = place_of(pairs, name) - 2;
+		if (at < 0 || pairs[at] !== name) return undefined;
+		if (value === undefined) {
+			for (let i = at + 2; i < pairs.length; i++) pairs[i - 2] = /** @type {string} */ (pairs[i]);
+			pairs.length -= 2;
+		} else pairs[at + 1] = value;
+		return pairs;
+	};
+
 	// Printing.
 
 	/**
@@ -725,7 +745,9 @@
 		/** @type {HeaderList} */
 		#list = [];
 		/**
-		 * What iteration gives, made at its first use and dropped on a change.
+		 * What iteration gives, made at its first use, then brought up to date
+		 * when one name's values are replaced or removed, and dropped on another
+		 * change.
 		 * @type {Array<string> | undefined}
 		 */
 		#pairs = undefined;
@@ -778,8 +800,9 @@
 			const prefix = "Failed to execute 'delete' on 'Headers'";
 			const lower = name_argument(name, arguments.length, prefix);
 			if (this.#immutable) throw immutable_error(prefix);
+			const { length } = list;
 			list_remove(list, lower, 0);
-			this.#pairs = undefined;
+			if (list.length < length) this.#pairs = update_pairs(this.#pairs, lower, undefined);
 		}
 
 		/** @param {unknown} name */
@@ -815,14 +838,15 @@
 			const cleaned = clean_value(text);
 			if (cleaned === undefined) throw bad_value(prefix, given);
 			if (this.#immutable) throw immutable_error(prefix);
-			this.#pairs = undefined;
 			for (let i = 0; i < list.length; i += 3) {
 				if (list[i] === lower) {
 					list[i + 2] = cleaned;
 					list_remove(list, lower, i + 3);
+					this.#pairs = update_pairs(this.#pairs, lower, cleaned);
 					return;
 				}
 			}
+			this.#pairs = undefined;
 			ArrayPrototypePush(list, lower, given, cleaned);
 		}
 

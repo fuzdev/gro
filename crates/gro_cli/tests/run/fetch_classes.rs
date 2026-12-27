@@ -598,7 +598,8 @@ fn a_patch_during_a_read_neither_gets_the_bytes_nor_changes_them() {
 /// be made of. An array of pairs is still read by the iterator the program
 /// gave arrays, as any iterable is by its own. A blob's type is the one its
 /// response's headers name, whatever an index accessor on `Array.prototype`
-/// answers while it's made.
+/// answers while it's made, and headers iterated under one are iterated
+/// whole once the header it kept out changes.
 #[test]
 fn a_patch_before_the_first_use_reaches_no_fetch_class() {
     let run = run("fetch_patched.js");
@@ -610,10 +611,20 @@ fn a_patch_before_the_first_use_reaches_no_fetch_class() {
             r#""Array.Symbol(Symbol.iterator)","ArrayIterator.next","ArrayIterator.next","#,
             r#""ArrayIterator.next","ArrayIterator.next"],"#,
             r#""a":"1, 3","from_pairs":"4","location":"https://x.test/a%20b","#,
-            r#""type":"a/b","types":["x/y;c=\"d\\\"\";e=f","c/d;f=g;charset=e"],"texts":["a=b+c","a","a","[1]"],"text_stream":"a"}"#,
+            r#""type":"a/b","types":["x/y;c=\"d\\\"\";e=f","c/d;f=g;charset=e"],"made_again":"a,3;b,2","texts":["a=b+c","a","a","[1]"],"text_stream":"a"}"#,
             "\n"
         )
     );
+}
+
+/// `Headers` iterate as a plain sort of what they hold, whatever their
+/// length and the order they were given in, after each of a run of random
+/// changes, and part way through one.
+#[test]
+fn headers_iterate_in_order_after_any_change() {
+    let run = run("fetch_headers_order.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "true []\n");
 }
 
 /// A body that only inherits from a stream, a blob, or a `URLSearchParams`

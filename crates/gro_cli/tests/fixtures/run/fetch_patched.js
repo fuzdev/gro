@@ -83,16 +83,33 @@ const headers_of_two = new Headers([
 	['content-type', 'c/d;f=g']
 ]);
 const of_two = new Response('a', { headers: headers_of_two });
-for (let i = 0; i < 4; i++) {
-	Object.defineProperty(Array.prototype, i, {
-		configurable: true,
-		get: () => 'h/i',
-		set: () => {}
-	});
-}
-const typed_by_two = of_two.blob();
-for (let i = 0; i < 4; i++) Reflect.deleteProperty(Array.prototype, i);
+/**
+ * What `f` returns while an accessor is at each of `count` indices.
+ * @template T
+ * @param {number} count
+ * @param {() => T} f
+ * @returns {T}
+ */
+const trapped = (count, f) => {
+	for (let i = 0; i < count; i++) {
+		Object.defineProperty(Array.prototype, i, {
+			configurable: true,
+			get: () => 'h/i',
+			set: () => {}
+		});
+	}
+	const returned = f();
+	for (let i = 0; i < count; i++) Reflect.deleteProperty(Array.prototype, i);
+	return returned;
+};
+const typed_by_two = trapped(4, () => of_two.blob());
 const types = [(await typed).type, (await typed_by_two).type];
+// what a header iterates as, read while an accessor kept its name out, is made again once it
+// changes
+const missed = new Headers({ a: '1', b: '2' });
+trapped(1, () => missed.keys().next());
+missed.set('a', '3');
+const made_again = [...missed].join(';');
 console.log(
 	JSON.stringify({
 		called,
@@ -102,6 +119,7 @@ console.log(
 		location,
 		type,
 		types,
+		made_again,
 		texts: await Promise.all(texts),
 		text_stream
 	})

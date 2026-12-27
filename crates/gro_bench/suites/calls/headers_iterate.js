@@ -1,4 +1,4 @@
-// One `Headers` of 64 names, added in reverse, iterated after a `set` each time, so sorted again.
+// One `Headers` of 64 names, added in reverse, iterated after a `set` each time.
 const headers = new Headers();
 for (let i = 63; i >= 0; i--) headers.append(`x-h${String(i).padStart(2, '0')}`, 'v');
 let sum = 0;
