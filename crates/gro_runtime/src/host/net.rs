@@ -1,6 +1,7 @@
 //! `net.fetch`'s rules, as pure functions of data: which hosts a handle
 //! holds ([`hosts`]), which addresses a name may have resolved to
-//! ([`addresses`]), and what a redirect asks for next ([`redirects`]).
+//! ([`addresses`]), what a redirect asks for next ([`redirects`]), and what
+//! a refusal says and fails ([`refusal`]).
 //! Beside them is the HTTP/1.1 it speaks over a connection it's given
 //! ([`http1`]). Nothing here opens a socket, resolves a name, or reads a JS
 //! value.
@@ -19,3 +20,4 @@ pub mod addresses;
 pub mod hosts;
 pub mod http1;
 pub mod redirects;
+pub mod refusal;

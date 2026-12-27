@@ -1,4 +1,5 @@
-//! The hosts a net handle reaches, and whether one holds a URL's.
+//! The hosts a net handle reaches, whether one holds a URL's, and for which
+//! addresses.
 //!
 //! A host is granted as `hostname`, for any port, or `hostname:port`, for
 //! one, and `url` is its parser, as it's a request's, so a grant spells a
@@ -8,26 +9,33 @@
 //! compared as `url` types them, never as text, so a name that only looks
 //! like an address isn't one.
 //!
-//! What's held is the host a URL names. Where that name leads is
-//! [`addresses`](super::addresses)'s.
+//! What a run was granted is a union: every host at a public address, for
+//! `*`, and the hosts it named. Naming an address, or `localhost`, is what
+//! reaches one that isn't public, so every handle keeps which hosts the run
+//! named ([`Granted`]), and [`Hosts::reach`] says what addresses a host is
+//! reached at. [`addresses`](super::addresses) checks them.
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 
 use url::{Host, Url};
 
+use super::addresses::Reach;
+use super::refusal::{NamedBy, NetRefusal};
+
 /// The hosts a handle reaches.
 ///
-/// It's made as what a run was granted, [`Hosts::every`] or [`Hosts::only`],
-/// and from there by [`Hosts::narrow`] alone, so no set holds a host the one
-/// it came from doesn't.
+/// It's made as what a run was granted, [`Hosts::granted`] or
+/// [`Hosts::unconfined`], and from there by [`Hosts::narrow`] alone, so no
+/// set holds a host the one it came from doesn't.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hosts {
     held: Held,
-    /// Whether the run was granted these hosts by name. A set narrowed from
-    /// every host never is, so code that names one there gains nothing by it.
-    named: bool,
+    /// The run's grant, which narrowing hands on as it is: a host is named
+    /// by the run or by no one.
+    granted: Granted,
 }
 
 /// What a [`Hosts`] holds.
@@ -39,27 +47,67 @@ enum Held {
     Only(Arc<BTreeSet<HostGrant>>),
 }
 
+/// What a run was granted, for which addresses its hosts are reached at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Granted {
+    /// Every host at any address, as `-A` grants.
+    Any,
+    /// Hosts at public addresses, and these, which it named, where naming
+    /// one reaches further.
+    Named(Arc<BTreeSet<HostGrant>>),
+}
+
 impl Hosts {
-    /// Every host, on every port.
-    pub const fn every() -> Self {
+    /// Every host, at any address, as `-A` grants.
+    pub const fn unconfined() -> Self {
         Self {
             held: Held::Every,
-            named: false,
+            granted: Granted::Any,
         }
     }
 
-    /// The set of exactly `granted`, as a run is granted hosts by name.
-    pub fn only<'a>(granted: impl IntoIterator<Item = &'a str>) -> Result<Self, InvalidHost> {
-        let only = granted
-            .into_iter()
-            .enumerate()
-            .map(|(index, text)| {
-                HostGrant::parse(text).map_err(|fault| InvalidHost { index, fault })
-            })
-            .collect::<Result<_, _>>()?;
+    /// What a run is granted by `listed`: each a host, or `*` for every host
+    /// at a public address. No items grant no host.
+    ///
+    /// The items can be one URL cut at the commas in its password, so one
+    /// that holds an `@` is the fault, whatever those before it are.
+    pub fn granted<'a>(listed: impl IntoIterator<Item = &'a str>) -> Result<Self, InvalidGrant> {
+        let listed: Vec<&str> = listed.into_iter().collect();
+        if let Some(index) = listed.iter().position(|text| text.contains('@'))
+            && let Err(fault) = HostGrant::parse(listed[index])
+        {
+            return Err(InvalidGrant {
+                index,
+                fault: GrantFault::Host(fault),
+            });
+        }
+        let mut is_every = false;
+        let mut named = BTreeSet::new();
+        for (index, text) in listed.into_iter().enumerate() {
+            if text == "*" {
+                is_every = true;
+                continue;
+            }
+            let grant = HostGrant::parse(text).map_err(|fault| InvalidGrant {
+                index,
+                fault: GrantFault::Host(fault),
+            })?;
+            if let Some(port) = grant.port.filter(|&port| is_bad_port(port)) {
+                return Err(InvalidGrant {
+                    index,
+                    fault: GrantFault::BlockedPort(port),
+                });
+            }
+            named.insert(grant);
+        }
+        let named = Arc::new(named);
         Ok(Self {
-            held: Held::Only(Arc::new(only)),
-            named: true,
+            held: if is_every {
+                Held::Every
+            } else {
+                Held::Only(Arc::clone(&named))
+            },
+            granted: Granted::Named(named),
         })
     }
 
@@ -74,46 +122,78 @@ impl Hosts {
             let grant = HostGrant::parse(text)
                 .map_err(|fault| NarrowRefusal::Invalid(InvalidHost { index, fault }))?;
             if !self.holds(&grant.host, grant.port) {
-                return Err(NarrowRefusal::NotHeld(grant));
+                return Err(NarrowRefusal::NotGranted(NetRefusal::Narrow(grant)));
             }
             only.insert(grant);
         }
         Ok(Self {
             held: Held::Only(Arc::new(only)),
-            named: self.named,
+            granted: self.granted.clone(),
         })
     }
 
     /// The endpoint `url` names, when it's http or https and this set holds
-    /// its host.
-    pub fn check(&self, url: &Url) -> Result<Endpoint, NotGranted> {
+    /// its host. `named_by` is who gave the URL.
+    pub fn check(&self, url: &Url, named_by: NamedBy) -> Result<Endpoint, NetRefusal> {
         // `url` gives every http and https URL a host and a port
         let ("http" | "https", Some(host), Some(port)) =
             (url.scheme(), url.host(), url.port_or_known_default())
         else {
-            return Err(NotGranted::Scheme(url.scheme().to_owned()));
+            return Err(NetRefusal::scheme(url.scheme(), named_by));
         };
         let endpoint = Endpoint {
             host: host.to_owned(),
             port,
-            named: self.named,
         };
-        if self.holds(&without_trailing_dot(&host), Some(port)) {
+        if self.reach(&endpoint).is_some() {
             Ok(endpoint)
         } else {
-            Err(NotGranted::Host(endpoint))
+            Err(NetRefusal::Host { endpoint, named_by })
         }
+    }
+
+    /// The addresses `endpoint` may be reached at, or `None` when its host
+    /// isn't held on its port.
+    ///
+    /// A port Fetch blocks is held as any other is, so whoever connects asks
+    /// [`Endpoint::has_bad_port`] too.
+    pub fn reach(&self, endpoint: &Endpoint) -> Option<Reach> {
+        let host = endpoint.granted_host();
+        let port = Some(endpoint.port);
+        if !self.holds(&host, port) {
+            return None;
+        }
+        let named = match &self.granted {
+            Granted::Any => return Some(Reach::Any),
+            Granted::Named(named) => named,
+        };
+        Some(match host {
+            _ if !covers(named, &host, port) => Reach::Public,
+            Host::Ipv4(address) => Reach::Address(address.into()),
+            Host::Ipv6(address) => Reach::Address(address.into()),
+            Host::Domain(name) if name == LOCALHOST => Reach::Loopback,
+            Host::Domain(_) => Reach::Public,
+        })
     }
 
     /// Whether `host` is held on `port`, or on every port for `None`.
     fn holds(&self, host: &Host, port: Option<u16>) -> bool {
         match &self.held {
             Held::Every => true,
-            Held::Only(grants) => grants
-                .iter()
-                .any(|grant| grant.host == *host && (grant.port.is_none() || grant.port == port)),
+            Held::Only(grants) => covers(grants, host, port),
         }
     }
+}
+
+/// The one name that reaches loopback when a run names it. A name under it,
+/// like `app.localhost`, is any other name.
+const LOCALHOST: &str = "localhost";
+
+/// Whether one of `grants` is `host` on `port`, or on every port for `None`.
+fn covers(grants: &BTreeSet<HostGrant>, host: &Host, port: Option<u16>) -> bool {
+    grants
+        .iter()
+        .any(|grant| grant.host == *host && (grant.port.is_none() || grant.port == port))
 }
 
 /// A host as it's granted: a hostname on any port, or on one.
@@ -127,34 +207,78 @@ pub struct HostGrant {
 }
 
 impl HostGrant {
-    /// `text` as a host, refused first for anything `url` would drop without
-    /// a word or read as more than a host.
+    /// `text` as a host.
+    ///
+    /// A string that isn't one can hold credentials, and a caller may print
+    /// one refused as a [`HostFault::Glob`], so a `*` is looked for only in the
+    /// host `url` read.
     fn parse(text: &str) -> Result<Self, HostFault> {
-        if text.contains('*') {
-            return Err(HostFault::Glob);
+        if text.is_empty() {
+            return Err(HostFault::Empty);
         }
-        // an empty port, which `url` reads as none
-        if text.ends_with(':') || text.contains(ends_or_hides_a_host) {
-            return Err(HostFault::NotAHost);
+        if text
+            .split_once("://")
+            .is_some_and(|(scheme, _)| is_scheme(scheme))
+        {
+            return Err(HostFault::Scheme);
         }
-        let http = Url::parse(&format!("http://{text}")).map_err(|_| HostFault::NotAHost)?;
-        let https = Url::parse(&format!("https://{text}")).map_err(|_| HostFault::NotAHost)?;
-        let host = http
-            .host()
-            .map(|host| without_trailing_dot(&host))
-            .filter(|host| !matches!(host, Host::Domain(name) if name.is_empty()))
-            .ok_or(HostFault::NotAHost)?;
-        // one that only decoding shows, as `%2a` does
-        if matches!(&host, Host::Domain(name) if name.contains('*')) {
-            return Err(HostFault::Glob);
+        if text.contains(ends_or_hides_a_host) {
+            return Err(HostFault::MoreThanAHost);
         }
-        Ok(Self {
-            host,
-            // `url` drops a scheme's default port, so 80 shows only under
-            // https, and 443 only under http
-            port: http.port().or_else(|| https.port()),
-        })
+        let (host, port) = split_port(text)?;
+        let port = port
+            .map(|port| parse_port(port).ok_or(HostFault::Port))
+            .transpose()?;
+        let parsed = Host::parse(host).map_err(|_| HostFault::NotAHost)?;
+        let host = without_trailing_dot(&parsed);
+        match &host {
+            Host::Domain(name) if name.is_empty() => Err(HostFault::NotAHost),
+            // as `url` decoded it, so `%2a` is one too
+            Host::Domain(name) if name.contains('*') => Err(HostFault::Glob),
+            _ => Ok(Self { host, port }),
+        }
     }
+}
+
+/// Whether `text` is a URL's scheme, without its colon.
+fn is_scheme(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_alphabetic())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// `text`'s host, and what follows the colon after it, if there's one.
+fn split_port(text: &str) -> Result<(&str, Option<&str>), HostFault> {
+    if text.starts_with('[') {
+        let end = text.find(']').ok_or(HostFault::NotAHost)? + 1;
+        let (host, rest) = text.split_at(end);
+        return match rest.strip_prefix(':') {
+            None if rest.is_empty() => Ok((host, None)),
+            None => Err(HostFault::NotAHost),
+            port => Ok((host, port)),
+        };
+    }
+    let Some((host, port)) = text.split_once(':') else {
+        return Ok((text, None));
+    };
+    if text.parse::<Ipv6Addr>().is_ok() {
+        return Err(HostFault::UnbracketedIpv6);
+    }
+    if host.is_empty() || port.contains(':') {
+        return Err(HostFault::NotAHost);
+    }
+    Ok((host, Some(port)))
+}
+
+/// `text` as a port, as `url` reads one: digits alone, zeros before them or
+/// not.
+fn parse_port(text: &str) -> Option<u16> {
+    // `u16`'s own parser takes a sign
+    text.bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| text.parse().ok())
+        .flatten()
 }
 
 impl fmt::Display for HostGrant {
@@ -174,16 +298,19 @@ const fn ends_or_hides_a_host(c: char) -> bool {
 /// `host` with one trailing dot dropped from a name, since `example.com.`
 /// and `example.com` name one host. A name that ends in two is none a
 /// resolver takes, and keeps both, or it would come to `example.com.`.
-fn without_trailing_dot(host: &Host<&str>) -> Host {
-    match *host {
-        Host::Domain(name) => Host::Domain(
-            name.strip_suffix('.')
-                .filter(|rest| !rest.ends_with('.'))
-                .unwrap_or(name)
-                .to_owned(),
-        ),
-        Host::Ipv4(address) => Host::Ipv4(address),
-        Host::Ipv6(address) => Host::Ipv6(address),
+fn without_trailing_dot<S: AsRef<str>>(host: &Host<S>) -> Host {
+    match host {
+        Host::Domain(name) => {
+            let name = name.as_ref();
+            Host::Domain(
+                name.strip_suffix('.')
+                    .filter(|rest| !rest.ends_with('.'))
+                    .unwrap_or(name)
+                    .to_owned(),
+            )
+        }
+        Host::Ipv4(address) => Host::Ipv4(*address),
+        Host::Ipv6(address) => Host::Ipv6(*address),
     }
 }
 
@@ -197,9 +324,6 @@ pub struct Endpoint {
     /// without is looked up under the machine's search domains too.
     pub host: Host,
     pub port: u16,
-    /// Whether the run was granted this host by name, rather than with every
-    /// host.
-    pub named: bool,
 }
 
 /// The ports Fetch blocks as bad ports: each is another protocol's, whose
@@ -212,32 +336,90 @@ const BAD_PORTS: &[u16] = &[
     6668, 6669, 6679, 6697, 10080,
 ];
 
+/// Whether Fetch blocks `port`.
+fn is_bad_port(port: u16) -> bool {
+    BAD_PORTS.contains(&port)
+}
+
 impl Endpoint {
     /// Whether Fetch blocks its port, granted or not.
     pub fn has_bad_port(&self) -> bool {
-        BAD_PORTS.contains(&self.port)
+        is_bad_port(self.port)
+    }
+
+    /// Its host as a grant spells it.
+    pub fn granted_host(&self) -> Host {
+        without_trailing_dot(&self.host)
+    }
+
+    /// The addresses its host has without a lookup, an address's own or
+    /// loopback's for `localhost`, or `None` for a name to look up.
+    ///
+    /// They aren't checked: [`reachable`](super::addresses::reachable) says
+    /// which may be connected to, as it does of a lookup's.
+    ///
+    /// `localhost` is never looked up: a resolver can ask another machine
+    /// for it, as glibc's does for `localhost.`, which `/etc/hosts` doesn't
+    /// list.
+    pub fn own_addresses(&self) -> Option<Vec<IpAddr>> {
+        match self.granted_host() {
+            Host::Domain(name) if name == LOCALHOST => {
+                Some(vec![Ipv6Addr::LOCALHOST.into(), Ipv4Addr::LOCALHOST.into()])
+            }
+            Host::Domain(_) => None,
+            Host::Ipv4(address) => Some(vec![address.into()]),
+            Host::Ipv6(address) => Some(vec![address.into()]),
+        }
     }
 }
 
 impl fmt::Display for Endpoint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let host = match &self.host {
-            Host::Domain(name) => Host::Domain(&**name),
-            Host::Ipv4(address) => Host::Ipv4(*address),
-            Host::Ipv6(address) => Host::Ipv6(*address),
-        };
-        write!(f, "{}:{}", without_trailing_dot(&host), self.port)
+        write!(f, "{}:{}", self.granted_host(), self.port)
     }
 }
 
 /// Why a string isn't a host a handle can be given.
+///
+/// None keeps the string. A [`Self::Glob`]'s alone may be printed: it reads as
+/// a host and a port, so it has no part a URL's credentials go in, and
+/// [`Hosts::granted`] finds none in a list where any item has an `@`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostFault {
-    /// It holds a `*`, which a reader could take for a glob, where every
-    /// host is exact.
+    /// It's empty.
+    Empty,
+    /// It starts with a scheme and `://`.
+    Scheme,
+    /// It holds what ends a URL's host, marks what's before it as
+    /// credentials, or is no part of one: a delimiter, white space, or a
+    /// control character.
+    MoreThanAHost,
+    /// What follows its host's colon isn't a number up to 65535.
+    Port,
+    /// It's an IPv6 address without its brackets.
+    UnbracketedIpv6,
+    /// Its host holds a `*`, percent-encoded or not, which a reader could
+    /// take for a glob, where every host is exact.
     Glob,
-    /// It's no `hostname` or `hostname:port`.
+    /// It's no `hostname` or `hostname:port`, for any other reason.
     NotAHost,
+}
+
+/// Why an item isn't one a run can be granted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantFault {
+    Host(HostFault),
+    /// It's a host on this port, which Fetch blocks, so it would grant
+    /// nothing. [`Hosts::narrow`] takes one.
+    BlockedPort(u16),
+}
+
+/// The item at `index` can't be granted. Its text isn't kept, as an
+/// [`InvalidHost`]'s isn't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidGrant {
+    pub index: usize,
+    pub fault: GrantFault,
 }
 
 /// The string at `index` isn't a host. It isn't kept: what isn't a host can
@@ -253,16 +435,7 @@ pub struct InvalidHost {
 pub enum NarrowRefusal {
     Invalid(InvalidHost),
     /// A host the set doesn't hold.
-    NotHeld(HostGrant),
-}
-
-/// Why a URL isn't one a set of hosts reaches.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NotGranted {
-    /// Its scheme, given without its colon, is neither http nor https.
-    Scheme(String),
-    /// Its host isn't held on its port.
-    Host(Endpoint),
+    NotGranted(NetRefusal),
 }
 
 #[cfg(test)]

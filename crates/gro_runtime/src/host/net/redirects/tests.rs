@@ -1,6 +1,7 @@
 use url::Url;
 
-use super::super::hosts::{Hosts, NotGranted};
+use super::super::hosts::Hosts;
+use super::super::refusal::{NamedBy, NetRefusal};
 use super::{
     Body, Downgrade, FirstRefusal, Hop, MAX_REDIRECTS, RedirectMode, RedirectRefusal, RequestHead,
     check_downgrade,
@@ -34,7 +35,7 @@ fn head(method: &str, url: &str, header_names: &[&str], body: Body) -> RequestHe
 
 /// The first hop of `head`, every host held.
 fn first(head: RequestHead) -> Hop {
-    Hop::first(Hosts::every(), head).unwrap()
+    Hop::first(every(), head).unwrap()
 }
 
 /// A `GET` of `url`, every host held.
@@ -51,13 +52,18 @@ fn follow(hop: &Hop, status: u16, location: &str) -> Result<Hop, RedirectRefusal
 
 /// The set of `hosts` alone.
 fn only(hosts: &[&str]) -> Hosts {
-    Hosts::only(hosts.iter().copied()).unwrap()
+    Hosts::granted(hosts.iter().copied()).unwrap()
+}
+
+/// Every host at a public address, as `*` grants.
+fn every() -> Hosts {
+    only(&["*"])
 }
 
 /// The host a refusal says isn't held.
 fn host_refused(refusal: &RedirectRefusal) -> String {
     match refusal {
-        RedirectRefusal::NotGranted(NotGranted::Host(endpoint)) => endpoint.to_string(),
+        RedirectRefusal::NotGranted(refusal @ NetRefusal::Host { .. }) => refusal.target(),
         other => panic!("expected a refused host, got {other:?}"),
     }
 }
@@ -70,12 +76,12 @@ fn the_first_request_at_a_refused_host_makes_no_hop() {
     )
     .unwrap_err();
     assert!(
-        matches!(refusal, FirstRefusal::NotGranted(NotGranted::Host(endpoint)) if endpoint.to_string() == "a.test:8001")
+        matches!(refusal, FirstRefusal::NotGranted(refusal @ NetRefusal::Host { .. }) if refusal.target() == "a.test:8001")
     );
-    assert!(matches!(
-        Hop::first(Hosts::every(), head("GET", "data:,x", &[], Body::None)),
-        Err(FirstRefusal::NotGranted(NotGranted::Scheme(scheme))) if scheme == "data"
-    ));
+    assert_eq!(
+        Hop::first(every(), head("GET", "data:,x", &[], Body::None)).unwrap_err(),
+        FirstRefusal::NotGranted(NetRefusal::scheme("data", NamedBy::Program))
+    );
 }
 
 #[test]
@@ -107,11 +113,11 @@ fn a_later_hop_to_a_refused_host_makes_no_hop() {
     assert_eq!(host_refused(&refusal), "b.test:8002");
 }
 
-/// A blocked port is refused on every hop, one a grant names included, and
+/// A blocked port is refused on every hop, one a handle names included, and
 /// its neighbors aren't.
 #[test]
 fn a_port_fetch_blocks_makes_no_hop() {
-    let hosts = only(&["a.test", "b.test:25"]);
+    let hosts = every().narrow(["a.test", "b.test:25"]).unwrap();
     for (port, is_bad) in [
         (0, true),
         (1, true),
@@ -161,7 +167,7 @@ fn a_location_with_another_scheme_is_not_granted() {
     ] {
         assert_eq!(
             follow(&get(A), 302, location).unwrap_err(),
-            RedirectRefusal::NotGranted(NotGranted::Scheme(scheme.to_owned())),
+            RedirectRefusal::NotGranted(NetRefusal::scheme(scheme, NamedBy::Redirect)),
             "{location}"
         );
     }

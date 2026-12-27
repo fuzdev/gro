@@ -21,7 +21,9 @@ use std::fmt;
 
 use url::Url;
 
-use super::hosts::{Endpoint, Hosts, NotGranted};
+use super::addresses::AddressRefusal;
+use super::hosts::{Endpoint, Hosts};
+use super::refusal::{NamedBy, NetRefusal};
 
 /// How many redirects one fetch follows.
 const MAX_REDIRECTS: u32 = 20;
@@ -107,7 +109,9 @@ pub struct Hop {
 impl Hop {
     /// The first request of a fetch, once `hosts` holds its URL's host.
     pub fn first(hosts: Hosts, head: RequestHead) -> Result<Self, FirstRefusal> {
-        let endpoint = hosts.check(&head.url).map_err(FirstRefusal::NotGranted)?;
+        let endpoint = hosts
+            .check(&head.url, NamedBy::Program)
+            .map_err(FirstRefusal::NotGranted)?;
         if endpoint.has_bad_port() {
             return Err(FirstRefusal::BadPort);
         }
@@ -127,6 +131,19 @@ impl Hop {
     /// Where to send it.
     pub const fn endpoint(&self) -> &Endpoint {
         &self.endpoint
+    }
+
+    /// The fetch's refusal when `refused` is what this hop's host came to.
+    pub fn refuse_address(&self, refused: AddressRefusal) -> NetRefusal {
+        NetRefusal::Address {
+            endpoint: self.endpoint.clone(),
+            refused,
+            named_by: if self.is_redirected() {
+                NamedBy::Redirect
+            } else {
+                NamedBy::Program
+            },
+        }
     }
 
     /// Whether a redirect led here, a response's `redirected`.
@@ -163,7 +180,7 @@ impl Hop {
             .map_err(|_| RedirectRefusal::InvalidLocation)?;
         let endpoint = self
             .hosts
-            .check(&url)
+            .check(&url, NamedBy::Redirect)
             .map_err(RedirectRefusal::NotGranted)?;
         if self.followed == MAX_REDIRECTS {
             return Err(RedirectRefusal::TooMany);
@@ -237,7 +254,7 @@ fn remove_headers(names: &mut Vec<String>, removed: &[&str]) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FirstRefusal {
     /// The URL is at a host that isn't held, or isn't http or https.
-    NotGranted(NotGranted),
+    NotGranted(NetRefusal),
     /// The URL's port is one Fetch blocks.
     BadPort,
 }
@@ -251,7 +268,7 @@ pub enum RedirectRefusal {
     /// The `Location` isn't a URL.
     InvalidLocation,
     /// The `Location` is at a host that isn't held, or isn't http or https.
-    NotGranted(NotGranted),
+    NotGranted(NetRefusal),
     /// It's one more than [`MAX_REDIRECTS`].
     TooMany,
     /// The `Location` holds a username or a password.

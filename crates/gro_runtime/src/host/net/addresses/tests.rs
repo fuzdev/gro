@@ -1,6 +1,6 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-use super::{AddressRefusal, Reach, SpecialRange as R, V4, V6, check_address};
+use super::{AddressRefusal, Reach, SpecialRange as R, V4, V6, check_address, reachable};
 
 fn ip(text: &str) -> IpAddr {
     text.parse().unwrap()
@@ -8,9 +8,9 @@ fn ip(text: &str) -> IpAddr {
 
 /// The range `address` is refused by when a name resolved to it.
 fn range(address: IpAddr) -> Option<R> {
-    check_address(address, Reach::Name)
+    check_address(address, Reach::Public)
         .err()
-        .map(|refusal| refusal.range)
+        .and_then(|refusal| refusal.range)
 }
 
 /// `address` moved by `by`, or `None` past either end of its family.
@@ -349,25 +349,107 @@ fn loopback_reaches_loopback_alone() {
     }
 }
 
-/// What more is reached never takes a public address away.
+/// A name for one address, or for loopback, is no way to another, a public
+/// one included.
 #[test]
-fn a_public_address_is_reached_for_every_reason() {
-    for reach in [
-        Reach::Name,
-        Reach::Loopback,
-        Reach::Address(ip("127.0.0.1")),
+fn a_public_address_is_reached_for_itself_or_as_public() {
+    let public = ip("1.1.1.1");
+    for reach in [Reach::Public, Reach::Address(public), Reach::Any] {
+        assert_eq!(check_address(public, reach), Ok(()), "{reach:?}");
+    }
+    for reach in [Reach::Loopback, Reach::Address(ip("1.1.1.2"))] {
+        let refusal = check_address(public, reach).unwrap_err();
+        assert_eq!(refusal.range, None, "{reach:?}");
+        assert_eq!(refusal.to_string(), "a public address");
+    }
+}
+
+#[test]
+fn any_address_is_reached_under_any() {
+    for &(first, last, ..) in RANGES {
+        for address in [first, last] {
+            assert_eq!(check_address(ip(address), Reach::Any), Ok(()));
+        }
+    }
+}
+
+/// The refused among a name's addresses are skipped, and the name is refused,
+/// by the first, only when all are.
+#[test]
+fn a_name_is_refused_only_when_every_address_is() {
+    let all = |addresses: &[&str], reach| {
+        reachable(addresses.iter().map(|address| ip(address)), reach)
+            .map_err(|refusal| refusal.address)
+    };
+    for (addresses, reach, expected) in [
+        (
+            &["10.0.0.5", "1.1.1.1"][..],
+            Reach::Public,
+            Ok(vec![ip("1.1.1.1")]),
+        ),
+        (
+            &["2606:4700:4700::1111", "::1", "1.1.1.1"],
+            Reach::Public,
+            Ok(vec![ip("2606:4700:4700::1111"), ip("1.1.1.1")]),
+        ),
+        (
+            &["10.0.0.5", "127.0.0.1"],
+            Reach::Public,
+            Err(ip("10.0.0.5")),
+        ),
+        (
+            &["127.0.0.1", "10.0.0.5"],
+            Reach::Public,
+            Err(ip("127.0.0.1")),
+        ),
+        (
+            &["10.0.0.5", "::1", "127.0.0.1"],
+            Reach::Loopback,
+            Ok(vec![ip("::1"), ip("127.0.0.1")]),
+        ),
+        // no answer is no refusal
+        (&[], Reach::Public, Ok(vec![])),
     ] {
-        assert_eq!(check_address(ip("1.1.1.1"), reach), Ok(()));
+        assert_eq!(all(addresses, reach), expected, "{addresses:?} {reach:?}");
+    }
+}
+
+#[test]
+fn each_range_has_its_phrase() {
+    for (address, phrase) in [
+        ("0.0.0.0", "a \"this network\" address"),
+        ("127.0.0.1", "a loopback address"),
+        ("10.0.0.5", "a private address"),
+        ("100.64.0.1", "a carrier network's shared address"),
+        ("169.254.169.254", "a link-local address"),
+        ("fd00::1", "a unique local address"),
+        ("fec0::1", "a site-local address"),
+        ("192.0.0.1", "an address set aside for protocols"),
+        ("192.0.2.1", "a documentation address"),
+        ("198.18.0.1", "a benchmarking address"),
+        ("100::1", "a discard-only address"),
+        ("5f00::1", "a segment routing address"),
+        ("224.0.0.1", "a multicast address"),
+        ("255.255.255.255", "the broadcast address"),
+        ("240.0.0.1", "a reserved address"),
+        ("::ffff:1.1.1.1", "an IPv4-mapped address"),
+        ("::1.1.1.1", "an IPv4-compatible address"),
+        ("64:ff9b::10.0.0.5", "a NAT64 address"),
+        ("2002::1", "a 6to4 address"),
+        ("2001::1", "a Teredo address"),
+    ] {
+        let refusal = check_address(ip(address), Reach::Public).unwrap_err();
+        assert_eq!(refusal.to_string(), phrase, "{address}");
     }
 }
 
 #[test]
 fn a_refusal_names_the_address_and_its_range() {
     assert_eq!(
-        check_address(ip("169.254.169.254"), Reach::Name),
+        check_address(ip("169.254.169.254"), Reach::Public),
         Err(AddressRefusal {
             address: ip("169.254.169.254"),
-            range: R::LinkLocal
+            range: Some(R::LinkLocal)
         })
     );
 }

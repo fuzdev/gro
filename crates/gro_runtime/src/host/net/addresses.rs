@@ -3,7 +3,7 @@
 //! A granted name is its owner's to point anywhere, at the machine's own
 //! loopback, its network's router, or a cloud's metadata service, so a name
 //! alone reaches only what's globally routable, and anything else is
-//! reached for a [`Reach`] that says why. The check is of the address about
+//! reached for a [`Reach`] that says so. The check is of the address about
 //! to be connected to, never of the name, which can resolve otherwise the
 //! next time it's asked.
 //!
@@ -25,26 +25,37 @@
 //! embedded under a network's own NAT64 prefix or in an ISATAP interface
 //! identifier. No registry has a range for these.
 
+use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// Why a request may connect to an address.
+/// The addresses a request may connect to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
-    /// The address is what a name resolved to, and nothing more is known of
-    /// it: a globally routable one is reached.
-    Name,
-    /// This address is reached too, whatever its range, and no other
-    /// spelling of it: an IPv4 address's mapped form is another address.
+    /// The globally routable ones.
+    Public,
+    /// This one alone, whatever its range, and no other spelling of it: an
+    /// IPv4 address's mapped form is another address.
     Address(IpAddr),
-    /// Loopback is reached too: `127.0.0.0/8` and `::1`.
+    /// Loopback alone: `127.0.0.0/8` and `::1`.
     Loopback,
+    /// Any.
+    Any,
 }
 
-/// An address refused, and the range that refuses it.
+/// An address refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddressRefusal {
     pub address: IpAddr,
-    pub range: SpecialRange,
+    /// The range it's in, or `None` for a public one, which [`Reach::Loopback`]
+    /// and [`Reach::Address`] refuse.
+    pub range: Option<SpecialRange>,
+}
+
+/// What kind of address it is, as `a private address`.
+impl fmt::Display for AddressRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.range.map_or("a public address", SpecialRange::phrase))
+    }
 }
 
 /// The use an address that isn't globally routable is set aside for.
@@ -90,17 +101,67 @@ pub enum SpecialRange {
     Teredo,
 }
 
+impl SpecialRange {
+    /// What an address in it is, as a refusal says it.
+    pub const fn phrase(self) -> &'static str {
+        match self {
+            Self::ThisNetwork => "a \"this network\" address",
+            Self::Loopback => "a loopback address",
+            Self::Private => "a private address",
+            Self::Shared => "a carrier network's shared address",
+            Self::LinkLocal => "a link-local address",
+            Self::UniqueLocal => "a unique local address",
+            Self::SiteLocal => "a site-local address",
+            Self::Protocol => "an address set aside for protocols",
+            Self::Documentation => "a documentation address",
+            Self::Benchmarking => "a benchmarking address",
+            Self::Discard => "a discard-only address",
+            Self::SegmentRouting => "a segment routing address",
+            Self::Multicast => "a multicast address",
+            Self::Broadcast => "the broadcast address",
+            Self::Reserved => "a reserved address",
+            Self::Mapped => "an IPv4-mapped address",
+            Self::Compatible => "an IPv4-compatible address",
+            Self::Nat64 => "a NAT64 address",
+            Self::SixToFour => "a 6to4 address",
+            Self::Teredo => "a Teredo address",
+        }
+    }
+}
+
+/// Those of `resolved`, in their order, that `reach` allows, for a request
+/// to try. It's refused only when every one is, by the first, and a name
+/// that resolved to none has none.
+pub fn reachable(
+    resolved: impl IntoIterator<Item = IpAddr>,
+    reach: Reach,
+) -> Result<Vec<IpAddr>, AddressRefusal> {
+    let mut allowed = Vec::new();
+    let mut first_refused = None;
+    for address in resolved {
+        match check_address(address, reach) {
+            Ok(()) => allowed.push(address),
+            Err(refusal) => {
+                first_refused.get_or_insert(refusal);
+            }
+        }
+    }
+    match first_refused {
+        Some(refusal) if allowed.is_empty() => Err(refusal),
+        _ => Ok(allowed),
+    }
+}
+
 /// Whether `address` may be connected to, for `reach`.
 pub fn check_address(address: IpAddr, reach: Reach) -> Result<(), AddressRefusal> {
-    let Some(range) = special_range(address) else {
-        return Ok(());
-    };
-    let reached = match reach {
-        Reach::Name => false,
+    let range = special_range(address);
+    let is_reached = match reach {
+        Reach::Public => range.is_none(),
         Reach::Address(named) => named == address,
-        Reach::Loopback => range == SpecialRange::Loopback,
+        Reach::Loopback => range == Some(SpecialRange::Loopback),
+        Reach::Any => true,
     };
-    if reached {
+    if is_reached {
         Ok(())
     } else {
         Err(AddressRefusal { address, range })
