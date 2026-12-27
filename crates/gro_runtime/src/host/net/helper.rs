@@ -1,0 +1,410 @@
+//! The network helper: a process beside a boxed run, in a box of its own
+//! (`confine/net_helper.rs`), that makes the connections the run was granted and
+//! relays their bytes.
+//!
+//! Kind: a boundary, a separate process. The adversary is code that has taken
+//! over the run's process, V8 included. The asset is every host the run wasn't
+//! granted, and every address its grant doesn't reach. The run's box makes no
+//! socket that reaches past its own loopback, and the helper gives it none: the
+//! run makes each stream the helper relays over, and sends the helper one end. So
+//! all it can do is ask, by messages parsed as hostile (`wire`), and `connect`
+//! judges each.
+//!
+//! The descriptor a request brings is hostile too. The helper takes one, only a
+//! connected unix stream, on which each of its calls returns at once whatever the
+//! run does to it (`relay::RunStream`). A run can send one stream with two
+//! requests, or a pair's two ends, and gets the bytes of two servers it was
+//! granted mixed, or each server's sent to the other, as it could do itself.
+//!
+//! What the helper doesn't hold:
+//!
+//! - what the run sends a host it was granted, and the `Host` it names there
+//! - what the run's end of the control pair tells whoever holds it. The pair is
+//!   made before the run enters its network, so it's a socket of the host's: by
+//!   `ioctl` it gives the machine's IPv4 and hardware addresses, and it can take a
+//!   name in the host's abstract namespace, where nothing connects to it. The run
+//!   reads the addresses without it too, in `/proc/<pid>/net` of any process in the
+//!   host's network
+//! - code that takes over the helper, which only its box holds, by port and not
+//!   by host. That code relays for a run taken over with it to any address the box
+//!   leaves (`confine/net_helper.rs`), and can hand it no descriptor
+//!
+//! Its life:
+//!
+//! 1. [`start`] runs this binary again, before the run takes any wall, with an
+//!    environment of one variable, the grant as its arguments, and one descriptor,
+//!    the pair's other end, on its stdin. The grant never crosses the pair.
+//! 2. [`serve`] leaves the run's session, opens the run's pidfd, goes in its box,
+//!    says so, and takes requests.
+//! 3. It ends as the run does, however that ends, by the pidfd: the run could
+//!    have handed its end of the pair to a program that outlives it. A thread of
+//!    its own waits for that, since the run can stall the other: closing a
+//!    descriptor it sent can wait, as a TCP socket's does by `SO_LINGER`. It ends
+//!    too as that end closes, and at a message that is no request. One wait holds
+//!    the process's end back: a read of a stream whose lock a program the run
+//!    started holds (`relay::RunStream`).
+//!
+//! Nothing starts it again. A run whose helper has ended goes on, and its
+//! connections fail (`LinkError::Ended`).
+
+#[cfg(feature = "testing")]
+pub mod testing;
+
+use std::ffi::OsString;
+use std::future::poll_fn;
+use std::io::{self, Read as _};
+use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt as _;
+use std::path::Path;
+use std::pin::pin;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
+use std::time::Duration;
+
+use gro_sys::child::Pidfd;
+use gro_sys::helper::{WatchedFd, is_connected_stream, leave_terminal, receive_with_fd, send};
+use tokio::io::Interest;
+use tokio::task::JoinSet;
+
+use super::connect::{ConnectFailure, Connector, TIME_LIMITS, errno};
+use super::hosts::Hosts;
+use super::relay::{DRAIN_LIMIT, RunStream, relay};
+use super::wire::{CONNECTION_LIMIT, MESSAGE_LIMIT, Reply, Request, Slot, Started};
+use crate::BINARY_NAME;
+use crate::confine::net_helper::{HelperBoxError, confine_helper};
+use crate::confine::run::{HelperEnd, RunClosed};
+use crate::error_chain::with_causes;
+
+/// The first argument of the process [`serve`] is to be called in, the rest its
+/// own.
+pub const HELPER_ARG: &str = "net-helper";
+
+/// The most names looked up at a time, each on a thread. Another waits, its limit
+/// running.
+const LOOKUP_LIMIT: usize = 16;
+
+/// A lookup thread's stack. glibc's resolver keeps its buffers on it.
+const LOOKUP_STACK: usize = 256 * 1024;
+
+/// The stack of the thread that waits for the run's end.
+const WATCH_STACK: usize = 64 * 1024;
+
+/// The helper's whole environment. glibc sends a name's two queries, for its IPv4
+/// and its IPv6 addresses, by one call that could pass a descriptor, `sendmmsg`,
+/// but for a resolver told to send the second once the first is answered. A lookup
+/// then takes one round trip more to the name server. It's read after
+/// `resolv.conf`, whose options hold beside it.
+const RESOLVER_OPTIONS: (&str, &str) = ("RES_OPTIONS", "single-request");
+
+/// How long [`await_ready`] waits, far past what a loaded machine takes.
+const START_LIMIT: Duration = Duration::from_secs(30);
+
+/// Why a run has no network helper.
+#[derive(Debug, thiserror::Error)]
+#[error("failed to start the {BINARY_NAME} process that reaches the network for the run: {0}")]
+pub struct HelperStartError(String);
+
+/// Starts the network helper of a run granted `hosts`, each as
+/// `Hosts::granted` takes it, before the run takes any wall.
+///
+/// The helper's box may not be up when this returns: [`await_ready`] says.
+///
+/// # Errors
+///
+/// Returns why the process couldn't be started.
+pub fn start(closed: RunClosed, hosts: &[String]) -> Result<RunClosed, HelperStartError> {
+    closed
+        .start_helper(|control| {
+            // this process's own file, whatever its path names by now
+            Command::new("/proc/self/exe")
+                .arg0(BINARY_NAME)
+                .arg(HELPER_ARG)
+                .args(hosts)
+                .env_clear()
+                .env(RESOLVER_OPTIONS.0, RESOLVER_OPTIONS.1)
+                .current_dir(Path::new("/"))
+                .stdin(Stdio::from(control))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                // never waited for: its end shows on the pair
+                .map(drop)
+        })
+        .map_err(|error| HelperStartError(error.to_string()))
+}
+
+/// The run's end of the control pair, once the helper's box is up. Made only by
+/// [`await_ready`].
+#[derive(Debug)]
+pub struct ReadyHelper(pub(super) UnixStream);
+
+/// Waits until the helper at the other end of `end` says its box is up.
+///
+/// # Errors
+///
+/// Returns why it isn't: the helper's own reason, or that it ended or took too
+/// long.
+pub fn await_ready(end: HelperEnd) -> Result<ReadyHelper, HelperStartError> {
+    started(UnixStream::from(OwnedFd::from(end)), START_LIMIT)
+}
+
+/// The helper's first message, waited for as long as `limit`.
+fn started(end: UnixStream, limit: Duration) -> Result<ReadyHelper, HelperStartError> {
+    let mut message = [0; MESSAGE_LIMIT];
+    let started = end.set_read_timeout(Some(limit)).and_then(|()| {
+        loop {
+            match (&end).read(&mut message) {
+                // a read with a limit isn't restarted by the kernel, after `^Z`
+                // and `fg` even
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                read => return read,
+            }
+        }
+    });
+    let why = match started {
+        Ok(length) => match Started::decode(&message[..length]) {
+            Some(Started(Ok(()))) => return Ok(ReadyHelper(end)),
+            Some(Started(Err(why))) => why,
+            None => "it ended as it started".to_owned(),
+        },
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => "it took too long".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    Err(HelperStartError(why))
+}
+
+/// The network helper's process, whole, from its one thread, given `hosts`, its
+/// arguments after [`HELPER_ARG`]. Returns its exit code.
+///
+/// It fails with nothing connected in a process [`start`] didn't make: one with
+/// no connected unix socket on its stdin.
+pub fn serve(hosts: impl IntoIterator<Item = OsString>) -> u8 {
+    let Ok(control) = control_end() else {
+        return 1;
+    };
+    let ready = prepare(&control, hosts);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(LOOKUP_LIMIT)
+        .thread_stack_size(LOOKUP_STACK)
+        // for as long as this process lives
+        .thread_keep_alive(Duration::MAX)
+        .build();
+    let Ok(runtime) = runtime else { return 1 };
+    if ready.is_ok() {
+        // tokio panics at a lookup there's no thread for and none to be had, as
+        // where this process's user has as many as it may: with one already there,
+        // the lookup waits for it, its limit running
+        runtime.spawn_blocking(|| ());
+    }
+    let started = Started(ready.as_ref().map(drop).map_err(ToString::to_string));
+    let said = send(control.as_fd(), &started.encode());
+    let (Ok(hosts), Ok(_)) = (ready, said) else {
+        return 1;
+    };
+    let ended = runtime.block_on(requests(control, Connector::new(hosts, TIME_LIMITS)));
+    // a lookup's thread isn't waited for
+    runtime.shutdown_background();
+    u8::from(ended.is_err())
+}
+
+/// The pair's end on stdin, on a descriptor of its own, with every other above
+/// stderr closed.
+fn control_end() -> io::Result<OwnedFd> {
+    let stdin = io::stdin();
+    if !gro_sys::socket_is_connected_unix_stream(stdin.as_fd().as_raw_fd())? {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // nothing here has opened one yet
+    gro_sys::close_inherited_fds()?;
+    stdin.as_fd().try_clone_to_owned()
+}
+
+/// Why the helper can't serve.
+#[derive(Debug, thiserror::Error)]
+enum PrepareError {
+    #[error("its grant can't be read")]
+    Grant,
+    #[error("it can't watch for the run's end: {0}")]
+    Run(#[source] io::Error),
+    #[error("it can't leave the terminal: {0}")]
+    Terminal(#[source] io::Error),
+    #[error("its box didn't go up: {}", with_causes(.0))]
+    Box(#[from] HelperBoxError),
+}
+
+/// Reads the grant, goes in the box, and has the process end as the run does.
+fn prepare(
+    control: &OwnedFd,
+    hosts: impl IntoIterator<Item = OsString>,
+) -> Result<Hosts, PrepareError> {
+    let hosts = hosts
+        .into_iter()
+        .map(OsString::into_string)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| PrepareError::Grant)?;
+    let hosts =
+        Hosts::granted(hosts.iter().map(String::as_str)).map_err(|_| PrepareError::Grant)?;
+    leave_terminal().map_err(PrepareError::Terminal)?;
+    let run = Pidfd::of_peer(control.as_fd()).map_err(PrepareError::Run)?;
+    // each connection takes three, and as it's made one for each address tried;
+    // where the hard limit has less, one fails
+    let _ = gro_sys::raise_open_files_limit();
+    confine_helper(hosts.ports())?;
+    end_with(run).map_err(PrepareError::Run)?;
+    Ok(hosts)
+}
+
+/// Ends this process once `run` has exited, whatever its other threads wait on.
+fn end_with(run: Pidfd) -> io::Result<()> {
+    std::thread::Builder::new()
+        .stack_size(WATCH_STACK)
+        .spawn(move || {
+            // a wait that fails tells nothing of the run, and none is to be outlived
+            let _ = run.wait_exited();
+            gro_sys::exit_now(0);
+        })
+        .map(drop)
+}
+
+/// The helper's end of the pair, and which slots have a connection.
+struct Control {
+    pair: WatchedFd,
+    taken: Mutex<[bool; CONNECTION_LIMIT]>,
+}
+
+impl Control {
+    /// Takes `slot`, or returns false where a connection has it.
+    fn take(&self, slot: Slot) -> bool {
+        let mut slots = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+        !std::mem::replace(&mut slots[slot.index()], true)
+    }
+
+    /// Says `reply` of `slot`'s connection, waiting for room.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a run that has closed its end, which hears nothing.
+    async fn say(&self, slot: Slot, reply: &Reply) -> io::Result<()> {
+        let bytes = reply.encode(slot);
+        self.pair
+            .async_io(Interest::WRITABLE, |pair| send(pair, &bytes).map(drop))
+            .await
+    }
+
+    /// Says `last`, the last word on `slot`'s connection, and frees the slot as it
+    /// goes out.
+    ///
+    /// Not before: a run that reads nothing would have a slot for every request it
+    /// sends, and this process an answer waiting for each. The slots are held
+    /// across the send, so a request the run makes on hearing it finds its slot
+    /// free.
+    async fn finish(&self, slot: Slot, last: &Reply) {
+        let bytes = last.encode(slot);
+        let _ = self
+            .pair
+            .async_io(Interest::WRITABLE, |pair| {
+                let mut slots = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+                send(pair, &bytes)?;
+                slots[slot.index()] = false;
+                Ok(())
+            })
+            .await;
+    }
+}
+
+/// Takes requests from `control` until the run closes its end.
+///
+/// # Errors
+///
+/// Returns an error for a message that is no request, that asks for a connection
+/// in a slot that has one, or that brings anything but one connected unix stream,
+/// none of which a run sends unless it has been taken over. Every connection
+/// closes with it.
+async fn requests(control: OwnedFd, connector: Connector) -> io::Result<()> {
+    let control = Arc::new(Control {
+        pair: WatchedFd::new(control, Interest::READABLE | Interest::WRITABLE)?,
+        taken: Mutex::new([false; CONNECTION_LIMIT]),
+    });
+    let connector = Arc::new(connector);
+    // dropped with this, and each connection with it
+    let mut connections = JoinSet::new();
+    let mut message = [0; MESSAGE_LIMIT];
+    loop {
+        while connections.try_join_next().is_some() {}
+        let (length, stream) = control
+            .pair
+            .async_io(Interest::READABLE, |pair| {
+                receive_with_fd(pair, &mut message)
+            })
+            .await?;
+        if length == 0 {
+            return Ok(());
+        }
+        let request = Request::decode(&message[..length])
+            .filter(|_| {
+                stream
+                    .as_ref()
+                    .is_none_or(|stream| is_connected_stream(stream.as_fd()))
+            })
+            .filter(|request| control.take(request.slot))
+            .ok_or(io::ErrorKind::InvalidData)?;
+        connections.spawn(answer(
+            request,
+            stream,
+            Arc::clone(&connector),
+            Arc::clone(&control),
+        ));
+    }
+}
+
+/// Makes one connection, says how it went, and relays it to its end over
+/// `stream`, which is `None` where this process had no room for it. It gives the
+/// connection up, however far it has got, once the run closes its end.
+async fn answer(
+    request: Request,
+    stream: Option<OwnedFd>,
+    connector: Arc<Connector>,
+    control: Arc<Control>,
+) {
+    let Request { slot, endpoint } = request;
+    let run = stream
+        .ok_or_else(|| io::Error::from_raw_os_error(libc::EMFILE))
+        .and_then(RunStream::new);
+    let run = match run {
+        Ok(run) => run,
+        Err(error) => {
+            let unmade = ConnectFailure::Unmade(errno(&error));
+            return control.finish(slot, &Reply::Refused(unmade)).await;
+        }
+    };
+    let connected = {
+        let mut connecting = pin!(connector.connect(&endpoint));
+        poll_fn(|cx| {
+            if run.poll_hang_up(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            connecting.as_mut().poll(cx).map(Some)
+        })
+        .await
+    };
+    let last = match connected {
+        None => Reply::Closed,
+        Some(Err(failure)) => Reply::Refused(failure),
+        Some(Ok((server, address))) => {
+            if control.say(slot, &Reply::Connected(address)).await.is_ok() {
+                relay(server, run, DRAIN_LIMIT, async |ended| {
+                    let _ = control.say(slot, &Reply::ServerEnded(ended)).await;
+                })
+                .await;
+            }
+            Reply::Closed
+        }
+    };
+    control.finish(slot, &last).await;
+}
+
+#[cfg(test)]
+mod tests;

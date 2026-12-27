@@ -3,12 +3,16 @@
 //! Here, eval's call tables and its compiled pair of programs, a killing
 //! tripwire and the allowlist; in `denylist` (built on `x86_64` only), the
 //! run's table and its filter, assembled by [`tree`], a binary search on
-//! the call number.
+//! the call number. The network helper's allowlist is `net_helper`'s, over the
+//! same rules on a call's arguments.
+
+use seccompiler::{SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompRule, TargetArch};
 
 use super::{ConfineError, Jit};
 
 #[cfg(target_arch = "x86_64")]
 pub mod denylist;
+pub(super) mod net_helper;
 pub mod tree;
 
 /// The calls that kill the process, by their own filter, installed before
@@ -218,6 +222,84 @@ const CLONE_NAMESPACES: libc::c_int = libc::CLONE_NEWNS
     | libc::CLONE_NEWPID
     | libc::CLONE_NEWNET;
 
+/// This architecture, as the filters compile for it.
+fn target_arch() -> Result<TargetArch, ConfineError> {
+    TargetArch::try_from(std::env::consts::ARCH).map_err(|_| ConfineError::SeccompArch {
+        arch: std::env::consts::ARCH,
+    })
+}
+
+/// An int's bits as the kernel passes them, a negative one's included.
+fn int(value: libc::c_int) -> u64 {
+    u64::from(value.cast_unsigned())
+}
+
+/// That the int argument `argument` is `value`, compared at 32 bits, the half
+/// the kernel reads.
+fn is(argument: u8, value: u64) -> Result<SeccompCondition, ConfineError> {
+    condition(argument, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, value)
+}
+
+/// That the bits `mask` holds of the int argument `argument` are `value`'s.
+fn has(argument: u8, mask: u64, value: u64) -> Result<SeccompCondition, ConfineError> {
+    condition(
+        argument,
+        SeccompCmpArgLen::Dword,
+        SeccompCmpOp::MaskedEq(mask),
+        value,
+    )
+}
+
+fn condition(
+    argument: u8,
+    length: SeccompCmpArgLen,
+    op: SeccompCmpOp,
+    value: u64,
+) -> Result<SeccompCondition, ConfineError> {
+    SeccompCondition::new(argument, length, op, value).map_err(ConfineError::SeccompFilter)
+}
+
+/// A rule that matches when every condition holds. A call with rules is
+/// allowed when any of them matches.
+fn rule(conditions: Vec<SeccompCondition>) -> Result<SeccompRule, ConfineError> {
+    SeccompRule::new(conditions).map_err(ConfineError::SeccompFilter)
+}
+
+/// A rule for each of `values` the int argument `argument` may be.
+fn each_value(argument: u8, values: &[u64]) -> Result<Vec<SeccompRule>, ConfineError> {
+    values
+        .iter()
+        .map(|value| rule(vec![is(argument, *value)?]))
+        .collect()
+}
+
+/// `socketpair`'s: [`KEPT_SOCKETPAIR`], by its domain, the first argument, and
+/// its type, the second, its flags masked off.
+fn kept_pairs() -> Result<Vec<SeccompRule>, ConfineError> {
+    let [domain, kind] = KEPT_SOCKETPAIR.map(int);
+    Ok(vec![rule(vec![
+        is(0, domain)?,
+        has(1, SOCKET_TYPE_MASK, kind)?,
+    ])?])
+}
+
+/// `clone`'s: a thread, and no namespace, by its flags, the first argument, an
+/// unsigned long, compared whole.
+fn threads() -> Result<Vec<SeccompRule>, ConfineError> {
+    let thread = int(libc::CLONE_THREAD);
+    Ok(vec![rule(vec![condition(
+        0,
+        SeccompCmpArgLen::Qword,
+        SeccompCmpOp::MaskedEq(thread | int(CLONE_NAMESPACES)),
+        thread,
+    )?])?])
+}
+
+/// A mapping call's with `PROT_EXEC` clear in its `prot`, the third argument.
+fn not_executable() -> Result<Vec<SeccompRule>, ConfineError> {
+    Ok(vec![rule(vec![has(2, int(libc::PROT_EXEC), 0)?])?])
+}
+
 /// The box's two seccomp filters, for an engine whose JIT is `jit`,
 /// compiled for this architecture, in the order they are installed: the
 /// calls that kill the process, then the allowlist, which fails every call
@@ -225,81 +307,30 @@ const CLONE_NAMESPACES: libc::c_int = libc::CLONE_NEWNS
 pub(super) fn seccomp_filters(jit: Jit) -> Result<[seccompiler::BpfProgram; 2], ConfineError> {
     use std::collections::BTreeMap;
 
-    use seccompiler::{
-        SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
-    };
-    let arch = seccompiler::TargetArch::try_from(std::env::consts::ARCH).map_err(|_| {
-        ConfineError::SeccompArch {
-            arch: std::env::consts::ARCH,
-        }
-    })?;
+    use seccompiler::{SeccompAction, SeccompFilter};
+    let arch = target_arch()?;
     let killed: BTreeMap<i64, Vec<SeccompRule>> = KILLED_CALLS
         .into_iter()
         .map(|call| (call, Vec::new()))
         .collect();
-    // a call with rules is allowed when any rule matches, and a rule matches
-    // when all its conditions hold; an int argument is compared at 32 bits,
-    // the half the kernel reads
-    let condition = |argument, length, op, value| {
-        SeccompCondition::new(argument, length, op, value).map_err(ConfineError::SeccompFilter)
-    };
-    let rule = |conditions| SeccompRule::new(conditions).map_err(ConfineError::SeccompFilter);
-    let each_value = |argument, values: &[u64]| {
-        values
-            .iter()
-            .map(|value| {
-                rule(vec![condition(
-                    argument,
-                    SeccompCmpArgLen::Dword,
-                    SeccompCmpOp::Eq,
-                    *value,
-                )?])
-            })
-            .collect::<Result<Vec<_>, _>>()
-    };
-    // an int's bits as the kernel passes them, a negative one's included
-    let int = |value: libc::c_int| u64::from(value.cast_unsigned());
     // `prctl`'s option, the first argument, and `fcntl`'s command, the
     // second, ints
     let prctls = each_value(0, &KEPT_PRCTLS.map(int))?;
     let fcntls = each_value(1, &KEPT_FCNTLS.map(int))?;
     // `ioctl`'s request, the second argument, an unsigned int
     let ioctls = each_value(1, &KEPT_IOCTLS.map(ioctl_request))?;
-    // `socketpair`'s domain, the first argument, and its type, the second,
-    // its flags masked off
-    let [kept_domain, kept_type] = KEPT_SOCKETPAIR.map(int);
-    let pairs = vec![rule(vec![
-        condition(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, kept_domain)?,
-        condition(
-            1,
-            SeccompCmpArgLen::Dword,
-            SeccompCmpOp::MaskedEq(SOCKET_TYPE_MASK),
-            kept_type,
-        )?,
-    ])?];
-    // `clone`'s flags, the first argument, an unsigned long, compared whole:
-    // a thread, and no namespace
-    let thread = int(libc::CLONE_THREAD);
-    let threads = vec![rule(vec![condition(
-        0,
-        SeccompCmpArgLen::Qword,
-        SeccompCmpOp::MaskedEq(thread | int(CLONE_NAMESPACES)),
-        thread,
-    )?])?];
-    // the mapping calls' `prot`, the third argument, an int: any with the
-    // JIT, and jitless only with `PROT_EXEC` clear
-    let mapping = || match jit {
-        Jit::On => Ok(Vec::new()),
-        Jit::Off => Ok(vec![rule(vec![condition(
-            2,
-            SeccompCmpArgLen::Dword,
-            SeccompCmpOp::MaskedEq(int(libc::PROT_EXEC)),
-            0,
-        )?])?]),
-    };
+    // any `prot` with the JIT
     let mappings = MAPPING_CALLS
         .into_iter()
-        .map(|call| Ok((call, mapping()?)))
+        .map(|call| {
+            Ok((
+                call,
+                match jit {
+                    Jit::On => Vec::new(),
+                    Jit::Off => not_executable()?,
+                },
+            ))
+        })
         .collect::<Result<Vec<_>, ConfineError>>()?;
     let allowed: BTreeMap<i64, Vec<SeccompRule>> = ALLOWED_CALLS
         .iter()
@@ -309,8 +340,8 @@ pub(super) fn seccomp_filters(jit: Jit) -> Result<[seccompiler::BpfProgram; 2], 
             (libc::SYS_prctl, prctls),
             (libc::SYS_fcntl, fcntls),
             (libc::SYS_ioctl, ioctls),
-            (libc::SYS_socketpair, pairs),
-            (libc::SYS_clone, threads),
+            (libc::SYS_socketpair, kept_pairs()?),
+            (libc::SYS_clone, threads()?),
         ])
         .collect();
     let compile = |rules, mismatch, matched| {

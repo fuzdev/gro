@@ -71,6 +71,10 @@ impl Hosts {
     ///
     /// The items can be one URL cut at the commas in its password, so one
     /// that holds an `@` is the fault, whatever those before it are.
+    ///
+    /// A name holding a `=`, which `url` takes, is refused after every other
+    /// fault: the form is kept for what a later grant says of a name, so that no
+    /// flag changes its meaning. [`Hosts::narrow`] takes one.
     pub fn granted<'a>(listed: impl IntoIterator<Item = &'a str>) -> Result<Self, InvalidGrant> {
         let listed: Vec<&str> = listed.into_iter().collect();
         if let Some(index) = listed.iter().position(|text| text.contains('@'))
@@ -83,6 +87,7 @@ impl Hosts {
         }
         let mut is_every = false;
         let mut named = BTreeSet::new();
+        let mut first_reserved = None;
         for (index, text) in listed.into_iter().enumerate() {
             if text == "*" {
                 is_every = true;
@@ -98,7 +103,17 @@ impl Hosts {
                     fault: GrantFault::BlockedPort(port),
                 });
             }
+            // as `url` decoded it, so `%3d` is one too
+            if matches!(&grant.host, Host::Domain(name) if name.contains('=')) {
+                first_reserved.get_or_insert(index);
+            }
             named.insert(grant);
+        }
+        if let Some(index) = first_reserved {
+            return Err(InvalidGrant {
+                index,
+                fault: GrantFault::Host(HostFault::NotAHost),
+            });
         }
         let named = Arc::new(named);
         Ok(Self {
@@ -174,6 +189,15 @@ impl Hosts {
             Host::Domain(name) if name == LOCALHOST => Reach::Loopback,
             Host::Domain(_) => Reach::Public,
         })
+    }
+
+    /// The ports it holds hosts on, or `None` where it holds one on every
+    /// port.
+    pub fn ports(&self) -> Option<BTreeSet<u16>> {
+        match &self.held {
+            Held::Every => None,
+            Held::Only(grants) => grants.iter().map(|grant| grant.port).collect(),
+        }
     }
 
     /// Whether `host` is held on `port`, or on every port for `None`.
@@ -401,7 +425,8 @@ pub enum HostFault {
     /// Its host holds a `*`, percent-encoded or not, which a reader could
     /// take for a glob, where every host is exact.
     Glob,
-    /// It's no `hostname` or `hostname:port`, for any other reason.
+    /// It's no `hostname` or `hostname:port`, for any other reason, or it's a
+    /// name holding a `=` that a run was to be granted ([`Hosts::granted`]).
     NotAHost,
 }
 

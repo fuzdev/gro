@@ -61,7 +61,8 @@ phases = []
 # that ships never enables it
 prices = []
 # an observer of each launch's steps, for the tests that signal a launch's
-# threads between two (`gro_cli`'s `boxed_launch`); only tests enable it
+# threads between two (`gro_cli`'s `boxed_launch`), and a blocking client of the
+# network helper (`gro_cli`'s `net_helper`); only tests enable it
 testing = []
 
 [lints]

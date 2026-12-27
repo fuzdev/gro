@@ -85,7 +85,9 @@
 //!   each runtime's [`RuntimeOptions`]
 //! - [`confine`]: the boxes a process is held in, eval's and the run's, and
 //!   the type state ([`confine::Confinement`]) the engine takes, confined in
-//!   one or named unconfined
+//!   one or named unconfined; and the network helper's
+//! - [`net_helper`]: the process beside a boxed run that makes the connections
+//!   it was granted, started before its box and checking each by the grant
 //! - [`snapshot`]: the startup snapshot, built in a process of its own and
 //!   embedded by the binary that starts from it
 //! - [`embed`]: Gro's own library as the binary carries it, the modules of
@@ -181,6 +183,7 @@ pub mod eval;
 pub mod file_id;
 mod free_global;
 mod host;
+pub use host::net::helper as net_helper;
 mod loader;
 pub mod phases;
 pub mod policy;

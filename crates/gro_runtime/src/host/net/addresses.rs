@@ -51,6 +51,28 @@ pub struct AddressRefusal {
     pub range: Option<SpecialRange>,
 }
 
+/// The addresses of a host that may be connected to, which only [`reachable`]
+/// makes, so a connection that takes these is to a checked one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Allowed(Vec<IpAddr>);
+
+impl Allowed {
+    /// The addresses, in the order they came, none for a host that has none.
+    pub fn addresses(&self) -> &[IpAddr] {
+        &self.0
+    }
+}
+
+impl AddressRefusal {
+    /// The refusal of `address`.
+    pub fn of(address: IpAddr) -> Self {
+        Self {
+            address,
+            range: special_range(address),
+        }
+    }
+}
+
 /// What kind of address it is, as `a private address`.
 impl fmt::Display for AddressRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -135,7 +157,7 @@ impl SpecialRange {
 pub fn reachable(
     resolved: impl IntoIterator<Item = IpAddr>,
     reach: Reach,
-) -> Result<Vec<IpAddr>, AddressRefusal> {
+) -> Result<Allowed, AddressRefusal> {
     let mut allowed = Vec::new();
     let mut first_refused = None;
     for address in resolved {
@@ -148,24 +170,20 @@ pub fn reachable(
     }
     match first_refused {
         Some(refusal) if allowed.is_empty() => Err(refusal),
-        _ => Ok(allowed),
+        _ => Ok(Allowed(allowed)),
     }
 }
 
 /// Whether `address` may be connected to, for `reach`.
 pub fn check_address(address: IpAddr, reach: Reach) -> Result<(), AddressRefusal> {
-    let range = special_range(address);
+    let refusal = AddressRefusal::of(address);
     let is_reached = match reach {
-        Reach::Public => range.is_none(),
+        Reach::Public => refusal.range.is_none(),
         Reach::Address(named) => named == address,
-        Reach::Loopback => range == Some(SpecialRange::Loopback),
+        Reach::Loopback => refusal.range == Some(SpecialRange::Loopback),
         Reach::Any => true,
     };
-    if is_reached {
-        Ok(())
-    } else {
-        Err(AddressRefusal { address, range })
-    }
+    if is_reached { Ok(()) } else { Err(refusal) }
 }
 
 /// The IPv4 ranges: each one's first address, its prefix's length, and what

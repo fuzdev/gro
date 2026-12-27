@@ -15,6 +15,9 @@
 //! [`Pidfd::watch`] registers the descriptor with the current tokio
 //! runtime's reactor, which reports it readable once the child has exited
 //! ([`PidfdWatch::poll_exited`]).
+//!
+//! [`Pidfd::of_peer`] names a process that is no child of this one: the maker
+//! of a unix socket pair, for a helper it started to end with it.
 
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd as _, OwnedFd, RawFd};
@@ -75,6 +78,28 @@ impl Pidfd {
         Ok(Self { fd })
     }
 
+    /// The pidfd of the process that made `socket`'s pair, by
+    /// `SO_PEERPIDFD`, close-on-exec.
+    ///
+    /// The kernel recorded that process as it made the pair, so this names it
+    /// or fails: a parent's pid read here would name whatever process adopted
+    /// this one, were the parent gone already. It's no child of this process, so
+    /// only [`Self::wait_exited`], [`Self::watch`], and [`Self::send_signal`]
+    /// work on it, and the others return `ECHILD`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the call's error: one for a process that has been reaped, or
+    /// `ENOPROTOOPT` before Linux 6.5.
+    #[expect(unsafe_code, reason = "a descriptor is owned by an `unsafe` call")]
+    pub fn of_peer(socket: BorrowedFd<'_>) -> io::Result<Self> {
+        let fd = crate::fds::socket_option(socket.as_raw_fd(), libc::SO_PEERPIDFD)?;
+        // SAFETY: the call returned a new descriptor, open and owned by
+        // nothing else
+        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        Ok(Self { fd })
+    }
+
     /// Sends `signal` to the child by `pidfd_send_signal`, which reaches it
     /// until it's reaped and nothing after.
     ///
@@ -104,6 +129,32 @@ impl Pidfd {
             Ok(())
         } else {
             Err(io::Error::last_os_error())
+        }
+    }
+
+    /// Waits on this thread for the process to exit, whether or not it's a child
+    /// of this one.
+    ///
+    /// # Errors
+    ///
+    /// Returns `poll`'s error, `ENOMEM`.
+    #[expect(unsafe_code, reason = "std has no `poll`, and a libc call is `unsafe`")]
+    pub fn wait_exited(&self) -> io::Result<()> {
+        let mut polled = libc::pollfd {
+            fd: self.fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        loop {
+            // SAFETY: `poll` reads and writes the one `pollfd` it's told of, a
+            // live, writable local
+            if unsafe { libc::poll(&raw mut polled, 1, -1) } > 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
         }
     }
 

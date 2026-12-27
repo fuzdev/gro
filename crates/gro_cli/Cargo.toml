@@ -29,7 +29,7 @@ blake3.workspace = true
 # the box's socket and signal cases
 gro_sys = { path = "../gro_sys", features = ["testing"] }
 # the observer of a launch's steps, which the boxed launch's cases signal
-# its threads between
+# its threads between, and the network helper's client
 gro_runtime = { path = "../gro_runtime", features = ["testing"] }
 socket2.workspace = true
 url.workspace = true
@@ -44,6 +44,12 @@ harness = false
 # harness would break
 [[test]]
 name = "run_box"
+harness = false
+
+# the network helper beside a run in its box, and its own box from inside a
+# process holding it, whose one thread libtest's harness would break
+[[test]]
+name = "net_helper"
 harness = false
 
 # a launch in a program's box from inside a process holding the run's, whose

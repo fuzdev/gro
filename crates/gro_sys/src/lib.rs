@@ -71,11 +71,17 @@
 //! - [`effective_uid`] reads the process's effective user id.
 //!
 //! With the `child` feature, which `gro_runtime` enables, so a crate without
-//! it builds no tokio, it also has `child`, which holds a child process by
-//! its pidfd: opening it, signaling through it, reading how the child ended
-//! with or without reaping it, and waiting for its exit on a tokio
-//! runtime's reactor; and sets `SIGCHLD` back to its default, so the kernel
-//! never reaps a child itself.
+//! it builds no tokio, it also has:
+//!
+//! - `child`, which holds a child process, or the process that made a socket
+//!   pair, by its pidfd: opening it, signaling through it, reading how the child
+//!   ended with or without reaping it, and waiting for its exit on a tokio
+//!   runtime's reactor; and sets `SIGCHLD` back to its default, so the kernel
+//!   never reaps a child itself.
+//! - `helper`, which makes the control pair a helper process outside a run's
+//!   box is spoken to over, passes a descriptor across it, reads and writes a
+//!   socket another process shares without waiting whatever its flags, waits on
+//!   both with tokio, and moves the helper to a session with no terminal.
 //!
 //! With the `testing` feature, which only tests enable (`gro_cli`'s, from its
 //! dev-dependencies), it also has:
@@ -89,6 +95,8 @@
 //! - `map_anonymous` and `protect_anonymous`, which map an anonymous page
 //!   with a protection, or map one and change it to that protection, and
 //!   unmap it, so a box's tests reach its rule on executable mappings.
+//! - `attempts`, calls std has no way to make, so a box's tests reach its rules
+//!   on them.
 //!
 //! Its own `cargo test -p gro_sys` turns no feature on, so the `signal`
 //! test's hand-off case, which needs `testing`, runs only with
@@ -109,11 +117,15 @@ mod process;
 mod terminal;
 mod thread;
 
+#[cfg(feature = "testing")]
+pub mod attempts;
 pub mod beneath;
 pub mod capabilities;
 #[cfg(feature = "child")]
 pub mod child;
 pub mod file_handle;
+#[cfg(feature = "child")]
+pub mod helper;
 pub mod mounts;
 pub mod namespace;
 pub mod private_dir;

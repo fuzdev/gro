@@ -15,7 +15,9 @@
 //! 1. [`RunClosed::close_inherited`]: every descriptor above stderr the
 //!    process inherited is closed, since Landlock gates only what's opened
 //!    after it, and a socket made before the namespace keeps the network it
-//!    was made in.
+//!    was made in. A run granted hosts then has its network helper started
+//!    ([`RunClosed::start_helper`]), while the process is still in the host's
+//!    network and outside every wall.
 //! 2. [`RunClosed::enter_network`]: for a run that may start a program,
 //!    the run's own user, network, and mount namespace entered, its
 //!    loopback brought up, and user namespaces nested in it refused
@@ -84,10 +86,11 @@
 //! The tokens hold the order of the steps, not what the caller opens between
 //! them: a descriptor it holds across the box keeps the access it was opened
 //! with. So [`RunMounted::confine`] refuses a process holding what the walls
-//! would miss: a socket above stderr, which keeps the network it was made in; a
-//! socket on stdin, stdout, or stderr unless it's a connected unix stream,
-//! which reaches only its peer (a connected internet stream can be
-//! disconnected, then connect elsewhere or listen); a directory on one of
+//! would miss: a socket above stderr, which keeps the network it was made in,
+//! but for the run's end of its helper's control pair ([`HelperEnd`]), which
+//! reaches the helper alone; a socket on stdin, stdout, or stderr unless it's a
+//! connected unix stream, which reaches only its peer (a connected internet
+//! stream can be disconnected, then connect elsewhere or listen); a directory on one of
 //! those three, opened as a path alone among them, beneath which every path
 //! resolves on the mounts it was opened on; a descriptor that holds
 //! other files out of the scan's sight, acting on them with the credentials it
@@ -157,7 +160,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
@@ -239,6 +242,58 @@ fn refuse_stdio(stdio: UnboxedStdio) -> Result<(), ConfineError> {
 pub struct RunClosed {
     /// The floor probed before it, carried so a value is the proof of both.
     _floor: LandlockFloor,
+    /// The run's end of its network helper's control pair, if it has one.
+    helper: Option<HelperEnd>,
+}
+
+/// The run's end of the control pair of its network helper: the one socket
+/// above stderr the box goes up with.
+///
+/// Its box passes over the descriptor this owns, and no number a caller names.
+/// Only [`RunClosed::start_helper`] makes one, of a pair it made. It's read back
+/// as the box goes up: still the socket made, and connected to its peer, which
+/// it can't be disconnected from. The run takes it with
+/// [`RunConfined::take_helper`].
+#[derive(Debug)]
+pub struct HelperEnd {
+    end: OwnedFd,
+    /// The device and inode numbers of the socket made, which no other has
+    /// while it's open.
+    id: (u64, u64),
+}
+
+impl HelperEnd {
+    fn new(end: OwnedFd) -> io::Result<Self> {
+        let id = file_id(end.as_fd())?;
+        Ok(Self { end, id })
+    }
+
+    /// Whether the descriptor is still the socket made, connected to its peer.
+    fn is_as_made(&self) -> io::Result<bool> {
+        Ok(file_id(self.end.as_fd())? == self.id
+            && gro_sys::socket_is_connected_unix_stream(self.end.as_raw_fd())?)
+    }
+}
+
+impl From<HelperEnd> for OwnedFd {
+    fn from(helper: HelperEnd) -> Self {
+        helper.end
+    }
+}
+
+/// Equal as the same socket.
+impl PartialEq for HelperEnd {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for HelperEnd {}
+
+/// The device and inode numbers of what `fd` names.
+fn file_id(fd: BorrowedFd<'_>) -> io::Result<(u64, u64)> {
+    let metadata = std::fs::File::from(fd.try_clone_to_owned()?).metadata()?;
+    Ok((metadata.dev(), metadata.ino()))
 }
 
 /// The process in its network: its own namespace, or the host's with
@@ -246,6 +301,8 @@ pub struct RunClosed {
 /// [`RunClosed::host_network`].
 #[derive(Debug)]
 pub struct RunNetworked {
+    /// As [`RunClosed::helper`].
+    helper: Option<HelperEnd>,
     /// The network it's in.
     network: RunNetwork,
     /// The mount namespace of its own, none in the host's mounts.
@@ -257,6 +314,8 @@ pub struct RunNetworked {
 /// Made only by [`RunNetworked::harden`].
 #[derive(Debug)]
 pub struct RunHardened {
+    /// As [`RunClosed::helper`].
+    helper: Option<HelperEnd>,
     /// The network it's in.
     network: RunNetwork,
     /// The mount namespace of its own, none in the host's mounts.
@@ -267,6 +326,8 @@ pub struct RunHardened {
 /// for. Made only by [`RunHardened::prepare`].
 #[derive(Debug)]
 pub struct RunPrepared {
+    /// As [`RunClosed::helper`].
+    helper: Option<HelperEnd>,
     /// Landlock's rules.
     rules: BoxRules,
     /// What each program the run may start writes, none for a run that
@@ -299,6 +360,8 @@ pub struct RunPrepared {
 /// refused. Made only by [`RunPrepared::mount`].
 #[derive(Debug)]
 pub struct RunMounted {
+    /// As [`RunClosed::helper`].
+    helper: Option<HelperEnd>,
     /// Landlock's rules.
     rules: BoxRules,
     /// As [`RunPrepared::programs`].
@@ -317,6 +380,8 @@ pub struct RunMounted {
 /// it. Made only by [`RunMounted::confine`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct RunConfined {
+    /// As [`RunClosed::helper`].
+    helper: Option<HelperEnd>,
     /// The rules the box installed, in order, for messages.
     rules: Vec<InstalledRule>,
     /// The paths of the optional rules that had nothing to name.
@@ -455,7 +520,27 @@ impl RunClosed {
             .into());
         }
         gro_sys::close_inherited_fds().map_err(RunStepError::Descriptors)?;
-        Ok(Self { _floor: floor })
+        Ok(Self {
+            _floor: floor,
+            helper: None,
+        })
+    }
+
+    /// Makes the control pair of the run's network helper, and has `start` start
+    /// the helper with the other end, which it gives no other process.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the pair couldn't be made, or `start`'s own error.
+    pub fn start_helper(
+        mut self,
+        start: impl FnOnce(OwnedFd) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        let (ours, theirs) = gro_sys::helper::control_pair()?;
+        let helper = HelperEnd::new(ours)?;
+        start(theirs)?;
+        self.helper = Some(helper);
+        Ok(self)
     }
 
     /// Enters the run's network and mounts, as the [module doc](self) says:
@@ -475,6 +560,7 @@ impl RunClosed {
         // for the run's own network all the same (`prices`)
         if prices::off(RunDefault::Namespace) {
             return Ok(RunNetworked {
+                helper: self.helper,
                 network: RunNetwork::Namespace,
                 mounts: None,
             });
@@ -493,11 +579,13 @@ impl RunClosed {
                     .refuse_nested_user_namespaces()
                     .map_err(RunStepError::NestedNamespaces)?;
                 Ok(RunNetworked {
+                    helper: self.helper,
                     network: RunNetwork::Namespace,
                     mounts,
                 })
             }
             Err(error) => Ok(RunNetworked {
+                helper: self.helper,
                 network: network_refused(error)?,
                 mounts: None,
             }),
@@ -536,6 +624,7 @@ impl RunClosed {
             }
         };
         Ok(RunNetworked {
+            helper: self.helper,
             network: RunNetwork::Host,
             mounts,
         })
@@ -593,6 +682,7 @@ impl RunNetworked {
         // with the limit it was given, as under Node
         let _ = gro_sys::raise_open_files_limit();
         Ok(RunHardened {
+            helper: self.helper,
             network: self.network,
             mounts: self.mounts,
         })
@@ -704,6 +794,7 @@ impl RunHardened {
             }
         }
         Ok(RunPrepared {
+            helper: self.helper,
             rules,
             programs: plan.program_writes(),
             writes: plan.writes_by_name(),
@@ -721,13 +812,8 @@ impl RunHardened {
 /// a second chain of tokens closes descriptors by number, and a number
 /// reused since would name another directory.
 fn held_private(private: &RunPrivateDir) -> Result<(), RuleError> {
-    let named = private
-        .dir
-        .dir()
-        .try_clone_to_owned()
-        .and_then(|handle| std::fs::File::from(handle).metadata());
-    match named {
-        Ok(metadata) if (metadata.dev(), metadata.ino()) == private.dir.id() => Ok(()),
+    match file_id(private.dir.dir()) {
+        Ok(id) if id == private.dir.id() => Ok(()),
         _ => Err(RuleError::PrivateDirChanged {
             path: private.path.clone(),
         }),
@@ -777,6 +863,7 @@ impl RunPrepared {
             RunMounts::Host
         };
         Ok(RunMounted {
+            helper: self.helper,
             rules: self.rules,
             programs: self.programs,
             writes: self.writes,
@@ -833,7 +920,16 @@ impl RunMounted {
     /// run nothing it was to confine.
     pub fn confine(self) -> Result<RunConfined, ConfineError> {
         alone()?;
-        let unboxed = gro_sys::unboxed_descriptors().map_err(ConfineError::DescriptorsUnread)?;
+        let mut unboxed =
+            gro_sys::unboxed_descriptors().map_err(ConfineError::DescriptorsUnread)?;
+        if let Some(helper) = &self.helper
+            && helper
+                .is_as_made()
+                .map_err(ConfineError::DescriptorsUnread)?
+        {
+            let end = helper.end.as_raw_fd();
+            unboxed.sockets.retain(|fd| *fd != end);
+        }
         if !unboxed.sockets.is_empty() {
             return Err(ConfineError::SocketHeld {
                 fds: unboxed.sockets,
@@ -871,6 +967,7 @@ impl RunMounted {
         let (rules, programs) = ProgramRules::hold(rules, &self.programs, self.writes);
         let programs = programs.map(Box::new);
         Ok(RunConfined {
+            helper: self.helper,
             rules,
             absent,
             network: self.network,
@@ -896,6 +993,12 @@ fn denylist(_form: NetForm) -> Result<seccompiler::BpfProgram, ConfineError> {
 }
 
 impl RunConfined {
+    /// The run's end of its network helper's control pair, for a run that has
+    /// one, once, and none after.
+    pub const fn take_helper(&mut self) -> Option<HelperEnd> {
+        self.helper.take()
+    }
+
     /// The run's private directory, if it has one.
     pub const fn private_dir(&self) -> Option<&RunPrivateDir> {
         self.private.as_ref()

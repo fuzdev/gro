@@ -5,8 +5,9 @@
 //! [`engine::init_engine`](crate::engine::init_engine) takes a [`Confinement`],
 //! and its token ([`Engine`](crate::engine::Engine)) names which. A process
 //! is held in one of two boxes: eval's, read-only, whose states are here, and
-//! the run's, which spawns and writes, whose states are [`run`]'s. Eval's
-//! states:
+//! the run's, which spawns and writes, whose states are [`run`]'s. A process
+//! that starts no engine, a run's network helper, has its own ([`net_helper`]).
+//! Eval's states:
 //!
 //! - [`EvalPrepared`]: the box's roots, computed before anything is confined
 //!   ([`EvalPrepared::for_project`]): the project's real directory, and the link
@@ -116,6 +117,7 @@ mod landlock;
 pub mod model;
 pub mod mounts;
 pub mod needs;
+pub mod net_helper;
 pub mod plan;
 pub mod program;
 pub mod rules;
@@ -339,9 +341,9 @@ pub enum ConfineError {
     /// The process's thread count couldn't be read.
     #[error(transparent)]
     ThreadsUnread(io::Error),
-    /// The process holds a socket above stderr, which the run's box would
-    /// leave on the network it was made in: its walls gate only sockets made
-    /// after them.
+    /// The process holds a socket above stderr, other than its end of its
+    /// network helper's control pair, which the run's box would leave on the
+    /// network it was made in: its walls gate only sockets made after them.
     #[error(
         "the process holds {}, which the box's network walls wouldn't reach: the run's box goes \
          up holding no socket above stderr",

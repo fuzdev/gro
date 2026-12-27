@@ -489,17 +489,22 @@ fn stdio_socket_unboxed(fd: libc::c_int) -> io::Result<bool> {
 ///
 /// Returns an error when `fd` isn't a socket, or a read of it fails other
 /// than with `ENOTCONN`, which answers `false`.
+pub fn socket_is_connected_unix_stream(fd: libc::c_int) -> io::Result<bool> {
+    is_connected_unix(fd, &[libc::SOCK_STREAM, libc::SOCK_SEQPACKET])
+}
+
+/// As [`socket_is_connected_unix_stream`], for a socket of one of the types
+/// `kinds`.
 #[expect(
     unsafe_code,
     reason = "std reads no socket's type or peer by a descriptor's number, and a libc call is \
               `unsafe`"
 )]
-pub fn socket_is_connected_unix_stream(fd: libc::c_int) -> io::Result<bool> {
+pub fn is_connected_unix(fd: libc::c_int, kinds: &[libc::c_int]) -> io::Result<bool> {
     if socket_option(fd, libc::SO_DOMAIN)? != libc::AF_UNIX {
         return Ok(false);
     }
-    let kind = socket_option(fd, libc::SO_TYPE)?;
-    if kind != libc::SOCK_STREAM && kind != libc::SOCK_SEQPACKET {
+    if !kinds.contains(&socket_option(fd, libc::SO_TYPE)?) {
         return Ok(false);
     }
     if socket_option(fd, libc::SO_ACCEPTCONN)? != 0 {
@@ -534,7 +539,7 @@ pub fn socket_is_connected_unix_stream(fd: libc::c_int) -> io::Result<bool> {
     unsafe_code,
     reason = "std reads no socket option by a descriptor's number, and a libc call is `unsafe`"
 )]
-fn socket_option(fd: libc::c_int, name: libc::c_int) -> io::Result<libc::c_int> {
+pub fn socket_option(fd: libc::c_int, name: libc::c_int) -> io::Result<libc::c_int> {
     let mut value: libc::c_int = 0;
     #[expect(clippy::cast_possible_truncation, reason = "an int is 4 bytes")]
     let mut len = size_of::<libc::c_int>() as libc::socklen_t;

@@ -412,6 +412,66 @@ fn a_blocked_port_is_a_fault_of_a_grant_alone() {
     );
 }
 
+/// A name holding a `=` is one no run can be granted, however the `=` is spelled,
+/// where `narrow` takes it as any other name.
+#[test]
+fn a_name_with_an_equals_sign_is_a_fault_of_a_grant_alone() {
+    for name in [
+        "nas.lan=private",
+        "nas%3dlan",
+        "nas\u{ff1d}lan",
+        "=",
+        "a=b:80",
+    ] {
+        for (listed, index) in [
+            (vec![name], 0),
+            (vec!["a.test", name], 1),
+            (vec!["*", name, "a.test", "=b"], 1),
+        ] {
+            assert_eq!(
+                Hosts::granted(listed),
+                Err(InvalidGrant {
+                    index,
+                    fault: GrantFault::Host(HostFault::NotAHost)
+                }),
+                "{name}"
+            );
+        }
+        assert!(every().narrow([name]).is_ok(), "{name}");
+    }
+}
+
+/// A fault an item has beside its `=`, or that a later item has, is the one
+/// refused.
+#[test]
+fn an_equals_sign_is_the_last_fault_looked_for() {
+    use HostFault::{Glob, MoreThanAHost, NotAHost, Port, Scheme};
+    for (listed, index, fault) in [
+        (&["nas.lan=192.168.1.20"][..], 0, NotAHost),
+        (&["nas.lan=[fd00::20]"], 0, NotAHost),
+        (&["nas.lan:8443=192.168.1.20"], 0, Port),
+        (&["*=x"], 0, Glob),
+        (&["a.test?key=secret"], 0, MoreThanAHost),
+        // URLs cut at a comma in a password and in a query
+        (&["user:a=b", "c=d@a.test"], 1, MoreThanAHost),
+        (&["https://a.test/?key=1", "2=3"], 0, Scheme),
+        (&["a=b", "user:secret"], 1, Port),
+    ] {
+        assert_eq!(
+            Hosts::granted(listed.iter().copied()),
+            Err(InvalidGrant {
+                index,
+                fault: GrantFault::Host(fault)
+            }),
+            "{listed:?}"
+        );
+    }
+    assert_eq!(
+        Hosts::granted(["a=b:25"]).unwrap_err().fault,
+        GrantFault::BlockedPort(25)
+    );
+}
+
 /// `*` alone is every host, and only as a grant.
 #[test]
 fn a_star_alone_is_every_host_of_a_grant() {

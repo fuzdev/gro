@@ -3,8 +3,13 @@
 //! ([`addresses`]), what a redirect asks for next ([`redirects`]), and what
 //! a refusal says and fails ([`refusal`]).
 //! Beside them is the HTTP/1.1 it speaks over a connection it's given
-//! ([`http1`]). Nothing here opens a socket, resolves a name, or reads a JS
+//! ([`http1`]). None of these opens a socket, resolves a name, or reads a JS
 //! value.
+//!
+//! [`connect`] does the first two, and asks the rules as it does. A boxed run
+//! has no way to: a process of its own does it for it ([`helper`]), asked over
+//! a control pair ([`wire`]) from the run's side of it ([`link`]), and passes
+//! the bytes along ([`relay`]). A run in no box connects in its own process.
 //!
 //! The rules are written once, apart from what connects, because each has to
 //! be asked again at every hop: a host the grant holds can redirect to one it
@@ -17,7 +22,14 @@
 //! value. The rules take one, a response's `Location`.
 
 pub mod addresses;
+pub mod connect;
+pub mod helper;
 pub mod hosts;
 pub mod http1;
+pub mod link;
 pub mod redirects;
 pub mod refusal;
+pub mod relay;
+#[cfg(test)]
+mod testing;
+pub mod wire;

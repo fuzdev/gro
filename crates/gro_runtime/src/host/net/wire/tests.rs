@@ -1,0 +1,160 @@
+//! Each message there and back, and bytes that are none.
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
+use url::Url;
+
+use super::super::addresses::AddressRefusal;
+use super::super::connect::ConnectFailure;
+use super::super::hosts::Endpoint;
+use super::*;
+
+/// Every host `url` gives, the odd ones among them, is asked for as it is.
+#[test]
+fn a_request_comes_back_as_it_was_sent() {
+    let labels = "a.".repeat(NAME_LIMIT / 2);
+    let longest = format!("http://{labels}/");
+    for url in [
+        "http://example.com/",
+        "http://localhost.:3000/",
+        "http://../",
+        "http://a..b/",
+        "http://-_!$&'()*+,;=~.test:65535/",
+        "http://bücher.example/",
+        "http://127.0.0.1:0/",
+        "http://[::ffff:10.0.0.5]:443/",
+        &longest,
+    ] {
+        let parsed = Url::parse(url).unwrap();
+        let request = Request {
+            slot: Slot(255),
+            endpoint: Endpoint {
+                host: parsed.host().unwrap().to_owned(),
+                port: parsed.port_or_known_default().unwrap(),
+            },
+        };
+        let bytes = request.encode().unwrap();
+        assert_eq!(Request::decode(&bytes), Some(request), "{url}");
+    }
+    let too_long = Request {
+        slot: Slot(0),
+        endpoint: Endpoint {
+            host: Host::Domain("a".repeat(NAME_LIMIT + 1)),
+            port: 80,
+        },
+    };
+    assert_eq!(too_long.encode(), None);
+}
+
+#[test]
+fn bytes_that_are_no_request_are_refused() {
+    let name = |name: &[u8]| [&[0, 0, 80, 0, NAME], name].concat();
+    for bytes in [
+        vec![],
+        vec![0],
+        // a kind there's none of
+        vec![0, 1, 80, 0, NAME, b'a'],
+        // cut in the port, before the host, in an address, and past one
+        vec![0, 0, 80],
+        vec![0, 0, 80, 0],
+        vec![0, 0, 80, 0, V4, 127, 0, 0],
+        vec![0, 0, 80, 0, V4, 127, 0, 0, 1, 0],
+        [&[0, 0, 80, 0, V6][..], &[0; 15]].concat(),
+        [&[0, 0, 80, 0, V6][..], &[0; 17]].concat(),
+        // a host of no kind
+        vec![0, 0, 80, 0, 1, b'a'],
+        name(b""),
+        name(b"a b"),
+        name(b"a\0b"),
+        name("bücher".as_bytes()),
+        name(&[b'a'; NAME_LIMIT + 1]),
+    ] {
+        assert_eq!(Request::decode(&bytes), None, "{bytes:?}");
+    }
+}
+
+fn replies() -> Vec<Reply> {
+    let v4 = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5));
+    let v6 = IpAddr::V6(Ipv6Addr::LOCALHOST);
+    [
+        ConnectFailure::NotGranted,
+        ConnectFailure::BlockedPort,
+        ConnectFailure::Address(AddressRefusal::of(v4)),
+        ConnectFailure::Address(AddressRefusal::of(v6)),
+        ConnectFailure::Lookup("nö".to_owned()),
+        ConnectFailure::Lookup(String::new()),
+        ConnectFailure::Connect {
+            address: v6,
+            errno: libc::ECONNREFUSED,
+        },
+        ConnectFailure::Unmade(libc::EMFILE),
+        ConnectFailure::NameTooLong,
+        ConnectFailure::NoAddress,
+        ConnectFailure::LookupTime,
+        ConnectFailure::ConnectTime,
+    ]
+    .map(Reply::Refused)
+    .into_iter()
+    .chain([
+        Reply::Connected(SocketAddr::new(v4, 80)),
+        Reply::ServerEnded(Ok(())),
+        Reply::ServerEnded(Err(libc::ECONNRESET)),
+        Reply::Closed,
+    ])
+    .collect()
+}
+
+#[test]
+fn a_reply_comes_back_as_it_was_sent() {
+    for reply in replies() {
+        let bytes = reply.encode(Slot(7));
+        assert_eq!(Reply::decode(&bytes), Some((Slot(7), reply)));
+    }
+}
+
+/// No reply but a lookup's text is still one with a byte more, or a byte less.
+#[test]
+fn bytes_that_are_no_reply_are_refused() {
+    for reply in replies() {
+        if matches!(reply, Reply::Refused(ConnectFailure::Lookup(_))) {
+            continue;
+        }
+        let bytes = reply.encode(Slot(7));
+        assert_eq!(Reply::decode(&bytes[..bytes.len() - 1]), None, "{reply:?}");
+        assert_eq!(
+            Reply::decode(&[&bytes[..], &[0]].concat()),
+            None,
+            "{reply:?}"
+        );
+    }
+    for bytes in [&[][..], &[0], &[0, 14], &[0, 255], &[0, tag::LOOKUP, 0xff]] {
+        assert_eq!(Reply::decode(bytes), None, "{bytes:?}");
+    }
+}
+
+/// A text too long for a message is cut at a character's start.
+#[test]
+fn a_long_text_is_cut_to_fit() {
+    // an odd byte first, so the limit falls inside a character
+    let text = format!("a{}", "é".repeat(MESSAGE_LIMIT));
+    let bytes = Reply::Refused(ConnectFailure::Lookup(text.clone())).encode(Slot(0));
+    assert!(bytes.len() <= MESSAGE_LIMIT);
+    let Some((_, Reply::Refused(ConnectFailure::Lookup(cut)))) = Reply::decode(&bytes) else {
+        panic!("{bytes:?}");
+    };
+    assert!(cut.len() > 1 && text.starts_with(&cut));
+    let started = Started(Err(text)).encode();
+    assert!(started.len() <= MESSAGE_LIMIT);
+    assert_eq!(Started::decode(&started), Some(Started(Err(cut))));
+}
+
+#[test]
+fn a_first_message_is_whole_or_none() {
+    assert_eq!(
+        Started::decode(&Started(Ok(())).encode()),
+        Some(Started(Ok(())))
+    );
+    for bytes in [&[][..], &[0, 0], &[2], &[1, 0xff]] {
+        assert_eq!(Started::decode(bytes), None, "{bytes:?}");
+    }
+}

@@ -379,6 +379,7 @@ fn any_address_is_reached_under_any() {
 fn a_name_is_refused_only_when_every_address_is() {
     let all = |addresses: &[&str], reach| {
         reachable(addresses.iter().map(|address| ip(address)), reach)
+            .map(|allowed| allowed.addresses().to_vec())
             .map_err(|refusal| refusal.address)
     };
     for (addresses, reach, expected) in [

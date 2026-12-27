@@ -161,6 +161,16 @@ break without noticing, each with the file that owns it.
   splitting those across threads (`host/spawn/launch.rs`'s `spawn_held`). The
   handler on any thread but the main one hands the signal to the main thread.
   `gro_cli`'s `boxed_launch` test injects signals between the steps.
+- A boxed run's connections are its network helper's (`host/net/helper.rs`), a
+  process outside the run's box and in its own (`confine/net_helper.rs`). The
+  helper checks every host, port, and address itself, and takes nothing the run
+  sends but a request and the stream to relay over, whose flags the run can
+  change, so no call on it may wait (`relay::RunStream`); its grant is its
+  arguments. It sends the run no descriptor, and its box holds no call that
+  could. The run's end of the pair is the one socket above stderr the run's box
+  goes up with (`HelperEnd`). A change to what the helper calls reruns
+  `gro_cli`'s `net_helper` test, whose cases its allowlist
+  (`confine/seccomp/net_helper.rs`) was read from.
 - The run's seccomp denylist (`confine/seccomp/denylist.rs`) classifies every
   `x86_64` call number and refuses those above the highest. Its tests hold it
   to the build machine's kernel headers, so a new call fails them until it's
@@ -201,7 +211,8 @@ Most suites' module docs have what they hold and what they need. What a plain
   that is no version manager's shim. A plain `cargo test` needs the first
   too, with `python3`, a `node` on `PATH`, and git at `/usr/bin/git`, which a
   modeled case pins (`tests/run_box/`, `tests/boxed_launch.rs`,
-  `gro_runtime/tests/denylist.rs`). `tests/start_refused.rs` alone needs
+  `gro_runtime/tests/denylist.rs`), and where a process may make namespaces,
+  `ip` and `unshare` (`tests/net_helper/`). `tests/start_refused.rs` alone needs
   `strace`, 6.6 or later, with tracing a child allowed. A test of what a
   mode refuses needs a user the modes bind, neither root nor one holding
   `CAP_DAC_OVERRIDE` or `CAP_DAC_READ_SEARCH`; one that calls its crate's
