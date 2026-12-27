@@ -596,8 +596,9 @@ fn a_patch_during_a_read_neither_gets_the_bytes_nor_changes_them() {
 /// the URL classes', which their bodies and redirects are made with, a
 /// blob's `type`, and the streams' and decoders', which `textStream` could
 /// be made of. An array of pairs is still read by the iterator the program
-/// gave arrays, as any iterable is by its own. A type misread through an
-/// index accessor is kept for no later response.
+/// gave arrays, as any iterable is by its own. A blob's type is the one its
+/// response's headers name, whatever an index accessor on `Array.prototype`
+/// answers while it's made.
 #[test]
 fn a_patch_before_the_first_use_reaches_no_fetch_class() {
     let run = run("fetch_patched.js");
@@ -609,7 +610,7 @@ fn a_patch_before_the_first_use_reaches_no_fetch_class() {
             r#""Array.Symbol(Symbol.iterator)","ArrayIterator.next","ArrayIterator.next","#,
             r#""ArrayIterator.next","ArrayIterator.next"],"#,
             r#""a":"1, 3","from_pairs":"4","location":"https://x.test/a%20b","#,
-            r#""type":"a/b","types":["e/f","g/h"],"texts":["a=b+c","a","a","[1]"],"text_stream":"a"}"#,
+            r#""type":"a/b","types":["x/y;c=\"d\\\"\";e=f","c/d;f=g;charset=e"],"texts":["a=b+c","a","a","[1]"],"text_stream":"a"}"#,
             "\n"
         )
     );

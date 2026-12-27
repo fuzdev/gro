@@ -59,6 +59,7 @@
 		ReflectApply,
 		ReflectDeleteProperty,
 		ReflectOwnKeys,
+		SafeSet,
 		SafeWeakMap,
 		StringPrototypeCharCodeAt,
 		StringPrototypeCodePointAt,
@@ -144,6 +145,9 @@
 		for (let code = 65; code <= 90; code++) NAME_CODES[code] = 2;
 	}
 
+	/** @param {number} code */
+	const is_token_code = (code) => code < 128 && NAME_CODES[code] !== 0;
+
 	/**
 	 * `name` lowercased, or `undefined` when it isn't a header name.
 	 * @param {string} name
@@ -166,6 +170,28 @@
 	const is_http_whitespace = (code) => code === 32 || code === 9 || code === 10 || code === 13;
 
 	/**
+	 * Where the HTTP whitespace at `at` ends.
+	 * @param {string} text
+	 * @param {number} at
+	 * @param {number} end
+	 */
+	const skip_whitespace = (text, at, end) => {
+		while (at < end && is_http_whitespace(StringPrototypeCharCodeAt(text, at))) at++;
+		return at;
+	};
+
+	/**
+	 * Where what starts at `at` ends, less the HTTP whitespace before `end`.
+	 * @param {string} text
+	 * @param {number} at
+	 * @param {number} end
+	 */
+	const trimmed_end = (text, at, end) => {
+		while (end > at && is_http_whitespace(StringPrototypeCharCodeAt(text, end - 1))) end--;
+		return end;
+	};
+
+	/**
 	 * `value` less the HTTP whitespace around it, or `undefined` when it isn't
 	 * a header value: one holding a NUL, a CR, an LF, or anything past a byte.
 	 * @param {string} value
@@ -173,10 +199,8 @@
 	 */
 	const clean_value = (value) => {
 		const { length } = value;
-		let start = 0;
-		let end = length;
-		while (start < end && is_http_whitespace(StringPrototypeCharCodeAt(value, start))) start++;
-		while (end > start && is_http_whitespace(StringPrototypeCharCodeAt(value, end - 1))) end--;
+		const start = skip_whitespace(value, 0, length);
+		const end = trimmed_end(value, start, length);
 		for (let i = start; i < end; i++) {
 			const code = StringPrototypeCharCodeAt(value, i);
 			if (code === 0 || code === 10 || code === 13 || code > 255) return undefined;
@@ -225,7 +249,7 @@
 		let at = 0;
 		for (; at < name.length; at++) {
 			const code = StringPrototypeCharCodeAt(name, at);
-			if (code >= 128 || NAME_CODES[code] === 0) break;
+			if (!is_token_code(code)) break;
 		}
 		const what = name.length === 0 ? 'it is empty' : bad_character(name, at);
 		return new TypeError(`${prefix}: Invalid header name: ${what}`);
@@ -1662,8 +1686,11 @@
 
 	/** @type {(response: unknown) => boolean} */
 	let is_response;
-	/** @type {(response: Response) => HeaderList | string | null} */
-	let headers_of;
+	/**
+	 * What `response`'s `Content-Type` headers hold, joined, or `null` for none.
+	 * @type {(response: Response) => string | null}
+	 */
+	let content_type_of;
 	/**
 	 * The bytes of the module the response `value` holds, for
 	 * `WebAssembly.compileStreaming` and `instantiateStreaming`: refused for
@@ -1691,10 +1718,10 @@
 
 		static {
 			is_response = (value) => typeof value === 'object' && value !== null && #body in value;
-			headers_of = (response) => {
+			content_type_of = (response) => {
 				const headers = response.#headers;
 				if (headers === null || typeof headers === 'string') return headers;
-				return /** @type {HeaderList} */ (list_of(headers));
+				return list_get(/** @type {HeaderList} */ (list_of(headers)), 'content-type');
 			};
 			read_wasm = (value, compile) => {
 				if (!is_response(value)) {
@@ -1703,11 +1730,7 @@
 					);
 				}
 				const response = /** @type {Response} */ (value);
-				const headers = headers_of(response);
-				const type =
-					headers === null || typeof headers === 'string'
-						? headers
-						: list_get(headers, 'content-type');
+				const type = content_type_of(response);
 				if (type === null || clean_value(StringPrototypeToLowerCase(type)) !== 'application/wasm') {
 					throw new TypeError(`WebAssembly response has unsupported MIME type '${type}'`);
 				}
@@ -1993,36 +2016,195 @@
 	const refuse = (receiver) =>
 		PromiseReject(wrong_receiver(receiver, ResponsePrototype, 'Response'));
 
-	/**
-	 * The `Content-Type` `mime_type` last parsed, which is slow, and what it
-	 * gave: responses tend to share theirs.
-	 * @type {string | undefined}
-	 */
-	let last_type;
-	let last_mime_type = '';
+	// A blob's type: what Fetch's "extract a MIME type" makes of a response's
+	// `Content-Type`, serialized. The header, each character of which fits a
+	// byte, is read where it stands, from one index to another, and the type
+	// written as it's read.
 
 	/**
-	 * The type `response`'s `Content-Type` headers name, `''` for none, which
-	 * its blob gets.
+	 * The index of the first `code` in `text` from `at` on, or `end` for none.
+	 * @param {string} text
+	 * @param {number} code
+	 * @param {number} at
+	 * @param {number} end
+	 */
+	const find_code = (text, code, at, end) => {
+		while (at < end && StringPrototypeCharCodeAt(text, at) !== code) at++;
+		return at;
+	};
+
+	/**
+	 * Where the token at `at` ends, `at` itself for none.
+	 * @param {string} text
+	 * @param {number} at
+	 * @param {number} end
+	 */
+	const token_end = (text, at, end) => {
+		while (at < end && is_token_code(StringPrototypeCharCodeAt(text, at))) at++;
+		return at;
+	};
+
+	/**
+	 * The index of the quote that closes the quoted string whose first
+	 * character is at `at`, or `end` when none does.
+	 * @param {string} text
+	 * @param {number} at
+	 * @param {number} end
+	 */
+	const closing_quote = (text, at, end) => {
+		for (; at < end; at++) {
+			const code = StringPrototypeCharCodeAt(text, at);
+			if (code === 34) return at;
+			if (code === 92) at++;
+		}
+		return end;
+	};
+
+	/**
+	 * The index of the comma that ends the first of `text`'s values from `at`
+	 * on, one outside every quoted string, or `text`'s length.
+	 * @param {string} text
+	 * @param {number} at
+	 */
+	const value_end = (text, at) => {
+		const { length } = text;
+		for (; at < length; at++) {
+			const code = StringPrototypeCharCodeAt(text, at);
+			if (code === 44) return at;
+			if (code === 34) at = closing_quote(text, at + 1, length);
+		}
+		return length;
+	};
+
+	/**
+	 * A parameter's value as a type is serialized with it, quoted when it's no
+	 * token, or `undefined` when it holds what no value can.
+	 * @param {string} text
+	 * @param {number} at
+	 * @param {number} end
+	 * @param {boolean} escaped whether a backslash stands for what follows it
+	 * @returns {string | undefined}
+	 */
+	const serialize_value = (text, at, end, escaped) => {
+		let value = '';
+		let is_token = at < end;
+		// what's from here on is still to be added to `value`
+		let from = at;
+		for (; at < end; at++) {
+			let code = StringPrototypeCharCodeAt(text, at);
+			if (code === 92 && escaped && at + 1 < end) {
+				value += StringPrototypeSlice(text, from, at);
+				from = ++at;
+				code = StringPrototypeCharCodeAt(text, at);
+			}
+			if (is_token_code(code)) continue;
+			is_token = false;
+			if (code === 34 || code === 92) {
+				value += `${StringPrototypeSlice(text, from, at)}\\`;
+				from = at;
+			} else if ((code < 32 && code !== 9) || code === 127) return undefined;
+		}
+		value += StringPrototypeSlice(text, from, end);
+		return is_token ? value : `"${value}"`;
+	};
+
+	/**
+	 * The MIME type in `text` from `at` to `end`: its essence, its parameters
+	 * serialized, and its `charset`'s value as it is among them, `''` for
+	 * none; or `undefined` when there's no type there.
+	 * @param {string} text
+	 * @param {number} at
+	 * @param {number} end
+	 * @returns {{essence: string, parameters: string, charset: string} | undefined}
+	 */
+	const parse_mime_type = (text, at, end) => {
+		at = skip_whitespace(text, at, end);
+		end = trimmed_end(text, at, end);
+		const slash = token_end(text, at, end);
+		if (slash === at || slash === end || StringPrototypeCharCodeAt(text, slash) !== 47) {
+			return undefined;
+		}
+		const essence_end = token_end(text, slash + 1, end);
+		if (essence_end === slash + 1) return undefined;
+		const essence = StringPrototypeToLowerCase(StringPrototypeSlice(text, at, essence_end));
+		at = skip_whitespace(text, essence_end, end);
+		if (at < end && StringPrototypeCharCodeAt(text, at) !== 59) return undefined;
+		let parameters = '';
+		let charset = '';
+		// the parameters' names, the first of them apart, since most types have
+		// one at most
+		/** @type {string | undefined} */
+		let first;
+		/** @type {Set<string> | undefined} */
+		let others;
+		// each turn starts at a semicolon
+		while (at < end) {
+			const name_start = skip_whitespace(text, at + 1, end);
+			const name_end = token_end(text, name_start, end);
+			at = name_end;
+			let code = 0;
+			for (; at < end; at++) {
+				code = StringPrototypeCharCodeAt(text, at);
+				if (code === 59 || code === 61) break;
+			}
+			if (code === 59) continue;
+			// a name that's no token is passed over with its value
+			const is_name = name_end > name_start && at === name_end;
+			at++;
+			// what's past the end is another value's
+			if (at >= end) break;
+			const is_quoted = StringPrototypeCharCodeAt(text, at) === 34;
+			const value_start = is_quoted ? at + 1 : at;
+			let value_stop;
+			if (is_quoted) {
+				value_stop = closing_quote(text, value_start, end);
+				// what's between the quote and the next semicolon is nothing
+				at = find_code(text, 59, value_stop, end);
+			} else {
+				at = find_code(text, 59, value_start, end);
+				value_stop = trimmed_end(text, value_start, at);
+				if (value_stop === value_start) continue;
+			}
+			if (!is_name) continue;
+			const name = StringPrototypeToLowerCase(StringPrototypeSlice(text, name_start, name_end));
+			// of two with one name, the first counts
+			if (name === first || (others !== undefined && others.has(name))) continue;
+			const value = serialize_value(text, value_start, value_stop, is_quoted);
+			if (value === undefined) continue;
+			if (first === undefined) first = name;
+			else (others ??= new SafeSet()).add(name);
+			parameters += `;${name}=${value}`;
+			if (name === 'charset') charset = value;
+		}
+		return { essence, parameters, charset };
+	};
+
+	/**
+	 * The type `response`'s `Content-Type` headers name, serialized, `''` for
+	 * none: the last that is one, and when it gives no `charset`, the one that
+	 * the first of the types of its essence just before it gave.
 	 * @param {Response} response
 	 * @returns {string}
 	 */
 	const mime_type = (response) => {
-		const headers = headers_of(response);
-		if (headers === null) return '';
-		const values = typeof headers === 'string' ? [headers] : list_values(headers, 'content-type');
-		// read once: an accessor a program put at an index may answer otherwise
-		// the next time, and what's kept outlasts it
-		const only = values.length === 1 ? values[0] : undefined;
-		if (only !== undefined && only === last_type) return last_mime_type;
-		const mimesniff = core.loadExtScript('ext:deno_web/01_mimesniff.js');
-		const type = mimesniff.extractMimeType(only === undefined ? values : [only]);
-		const serialized = type === null ? '' : mimesniff.serializeMimeType(type);
-		if (only !== undefined) {
-			last_type = only;
-			last_mime_type = serialized;
+		const text = content_type_of(response);
+		if (text === null) return '';
+		let type = '';
+		let essence = '';
+		let charset = '';
+		for (let at = 0; at < text.length; at++) {
+			const end = value_end(text, at);
+			const parsed = parse_mime_type(text, at, end);
+			at = end;
+			// `*/*` is a type that names none, so the ones before it stand
+			if (parsed === undefined || parsed.essence === '*/*') continue;
+			type = `${parsed.essence}${parsed.parameters}`;
+			if (parsed.essence !== essence) {
+				essence = parsed.essence;
+				charset = parsed.charset;
+			} else if (parsed.charset === '' && charset !== '') type += `;charset=${charset}`;
 		}
-		return serialized;
+		return type;
 	};
 
 	/**

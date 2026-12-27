@@ -385,6 +385,80 @@ check('blob_types_in_turn', types_in_turn);
 const retyped = new Response('a');
 retyped.headers.delete('content-type');
 check('blob_type_deleted', (await retyped.blob()).type);
+/** The type of a blob whose response has a `Content-Type` header of each of `values`. */
+const blob_type = async (/** @type {Array<string>} */ ...values) => {
+	const headers = values.map((value) => ['content-type', value]);
+	return (await new Response('', any({ headers })).blob()).type;
+};
+for (const [name, values] of Object.entries({
+	comma: ['text/html, text/plain'],
+	comma_last: ['a/b,'],
+	comma_first: [' ,, a/b'],
+	comma_quoted: ['a/b;c="d,e/f"'],
+	comma_in_a_quoted_name: ['a/b;",c/d;"', 'e/f'],
+	comma_after_an_escaped_quote: ['a/b;c="\\", d/e'],
+	quote_across_headers: ['a/b;c="d', 'e/f";g=h'],
+	quote_closed_by_an_odd_one: ['a/b;x"y;z="q, c/d'],
+	charset_kept: ['a/b;charset=x;c=d', 'a/b;e=f'],
+	charset_quoted_kept: ['a/b;charset="x y"', 'a/b'],
+	charset_of_the_first: ['a/b;charset=x', 'a/b;charset=y', 'a/b'],
+	charset_given_late: ['a/b', 'a/b;charset=x', 'a/b'],
+	charset_of_another: ['a/b;charset=x', 'c/d', 'c/d'],
+	charset_before_another: ['a/b;charset=x', 'c/d', 'a/b'],
+	charset_past_no_type: ['a/b;charset=x', '*/*', 'nothing', 'A/B'],
+	any_type: ['*/*;charset=x'],
+	any_subtype: ['a/*;c=d'],
+	empty_quoted: ['a/b;c=""'],
+	empty_then_given: ['a/b;c=;c=d'],
+	empty_quoted_then_given: ['a/b;c="";c=d'],
+	control_then_given: ['a/b;c=\x01;c=d'],
+	repeated: ['a/b;c=1;d=2;C=3;D=4;e=5'],
+	after_the_quote: ['a/b;c="d"ee=f;g=h'],
+	blank_before_the_quote: ['a/b;c= "d;e"'],
+	never_closed: ['a/b;c="d;e=f'],
+	ends_in_a_backslash: ['a/b;c="d\\'],
+	needless_escape: ['a/b;c="\\d\\e"'],
+	needed_escapes: ['a/b;c="\\"\\\\"'],
+	unquoted_quotes: ['a/b;c=d"e\\f'],
+	name_with_a_blank: ['a/b;c =d;e= f;g=h'],
+	no_name: ['a/b;=c;"d"=e;f=g'],
+	bad_name_quoting_a_semicolon: ['a/b;c d="e;f=g";h=i'],
+	only_semicolons: ['a/b;;; ;'],
+	no_value: ['a/b;c'],
+	no_value_after_the_name: ['a/b;c='],
+	no_value_before_a_quote: ['a/b;c,"d"'],
+	prototype_names: ['a/b;__proto__=c;constructor=d;__proto__=e'],
+	blanks: ['\t a/b \t;\tc=d\t ; e=f'],
+	blank_before_the_slash: ['a /b'],
+	blank_after_the_slash: ['a/ b'],
+	two_slashes: ['a/b/c'],
+	no_subtype: ['a/;c=d'],
+	no_type: ['/b']
+})) {
+	check(`blob_type_${name}`, [await blob_type(...values)]);
+}
+const blank_last = new Blob(['a'], { type: 'a/b;c="d ' });
+check('blob_type_blank_last', (await new Response(blank_last).blob()).type);
+// each code a header can hold, by where it stands in a type: how many parameters come of it,
+// with `q` where one is quoted
+for (const [name, around] of Object.entries({
+	type: (/** @type {string} */ c) => `1${c}/2;3=4`,
+	subtype: (/** @type {string} */ c) => `1/2${c}3;4=5`,
+	name: (/** @type {string} */ c) => `1/2;3${c}4=5;6=7`,
+	value: (/** @type {string} */ c) => `1/2;3=4${c}5;6=7`,
+	quoted_value: (/** @type {string} */ c) => `1/2;3="4${c}5";6=7`
+})) {
+	/** @type {Array<string>} */
+	const made = [];
+	for (let code = 1; code <= 0xff; code++) {
+		if (code === 10 || code === 13) continue;
+		const type = await blob_type(around(String.fromCharCode(code)));
+		const what =
+			type === '' ? 'none' : `${type.split(';').length - 1}${type.includes('"') ? 'q' : ''}`;
+		if (made.at(-1) !== what) made.push(`${code}`, what);
+	}
+	check(`blob_type_codes_${name}`, made.join(' '));
+}
 check('json_type', [
 	Response.json(1).headers.get('content-type'),
 	Response.json(1, { headers: { 'content-type': 'a/b' } }).headers.get('content-type')

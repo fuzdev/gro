@@ -452,11 +452,7 @@ fn a_response_loads_only_what_its_body_needs() {
         (
             "blob.js",
             "await new Response('a').blob();",
-            &[
-                "ext:deno_web/01_mimesniff.js",
-                "ext:deno_web/09_file.js",
-                FETCH_CLASSES,
-            ],
+            &["ext:deno_web/09_file.js", FETCH_CLASSES],
         ),
     ];
     let files: Vec<(&str, &str)> = cases.iter().map(|(file, code, _)| (*file, *code)).collect();

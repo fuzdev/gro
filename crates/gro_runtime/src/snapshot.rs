@@ -106,12 +106,11 @@ use crate::engine::Engine;
 /// named and not among them: the bootstrap's loader answers for the first with
 /// gro's own `structuredClone`, and for the second with a function that does
 /// nothing.
-pub const DENO_WEB_SCRIPTS: [&str; 15] = [
+pub const DENO_WEB_SCRIPTS: [&str; 14] = [
     "00_infra.js",
     "00_url.js",
     "01_console.js",
     "01_dom_exception.js",
-    "01_mimesniff.js",
     "01_urlpattern.js",
     "02_event.js",
     "02_timers.js",

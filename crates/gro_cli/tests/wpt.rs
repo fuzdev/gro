@@ -17,6 +17,9 @@
 //! reports any. The list is held to the run both ways: a listed case that
 //! passes or no longer exists fails, as does a listed file that isn't pinned,
 //! a file that runs no case, and one that ends early and isn't listed.
+//!
+//! Upstream's lists of MIME types are run apart, by [`MIME_TYPES`]: the tests
+//! that read them there need `fetch`, `Request`, or a window.
 
 #![expect(clippy::unwrap_used, reason = "a test's setup fails by panicking")]
 #![expect(clippy::panic, reason = "a test's setup fails by panicking")]
@@ -78,6 +81,45 @@ const EPILOGUE: &str = "
 done();
 print(to_json(await finished));
 ";
+
+/// What makes a blob of a response for each entry of upstream's lists of MIME
+/// types, `parsed` and `extracted`, bound ahead of it, and prints how many it
+/// made and those whose type isn't the entry's: the header, the blob's type,
+/// and the one expected. A blob's type is what `Blob`'s constructor makes of
+/// the one the header gives: in lower case, and empty when it holds a
+/// character that isn't printable ASCII.
+const MIME_TYPES: &str = r"
+let count = 0;
+const wrong = [];
+const check = async (values, type) => {
+	const headers = values.map((value) => ['content-type', value]);
+	const blob = await new Response(null, {headers}).blob();
+	const expected = /^[\x20-\x7e]*$/.test(type ?? '') ? (type ?? '').toLowerCase() : '';
+	count++;
+	if (blob.type !== expected) wrong.push([values, blob.type, expected]);
+};
+for (const entry of parsed) {
+	// a heading
+	if (typeof entry === 'string') continue;
+	const value = entry.input.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '');
+	// what no header can hold
+	if (/[\0\n\r]|[^\0-\xff]/.test(value)) continue;
+	await check([entry.input], entry.output);
+}
+for (const {contentType, mimeType} of extracted) {
+	await check(contentType, mimeType);
+	await check([contentType.join(', ')], mimeType);
+}
+console.log(JSON.stringify({count, wrong}));
+";
+
+/// The entries of `mimesniff`'s lists a header can't hold as one type, each as
+/// [`MIME_TYPES`] prints it: a comma outside a quoted string ends a value, so
+/// the header holds two, the first of them a type.
+const TWO_VALUES: [&str; 2] = [
+    r#"[["x/x;,=x;bonus=x"],"x/x","x/x;bonus=x"]"#,
+    r#"[["x/x;x=,;bonus=x"],"x/x","x/x;x=\",\";bonus=x"]"#,
+];
 
 /// The fetched files' directory.
 fn dir() -> PathBuf {
@@ -293,6 +335,39 @@ fn the_web_platform_tests_pass_but_the_ones_listed() {
     let mut found = found.into_inner().unwrap();
     found.sort_unstable();
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// The type of a response's blob is the one upstream's lists give for its
+/// `Content-Type`: `mimesniff`'s, how one type is parsed and written, but for
+/// [`TWO_VALUES`], and `fetch`'s, which of several counts, in a header each and
+/// in one together.
+#[test]
+fn a_blob_s_type_is_the_one_the_lists_of_mime_types_give() {
+    pinned();
+    let list = |path: &str| -> Vec<Value> { serde_json::from_str(&read(path)).unwrap() };
+    let mut parsed = list("mimesniff/mime-types/resources/mime-types.json");
+    parsed.extend(list(
+        "mimesniff/mime-types/resources/generated-mime-types.json",
+    ));
+    let extracted = list("fetch/content-type/resources/content-types.json");
+    let module = format!(
+        "const parsed = {};\nconst extracted = {};\n{MIME_TYPES}",
+        Value::from(parsed),
+        Value::from(extracted)
+    );
+    let scratch = Scratch::new("mime_types", &[("types.mjs", &module)]);
+    let output = spawn(fgro_command(&["run", &scratch.path("types.mjs")]), b"");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let made: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let wrong: Vec<String> = made["wrong"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(Value::to_string)
+        .collect();
+    assert_eq!(wrong, TWO_VALUES, "{}", wrong.join("\n"));
+    assert_ne!(made["count"], 0);
 }
 
 /// Each way a run can differ from the list is a problem, and nothing else.

@@ -33,7 +33,9 @@ for (const [name, owner] of /** @type {const} */ ([
 	['Array', Array.prototype],
 	['ArrayIterator', Object.getPrototypeOf([].values())],
 	['String', String.prototype],
+	['RegExp', RegExp.prototype],
 	['Map', Map.prototype],
+	['Set', Set.prototype],
 	['WeakMap', WeakMap.prototype],
 	['Uint8Array', Object.getPrototypeOf(Uint8Array.prototype)],
 	['ArrayBuffer', ArrayBuffer.prototype],
@@ -63,6 +65,8 @@ const location = redirect.headers.get('location');
 const copy = from_bytes.clone();
 const texts = [from_params.text(), from_bytes.text(), copy.text(), Response.json([1]).text()];
 const type = new Response(blob).headers.get('content-type');
+const headed = { headers: { 'content-type': 'X/Y;c="d\\"";E=f;c=g, */*' } };
+const typed = new Response('a', headed).blob();
 const stream = /** @type {any} */ (new Response(bytes)).textStream();
 recording = false;
 // a list of pairs is read by the iterator its arrays have now
@@ -72,20 +76,23 @@ const from_pairs = new Headers([['a', '4']]);
 recording = false;
 const iterated = called.splice(before);
 const text_stream = (await stream.getReader().read()).value;
-// a type read through an accessor that answers differently each time is kept for no other
-const type_of = async (/** @type {string} */ type) =>
-	(await new Response('a', { headers: { 'content-type': type } }).blob()).type;
-const misread = new Response('a', { headers: { 'content-type': 'c/d' } });
-let reads = 0;
-Object.defineProperty(Array.prototype, 0, {
-	configurable: true,
-	get: () => (reads++ % 2 === 0 ? 'e/f' : 'g/h'),
-	set: () => {}
-});
-const misreading = misread.blob();
-Reflect.deleteProperty(Array.prototype, 0);
-await misreading;
-const types = [await type_of('e/f'), await type_of('g/h')];
+// a type is put in no array on its way to the blob, where an accessor at an index could answer
+// for it
+const headers_of_two = new Headers([
+	['content-type', 'c/d;charset=e'],
+	['content-type', 'c/d;f=g']
+]);
+const of_two = new Response('a', { headers: headers_of_two });
+for (let i = 0; i < 4; i++) {
+	Object.defineProperty(Array.prototype, i, {
+		configurable: true,
+		get: () => 'h/i',
+		set: () => {}
+	});
+}
+const typed_by_two = of_two.blob();
+for (let i = 0; i < 4; i++) Reflect.deleteProperty(Array.prototype, i);
+const types = [(await typed).type, (await typed_by_two).type];
 console.log(
 	JSON.stringify({
 		called,

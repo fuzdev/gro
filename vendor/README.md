@@ -609,8 +609,8 @@ The modules' files stay as published, compiled by nothing, so the patch
 reapplies over an upstream change to them. The scripts of these APIs
 (`01_broadcast_channel.js`, `16_image_data.js`, `17_geometry.js`,
 `18_css_stylesheet.js`) and the others no script gro loads names
-(`04_global_interfaces.js`, `10_filereader.js`, `12_location.js`) stay too,
-undeclared (the lazy scripts' entry above).
+(`01_mimesniff.js`, `04_global_interfaces.js`, `10_filereader.js`,
+`12_location.js`) stay too, undeclared (the lazy scripts' entry above).
 An upgrade whose kept code uses a module left out fails to compile, and
 one whose loaded script names a script gro doesn't declare fails
 `gro_runtime`'s walk of the scripts (`bootstrap/web_scripts.rs`). The
