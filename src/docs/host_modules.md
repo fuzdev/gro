@@ -98,6 +98,8 @@ There's no bare `fetch` export, so a module using the network shows `net` in its
   so matching one grants nothing; on gro it's a builtin module that grants nothing, built ahead of `net`,
   so code that only makes or matches a `NetError` runs there.
   A network failure stays a `TypeError`, as from any `fetch`.
+- A request's URL that's invalid or holds credentials is a `TypeError` that leaves the URL out, and so is an invalid `referrer`.
+  Any other fault in the input or `init` has `Request`'s own error, which can repeat the value at fault, an invalid header value included.
 - Redirects are the escape a host check has to close, so a handle follows them itself:
   each `Location` is resolved against its response and checked against the handle's hosts before anything is sent to it,
   and a refused host rejects with `not_granted`, its `cause` saying a redirect led there, no request sent to it.
@@ -405,6 +407,9 @@ It documents each gap rather than weakening the API to match, and its checks are
 - The root handle allows every host, where the runtime's holds only the accepted ones.
 - Following relies on Node exposing a `manual` response's status and `Location`, where the Fetch standard filters them behind an `opaqueredirect`.
 - A dispatcher placed at undici's global key reroutes every send, as for the global `fetch`, and a missing one rejects rather than sends past it.
+- Three of `Request`'s errors are replaced, since each holds the whole URL: `a request's URL holds credentials`,
+  `a request has an invalid URL`, and `a request's referrer is an invalid URL`.
+  None has a `cause`, where native `fetch` gives an invalid URL one with the code `ERR_INVALID_URL`.
 - Beside native follow, following differs in these ways, each for the reason given:
   - a response after a cross-origin hop has `type` `basic`, not `cors`, and a `no-cors` one isn't opaque, since each hop is its own request;
   - a `Request` carrying a stream body is buffered and replayed, where native follow rejects, since a `Request`'s source isn't observable from JS.
@@ -413,7 +418,7 @@ It documents each gap rather than weakening the API to match, and its checks are
   - a `Location` with a scheme other than HTTP(S) is `not_granted` rather than a `TypeError`;
   - a `Location` holding credentials is refused in every `mode`, where native follow refuses it only in `cors`, since each hop is a `Request`, which takes none in its URL;
   - a redirect's own `Referrer-Policy` isn't applied to the next hop, since no consumer needs it, while the caller's own `referrer` and policy carry.
-- Intrinsics stay pollutable. `fetch`, `Request`, `Response`, `Headers`, `URL`, and `Object`'s functions are copied at load,
+- Intrinsics stay pollutable. `fetch`, `Request`, `Headers`, `URL`, and `Object`'s functions are copied at load,
   so a `fetch` replaced before the module loads is the one called, but code that patches their prototypes after the module loads runs inside these ops,
   and a `Response` is a real one, so awaiting it adopts a polluted `then`.
 - `Object.prototype` stays reachable. undici's init dictionary reads a key the init doesn't own through it, and undici's `Client` and `net.connect` read their connection options through it,

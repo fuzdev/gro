@@ -1073,3 +1073,288 @@ describe('matches native follow', () => {
 		});
 	}
 });
+
+describe("a `Request` fault's error", () => {
+	const URL_CREDENTIALS = "a request's URL holds credentials";
+	const URL_INVALID = 'a request has an invalid URL';
+	const REFERRER_INVALID = "a request's referrer is an invalid URL";
+
+	// asserts the whole printed text, and that no `cause` holds the URL
+	const assert_fault = async (
+		input: unknown,
+		init: RequestInit | undefined,
+		detail: string
+	): Promise<void> => {
+		for (const handle of [net, granted()]) {
+			const error = await to_rejection(handle.fetch(input as string, init));
+			assert.instanceOf(error, TypeError);
+			assert.strictEqual(format_error_detail(error), detail);
+			assert.isFalse(Object.hasOwn(error, 'cause'));
+		}
+		assert.strictEqual(hits.length, 0);
+	};
+
+	test('holds no part of a refused URL', async () => {
+		for (const [url, detail] of [
+			[`http://user:s3cret@127.0.0.1:${a.port}/`, URL_CREDENTIALS],
+			[`http://user@127.0.0.1:${a.port}/`, URL_CREDENTIALS],
+			[`http://:s3cret@127.0.0.1:${a.port}/`, URL_CREDENTIALS],
+			['ftp://user:s3cret@example.com/', URL_CREDENTIALS],
+			['http://[s3cret/', URL_INVALID],
+			['http://[s3cret\ud800/', URL_INVALID],
+			['/x?token=s3cret', URL_INVALID],
+			['', URL_INVALID]
+		] as const) {
+			await assert_fault(url, undefined, detail);
+			await assert_fault({ toString: () => url }, undefined, detail);
+			await assert_fault(url, { method: 'not a method' }, detail);
+			await assert_fault(url, { referrer: 'http://[s3cret/' }, detail);
+		}
+		await assert_fault(
+			new URL(`http://user:s3cret@127.0.0.1:${a.port}/`),
+			undefined,
+			URL_CREDENTIALS
+		);
+	});
+
+	test("holds no part of a refused URL when the input only inherits from `Request`'s prototype", async () => {
+		const lookalike = Object.create(Request.prototype, {
+			toString: { value: () => `http://user:s3cret@127.0.0.1:${a.port}/` }
+		});
+		// some Nodes read it as a string, and others fail on it before that
+		const error = await to_rejection(net.fetch(lookalike));
+		assert.instanceOf(error, TypeError);
+		assert.notInclude(format_error_detail(error), 's3cret');
+		await assert_fault(
+			{ [Symbol.toStringTag]: 'Request', toString: lookalike.toString },
+			undefined,
+			URL_CREDENTIALS
+		);
+	});
+
+	test('holds no part of an invalid `referrer`', async () => {
+		for (const referrer of ['http://[s3cret/', '/x?token=s3cret']) {
+			await assert_fault(`${A}/x`, { referrer }, REFERRER_INVALID);
+			await assert_fault(new URL(`${A}/x`), { referrer }, REFERRER_INVALID);
+			await assert_fault(new Request(`${A}/x`), { referrer }, REFERRER_INVALID);
+			await assert_fault(
+				`${A}/x`,
+				{ referrer: { toString: () => referrer } as any },
+				REFERRER_INVALID
+			);
+		}
+	});
+
+	test('is the native one for every other fault', async () => {
+		const used = new Request(`${A}/x`, { method: 'POST', body: 'x' });
+		await used.text();
+		const cases: Array<[input: any, init?: any]> = [
+			[`${A}/x`, { method: 'not a method' }],
+			[`${A}/x`, { mode: 'not a mode' }],
+			[`${A}/x`, { mode: 'navigate' }],
+			[`${A}/x`, { body: 'x' }],
+			[`${A}/x`, { referrer: Symbol('x') }],
+			[`${A}/x`, { headers: { 'a b': 'x' } }],
+			[`${A}/x`, 'not an init'],
+			['http://[bad', { mode: 'not a mode' }],
+			[new Request(`${A}/x`), { method: 'not a method' }],
+			[used],
+			[Symbol('x')]
+		];
+		for (const [input, init] of cases) {
+			let native: unknown;
+			try {
+				native = new Request(input, init);
+			} catch (error) {
+				native = error;
+			}
+			assert.instanceOf(native, TypeError);
+			const error = await to_rejection(net.fetch(input, init));
+			assert.instanceOf(error, TypeError);
+			assert.strictEqual(format_error_detail(error), format_error_detail(native));
+		}
+	});
+
+	test("is the caller's own when a getter of `init` throws it", async () => {
+		// the last two are each one step from the shape of `Request`'s invalid URL error
+		for (const thrown of [
+			new Error('own'),
+			undefined,
+			'own',
+			new TypeError('own', { cause: new Error('x') }),
+			new Error('own', { cause: Object.assign(new Error('x'), { code: 'ERR_INVALID_URL' }) })
+		]) {
+			const init = {
+				get method(): string {
+					// eslint-disable-next-line @typescript-eslint/only-throw-error -- any value can be thrown
+					throw thrown;
+				}
+			};
+			assert.strictEqual(await to_rejection(net.fetch(`${A}/x`, init)), thrown);
+		}
+	});
+});
+
+describe('a global `Request` replaced before the module loads', () => {
+	const NativeRequest = globalThis.Request;
+	const resolve_key = Symbol('resolve');
+
+	// a subclass that also takes an object with no brand, as Hono's Node server installs
+	class Replaced extends NativeRequest {
+		constructor(input: any, init?: RequestInit) {
+			super(typeof input === 'object' && resolve_key in input ? input[resolve_key]() : input, init);
+		}
+	}
+
+	const create_unbranded = (url: string): any =>
+		Object.create(Replaced.prototype, {
+			url: { value: url },
+			signal: { value: new AbortController().signal },
+			[resolve_key]: { value: () => new NativeRequest(url) }
+		});
+
+	const load_replaced = async (): Promise<Net> => {
+		vi.stubGlobal('Request', Replaced);
+		vi.resetModules();
+		return (await import('#lib/net.ts')).net;
+	};
+
+	const assert_error = async (promise: Promise<unknown>, detail: string): Promise<void> => {
+		const error = await to_rejection(promise);
+		assert.instanceOf(error, TypeError);
+		assert.strictEqual(format_error_detail(error), detail);
+	};
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.resetModules();
+	});
+
+	test('sends what the replacement takes', async () => {
+		const own_text = new (class extends NativeRequest {
+			override toString(): string {
+				return `${B}/other`;
+			}
+		})(`${A}/own_text`);
+		const fresh = await load_replaced();
+		for (const input of [
+			`${A}/string`,
+			new NativeRequest(`${A}/native`),
+			new Replaced(`${A}/later`),
+			own_text,
+			create_unbranded(`${A}/unbranded`)
+		]) {
+			assert.strictEqual((await fresh.fetch(input)).status, 200);
+		}
+		assert.deepEqual(
+			hits.map((hit) => [hit.server, hit.url]),
+			[
+				['a', '/string'],
+				['a', '/native'],
+				['a', '/later'],
+				['a', '/own_text'],
+				['a', '/unbranded']
+			]
+		);
+		await assert_rejects_not_granted(
+			fresh.narrow({ hosts: ['example.com'] }).fetch(create_unbranded(`${A}/x`))
+		);
+		assert.strictEqual(hits.length, 5);
+	});
+
+	test('its errors hold no part of a refused URL, and name the fault', async () => {
+		const fresh = await load_replaced();
+		const credentials = `http://user:s3cret@127.0.0.1:${a.port}/`;
+		for (const input of [
+			credentials,
+			create_unbranded(credentials),
+			{ [Symbol.toStringTag]: 'Request', toString: () => credentials }
+		]) {
+			await assert_error(fresh.fetch(input), "a request's URL holds credentials");
+		}
+		for (const input of [
+			'http://[s3cret/',
+			{ [Symbol.toStringTag]: 'Request', toString: () => 'http://[s3cret/' },
+			{ [Symbol.toStringTag]: 'Request', url: `${A}/x` },
+			{ url: `${A}/x` },
+			{}
+		]) {
+			await assert_error(fresh.fetch(input as any), 'a request has an invalid URL');
+		}
+		const referrer = 'http://[s3cret/';
+		for (const input of [`${A}/x`, new NativeRequest(`${A}/x`), create_unbranded(`${A}/x`)]) {
+			await assert_error(
+				fresh.fetch(input, { referrer }),
+				"a request's referrer is an invalid URL"
+			);
+			await assert_error(
+				fresh.fetch(input, { method: 'a b' }),
+				"'a b' is not a valid HTTP method."
+			);
+		}
+		assert.strictEqual(hits.length, 0);
+	});
+});
+
+test('a redirected response clones when the global `Response` was replaced before the module loads', async () => {
+	// takes only its own instances, as the one Hono's Node server installs does
+	class Replaced {
+		#own = true;
+		clone(): unknown {
+			return this.#own;
+		}
+	}
+	vi.stubGlobal('Response', Replaced);
+	vi.resetModules();
+	try {
+		const { net: fresh } = await import('#lib/net.ts');
+		const response = await fresh.fetch(redirect(302, `${A}/x`));
+		const clone = response.clone().clone();
+		assert.isTrue(clone.redirected);
+		assert.strictEqual(await clone.text(), await response.text());
+	} finally {
+		vi.unstubAllGlobals();
+		vi.resetModules();
+	}
+});
+
+test('the input and `init` are read no more often than `Request` and the send read them', async () => {
+	const count_reads = async (path: string, extra: RequestInit): Promise<Array<string>> => {
+		const reads: Array<string> = [];
+		const input = {
+			toString: () => {
+				reads.push('input');
+				return reads.length === 1 ? `${A}${path}` : `${B}/other`;
+			}
+		};
+		const init = new Proxy(extra, {
+			get: (target, key, receiver) => {
+				reads.push(String(key));
+				return Reflect.get(target, key, receiver);
+			}
+		});
+		await net.fetch(input as any, init).catch(() => {});
+		return reads;
+	};
+	const count = (reads: Array<string>, key: string): number =>
+		reads.filter((read) => read === key).length;
+
+	const sent = await count_reads('/x', { method: 'GET' });
+	assert.strictEqual(count(sent, 'input'), 1);
+	assert.strictEqual(count(sent, 'method'), 1);
+	assert.strictEqual(count(sent, 'referrer'), 1);
+	// `Request`'s, then this module's for the signal it derives and for a stream body
+	assert.strictEqual(count(sent, 'signal'), 2);
+	assert.strictEqual(count(sent, 'body'), 2);
+	assert.deepEqual(
+		hits.map((hit) => [hit.server, hit.url]),
+		[['a', '/x']]
+	);
+
+	for (const extra of [{ referrer: 'http://[bad' }, { method: 'not a method' }]) {
+		const refused = await count_reads('/x', extra);
+		for (const key of ['input', 'method', 'referrer', 'signal', 'body']) {
+			assert.strictEqual(count(refused, key), 1, key);
+		}
+	}
+});

@@ -27,7 +27,6 @@ const {
 } = globalThis;
 const { any: abort_signal_any } = AbortSignal;
 const { Buffer: NodeBuffer } = node_buffer;
-const { clone: response_clone } = Response.prototype;
 const { versions } = globalThis.process;
 const { isArray } = Array;
 const { defineProperty, freeze, setPrototypeOf } = Object;
@@ -98,8 +97,10 @@ export interface Net {
 	 * rejects.
 	 * @throws `NetError` - `not_granted`, a host outside this handle's set, or a scheme
 	 * other than `http:` and `https:`, on the first request or a redirect
-	 * @throws `TypeError` - a network failure, a `Location` that's invalid or holds credentials,
-	 * more than 20 redirects, or a redirect that can't replay a stream body
+	 * @throws `TypeError` - anything `Request` refuses, a network failure, a `Location` that's invalid
+	 * or holds credentials, more than 20 redirects, or a redirect that can't replay a stream body.
+	 * For a request's URL that's invalid or holds credentials, or an invalid `referrer`, the message
+	 * leaves the URL out, where native `fetch` prints it whole
 	 */
 	readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 	/**
@@ -219,9 +220,11 @@ const ignore_error = (): void => {
  * `url` needs no change: the last hop's own response is at the final URL.
  */
 const mark_redirected = (response: Response): Response => {
+	// its own, since a library can replace the global `Response` with one that clones only its own
+	const { clone } = response;
 	defineProperty(response, 'redirected', { value: true });
 	defineProperty(response, 'clone', {
-		value: () => mark_redirected(response_clone.call(response))
+		value: () => mark_redirected(clone.call(response))
 	});
 	return response;
 };
@@ -380,6 +383,37 @@ const follow_redirects = async (
 };
 
 /**
+ * The `Request` for `input` and `init`. Three of its errors hold a whole URL, credentials and query
+ * token included: a refused URL's two and an invalid `referrer`'s. Those are replaced, with no
+ * `cause`. Any other error is rethrown as it is.
+ * @throws `TypeError` - for anything `Request` refuses
+ */
+const to_request = (input: string | URL | Request, init: RequestInit | undefined): Request => {
+	try {
+		return new RequestClass(input, init);
+	} catch (error) {
+		// told apart by undici's text where the error has nothing else to go by, since any other way
+		// would read `input` or `init` again, or guess what `Request` takes, which a library can replace
+		if (error instanceof TypeError) {
+			const { message } = error;
+			if ((error.cause as any)?.code === 'ERR_INVALID_URL') {
+				throw new TypeError(
+					message.startsWith('Referrer ')
+						? "a request's referrer is an invalid URL"
+						: 'a request has an invalid URL'
+				);
+			}
+			if (
+				message.startsWith('Request cannot be constructed from a URL that includes credentials')
+			) {
+				throw new TypeError("a request's URL holds credentials");
+			}
+		}
+		throw error;
+	}
+};
+
+/**
  * Sends one request built from the input once, so a stateful `toString` can't differ between
  * the check and the send. Every send carries a signal derived from the caller's with
  * `AbortSignal.any`, which Node aborts before dispatching the caller's event, so the abort
@@ -391,7 +425,7 @@ const net_fetch = async (
 	input: string | URL | Request,
 	init?: RequestInit
 ): Promise<Response> => {
-	const request = new RequestClass(input, init);
+	const request = to_request(input, init);
 	const url = new URLClass(request.url);
 	check_url(allowed, url, false);
 	const caller_signal = to_caller_signal(input, init);
