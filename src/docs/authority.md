@@ -441,6 +441,7 @@ What the release leaves, most with their rule in [box](box.md):
   The check is a [boundary](glossary.md#boundary), but gro can't tell an agent from a person.
   To stop an agent accepting one, deny it the command, a guardrail, since a command run outside the box can write the store
 - `/proc` stays readable, so boxed code sees the command line and status of every process your user can see,
+  the machine's network interfaces, addresses, and open connections,
   and the tools see the run's whole environment, as on Node
 - git's global config stays readable to every tool, with any credential or token kept in it, and so do cargo's config files in a run a flag grants cargo
 - a write root is code the next unconfined command may run, as above, and what one tool writes in a directory it shares, another reads;

@@ -454,6 +454,9 @@ and attaching to the run (`perf -p`, `gdb -p`) is refused, while starting the bi
 The programs it starts are dumpable, but each runs in a box of its own, so no tool reads another's environment, memory, or working directory,
 while each still sees the others' command line and status.
 
+It also shows the machine's own network, though the box reaches none of it: `/proc/<pid>/net` is the network of the process it names,
+so for one outside the box it lists the machine's interfaces, addresses, routes, neighbors, and open connections.
+
 #### The core limit
 
 The run sets its `core` hard limit to 0 before the box, the only limit it lowers, and every program it starts inherits it,
