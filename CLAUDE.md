@@ -22,7 +22,7 @@ step is `npm run check`, which doesn't check `crates/`, whose tests run the
 so run `npm run bootstrap` first, and again after an edit under `src/lib`. Use
 `./dist/gro.js` for `gen` and Gro's other tasks here too: a `gro` on `PATH` may
 be the binary with another commit's Gro embedded. Neither check runs ESLint or
-`gro build`, and CI runs both, so run `./dist/gro.js lint` too.
+`gro build`; CI runs both.
 
 ## Rules an edit under `src/lib` can break
 
