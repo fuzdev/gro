@@ -1,5 +1,6 @@
 import { describe, test, assert, vi, afterEach } from 'vitest';
 
+import { format_error_detail } from '#lib/error_detail.ts';
 import { net, type Net } from '#lib/net.ts';
 import { NetError, is_net_error, type NetErrorKind } from '#lib/net_error.ts';
 
@@ -15,6 +16,18 @@ const assert_net_error = (fn: () => unknown, kind: NetErrorKind): NetError => {
 
 const assert_throws_type = (fn: () => unknown): void => {
 	assert.throws(fn, TypeError);
+};
+
+// the whole printed text, so a value echoed in the message or a cause fails
+const assert_host_refused = (handle: Net, host: string, detail: string): void => {
+	try {
+		handle.narrow({ hosts: [host] });
+	} catch (error) {
+		assert.instanceOf(error, TypeError);
+		assert.strictEqual(format_error_detail(error), detail);
+		return;
+	}
+	assert.fail(`expected a TypeError for ${host}`);
 };
 
 const assert_rejects_net_error = async (
@@ -136,9 +149,41 @@ describe('narrow', () => {
 });
 
 describe('host spelling', () => {
-	test('`*` is a `TypeError`, as for `env.narrow`', () => {
-		for (const host of ['*', '*.example.com', 'exa*mple.com']) {
-			assert_throws_type(() => net.narrow({ hosts: [host] }));
+	test('`*` is a `TypeError`, as for `env.narrow`, however the host spells it', () => {
+		for (const host of [
+			'*',
+			'*.example.com',
+			'exa*mple.com',
+			'*:443',
+			'%2a',
+			'%2a.example.com',
+			'%2A.example.com:8080',
+			'exa%2ample.com',
+			'\uff0a.example.com'
+		]) {
+			for (const handle of [net, narrowed(['example.com'])]) {
+				assert_host_refused(handle, host, `a host is exact, never a glob: ${host}`);
+			}
+		}
+	});
+
+	test('a refusal never repeats a value that could hold a credential', () => {
+		for (const host of [
+			'https://user:secret@example.com',
+			'user:secret@example.com',
+			'user:secret',
+			'example.com/?token=secret',
+			// a `*` beside the credential
+			'https://user:secret@*.example.com',
+			'user:secret@*.example.com',
+			'user:sec*ret@example.com',
+			'user:sec*ret',
+			'user:sec%2aret',
+			'*.example.com/?token=secret'
+		]) {
+			for (const handle of [net, narrowed(['example.com'])]) {
+				assert_host_refused(handle, host, 'a host is `hostname` or `hostname:port`');
+			}
 		}
 	});
 
@@ -211,7 +256,10 @@ describe('schemes', () => {
 	test('only http and https, on every handle', async () => {
 		for (const url of ['data:,x', 'blob:http://x/y', 'file:///etc/passwd', 'ftp://example.com/']) {
 			for (const handle of [net, narrowed(['example.com'])]) {
-				await assert_rejects_net_error(handle.fetch(url), 'not_granted');
+				const error = await assert_rejects_net_error(handle.fetch(url), 'not_granted');
+				const scheme = url.slice(0, url.indexOf(':') + 1);
+				assert.strictEqual(error.target, scheme);
+				assert.strictEqual((error.cause as Error).message, `${scheme} isn't http or https`);
 			}
 		}
 	});

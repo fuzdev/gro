@@ -89,7 +89,8 @@ There's no bare `fetch` export, so a module using the network shows `net` in its
   (lowercase, IDNA, the IPv4 and IPv6 forms) with one trailing dot dropped, so `example.com.` is `example.com`
   and `127.1` is `127.0.0.1`. A default port is compared as a number, so `example.com:443` covers `https://example.com/`
   and not `http://example.com/`.
-  `*` is a `TypeError`, as for `env.narrow`, and so is anything but a host, like a scheme, a path, userinfo, or an empty port.
+  `*` is a `TypeError`, as for `env.narrow`, and here so is a host that decodes to one, like `%2a`, and anything but a host, like a scheme, a path, userinfo, or an empty port.
+  That `TypeError` repeats a host with a `*`, and no other value, which could be a URL holding a credential.
 - Only `http:` and `https:` are sent. `data:`, `blob:`, and every other scheme are `not_granted`, on the root handle too.
   The ports the Fetch standard blocks, like 25, are a `TypeError`, as from any `fetch`, whatever the handle allows.
 - Errors are `NetError`, of kind `not_granted`, its `target` the refused host, with its port unless `narrow` was given none, or scheme, and never a whole URL, which can carry a token.
@@ -99,7 +100,7 @@ There's no bare `fetch` export, so a module using the network shows `net` in its
   A network failure stays a `TypeError`, as from any `fetch`.
 - Redirects are the escape a host check has to close, so a handle follows them itself:
   each `Location` is resolved against its response and checked against the handle's hosts before anything is sent to it,
-  and a refused host rejects with `not_granted`, no request sent to it.
+  and a refused host rejects with `not_granted`, its `cause` saying a redirect led there, no request sent to it.
   A caller's `redirect: 'manual'` or `'error'` passes through unchanged, so a `manual` caller sees the response and decides.
 - Following does what `fetch` does on a redirect, compared against native follow case by case:
   `authorization`, `cookie`, `proxy-authorization`, and `host` are dropped when the origin changes;

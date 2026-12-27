@@ -106,14 +106,15 @@ export interface Net {
 	 * A handle limited to `hosts`, as `env.narrow` limits names. It can only shrink:
 	 * a narrower one holds `hostname:port` beneath a `hostname` it's allowed, never the reverse.
 	 * @throws `TypeError` - for a value that isn't a host in one of its two forms, such as one with a
-	 * `*`, a scheme, a path, or userinfo
+	 * `*` (spelled `%2a` too), a scheme, a path, or userinfo
 	 * @throws `NetError` - `not_granted`, a host this handle doesn't allow
 	 */
 	narrow(options: NetNarrowOptions): Net;
 }
 
-const refuse_host = (value: unknown): never => {
-	throw new TypeError(`a host is \`hostname\` or \`hostname:port\`: ${String(value)}`);
+/** The value isn't in the message, since what isn't a host can be a URL, credentials and all. */
+const refuse_host = (): never => {
+	throw new TypeError('a host is `hostname` or `hostname:port`');
 };
 
 /**
@@ -129,12 +130,13 @@ const to_hostname = (url: URL): string => {
  * The normalized hostname and table key for a host given to `narrow`.
  * `URL` is the parser, so a grant spells a name as a request's URL does (case, IDNA, IP forms);
  * it's refused first for anything `URL` would silently drop or read as more than a host.
+ * A `*` is looked for in the parsed hostname, which shows one spelled `%2a`. By then the value is
+ * known to be only a host and port, so that message can repeat it.
  */
 const parse_host = (value: unknown): { hostname: string; key: string } => {
 	if (typeof value !== 'string') throw new TypeError('a host must be a string');
-	if (value.includes('*')) throw new TypeError(`a host is exact, never a glob: ${value}`);
 	if (!value.isWellFormed() || /[\p{Cc}\s/\\?#@]/u.test(value) || value.endsWith(':')) {
-		refuse_host(value);
+		refuse_host();
 	}
 	let http_url: URL;
 	let https_url: URL;
@@ -142,24 +144,30 @@ const parse_host = (value: unknown): { hostname: string; key: string } => {
 		http_url = new URLClass(`http://${value}`);
 		https_url = new URLClass(`https://${value}`);
 	} catch {
-		return refuse_host(value);
+		return refuse_host();
 	}
 	const hostname = to_hostname(http_url);
-	if (hostname === '') refuse_host(value);
+	if (hostname === '') refuse_host();
+	if (hostname.includes('*')) throw new TypeError(`a host is exact, never a glob: ${value}`);
 	// `URL` drops a scheme's default port, so `:80` shows only under `https` and `:443` only under `http`
 	const port = http_url.port || https_url.port;
 	return { hostname, key: port === '' ? hostname : `${hostname}:${port}` };
 };
 
 /**
- * Checks that `url` is http(s) and its host is allowed.
+ * Checks that `url` is http(s) and its host is allowed. One a redirect named says so in the
+ * refusal's `cause`, since the caller never wrote it.
  * @throws `NetError` - `not_granted`
  */
-const check_url = (allowed: Allowed | null, url: URL): void => {
+const check_url = (allowed: Allowed | null, url: URL, from_redirect: boolean): void => {
 	const { protocol, port } = url;
 	if (protocol !== 'http:' && protocol !== 'https:') {
 		throw new NetError('not_granted', protocol, {
-			cause: new Error(`${protocol} isn't http or https`)
+			cause: new Error(
+				from_redirect
+					? `a redirect leads to ${protocol}, which isn't http or https`
+					: `${protocol} isn't http or https`
+			)
 		});
 	}
 	if (allowed === null) return;
@@ -168,7 +176,11 @@ const check_url = (allowed: Allowed | null, url: URL): void => {
 	const host = `${hostname}:${effective_port}`;
 	if (allowed[hostname] !== true && allowed[host] !== true) {
 		throw new NetError('not_granted', host, {
-			cause: new Error(`${host} isn't in this net's hosts`)
+			cause: new Error(
+				from_redirect
+					? `a redirect leads to ${host}, which isn't in this net's hosts`
+					: `${host} isn't in this net's hosts`
+			)
 		});
 	}
 };
@@ -310,7 +322,7 @@ const follow_redirects = async (
 			const next = to_redirect_url(response, url);
 			if (next === null) return hops === 0 ? response : mark_redirected(response);
 			await response.body?.cancel().catch(ignore_error);
-			check_url(allowed, next);
+			check_url(allowed, next, true);
 			if (hops === MAX_REDIRECTS) {
 				throw new TypeError(`too many redirects, more than ${MAX_REDIRECTS}`);
 			}
@@ -381,7 +393,7 @@ const net_fetch = async (
 ): Promise<Response> => {
 	const request = new RequestClass(input, init);
 	const url = new URLClass(request.url);
-	check_url(allowed, url);
+	check_url(allowed, url, false);
 	const caller_signal = to_caller_signal(input, init);
 	const signal = abort_signal_any(caller_signal === null ? [] : [caller_signal]);
 	return request.redirect === 'follow'

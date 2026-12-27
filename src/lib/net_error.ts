@@ -12,8 +12,10 @@ import { is_error_class_named } from './internal/error_class.ts';
 
 /**
  * Why a request or a `narrow` was refused. `not_granted` is a host outside what the handle allows,
- * or a request's scheme other than `http:` and `https:`, on the first request or a redirect.
- * A failure of the network itself is a `TypeError`, as from any `fetch`.
+ * or a request's scheme other than `http:` and `https:`, on the first request or a redirect the
+ * handle follows. The hostname is checked, never the address it resolves to.
+ * A value given to `narrow` that isn't a host is a `TypeError`, and so is a failure of the network
+ * itself, as from any `fetch`.
  */
 export type NetErrorKind = 'not_granted';
 

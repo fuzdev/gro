@@ -143,11 +143,16 @@ const granted = (): Net => net.narrow({ hosts: ['127.0.0.1', 'localhost'] });
 
 const hits_on = (server: 'a' | 'b'): Array<Hit> => hits.filter((h) => h.server === server);
 
-const assert_rejects_not_granted = async (promise: Promise<unknown>): Promise<void> => {
+// `detail` is the whole printed text, the cause included
+const assert_rejects_not_granted = async (
+	promise: Promise<unknown>,
+	detail?: string
+): Promise<void> => {
 	try {
 		await promise;
 	} catch (error) {
 		assert.ok(is_net_error(error, 'not_granted'), `expected not_granted, got ${String(error)}`);
+		if (detail !== undefined) assert.strictEqual(format_error_detail(error), detail);
 		return;
 	}
 	assert.fail('expected not_granted');
@@ -185,10 +190,15 @@ const assert_rejects_type = async (promise: Promise<unknown>): Promise<void> => 
 	assert.notOk(is_net_error(error));
 };
 
+// what a refused redirect to `host` prints
+const redirect_refused = (host: string): string =>
+	`not_granted: ${host} (a redirect leads to ${host}, which isn't in this net's hosts)`;
+
 describe('redirects refused', () => {
 	test('a `Location` at a refused host sends nothing to it', async () => {
 		await assert_rejects_not_granted(
-			net.narrow({ hosts: [`127.0.0.1:${a.port}`] }).fetch(redirect(302, `${B}/x`))
+			net.narrow({ hosts: [`127.0.0.1:${a.port}`] }).fetch(redirect(302, `${B}/x?token=s3cret`)),
+			redirect_refused(new URL(B).host)
 		);
 		assert.strictEqual(hits_on('a').length, 1);
 		assert.strictEqual(hits_on('b').length, 0);
@@ -211,7 +221,10 @@ describe('redirects refused', () => {
 
 	test('a later hop to a refused host sends nothing to it', async () => {
 		const first = redirect(302, redirect(302, `${B}/x`));
-		await assert_rejects_not_granted(net.narrow({ hosts: [`127.0.0.1:${a.port}`] }).fetch(first));
+		await assert_rejects_not_granted(
+			net.narrow({ hosts: [`127.0.0.1:${a.port}`] }).fetch(first),
+			redirect_refused(new URL(B).host)
+		);
 		assert.strictEqual(hits_on('a').length, 2);
 		assert.strictEqual(hits_on('b').length, 0);
 	});
@@ -226,7 +239,13 @@ describe('redirects refused', () => {
 
 	test('a `Location` with another scheme is `not_granted`', async () => {
 		for (const location of ['data:,x', 'file:///etc/passwd', 'ftp://example.com/']) {
-			await assert_rejects_not_granted(granted().fetch(redirect(302, location)));
+			const scheme = location.slice(0, location.indexOf(':') + 1);
+			for (const handle of [net, granted()]) {
+				await assert_rejects_not_granted(
+					handle.fetch(redirect(302, location)),
+					`not_granted: ${scheme} (a redirect leads to ${scheme}, which isn't http or https)`
+				);
+			}
 		}
 	});
 
@@ -246,7 +265,11 @@ describe('redirects refused', () => {
 	});
 
 	test('the first request at a refused host sends nothing', async () => {
-		await assert_rejects_not_granted(net.narrow({ hosts: ['example.com'] }).fetch(`${A}/x`));
+		const { host } = new URL(A);
+		await assert_rejects_not_granted(
+			net.narrow({ hosts: ['example.com'] }).fetch(`${A}/x`),
+			`not_granted: ${host} (${host} isn't in this net's hosts)`
+		);
 		assert.strictEqual(hits.length, 0);
 	});
 });
