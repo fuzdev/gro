@@ -27,6 +27,11 @@
 		{"name": "headers_record", "script": "headers_record.js", "warmup": 1},
 		{"name": "response_text", "script": "response_text.js", "warmup": 1},
 		{"name": "stream_for_await", "script": "stream_for_await.js", "warmup": 1},
+		{"name": "digest_small", "script": "digest_small.js", "warmup": 1},
+		{"name": "digest_mib", "script": "digest_mib.js", "warmup": 1},
+		{"name": "random_uuid", "script": "random_uuid.js", "warmup": 1},
+		{"name": "random_values", "script": "random_values.js", "warmup": 1},
+		{"name": "console_log", "script": "console_log.js", "warmup": 1},
 		{"name": "builtin_text", "script": "builtin_text.js", "warmup": 1, "runtimes": ["fgro"]}
 	]
 }
