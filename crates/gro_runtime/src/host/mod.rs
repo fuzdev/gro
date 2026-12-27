@@ -48,7 +48,7 @@ pub mod native;
     not(test),
     expect(
         dead_code,
-        reason = "what `net.fetch` and `net.narrow` decide by, which no member calls yet"
+        reason = "what `net.fetch` and `net.narrow` decide and send by, which no member calls yet"
     )
 )]
 pub mod net;
