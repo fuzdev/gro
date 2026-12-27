@@ -1,5 +1,6 @@
 //! The streams beyond the web-platform-tests (`tests/wpt.rs`): what
-//! releasing a reader does.
+//! releasing a reader does, and what a program's code can break as a byte
+//! stream settles its reads.
 
 use crate::run;
 use crate::support::node_lines_but;
@@ -36,4 +37,41 @@ fn a_reader_s_release_cut_short_of_stack_leaves_it_working() {
     let run = run("stream_release_stack.js");
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stdout, "{\"cut_short\":true,\"wrong\":[]}\n");
+}
+
+/// The lines of `stream_byob_then.txt`, what Node prints for
+/// `stream_byob_then.js`, that gro prints otherwise: the name of the
+/// internal error each throws where code in the first read's settle errors
+/// the stream, cancels it, or releases its reader with another to settle.
+const BYOB_THEN_DIFFERS: &[(&str, &str)] = &[
+    (
+        "enqueue_of_two_then_error",
+        r#"["threw AssertionError",null,[[false,["7"]],"stop"]]"#,
+    ),
+    (
+        "enqueue_of_two_then_cancel",
+        r#"["threw AssertionError",null,[[false,["7"]],[true,null]]]"#,
+    ),
+    (
+        "enqueue_of_two_then_release",
+        r#"["threw AssertionError",null,[[false,["7"]],"TypeError"]]"#,
+    ),
+    (
+        "close_of_two_then_release",
+        r#"["threw AssertionError",null,[[true,[]],"TypeError"]]"#,
+    ),
+];
+
+/// A byte stream's pending `read(view)`s are each filled before the first
+/// settles, as Node's are, so code an `Object.prototype.then` runs in that
+/// settle finds none half handled, whether a chunk or the stream's end
+/// settles them.
+#[test]
+fn reads_into_views_settle_as_nodes_do_whatever_their_then_does() {
+    let run = run("stream_byob_then.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let mut expected = node_lines_but("stream_byob_then.txt", BYOB_THEN_DIFFERS).join("\n");
+    expected.push('\n');
+    assert_eq!(run.stdout, expected);
 }

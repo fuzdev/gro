@@ -701,6 +701,43 @@ settled. The standard resolves `closed` first, as Node and Bun do.
 
 Reportable upstream: yes.
 
+### Pending `read(view)`s, all filled before any settles
+
+A byte stream whose chunk filled several pending `read(view)`s settled each
+as it filled it, and a program's code can run in a settle, by the `then` a
+read's `{value, done}` inherits. It ran with the next read half handled, so
+one that read `controller.byobRequest` there made the call that settled them
+throw an internal `AssertionError` and left the next read waiting, and one
+that released the reader as a closed stream's last read settled made that
+call throw too. The standard fills every one first and settles them after,
+which this ports.
+
+- `06_streams.js`,
+  `readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue`:
+  returns the descriptors it filled, where it committed each
+- `06_streams.js`, `readableByteStreamControllerCommitPullIntoDescriptors`,
+  added: commits a list of them, for the callers to call after
+- `06_streams.js`, `readableByteStreamControllerEnqueue`,
+  `readableByteStreamControllerRespondInReadableState`, and
+  `readableByteStreamControllerRespondInClosedState`: commit once all are
+  filled, or, of a closed stream, taken
+- `06_streams.js`,
+  `readableByteStreamControllerFillPullIntoDescriptorFromQueue`: copies by
+  the primordial, so no `set` a program put on `%TypedArray%.prototype` runs
+  between two fills
+
+The standard asserts, as it settles each, that the stream hasn't errored and
+the reader still has a read waiting. Code in the first one's settle that
+errors the stream, cancels it, or releases the reader breaks that for the
+next, so the call throws an `AssertionError`, as Node's throws an internal
+error of its own. Code there that enqueues more, with another read waiting,
+settles the next read with the new bytes, ahead of those already filled for
+it, and code that closes the stream, with no byte left in it, has the next
+read give its bytes with `done` true, both as on Node. `gro_cli`'s
+`reads_into_views_settle_as_nodes_do_whatever_their_then_does` holds each.
+
+Reportable upstream: yes.
+
 ### A reader's release, with no error nobody reads
 
 Releasing a reader made two errors, the one its `closed` rejects with and

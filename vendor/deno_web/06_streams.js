@@ -1863,8 +1863,12 @@ function readableByteStreamControllerEnqueue(controller, chunk) {
       byteOffset,
       byteLength,
     );
-    readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
-      controller,
+    // gro patch: committed once each is filled, as the standard has it
+    readableByteStreamControllerCommitPullIntoDescriptors(
+      stream,
+      readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
+        controller,
+      ),
     );
   } else {
     assert(isReadableStreamLocked(stream) === false);
@@ -2395,14 +2399,17 @@ function readableStreamDefaultReaderErrorReadRequests(reader, e) {
 
 /**
  * @param {ReadableByteStreamController} controller
+ * @returns {Queue} the descriptors filled, for the caller to commit
  */
 function readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
   controller,
 ) {
   assert(!controller[_closeRequested]);
+  // gro patch: returns what it filled, where it committed each as it went
+  const filledPullIntos = new Queue();
   while (controller[_pendingPullIntos].size !== 0) {
     if (controller[_queueTotalSize] === 0) {
-      return;
+      break;
     }
     const pullIntoDescriptor = controller[_pendingPullIntos].peek();
     if (
@@ -2412,13 +2419,29 @@ function readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
       )
     ) {
       readableByteStreamControllerShiftPendingPullInto(controller);
-      readableByteStreamControllerCommitPullIntoDescriptor(
-        controller[_stream],
-        pullIntoDescriptor,
-      );
+      filledPullIntos.enqueue(pullIntoDescriptor);
     }
   }
+  return filledPullIntos;
 }
+
+/**
+ * gro patch: added, the standard's "for each" over the descriptors filled.
+ * @param {ReadableStream} stream
+ * @param {Queue} filledPullIntos
+ */
+function readableByteStreamControllerCommitPullIntoDescriptors(
+  stream,
+  filledPullIntos,
+) {
+  while (filledPullIntos.size !== 0) {
+    readableByteStreamControllerCommitPullIntoDescriptor(
+      stream,
+      filledPullIntos.dequeue(),
+    );
+  }
+}
+
 /**
  * @param {ReadableByteStreamController} controller
  */
@@ -2654,8 +2677,12 @@ function readableByteStreamControllerRespondInReadableState(
       controller,
       pullIntoDescriptor,
     );
-    readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
-      controller,
+    // gro patch: committed once each is filled, as the standard has it
+    readableByteStreamControllerCommitPullIntoDescriptors(
+      controller[_stream],
+      readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
+        controller,
+      ),
     );
     return;
   }
@@ -2678,12 +2705,18 @@ function readableByteStreamControllerRespondInReadableState(
     );
   }
   pullIntoDescriptor.bytesFilled -= remainderSize;
+  // gro patch: the rest are filled before the first is committed
+  const filledPullIntos =
+    readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
+      controller,
+    );
   readableByteStreamControllerCommitPullIntoDescriptor(
     controller[_stream],
     pullIntoDescriptor,
   );
-  readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
-    controller,
+  readableByteStreamControllerCommitPullIntoDescriptors(
+    controller[_stream],
+    filledPullIntos,
   );
 }
 
@@ -2745,14 +2778,19 @@ function readableByteStreamControllerRespondInClosedState(
   }
   const stream = controller[_stream];
   if (readableStreamHasBYOBReader(stream)) {
-    while (readableStreamGetNumReadIntoRequests(stream) > 0) {
-      const pullIntoDescriptor =
-        readableByteStreamControllerShiftPendingPullInto(controller);
-      readableByteStreamControllerCommitPullIntoDescriptor(
-        stream,
-        pullIntoDescriptor,
+    // gro patch: each is taken before the first is committed
+    const filledPullIntos = new Queue();
+    while (
+      filledPullIntos.size < readableStreamGetNumReadIntoRequests(stream)
+    ) {
+      filledPullIntos.enqueue(
+        readableByteStreamControllerShiftPendingPullInto(controller),
       );
     }
+    readableByteStreamControllerCommitPullIntoDescriptors(
+      stream,
+      filledPullIntos,
+    );
   }
 }
 
@@ -2904,7 +2942,8 @@ function readableByteStreamControllerFillPullIntoDescriptorFromQueue(
       headOfQueue.byteOffset,
       bytesToCopy,
     );
-    destBuffer.set(srcBuffer);
+    // gro patch: the primordial, so no program's `set` runs partway through the fills
+    TypedArrayPrototypeSet(destBuffer, srcBuffer);
 
     // deno-lint-ignore deno-internal/prefer-primordials
     if (headOfQueue.byteLength === bytesToCopy) {

@@ -71,7 +71,7 @@ index 13d7478..fdfe54a 100644
    debug = (...args) => {
      this.#getWrap().debug(...new SafeArrayIterator(args));
 diff --git a/06_streams.js b/06_streams.js
-index 4bb089d..99b90be 100644
+index 4bb089d..1e63ad4 100644
 --- a/06_streams.js
 +++ b/06_streams.js
 @@ -121,6 +121,8 @@ class Deferred {
@@ -91,7 +91,22 @@ index 4bb089d..99b90be 100644
      return this.#promise;
    }
  
-@@ -2117,6 +2120,10 @@ function readableStreamClose(stream) {
+@@ -1860,8 +1863,12 @@ function readableByteStreamControllerEnqueue(controller, chunk) {
+       byteOffset,
+       byteLength,
+     );
+-    readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
+-      controller,
++    // gro patch: committed once each is filled, as the standard has it
++    readableByteStreamControllerCommitPullIntoDescriptors(
++      stream,
++      readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
++        controller,
++      ),
+     );
+   } else {
+     assert(isReadableStreamLocked(stream) === false);
+@@ -2117,6 +2124,10 @@ function readableStreamClose(stream) {
    if (!reader) {
      return;
    }
@@ -102,7 +117,7 @@ index 4bb089d..99b90be 100644
    if (isReadableStreamDefaultReader(reader)) {
      /** @type {Array<ReadRequest<R>>} */
      const readRequests = reader[_readRequests];
-@@ -2125,9 +2132,6 @@ function readableStreamClose(stream) {
+@@ -2125,9 +2136,6 @@ function readableStreamClose(stream) {
        readRequest.closeSteps();
      }
    }
@@ -112,7 +127,7 @@ index 4bb089d..99b90be 100644
  }
  
  /**
-@@ -2371,6 +2375,8 @@ function readableStreamBYOBReaderRead(reader, view, min, readIntoRequest) {
+@@ -2371,6 +2379,8 @@ function readableStreamBYOBReaderRead(reader, view, min, readIntoRequest) {
   */
  function readableStreamBYOBReaderRelease(reader) {
    readableStreamReaderGenericRelease(reader);
@@ -121,7 +136,132 @@ index 4bb089d..99b90be 100644
    const e = new TypeError("The reader was released.");
    readableStreamBYOBReaderErrorReadIntoRequests(reader, e);
  }
-@@ -3018,6 +3024,8 @@ function readableStreamDefaultReaderRead(reader, readRequest) {
+@@ -2389,14 +2399,17 @@ function readableStreamDefaultReaderErrorReadRequests(reader, e) {
+ 
+ /**
+  * @param {ReadableByteStreamController} controller
++ * @returns {Queue} the descriptors filled, for the caller to commit
+  */
+ function readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
+   controller,
+ ) {
+   assert(!controller[_closeRequested]);
++  // gro patch: returns what it filled, where it committed each as it went
++  const filledPullIntos = new Queue();
+   while (controller[_pendingPullIntos].size !== 0) {
+     if (controller[_queueTotalSize] === 0) {
+-      return;
++      break;
+     }
+     const pullIntoDescriptor = controller[_pendingPullIntos].peek();
+     if (
+@@ -2406,13 +2419,29 @@ function readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
+       )
+     ) {
+       readableByteStreamControllerShiftPendingPullInto(controller);
+-      readableByteStreamControllerCommitPullIntoDescriptor(
+-        controller[_stream],
+-        pullIntoDescriptor,
+-      );
++      filledPullIntos.enqueue(pullIntoDescriptor);
+     }
+   }
++  return filledPullIntos;
+ }
++
++/**
++ * gro patch: added, the standard's "for each" over the descriptors filled.
++ * @param {ReadableStream} stream
++ * @param {Queue} filledPullIntos
++ */
++function readableByteStreamControllerCommitPullIntoDescriptors(
++  stream,
++  filledPullIntos,
++) {
++  while (filledPullIntos.size !== 0) {
++    readableByteStreamControllerCommitPullIntoDescriptor(
++      stream,
++      filledPullIntos.dequeue(),
++    );
++  }
++}
++
+ /**
+  * @param {ReadableByteStreamController} controller
+  */
+@@ -2648,8 +2677,12 @@ function readableByteStreamControllerRespondInReadableState(
+       controller,
+       pullIntoDescriptor,
+     );
+-    readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
+-      controller,
++    // gro patch: committed once each is filled, as the standard has it
++    readableByteStreamControllerCommitPullIntoDescriptors(
++      controller[_stream],
++      readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
++        controller,
++      ),
+     );
+     return;
+   }
+@@ -2672,12 +2705,18 @@ function readableByteStreamControllerRespondInReadableState(
+     );
+   }
+   pullIntoDescriptor.bytesFilled -= remainderSize;
++  // gro patch: the rest are filled before the first is committed
++  const filledPullIntos =
++    readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
++      controller,
++    );
+   readableByteStreamControllerCommitPullIntoDescriptor(
+     controller[_stream],
+     pullIntoDescriptor,
+   );
+-  readableByteStreamControllerProcessPullIntoDescriptorsUsingQueue(
+-    controller,
++  readableByteStreamControllerCommitPullIntoDescriptors(
++    controller[_stream],
++    filledPullIntos,
+   );
+ }
+ 
+@@ -2739,14 +2778,19 @@ function readableByteStreamControllerRespondInClosedState(
+   }
+   const stream = controller[_stream];
+   if (readableStreamHasBYOBReader(stream)) {
+-    while (readableStreamGetNumReadIntoRequests(stream) > 0) {
+-      const pullIntoDescriptor =
+-        readableByteStreamControllerShiftPendingPullInto(controller);
+-      readableByteStreamControllerCommitPullIntoDescriptor(
+-        stream,
+-        pullIntoDescriptor,
++    // gro patch: each is taken before the first is committed
++    const filledPullIntos = new Queue();
++    while (
++      filledPullIntos.size < readableStreamGetNumReadIntoRequests(stream)
++    ) {
++      filledPullIntos.enqueue(
++        readableByteStreamControllerShiftPendingPullInto(controller),
+       );
+     }
++    readableByteStreamControllerCommitPullIntoDescriptors(
++      stream,
++      filledPullIntos,
++    );
+   }
+ }
+ 
+@@ -2898,7 +2942,8 @@ function readableByteStreamControllerFillPullIntoDescriptorFromQueue(
+       headOfQueue.byteOffset,
+       bytesToCopy,
+     );
+-    destBuffer.set(srcBuffer);
++    // gro patch: the primordial, so no program's `set` runs partway through the fills
++    TypedArrayPrototypeSet(destBuffer, srcBuffer);
+ 
+     // deno-lint-ignore deno-internal/prefer-primordials
+     if (headOfQueue.byteLength === bytesToCopy) {
+@@ -3018,6 +3063,8 @@ function readableStreamDefaultReaderRead(reader, readRequest) {
   */
  function readableStreamDefaultReaderRelease(reader) {
    readableStreamReaderGenericRelease(reader);
@@ -130,7 +270,7 @@ index 4bb089d..99b90be 100644
    const e = new TypeError("The reader was released.");
    readableStreamDefaultReaderErrorReadRequests(reader, e);
  }
-@@ -3666,6 +3674,40 @@ function readableStreamReaderGenericInitialize(reader, stream) {
+@@ -3666,6 +3713,40 @@ function readableStreamReaderGenericInitialize(reader, stream) {
    }
  }
  
@@ -171,7 +311,7 @@ index 4bb089d..99b90be 100644
  /**
   * @template R
   * @param {ReadableStreamGenericReader | ReadableStreamBYOBReader} reader
-@@ -3674,18 +3716,12 @@ function readableStreamReaderGenericRelease(reader) {
+@@ -3674,18 +3755,12 @@ function readableStreamReaderGenericRelease(reader) {
    const stream = reader[_stream];
    assert(stream !== undefined);
    assert(stream[_reader] === reader);
@@ -195,7 +335,7 @@ index 4bb089d..99b90be 100644
    stream[_controller][_releaseSteps]();
    stream[_reader] = undefined;
    reader[_stream] = undefined;
-@@ -8554,6 +8590,8 @@ return {
+@@ -8554,6 +8629,8 @@ return {
    readableStreamDefaultControllerHasBackpressure,
    readableStreamDefaultControllerShouldCallPull,
    ReadableStreamDefaultReader,
