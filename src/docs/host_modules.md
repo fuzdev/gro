@@ -91,6 +91,7 @@ There's no bare `fetch` export, so a module using the network shows `net` in its
   and not `http://example.com/`.
   `*` is a `TypeError`, as for `env.narrow`, and so is anything but a host, like a scheme, a path, userinfo, or an empty port.
 - Only `http:` and `https:` are sent. `data:`, `blob:`, and every other scheme are `not_granted`, on the root handle too.
+  The ports the Fetch standard blocks, like 25, are a `TypeError`, as from any `fetch`, whatever the handle allows.
 - Errors are `NetError`, of kind `not_granted`, its `target` the refused host, with its port unless `narrow` was given none, or scheme, and never a whole URL, which can carry a token.
   Match one with `is_net_error(error, kind?)`, in `@fuzdev/gro/net_error.ts`, apart from the host module,
   so matching one grants nothing; on gro it's a builtin module that grants nothing, built ahead of `net`,
@@ -510,7 +511,8 @@ The [policy file](authority.md#the-policy-file) accepting `env` and `spawn` for 
 ### net
 
 - Resolve a name inside the connector and check the connected address against a written range list
-  (loopback, link-local including `169.254.169.254`, CGNAT, ULA, IPv4-mapped IPv6, `0.0.0.0`), never the hostname alone,
+  (everything that isn't globally routable: loopback, private networks like `10.0.0.0/8`, link-local including `169.254.169.254`,
+  CGNAT, ULA, IPv4-mapped IPv6, `0.0.0.0`), never the hostname alone,
   with loopback an explicit grant for dev servers and tests.
 - Resolve and connect in the op, reading no JS object for connection options, so nothing on `Object.prototype` reaches the connection.
 - Hold only the accepted hosts on the root, a host outside them throwing `not_granted`.
