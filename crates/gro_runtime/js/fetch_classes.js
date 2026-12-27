@@ -47,6 +47,7 @@
 		ObjectGetOwnPropertyNames,
 		ObjectGetOwnPropertySymbols,
 		ObjectGetPrototypeOf,
+		ObjectHasOwn,
 		ObjectPrototypeIsPrototypeOf,
 		ObjectPrototypePropertyIsEnumerable,
 		ObjectSetPrototypeOf,
@@ -95,9 +96,16 @@
 	const load_streams = () => (streams_script ??= core.loadExtScript(STREAMS));
 	/** The blobs' script's exports, the script loaded if it isn't. */
 	const load_file = () => (file_script ??= core.loadExtScript(FILE));
-	/** @param {unknown} value */
-	const is_stream = (value) =>
-		(streams_script ??= core.loadedExtScript(STREAMS))?.isReadableStream(value) === true;
+	/** @param {object} value */
+	const is_stream = (value) => {
+		streams_script ??= core.loadedExtScript(STREAMS);
+		// `isReadableStream` alone also passes a writable or a transform stream
+		return (
+			streams_script !== undefined &&
+			ObjectPrototypeIsPrototypeOf(streams_script.ReadableStreamPrototype, value) &&
+			streams_script.isReadableStream(value) === true
+		);
+	};
 	/** @param {unknown} value */
 	const is_blob = (value) => (file_script ??= core.loadedExtScript(FILE))?.isBlob(value) === true;
 
@@ -1099,8 +1107,10 @@
 			webidl.converters.BufferSource(value, prefix, 'Argument 1');
 			return BYTES;
 		}
+		// a stream, a blob, and a `URLSearchParams` each hold webidl's brand as
+		// their own, and what only inherits from one is a string
+		if (!ObjectHasOwn(value, webidl.brand)) return TEXT;
 		if (is_stream(value)) return STREAM;
-		if (/** @type {any} */ (value)[webidl.brand] !== webidl.brand) return TEXT;
 		if (is_blob(value)) return BLOB;
 		if (ObjectPrototypeIsPrototypeOf(URLSearchParamsPrototype, value)) return PARAMS;
 		return TEXT;

@@ -615,6 +615,51 @@ fn a_patch_before_the_first_use_reaches_no_fetch_class() {
     );
 }
 
+/// A body that only inherits from a stream, a blob, or a `URLSearchParams`
+/// is a string, as `WebIDL` has it for what isn't one, where Node reads the
+/// stream or the blob it inherits from. So is a writable or a transform
+/// stream, as in Node, and a blob given a stream's prototype. A real one is
+/// itself however it was made, and so is a proxy of a blob or of a
+/// `URLSearchParams`.
+#[test]
+fn a_body_that_is_no_stream_or_blob_of_its_own_is_a_string() {
+    let run = run("fetch_lookalike.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "blob_first=x/y b\n\
+         bare=text/plain;charset=UTF-8 [object Object]\n\
+         stream_child=text/plain;charset=UTF-8 [object ReadableStream]\n\
+         open_stream_child=text/plain;charset=UTF-8 [object ReadableStream]\n\
+         stream_grandchild=text/plain;charset=UTF-8 [object ReadableStream]\n\
+         stream_prototype_set=text/plain;charset=UTF-8 [object ReadableStream]\n\
+         blob_child=text/plain;charset=UTF-8 [object Blob]\n\
+         file_child=text/plain;charset=UTF-8 [object File]\n\
+         params_child=text/plain;charset=UTF-8 p=1\n\
+         blob_as_a_stream=text/plain;charset=UTF-8 [object ReadableStream]\n\
+         writable_stream=text/plain;charset=UTF-8 [object WritableStream]\n\
+         transform_stream=text/plain;charset=UTF-8 [object TransformStream]\n\
+         stream_reader=text/plain;charset=UTF-8 [object ReadableStreamDefaultReader]\n\
+         byob_request=text/plain;charset=UTF-8 [object ReadableStreamBYOBRequest]\n\
+         stream=null a\n\
+         stream_subclass=null a\n\
+         stream_branch=null a\n\
+         stream_from=null c\n\
+         stream_of_a_response=null r\n\
+         stream_of_a_transform=null a\n\
+         blob=x/y b\n\
+         blob_subclass=x/y b\n\
+         blob_slice=s/t b\n\
+         blob_clone=x/y b\n\
+         file=x/z f\n\
+         params=application/x-www-form-urlencoded;charset=UTF-8 p=1\n\
+         params_subclass=application/x-www-form-urlencoded;charset=UTF-8 p=1\n\
+         params_of_a_url=application/x-www-form-urlencoded;charset=UTF-8 u=1\n\
+         blob_proxy=x/y b\n\
+         params_proxy=application/x-www-form-urlencoded;charset=UTF-8 p=1\n"
+    );
+}
+
 /// The console prints a `Response`'s fields and never its body, and hides
 /// each header the word rule names behind `<redacted>`, however it's
 /// printed: alone, nested, in a response, as a subclass's, behind a proxy,
