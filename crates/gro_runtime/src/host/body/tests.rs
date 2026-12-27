@@ -1,93 +1,21 @@
 //! A body's tests, over members of their own table and a source of theirs,
 //! on runtimes from source that hold the run's state.
 
-use std::cell::Cell;
-use std::collections::VecDeque;
-use std::pin::Pin;
 use std::time::Duration;
 
 use deno_core::JsRuntime;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::{BodySource, LOST, NOT_A_BODY, PENDING, Pulled, cancel, make, read, read_whole};
+use super::testing::{DROPPED_SOURCES, Fake, HELD, PULLED, bodies, counts};
+use super::{LOST, NOT_A_BODY, PENDING, cancel, make, read, read_whole};
 use crate::Authority;
 use crate::host::later::testing::{
-    drain, drain_within, event_loop, new_runtime, on_runtime, pending, results, run,
+    drain, drain_within, event_loop, new_runtime, on_runtime, pending, recorded, results, run,
 };
 use crate::host::later::{DROPPED, NO_EVENT_LOOP};
 use crate::host::native::native_members;
 use crate::runtime::SpentRuntime;
 use crate::runtime_state::testing::read_run;
-
-/// The bytes each test body's source is made as keeping.
-const HELD: usize = 1000;
-
-thread_local! {
-    /// How many times this thread's sources were pulled. Each test runs its
-    /// event loop on its own thread, so no other test's count here.
-    static PULLED: Cell<usize> = const { Cell::new(0) };
-
-    /// How many of this thread's sources were dropped.
-    static DROPPED_SOURCES: Cell<usize> = const { Cell::new(0) };
-}
-
-/// A source that takes a step a pull, then is at its end.
-struct Fake(VecDeque<Step>);
-
-/// What a pull of a [`Fake`] does.
-enum Step {
-    /// Gives a chunk.
-    Chunk(Vec<u8>),
-    /// Gives a chunk after a wait.
-    Slow(Vec<u8>),
-    /// Fails with a message.
-    Fail(String),
-    /// Panics.
-    Panic,
-    /// Never ends.
-    Never,
-}
-
-impl Fake {
-    /// The source `steps` spells, each a word: `+text`, `~text` after a
-    /// wait, `!message`, `panic`, or `never`.
-    fn new(steps: &str) -> Self {
-        let step = |word: &str| match word.split_at(1) {
-            ("+", text) => Step::Chunk(text.into()),
-            ("~", text) => Step::Slow(text.into()),
-            ("!", message) => Step::Fail(message.to_owned()),
-            _ if word == "panic" => Step::Panic,
-            _ if word == "never" => Step::Never,
-            _ => panic!("no such step: {word}"),
-        };
-        Self(steps.split_whitespace().map(step).collect())
-    }
-}
-
-impl BodySource for Fake {
-    fn pull(&mut self) -> Pin<Box<dyn Future<Output = Pulled> + Send + '_>> {
-        Box::pin(async {
-            PULLED.set(PULLED.get() + 1);
-            match self.0.pop_front() {
-                None => Ok(None),
-                Some(Step::Chunk(chunk)) => Ok(Some(chunk)),
-                Some(Step::Slow(chunk)) => {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                    Ok(Some(chunk))
-                }
-                Some(Step::Fail(message)) => Err(message),
-                Some(Step::Panic) => panic!("the source panicked, as the test means it to"),
-                Some(Step::Never) => std::future::pending().await,
-            }
-        })
-    }
-}
-
-impl Drop for Fake {
-    fn drop(&mut self) {
-        DROPPED_SOURCES.set(DROPPED_SOURCES.get() + 1);
-    }
-}
 
 native_members! {
     /// `body(steps)`: a body of the [`Fake`] `steps` spells.
@@ -134,26 +62,6 @@ fn on_bodies<R>(test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime) -> R
             test(runtime, event_loop)
         },
     )
-}
-
-/// What `source`, run and its settlements waited for, recorded.
-fn recorded(runtime: &mut JsRuntime, event_loop: &tokio::runtime::Runtime, source: &str) -> Value {
-    run(runtime, &format!("results = {{}}; {source}"));
-    assert!(drain(runtime, event_loop), "the event loop hung: {source}");
-    assert_eq!(pending(runtime), 0, "{source}");
-    results(runtime)
-}
-
-/// How many sources were pulled and dropped so far.
-fn counts() -> (usize, usize) {
-    (PULLED.get(), DROPPED_SOURCES.get())
-}
-
-/// How many bodies the run's table holds.
-fn bodies(runtime: &mut JsRuntime) -> usize {
-    read_run(runtime, |run| {
-        run.bodies.table().map_or(0, |table| table.len())
-    })
 }
 
 /// The external memory V8 counts, read as a change of nothing.

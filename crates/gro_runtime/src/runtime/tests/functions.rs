@@ -3,10 +3,11 @@
 //! started.
 
 use super::*;
-use crate::bootstrap::functions::{FUNCTIONS, InEval};
+use crate::bootstrap::functions::{FETCHED_FUNCTIONS, FUNCTIONS, InEval};
 
-/// The functions the bootstrap is handed, each with what eval gets, pinned
-/// in `tests/bootstrap_functions.txt` in the table's order, so one added,
+/// The functions the bootstrap is handed, and then those the fetch classes'
+/// script is (`fetched.`), each with what eval gets, pinned in
+/// `tests/bootstrap_functions.txt` in each table's order, so one added,
 /// or one eval comes to keep, fails here and gets a look: one that reads
 /// the clock, randomness, or a blob is refused, and one that carries
 /// authority checks it first, as `namespace` does. To accept a change
@@ -19,12 +20,14 @@ fn the_functions_the_bootstrap_is_handed_are_pinned() {
     ))
     .unwrap();
     let mut listed = String::new();
-    for function in FUNCTIONS {
-        let in_eval = match function.in_eval {
-            InEval::Kept => "kept",
-            InEval::Refused => "refused",
-        };
-        listed.extend([function.name, " ", in_eval, "\n"]);
+    for (prefix, table) in [("", FUNCTIONS), ("fetched.", FETCHED_FUNCTIONS)] {
+        for function in table {
+            let in_eval = match function.in_eval {
+                InEval::Kept => "kept",
+                InEval::Refused => "refused",
+            };
+            listed.extend([prefix, function.name, " ", in_eval, "\n"]);
+        }
     }
     assert_eq!(
         listed, pinned,

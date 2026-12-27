@@ -6,3 +6,6 @@ blob_bytes refused
 structured_clone kept
 load_script kept
 namespace kept
+fetched.read_next refused
+fetched.read_rest refused
+fetched.cancel refused

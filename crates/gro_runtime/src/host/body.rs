@@ -267,6 +267,12 @@ pub fn cancel(
     }
 }
 
+/// Whether `value` is a body's handle.
+#[cfg(test)]
+pub fn is_body(scope: &v8::PinScope<'_, '_>, value: v8::Local<'_, v8::Value>) -> bool {
+    handle::read_number(scope, &BODY, value).is_some()
+}
+
 /// Begins a read of `body`: `work` on its source, a task whose end is
 /// settled with, or what the module's doc says of a body with none to give.
 fn begin<'s, F>(
@@ -353,5 +359,7 @@ fn finish<'s>(
     record
 }
 
+#[cfg(test)]
+pub mod testing;
 #[cfg(test)]
 mod tests;

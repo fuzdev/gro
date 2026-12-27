@@ -1,6 +1,8 @@
 // `Headers`, `Request`, and `Response`, gro's own, written from the Fetch and
 // WebIDL specs. They hold data and reach nothing: `fetch` isn't here, nor any
-// other authority. One script, loaded at a run's first use of one of the names
+// other authority. The one thing they read from outside is the body of a
+// response the host fetched, by functions it hands over with the first
+// (`open_fetched`). One script, loaded at a run's first use of one of the names
 // (`bootstrap.js`'s lazy groups), so its top level runs after the program's
 // code may have changed an intrinsic: it calls the captured primordials, and
 // the members of the other web classes it needs as `bootstrap.js` captured
@@ -10,9 +12,12 @@
 //
 // Where gro differs from the spec, on purpose:
 //
-// - `Headers` has no guard but `immutable`'s, on `Response.error()`'s and
-//   `Response.redirect()`'s. The others protect a user from a page, and a
-//   server has to set cookies.
+// - `Headers` has no guard but `immutable`'s, on a fetched response's,
+//   `Response.error()`'s, and `Response.redirect()`'s. The others protect a
+//   user from a page, and a server has to set cookies. So a fetched response
+//   shows its `Set-Cookie`, which the web's leaves out.
+// - A read of a whole fetched body refuses one past the host's limit, with a
+//   `RangeError` (`host/fetched.rs`). A stream of it has none.
 // - A body can't be a `SharedArrayBuffer` or a view on one, which another
 //   thread could change while it's copied: a `TypeError`.
 // - There's no base URL, so a relative URL is a `TypeError`, in a `Request` as
@@ -35,6 +40,7 @@
 		array_iterator_next,
 		array_values,
 		search_params_to_string,
+		signal_reason,
 		url_href,
 		url_password,
 		url_username
@@ -97,9 +103,12 @@
 	const webidl = core.loadExtScript('ext:deno_webidl/00_webidl.js');
 	const { createFilteredInspectProxy } = core.loadExtScript('ext:deno_web/01_console.js');
 	const { URL, URLSearchParamsPrototype } = core.loadExtScript('ext:deno_web/00_url.js');
-	const { AbortSignalPrototype, createDependentAbortSignal, newSignal } = core.loadExtScript(
-		'ext:deno_web/03_abort_signal.js'
-	);
+	const {
+		AbortSignalPrototype,
+		add: ADD_ABORT_STEPS,
+		createDependentAbortSignal,
+		newSignal
+	} = core.loadExtScript('ext:deno_web/03_abort_signal.js');
 
 	// The scripts only some bodies need, each kept once it's loaded, whoever
 	// loaded it. A value is a stream or a blob only when that class's script
@@ -1076,11 +1085,12 @@
 
 	// Bodies.
 	//
-	// A body is its source, what the program gave, until something reads
-	// `.body` or calls `textStream()`: only then is there a stream, whose own
-	// state decides from there on whether the body is used. So a body no one
-	// streams never loads the streams' script. One given as a stream has it
-	// from the start.
+	// A body is its source, what the program gave or the host fetched, until
+	// something reads `.body` or calls `textStream()`: only then is there a
+	// stream, whose own state decides from there on whether the body is used. So
+	// a body no one streams never loads the streams' script. One given as a
+	// stream has it from the start, and a clone of what's still arriving makes
+	// one, since what arrives is read once.
 
 	/** A string, made well-formed when it's read. */
 	const TEXT = 0;
@@ -1092,6 +1102,8 @@
 	const STREAM = 3;
 	/** A `URLSearchParams`, held as `TEXT`. */
 	const PARAMS = 4;
+	/** An `Arriving`: a body the host fetched, read as it comes. */
+	const NATIVE = 5;
 
 	/** A body, which only this script holds. */
 	class Body {
@@ -1305,14 +1317,44 @@
 
 	/**
 	 * Leaves `stream`, one made here that nothing has read, as reading it
-	 * whole would: disturbed, closed, and locked.
+	 * whole would: disturbed, locked, and closed unless an abort has errored it.
 	 * @param {any} stream
 	 */
 	const spend = (stream) => {
 		const streams = load_streams();
 		streams.acquireReadableStreamDefaultReader(stream);
 		streams.readableStreamDisturb(stream);
-		streams.readableStreamClose(stream);
+		// an abort's reason is never `undefined`
+		if (streams.getReadableStreamStoredError(stream) === undefined) {
+			streams.readableStreamClose(stream);
+		}
+	};
+
+	/**
+	 * Leaves `body`, which nothing has read, as reading it whole would.
+	 * @param {Body} body
+	 */
+	const use_up = (body) => {
+		if (body.stream === undefined) body.used = true;
+		else spend(body.stream);
+	};
+
+	/**
+	 * Closes `stream`, a byte stream made here, by its `controller`. Throws when
+	 * a BYOB read of wide elements is left with part of one, which has errored
+	 * the stream by then.
+	 * @param {any} stream
+	 * @param {any} controller
+	 */
+	const close_byte_stream = (stream, controller) => {
+		const streams = load_streams();
+		streams.readableByteStreamControllerClose(controller);
+		// a BYOB read still waiting has no bytes to come
+		if (streams.readableStreamHasBYOBReader(stream)) {
+			if (streams.readableStreamGetNumReadIntoRequests(stream) > 0) {
+				streams.readableByteStreamControllerRespond(controller, 0);
+			}
+		}
 	};
 
 	/**
@@ -1335,16 +1377,9 @@
 					if (TypedArrayPrototypeGetByteLength(bytes) > 0) {
 						streams.readableByteStreamControllerEnqueue(controller, bytes);
 					}
-					streams.readableByteStreamControllerClose(controller);
-					// a BYOB read still waiting has no bytes to come
-					if (streams.readableStreamHasBYOBReader(stream)) {
-						if (streams.readableStreamGetNumReadIntoRequests(stream) > 0) {
-							streams.readableByteStreamControllerRespond(controller, 0);
-						}
-					}
+					close_byte_stream(stream, controller);
 				} catch (error) {
-					// nothing to do when closing it already errored it, a BYOB read
-					// of wide elements left with part of one
+					// does nothing when closing it already errored it
 					streams.readableByteStreamControllerError(controller, error);
 				} finally {
 					// the stream has it all, or never will
@@ -1359,13 +1394,165 @@
 		return stream;
 	};
 
+	// A `NATIVE` body, read by the host's functions, which `open_fetched` is
+	// handed. Its handle is only ever a field of an `Arriving`, or an argument of
+	// theirs, so no program's code sees it.
+
 	/**
-	 * `body`'s stream, made at its first read.
+	 * What a read gives, a record with no prototype: a chunk in a buffer of its
+	 * own, or `done` at the end.
+	 * @typedef {{done: boolean, value: Uint8Array}} NativeRead
+	 */
+	/** @type {(handle: object) => Promise<NativeRead>} */
+	let read_next;
+	/** What reads all that's left, as one chunk. @type {(handle: object) => Promise<NativeRead>} */
+	let read_rest;
+	/** @type {(handle: object, reason: unknown) => void} */
+	let cancel_native;
+
+	/** What a `NATIVE` body is read from, which only this script holds. */
+	class Arriving {
+		/**
+		 * @param {object} handle - the host's, on the body
+		 * @param {any} signal - what ends it early, its own follower of the one the
+		 * fetch was given, or `null`
+		 */
+		constructor(handle, signal) {
+			this.handle = handle;
+			this.signal = signal;
+			/** Its stream's controller, once it has a stream. @type {any} */
+			this.controller = undefined;
+		}
+	}
+	ObjectSetPrototypeOf(Arriving.prototype, null);
+
+	/**
+	 * Why `arriving`'s signal aborted, or `undefined` until it does, which no
+	 * reason is.
+	 * @param {Arriving} arriving
+	 * @returns {unknown}
+	 */
+	const abort_reason = ({ signal }) =>
+		signal === null ? undefined : ReflectApply(signal_reason, signal, []);
+
+	/**
+	 * Ends `arriving` when its signal has aborted, for its reason: a pending read
+	 * is rejected with it, the source is dropped, and its stream is errored. A
+	 * body with no stream yet is left to be read, and that read finds the signal
+	 * aborted. Nothing when it hasn't.
+	 * @param {Arriving} arriving
+	 */
+	const heed_abort = (arriving) => {
+		const reason = abort_reason(arriving);
+		if (reason === undefined) return;
+		const { handle, controller } = arriving;
+		cancel_native(handle, reason);
+		if (controller !== undefined) {
+			// does nothing once the stream has closed
+			load_streams().readableByteStreamControllerError(controller, reason);
+		}
+	};
+
+	/**
+	 * What reads the body `handle` is on, ended when `signal` aborts, or now when
+	 * it has.
+	 *
+	 * The body holds a follower of `signal`, which `signal` holds weakly, so one
+	 * that outlives many fetches keeps no unread body, nor the connection it
+	 * comes by. A pending read holds its `Arriving`, and so the follower.
+	 * @param {object} handle
+	 * @param {object | null} signal
+	 */
+	const arrive = (handle, signal) => {
+		const arriving = new Arriving(handle, signal === null ? null : follow(signal));
+		// adds nothing to one that has aborted
+		if (signal !== null) arriving.signal[ADD_ABORT_STEPS](() => heed_abort(arriving));
+		heed_abort(arriving);
+		return arriving;
+	};
+
+	const NO_CONSTRUCTOR = ObjectFreeze({ __proto__: null, value: undefined });
+
+	/**
+	 * Calls `done` with what `read`, a promise the host just made, gives, or
+	 * `fail` with why it gave nothing, and returns the promise of that. It has a
+	 * `constructor` of its own first, or `then` would look for one on
+	 * `Promise.prototype`, where a program can put a getter.
+	 * @param {Promise<NativeRead>} read
+	 * @param {(read: NativeRead) => void} done
+	 * @param {(error: unknown) => void} [fail]
+	 */
+	const when_read = (read, done, fail) => {
+		ObjectDefineProperty(read, 'constructor', NO_CONSTRUCTOR);
+		return PromisePrototypeThen(read, done, fail);
+	};
+
+	/**
+	 * The stream of `arriving`, a byte stream too, which asks the host for a
+	 * chunk only when a reader wants one.
+	 * @param {Arriving} arriving
+	 */
+	const make_native_stream = (arriving) => {
+		const streams = load_streams();
+		/** @type {any} */
+		const stream = streams.createReadableByteStream(
+			(/** @type {any} */ controller) => {
+				arriving.controller = controller;
+			},
+			// a pull that rejects errors the stream with why
+			() =>
+				when_read(read_next(arriving.handle), ({ done, value }) => {
+					if (done) close_byte_stream(stream, arriving.controller);
+					else streams.readableByteStreamControllerEnqueue(arriving.controller, value);
+				}),
+			(/** @type {unknown} */ reason) => {
+				cancel_native(arriving.handle, reason);
+				return PromiseResolve(undefined);
+			}
+		);
+		heed_abort(arriving);
+		return stream;
+	};
+
+	/**
+	 * Reads the whole of a native `body`, which nothing has read, by one read of
+	 * the host's and with no stream: calls `done` with a body of its bytes, or
+	 * `fail` with why not.
+	 * @param {Body} body
+	 * @param {(body: Body) => void} done
+	 * @param {(error: unknown) => void} fail
+	 */
+	const read_native = (body, done, fail) => {
+		/** @type {Arriving} */
+		const arriving = body.source;
+		use_up(body);
+		const reason = abort_reason(arriving);
+		if (reason !== undefined) {
+			fail(reason);
+			return;
+		}
+		void when_read(
+			read_rest(arriving.handle),
+			({ value }) => {
+				// no abort has anything to end now. Until then this holds the signal,
+				// which the program may have let go of
+				arriving.signal = null;
+				done(new Body(BYTES, value));
+			},
+			fail
+		);
+	};
+
+	/**
+	 * `body`'s stream, made at its first read. One of a body used already is
+	 * spent as it's made and reads nothing, so it's no `NATIVE` one's own, whose
+	 * source may be another body's by now.
 	 * @param {Body} body
 	 */
 	const stream_of = (body) => {
 		if (body.stream === undefined) {
-			const stream = make_stream(body);
+			const is_arriving = body.kind === NATIVE && !body.used;
+			const stream = is_arriving ? make_native_stream(body.source) : make_stream(body);
 			streamed.set(stream, body);
 			if (body.used) spend(stream);
 			body.stream = stream;
@@ -1744,13 +1931,13 @@
 	 */
 	const fork = (body) => {
 		check_usable(body);
-		if (body.stream === undefined) {
+		if (body.stream === undefined && body.kind !== NATIVE) {
 			const copied = new Body(body.kind, body.source);
 			copied.shared = body.shared = true;
 			return [body, copied];
 		}
 		// each reads its own branch from here, whatever the source was
-		const branches = load_streams().readableStreamTee(body.stream, true);
+		const branches = load_streams().readableStreamTee(stream_of(body), true);
 		return [stream_body(branches[0]), stream_body(branches[1])];
 	};
 
@@ -1765,8 +1952,7 @@
 		if (body.kind === STREAM) return stream_body(pipe(body.stream, PipedRead, ''));
 		const taken = new Body(body.kind, body.source);
 		taken.shared = body.shared;
-		if (body.stream === undefined) body.used = true;
-		else spend(body.stream);
+		use_up(body);
 		body.source = undefined;
 		return taken;
 	};
@@ -1803,24 +1989,21 @@
 		try {
 			if (body === null) return PromiseResolve(convert(new Body(TEXT, ''), holder));
 			check_usable(body);
-			if (body.kind === STREAM) {
+			if (body.kind === STREAM || body.kind === NATIVE) {
 				return new Promise((resolve, reject) => {
-					const whole = new WholeRead(
-						body.stream,
-						(read) => {
-							try {
-								resolve(convert(read, holder));
-							} catch (error) {
-								reject(error);
-							}
-						},
-						reject
-					);
-					whole.read();
+					/** @param {Body} read */
+					const done = (read) => {
+						try {
+							resolve(convert(read, holder));
+						} catch (error) {
+							reject(error);
+						}
+					};
+					if (body.kind === NATIVE) read_native(body, done, reject);
+					else new WholeRead(body.stream, done, reject).read();
 				});
 			}
-			if (body.stream === undefined) body.used = true;
-			else spend(body.stream);
+			use_up(body);
 			try {
 				return PromiseResolve(convert(body, holder));
 			} finally {
@@ -1924,6 +2107,19 @@
 	let read_wasm;
 	/** @type {(response: Response, init: ResponseInit | undefined, body: Body | null, type: string | null, prefix: string) => void} */
 	let initialize;
+	/**
+	 * The response of what the host fetched, given as it came: the host checked
+	 * it, so nothing here does. `list` becomes the headers' own, `body` is a
+	 * handle, or `null` for none, and `signal` is the `AbortSignal` that ends its
+	 * reads, or `null`.
+	 * @type {(status: number, status_text: string, list: HeaderList, body: object | null, signal: object | null, url: string, redirected: boolean) => Response}
+	 */
+	let make_fetched;
+
+	/**
+	 * What the host says of a response it fetched.
+	 * @typedef {{url: string, redirected: boolean}} Fetched
+	 */
 
 	class Response {
 		#status = 200;
@@ -1936,6 +2132,12 @@
 		#headers = null;
 		/** @type {Body | null} */
 		#body = null;
+		/**
+		 * `null` for a program's own, whatever it was made of: only `make_fetched`
+		 * and a clone of what that made set it.
+		 * @type {Fetched | null}
+		 */
+		#fetched = null;
 
 		static {
 			is_response = (value) => typeof value === 'object' && value !== null && #body in value;
@@ -1985,6 +2187,19 @@
 				}
 				response.#headers = type;
 				response.#body = body;
+			};
+			make_fetched = (status, status_text, list, body, signal, url, redirected) => {
+				const response = new Response();
+				response.#status = status;
+				response.#status_text = status_text;
+				response.#headers = make_headers(list, true);
+				if (body !== null) {
+					// what a server sent with a status that has no body is let go of
+					if (is_null_body_status(status)) cancel_native(body, undefined);
+					else response.#body = new Body(NATIVE, arrive(body, signal));
+				}
+				response.#fetched = { url, redirected };
+				return response;
 			};
 		}
 
@@ -2061,17 +2276,18 @@
 
 		get type() {
 			own_response(this);
+			if (this.#fetched !== null) return 'basic';
 			return this.#status === 0 ? 'error' : 'default';
 		}
 
 		get url() {
 			own_response(this);
-			return '';
+			return this.#fetched === null ? '' : this.#fetched.url;
 		}
 
 		get redirected() {
 			own_response(this);
-			return false;
+			return this.#fetched !== null && this.#fetched.redirected;
 		}
 
 		get status() {
@@ -2120,6 +2336,7 @@
 			response.#status = this.#status;
 			response.#status_text = this.#status_text;
 			response.#headers = copy_headers(this.#headers);
+			response.#fetched = this.#fetched;
 			return response;
 		}
 
@@ -2861,5 +3078,20 @@
 	const is_uncloneable = (value) =>
 		list_of(value) !== undefined || is_request(value) || is_response(value);
 
-	return { Headers, Request, Response, is_uncloneable, table_data, read_wasm };
+	/**
+	 * Takes what reads and cancels a native body, and returns `make_fetched`: the
+	 * host calls it once, before the first response it makes (`host/fetched.rs`),
+	 * and no program's code is handed it or what it returns.
+	 * @param {typeof read_next} next
+	 * @param {typeof read_rest} rest
+	 * @param {typeof cancel_native} cancel
+	 */
+	const open_fetched = (next, rest, cancel) => {
+		read_next = next;
+		read_rest = rest;
+		cancel_native = cancel;
+		return make_fetched;
+	};
+
+	return { Headers, Request, Response, is_uncloneable, open_fetched, table_data, read_wasm };
 })();

@@ -132,6 +132,8 @@ declare const __bootstrap: {
 		blob_type: () => string;
 		/** `URLSearchParams.prototype.toString`, as gro installed it. */
 		search_params_to_string: () => string;
+		/** The getter of `AbortSignal.prototype.reason`, as gro installed it. */
+		signal_reason: () => unknown;
 		/** The getter of `URL.prototype.href`, as gro installed it. */
 		url_href: () => string;
 		/** The getter of `URL.prototype.password`, as gro installed it. */

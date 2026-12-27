@@ -52,8 +52,14 @@ pub fn new_runtime(members: &[NativeMember], authority: Option<Authority>) -> Js
     if let Some(authority) = authority {
         put_new_run(&mut runtime, authority, HostData::default());
     }
+    prepare(&mut runtime, members);
+    runtime
+}
+
+/// Gives `runtime` `members` as globals, and runs [`HELPERS`].
+pub fn prepare(runtime: &mut JsRuntime, members: &[NativeMember]) {
     {
-        deno_core::scope!(scope, &mut runtime);
+        deno_core::scope!(scope, runtime);
         let global = scope.get_current_context().global(scope);
         for member in members {
             let function = probe::function_of(scope, member).unwrap();
@@ -62,7 +68,6 @@ pub fn new_runtime(members: &[NativeMember], authority: Option<Authority>) -> Js
         }
     }
     runtime.execute_script("<test>", HELPERS).unwrap();
-    runtime
 }
 
 /// Runs `source`.
@@ -85,6 +90,18 @@ pub fn pending(runtime: &mut JsRuntime) -> usize {
     state_of(runtime.v8_isolate())
         .and_then(|state| state.run.as_ref().map(|run| run.later.len()))
         .unwrap_or_default()
+}
+
+/// What `source`, run and its settlements waited for, recorded.
+pub fn recorded(
+    runtime: &mut JsRuntime,
+    event_loop: &tokio::runtime::Runtime,
+    source: &str,
+) -> Value {
+    run(runtime, &format!("results = {{}}; {source}"));
+    assert!(drain(runtime, event_loop), "the event loop hung: {source}");
+    assert_eq!(pending(runtime), 0, "{source}");
+    results(runtime)
 }
 
 /// Runs the event loop until nothing is pending: `false` when it's still

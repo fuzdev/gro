@@ -84,7 +84,9 @@ break without noticing, each with the file that owns it.
   refuses. A native function the bootstrap or a web script calls joins the table
   in `bootstrap/functions.rs`, which says whether eval gets it or the refusal.
   They're handed over at each start and no snapshot holds one, so the bootstrap
-  calls none while it's evaluated.
+  calls none while it's evaluated. What reads a fetched body has a table
+  beside it, which a run hands to the fetch classes' script with its first
+  fetched response (`host/fetched.rs`).
 - What the host keeps for a runtime is a field of `RuntimeState`, and what only
   a run has, of its `RunState`, which eval's runtime lacks (`runtime_state.rs`).
   Nothing of gro's goes in `deno_core`'s `OpState`: clippy refuses its name

@@ -208,6 +208,9 @@ const dom_exception_ns = load('ext:deno_web/01_dom_exception.js');
 const event_ns = load('ext:deno_web/02_event.js');
 const timers_ns = load('ext:deno_web/02_timers.js');
 const abort_signal_ns = load('ext:deno_web/03_abort_signal.js');
+captured_core.signal_reason = /** @type {PropertyDescriptor} */ (
+	ObjectGetOwnPropertyDescriptor(abort_signal_ns.AbortSignalPrototype, 'reason')
+).get;
 const base64_ns = load('ext:deno_web/05_base64.js');
 const text_encoding_ns = load('ext:deno_web/08_text_encoding.js');
 const performance_ns = load('ext:deno_web/15_performance.js');
@@ -1405,9 +1408,10 @@ const wasm_streaming = {
 let denied = true;
 
 // takes what the host hands over, which it has put on `__bootstrap`, in each
-// runtime once its state is in place and before anything else runs there. In
-// parentheses as `gro_start` is, below.
-/** @type {any} */ (globalThis).__bootstrap.take_host = /** @type {() => void} */ (
+// runtime once its state is in place and before anything else runs there, and
+// returns `load`, by which the host reaches the fetch classes' script when it
+// has a `Response` to make. In parentheses as `gro_start` is, below.
+/** @type {any} */ (globalThis).__bootstrap.take_host = /** @type {() => typeof load} */ (
 	function () {
 		/** @type {BootstrapHost} */
 		const host = /** @type {any} */ (globalThis).__bootstrap.host;
@@ -1425,6 +1429,7 @@ let denied = true;
 		const { load_script } = host;
 		run_script = (specifier) => load_script(specifier, captured_bootstrap);
 		captured_bootstrap.host = host;
+		return load;
 	}
 );
 

@@ -4,14 +4,18 @@
 //!
 //! No snapshot holds any of it. [`hand_over`] makes the object once the
 //! runtime's state is in place, from a snapshot or not, and calls the
-//! bootstrap's `take_host`, which keeps what it needs (`js/bootstrap.js`).
+//! bootstrap's `take_host`, which keeps what it needs (`js/bootstrap.js`) and
+//! returns its `load`, which a run's state keeps (`crate::host::fetched`).
 //! So none of these functions can be called while the bootstrap is
 //! evaluated, which is when a snapshot is made. A script loaded later (the
 //! fetch classes', a builtin's backing script) reads the object off the
 //! bootstrap object it's called with. No program's code reaches the object
 //! or a function on it: it's on `__bootstrap`, which the start deletes.
+//! What reads a body the host fetched isn't on it, since only a run that
+//! fetches has a use for that: it's a table of its own, [`FETCHED_FUNCTIONS`],
+//! which `crate::host::fetched` hands to the fetch classes' script.
 //!
-//! [`FUNCTIONS`] is the one table: each function's name, its callback, and
+//! [`FUNCTIONS`] is the object's table: each function's name, its callback, and
 //! what eval's runtime gets under the name, the function or
 //! [`refused`], which throws as an op eval refuses does. The table is pinned
 //! in `tests/bootstrap_functions.txt`.
@@ -51,16 +55,16 @@ pub struct BootstrapFunction {
     pub in_eval: InEval,
 }
 
-/// Declares [`FUNCTIONS`], each `Kept name = body;` or
+/// Declares a table of them, each `Kept name = body;` or
 /// `Refused name = body;`, by what eval gets. A body is a
 /// `fn(&mut v8::PinScope<'s, '_>, [v8::Local<'s, v8::Value>; N]) ->
 /// Option<v8::Local<'s, v8::Value>>`, or takes the scope shared, given its first `N` arguments,
 /// `undefined` for one not passed, whose `None` is `undefined`, or what it
 /// threw.
 macro_rules! bootstrap_functions {
-    ($($in_eval:ident $name:ident = $body:path;)*) => {
-        /// Every function the bootstrap is handed.
-        pub const FUNCTIONS: &[BootstrapFunction] = &[$(
+    ($(#[$doc:meta])* $table:ident: $($in_eval:ident $name:ident = $body:path;)*) => {
+        $(#[$doc])*
+        pub const $table: &[BootstrapFunction] = &[$(
             BootstrapFunction {
                 name: stringify!($name),
                 callback: || {
@@ -82,6 +86,8 @@ macro_rules! bootstrap_functions {
 }
 
 bootstrap_functions! {
+    /// Every function the bootstrap is handed.
+    FUNCTIONS:
     Kept print = super::print;
     Kept check_headroom = super::check_headroom;
     Kept digest = crate::web_crypto::digest;
@@ -90,6 +96,33 @@ bootstrap_functions! {
     Kept structured_clone = crate::structured_clone::structured_clone;
     Kept load_script = crate::web_script::load_script;
     Kept namespace = crate::host::namespace;
+}
+
+bootstrap_functions! {
+    /// Every function the fetch classes' script is handed with a run's first
+    /// fetched response, in the order its `open_fetched` takes them. Eval has no
+    /// run, so it's handed none.
+    FETCHED_FUNCTIONS:
+    Refused read_next = crate::host::fetched::read_next;
+    Refused read_rest = crate::host::fetched::read_rest;
+    Refused cancel = crate::host::fetched::cancel;
+}
+
+impl BootstrapFunction {
+    /// The function, made in `scope`'s context.
+    pub fn make<'s>(&self, scope: &v8::PinScope<'s, '_>) -> Option<v8::Local<'s, v8::Function>> {
+        make((self.callback)(), scope)
+    }
+}
+
+/// `callback` as a function no code can construct with.
+fn make<'s>(
+    callback: v8::FunctionCallback,
+    scope: &v8::PinScope<'s, '_>,
+) -> Option<v8::Local<'s, v8::Function>> {
+    v8::Function::builder_raw(callback)
+        .constructor_behavior(v8::ConstructorBehavior::Throw)
+        .build(scope)
 }
 
 /// The function eval gets in place of a refused one: it throws what an op
@@ -140,21 +173,20 @@ fn handed(scope: &v8::PinScope<'_, '_>, ops: Ops) -> Option<()> {
         ("all_to_stderr", is_all_stderr(scope)),
         (
             "deny",
-            state.is_none_or(|state| state.determinism == Determinism::Denied),
+            state
+                .as_ref()
+                .is_none_or(|state| state.determinism == Determinism::Denied),
         ),
     ];
     let len = FUNCTIONS.len() + choices.len();
     let mut names: Vec<v8::Local<'_, v8::Name>> = Vec::with_capacity(len);
     let mut values: Vec<v8::Local<'_, v8::Value>> = Vec::with_capacity(len);
     for function in FUNCTIONS {
-        let callback = if ops == Ops::Refused && function.in_eval == InEval::Refused {
-            v8::MapFnTo::map_fn_to(refused)
+        let made = if ops == Ops::Refused && function.in_eval == InEval::Refused {
+            make(v8::MapFnTo::map_fn_to(refused), scope)?
         } else {
-            (function.callback)()
+            function.make(scope)?
         };
-        let made = v8::Function::builder_raw(callback)
-            .constructor_behavior(v8::ConstructorBehavior::Throw)
-            .build(scope)?;
         names.push(v8::String::new(scope, function.name)?.into());
         values.push(made.into());
     }
@@ -173,7 +205,11 @@ fn handed(scope: &v8::PinScope<'_, '_>, ops: Ops) -> Option<()> {
     let key = v8::String::new(scope, "take_host")?;
     let take = bootstrap.get(scope, key.into())?;
     let take = v8::Local::<v8::Function>::try_from(take).ok()?;
-    take.call(scope, bootstrap.into(), &[]).map(drop)
+    let load = take.call(scope, bootstrap.into(), &[])?;
+    if let Some(run) = state.as_deref().and_then(|state| state.run.as_ref()) {
+        run.fetched.keep_load(scope, load);
+    }
+    Some(())
 }
 
 /// `value`, an argument of a function of [`FUNCTIONS`], as the `T` its

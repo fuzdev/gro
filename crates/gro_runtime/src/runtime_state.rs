@@ -32,6 +32,7 @@ use crate::host::blake3::Blake3State;
 use crate::host::body::BodiesState;
 use crate::host::error_class::ErrorClasses;
 use crate::host::exit::ExitState;
+use crate::host::fetched::FetchedState;
 use crate::host::fs::FsState;
 use crate::host::later::LaterState;
 use crate::host::native::NativeNamespaces;
@@ -72,6 +73,8 @@ pub struct RunState {
     pub blake3: Blake3State,
     /// The bodies that arrive in pieces.
     pub bodies: BodiesState,
+    /// What makes the responses the host fetched.
+    pub fetched: FetchedState,
     /// The fs module's roots and open files.
     pub fs: FsState,
     /// The tsv module's ignore stacks.
@@ -134,6 +137,7 @@ impl RunState {
             namespaces: NativeNamespaces::default(),
             blake3: Blake3State::default(),
             bodies: BodiesState::default(),
+            fetched: FetchedState::default(),
             fs: FsState::default(),
             tsv: TsvState::default(),
             later: LaterState::new(

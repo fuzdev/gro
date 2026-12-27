@@ -39,6 +39,14 @@ pub mod copied;
 pub mod env;
 pub mod error_class;
 pub mod exit;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the `Response` `net.fetch` will settle with, which no member makes yet"
+    )
+)]
+pub mod fetched;
 pub mod fs;
 mod grant;
 pub mod handle;

@@ -847,7 +847,7 @@ mod tests {
         assert_eq!(
             wrapped
                 .matches(
-                    "return { Headers, Request, Response, is_uncloneable, table_data, read_wasm };"
+                    "return { Headers, Request, Response, is_uncloneable, open_fetched, table_data, read_wasm };"
                 )
                 .count(),
             1
