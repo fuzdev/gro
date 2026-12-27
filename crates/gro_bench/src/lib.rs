@@ -52,10 +52,10 @@
 //!   suite valid. Its workload weights are provisional, and its file holds
 //!   `fgro`'s size budgets, which `cargo xtask build --verify` also checks.
 //! - `calls`: one operation of a web global in a loop a script (a
-//!   `structuredClone`, a `Headers` made, a `Response` or a stream read),
-//!   long enough that the start is a few percent of `fgro`'s instructions at
-//!   most, under Node, Deno, Bun, and `fgro`, and `fgro` alone on a string
-//!   handed to a builtin module. It has no incumbent row either:
+//!   `structuredClone`, a `Headers` made or iterated, a `Response` or a stream
+//!   read), long enough that the start is a few percent of `fgro`'s
+//!   instructions at most, under Node, Deno, Bun, and `fgro`, and `fgro` alone
+//!   on a string handed to a builtin module. It has no incumbent row either:
 //!   `--counters --base` judges a change to what a row covers, and a wall run
 //!   sets it beside the others, start included, which can be much of a row.
 //! - `eval`: `fgro eval --driver -` with zap's own driver, read from a sibling
