@@ -112,6 +112,20 @@ pub fn walls(project: &Path, scratch: &Path, port: u16) {
              except OSError as error:\n    print(errno.errorcode[error.errno])"
         )
     ));
+    // the socket the parent put on this process's stdin, made in the host's
+    // network, asked for that network's interfaces, none of which it prints
+    say(&format!(
+        "interfaces by the socket on stdin: {}",
+        python_on(
+            Stdio::inherit(),
+            "import array, errno, fcntl, struct\n\
+             list = array.array('B', bytes(4096))\n\
+             try:\n    \
+             fcntl.ioctl(0, 0x8912, struct.pack('iP', 4096, list.buffer_info()[0]))\n    \
+             print('ok')\n\
+             except OSError as error:\n    print(errno.errorcode[error.errno])"
+        )
+    ));
     say(&format!(
         "nested user namespace: {}",
         python(
@@ -157,9 +171,14 @@ fn refused(code: Result<i32, String>, left: bool) -> String {
 
 /// What `python3 -I -c script` prints, trimmed, its stdin a pipe.
 fn python(script: &str) -> String {
+    python_on(Stdio::piped(), script)
+}
+
+/// What `python3 -I -c script` prints, trimmed, its stdin `stdin`.
+fn python_on(stdin: Stdio, script: &str) -> String {
     match Command::new("python3")
         .args(["-I", "-c", script])
-        .stdin(Stdio::piped())
+        .stdin(stdin)
         .output()
     {
         Ok(output) => format!(

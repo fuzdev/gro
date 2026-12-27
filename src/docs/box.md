@@ -49,7 +49,7 @@ and pathname unix sockets (the ninth, 7.1).
 ## What seccomp holds
 
 seccomp filters system calls by number and by scalar arguments, and a filter is inherited and never removed.
-It sees a socket's family and type, `clone`'s flags, a mapping's protection bits, an ioctl's request number, and the resource-limit calls.
+It sees a socket's family and type, `clone`'s flags, a mapping's protection bits, an ioctl's request number, a socket option's name, and the resource-limit calls.
 It can't read memory, so it never sees a path, an address, a hostname, or a string.
 That's why the two layers pair: seccomp closes the gaps Landlock has by family, as each box needs
 (unix sockets, UDP where no namespace holds the network, netlink, forking and executable mappings in eval's, injecting terminal input),
@@ -431,6 +431,11 @@ A denylist classifies every call number, and refuses by family:
 - **Sockets:** unix sockets but a stream or sequenced-packet pair connected to itself, which a child's pipes use,
   and every socket family but IPv4 and IPv6, whose TCP and UDP reach only the namespace, and in the host's network none at all.
   So listing the network interfaces, which the C library asks netlink for, fails with `EPERM` (Node's `os.networkInterfaces()` throws).
+- **What a socket tells of its network:** the `ioctl` requests that list interfaces or read or change their addresses, hardware addresses, settings, routes, and the ARP table, the wireless ones, and any a newer kernel adds of either type; and the socket option that binds to an interface by number (`SO_BINDTOIFINDEX`), which would tell its name.
+  A socket answers for the network it was made in, so a unix socket the launcher put on stdin, like Node's `spawn` makes, would tell a program in the box the machine's own.
+  An interface's number by its name passes, since the C library asks for it (`if_nametoindex`), so such a socket still tells whether the machine has an interface of a guessed name,
+  and an interface's alternative name can hold its hardware address.
+  The name by its number doesn't, so `getnameinfo` prints a link-local address's scope as a number (`fe80::1%1`).
 - **Namespaces and shared kernel objects:** new namespaces of any kind, and mounts; the keyrings, System V IPC, and POSIX message queues.
 - **Files:** changing a file's owner, group, or extended attributes. Mode and time changes, and attribute flags set by `ioctl` or `file_setattr`, pass the filter, and [the run's mounts](#the-runs-mounts) refuse them where the host allows those.
 - **The terminal:** injecting input (`TIOCSTI`, `TIOCLINUX`), and setting it exclusive (`TIOCEXCL`), which would last past the run. Clearing that flag passes, so a run can undo one set before it.
@@ -702,7 +707,7 @@ A tool that meets the box fails with the kernel's own error:
 `EXDEV` for a move or hard link between two directories the run writes separately, or between two directories where either is or lies in a directory the box writes plain and lies in none it writes whole (a tool directory, or a directory `--allow-run-write=` names that is, lies in, or holds one or a linked `node_modules`'s target),
 or into one that grants more than where the entry is (a tool's temporary directory, which is executable, from the project),
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
-`EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, setting a terminal it was handed exclusive (`TIOCEXCL`, as some serial tools lock their line), or a socket of a family the box refuses (netlink, which lists the network interfaces),
+`EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, setting a terminal it was handed exclusive (`TIOCEXCL`, as some serial tools lock their line), a socket of a family the box refuses (netlink, which lists the network interfaces), or a socket's `ioctl` for an interface's address or settings (as `ifconfig` makes, for the run's own loopback too),
 and `ENOSYS` for a call family the box refuses.
 A read-only mount answers before the kernel looks for the entry, so removing or renaming one that isn't there says `EROFS` too,
 and Node's recursive `mkdir` there says `ENOENT`.

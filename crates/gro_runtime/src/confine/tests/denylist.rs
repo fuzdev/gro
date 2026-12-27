@@ -7,8 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::bpf::{check_classic, run};
 use crate::confine::NetForm;
 use crate::confine::seccomp::denylist::{
-    ArgRule, FAMILIES, INET_DOMAINS, KEPT_INET_SOCKETS, KEPT_PERSONALITIES, KEPT_SOCKETPAIRS,
-    REFUSED_IOCTLS, Refusal, UNASSIGNED, UNFILTERED, Verdict, denylist_filter,
+    ArgRule, FAMILIES, INET_DOMAINS, KEPT_INET_SOCKETS, KEPT_PERSONALITIES, KEPT_SOCKET_IOCTLS,
+    KEPT_SOCKETPAIRS, REFUSED_IOCTL_TYPES, REFUSED_IOCTLS, REFUSED_SOCKET_OPTION, Refusal,
+    UNASSIGNED, UNFILTERED, Verdict, denylist_filter,
 };
 
 /// The highest call number the table classifies: `rseq_slice_yield`.
@@ -181,12 +182,13 @@ fn not_permitted_calls() -> Vec<u32> {
 }
 
 /// The calls ruled by their arguments, each with its rule.
-fn ruled_calls() -> [(u32, ArgRule); 6] {
+fn ruled_calls() -> [(u32, ArgRule); 7] {
     [
         (nr(libc::SYS_clone), ArgRule::Clone),
         (nr(libc::SYS_ioctl), ArgRule::Ioctl),
         (nr(libc::SYS_personality), ArgRule::Personality),
         (nr(libc::SYS_prlimit64), ArgRule::Prlimit),
+        (nr(libc::SYS_setsockopt), ArgRule::Setsockopt),
         (nr(libc::SYS_socket), ArgRule::Socket),
         (nr(libc::SYS_socketpair), ArgRule::Socketpair),
     ]
@@ -307,6 +309,9 @@ fn the_rules_values_are_pinned() {
         REFUSED_IOCTLS,
         [libc::TIOCSTI, libc::TIOCLINUX, libc::TIOCEXCL]
     );
+    assert_eq!(REFUSED_IOCTL_TYPES, [0x89, 0x8b]);
+    assert_eq!(KEPT_SOCKET_IOCTLS.map(u64::from), SOCKET_REQUESTS_KEPT);
+    assert_eq!(REFUSED_SOCKET_OPTION, (1, 62));
     assert_eq!(KEPT_PERSONALITIES, [0xffff_ffff, 0]);
     assert_eq!(INET_DOMAINS, [libc::AF_INET, libc::AF_INET6]);
     assert_eq!(
@@ -334,6 +339,23 @@ fn the_rules_values_are_pinned() {
     expected.sort_unstable_by_key(|(number, _)| *number);
     assert_eq!(ruled, expected);
 }
+
+/// The `ioctl` requests of a socket allowed, by number: `FIOSETOWN`,
+/// `SIOCSPGRP`, `FIOGETOWN`, `SIOCGPGRP`, `SIOCATMARK`, `SIOCGSTAMP` and
+/// `SIOCGSTAMPNS` old and new, `SIOCOUTQNSD`, and `SIOCGIFINDEX`.
+const SOCKET_REQUESTS_KEPT: [u64; 11] = [
+    0x8901,
+    0x8902,
+    0x8903,
+    0x8904,
+    0x8905,
+    0x8906,
+    0x8907,
+    0x8010_8906,
+    0x8010_8907,
+    0x894b,
+    0x8933,
+];
 
 /// What the filter answers each ruled call with each set of arguments, by
 /// network form: every argument compared by its low half, so an upper half
@@ -410,9 +432,68 @@ fn ruled_cases(net: NetForm) -> Vec<(u32, [u64; 6], u32)> {
         libc::TIOCNXCL,
         libc::TIOCGEXCL,
         libc::FS_IOC_SETFLAGS,
+        // `SIOCOUTQ`, and requests of the types on either side of the sockets'
+        // and the wireless extensions'
+        libc::TIOCOUTQ,
+        0x88ff,
+        0x8a00,
+        0x8aff,
+        0x8c00,
+        0x89,
+        0x89_0000,
         0,
     ] {
         cases.push((ioctl, args(0, request), ALLOW));
+    }
+    // every request of a socket's own type and of the wireless extensions',
+    // bare and as each direction and a size encode it, refused but for the
+    // kept ones, also with an upper half
+    for request in (0x8900..=0x89ff).chain(0x8b00..=0x8bff) {
+        for encoded in [0, 0x4010_0000, 0x8010_0000, 0xc010_0000, 0xffff_0000] {
+            let request = encoded | request;
+            let answer = if SOCKET_REQUESTS_KEPT.contains(&request) {
+                ALLOW
+            } else {
+                EPERM
+            };
+            cases.push((ioctl, args(0, request), answer));
+            cases.push((ioctl, args(0, high | request), answer));
+            cases.push((ioctl, args(0, request << 32), ALLOW));
+        }
+    }
+    // the ones that tell most, named: the interface list, a name by number, an
+    // address, a hardware address, an ARP entry, `ethtool`, the namespace, and
+    // a wireless network's name
+    for request in [
+        libc::SIOCGIFCONF,
+        libc::SIOCGIFNAME,
+        libc::SIOCGIFADDR,
+        libc::SIOCGIFHWADDR,
+        libc::SIOCGARP,
+        libc::SIOCETHTOOL,
+        libc::SIOCGSKNS,
+        libc::SIOCGIWESSID,
+    ] {
+        cases.push((ioctl, args(0, request), EPERM));
+    }
+    // `setsockopt`: binding to an interface by its number refused, also with
+    // upper halves; by its name, another level's option of that number, and
+    // every other option pass
+    let setsockopt = nr(libc::SYS_setsockopt);
+    let socket = int(libc::SOL_SOCKET);
+    let by_number = int(libc::SO_BINDTOIFINDEX);
+    let option = |level, name| [0, level, name, 0, 0, 0];
+    for level in [socket, high | socket] {
+        for name in [by_number, high | by_number] {
+            cases.push((setsockopt, option(level, name), EPERM));
+        }
+        cases.push((setsockopt, option(level, by_number << 32), ALLOW));
+        for name in [libc::SO_BINDTODEVICE, libc::SO_REUSEADDR, 61, 63] {
+            cases.push((setsockopt, option(level, int(name)), ALLOW));
+        }
+    }
+    for level in [int(libc::IPPROTO_TCP), 0, socket << 32] {
+        cases.push((setsockopt, option(level, by_number), ALLOW));
     }
     // `personality`: a query and `PER_LINUX` pass, also with an upper half;
     // a flag or another domain is refused
@@ -588,9 +669,9 @@ fn the_filter_searches_by_number() {
         for (number, args, _) in ruled_cases(net) {
             deepest = deepest.max(run(&filter, ARCH, number, args).1);
         }
-        // the arch check and the load, about eight levels, and `socket`'s
-        // three checks, the deepest leaf
-        assert!(deepest <= 24, "{net:?}: a call ran {deepest} instructions");
+        // the arch check and the load, about eight levels, and `ioctl`'s checks
+        // of a socket's request, the deepest leaf
+        assert!(deepest <= 32, "{net:?}: a call ran {deepest} instructions");
         assert!(
             filter.len() <= 512,
             "{net:?}: {} instructions",

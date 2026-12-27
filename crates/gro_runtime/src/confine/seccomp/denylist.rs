@@ -19,6 +19,11 @@
 //! - changing a file's owner or group, or its extended attributes;
 //! - setting a terminal the run was handed exclusive, which Landlock's device
 //!   right doesn't reach on a descriptor opened before the box;
+//! - what a socket made outside the run's network tells of that network, its
+//!   interfaces and their addresses, by `ioctl` or a socket option: a unix
+//!   socket the launcher put on stdin, stdout, or stderr, the run's end of its
+//!   network helper's control pair, or, where the run has no network of its
+//!   own, any pair it makes;
 //! - every socket in the [`NetForm::InetRefused`] form, where Landlock holds
 //!   only TCP's bind and connect.
 //!
@@ -109,6 +114,62 @@ pub const UNFILTERED: [u32; 2] = [335, 336];
 ///   (`TIOCNXCL`) is allowed.
 pub const REFUSED_IOCTLS: [libc::Ioctl; 3] = [libc::TIOCSTI, libc::TIOCLINUX, libc::TIOCEXCL];
 
+/// The types of `ioctl` request refused but for the [`KEPT_SOCKET_IOCTLS`], a
+/// type being a request's second-lowest byte.
+///
+/// The kernel answers these on a socket of any family, for the network the
+/// socket was made in, whatever network its holder is in.
+///
+/// - `0x89` is the sockets' own: listing interfaces, their addresses, hardware
+///   addresses, and settings, the ARP table, routes, `ethtool`, bridges, bonds,
+///   a driver's or a protocol's private requests, and a descriptor of the
+///   socket's network namespace (`SIOCGSKNS`).
+/// - `0x8b` is the wireless extensions', a network's name and its access
+///   point's address among them.
+///
+/// Refused by type, a request a kernel adds to either is refused until it's
+/// kept here.
+pub const REFUSED_IOCTL_TYPES: [u8; 2] = [0x89, 0x8b];
+
+/// The requests of the [`REFUSED_IOCTL_TYPES`] allowed.
+///
+/// All but the last tell or set something of the socket alone: who its signals
+/// go to, which Landlock's signal scope holds inside the box and `fcntl` sets
+/// too, whether it's at the urgent mark, when its last packet came, and what
+/// TCP hasn't sent.
+///
+/// The last is an interface's number by its name, which the C library's
+/// `if_nametoindex` asks. It lists nothing, but tells whether an interface of a
+/// guessed name is in the socket's network, and its number there.
+pub const KEPT_SOCKET_IOCTLS: [u32; 11] = [
+    0x8901,      // `FIOSETOWN`
+    0x8902,      // `SIOCSPGRP`
+    0x8903,      // `FIOGETOWN`
+    0x8904,      // `SIOCGPGRP`
+    0x8905,      // `SIOCATMARK`
+    0x8906,      // `SIOCGSTAMP_OLD`
+    0x8907,      // `SIOCGSTAMPNS_OLD`
+    0x8010_8906, // `SIOCGSTAMP_NEW`
+    0x8010_8907, // `SIOCGSTAMPNS_NEW`
+    0x894b,      // `SIOCOUTQNSD`
+    0x8933,      // `SIOCGIFINDEX`
+];
+
+/// The `setsockopt` option refused, by level and name: binding a socket to an
+/// interface by its number (`SO_BINDTOIFINDEX`).
+///
+/// The kernel takes any number without a check, and `getsockopt`'s
+/// `SO_BINDTODEVICE` then answers the name of the interface the number is in
+/// the network the socket was made in, so counting up would list them.
+/// Binding by name (`SO_BINDTODEVICE`) passes: like the `ioctl` for an
+/// interface's number by its name, it answers only a guess, though a guessed
+/// alternative name tells the interface's own.
+///
+/// An IPv6 socket is bound by number too, by the scope of a link-local address
+/// it binds or connects to. The run holds one only in a network of its own.
+pub const REFUSED_SOCKET_OPTION: (libc::c_int, libc::c_int) =
+    (libc::SOL_SOCKET, libc::SO_BINDTOIFINDEX);
+
 /// The `personality` arguments allowed: `0xffffffff`, which only reads it,
 /// and `PER_LINUX` (0), which sets no flag.
 pub const KEPT_PERSONALITIES: [u32; 2] = [0xffff_ffff, 0];
@@ -183,13 +244,16 @@ pub enum ArgRule {
     /// `clone`, refused when its flags set a namespace flag, so a fork or a
     /// thread starts and no namespace is made.
     Clone,
-    /// `ioctl`, refused for the [`REFUSED_IOCTLS`].
+    /// `ioctl`, refused for the [`REFUSED_IOCTLS`], and for the
+    /// [`REFUSED_IOCTL_TYPES`] but the [`KEPT_SOCKET_IOCTLS`].
     Ioctl,
     /// `personality`, allowed for the [`KEPT_PERSONALITIES`] only.
     Personality,
     /// `prlimit64`, allowed only on the calling process (pid 0), so a
     /// process sets and reads its own limits and no other's.
     Prlimit,
+    /// `setsockopt`, refused for the [`REFUSED_SOCKET_OPTION`].
+    Setsockopt,
     /// `socket`, allowed for the [`INET_DOMAINS`] and the
     /// [`KEPT_INET_SOCKETS`] in the run's own network namespace, and refused
     /// whatever its arguments where the run has none
@@ -473,10 +537,12 @@ pub static FAMILIES: &[Family] = &[
     Family {
         name: "ioctl",
         reason: "every request but injecting terminal input, the only layer for it where \
-                 the `dev.tty.legacy_tiocsti` sysctl allows it, and setting a terminal \
-                 exclusive, the only layer for the one a run is handed: the requests that set a \
-                 file's attribute flags (`FS_IOC_SETFLAGS`, `FS_IOC_FSSETXATTR`) are the run's \
-                 mounts' to refuse, as for mode and time",
+                 the `dev.tty.legacy_tiocsti` sysctl allows it, setting a terminal \
+                 exclusive, the only layer for the one a run is handed, and asking a socket \
+                 of the network it was made in, the only layer for one made outside the run's \
+                 own, which would list the machine's interfaces and addresses: the requests \
+                 that set a file's attribute flags (`FS_IOC_SETFLAGS`, `FS_IOC_FSSETXATTR`) are \
+                 the run's mounts' to refuse, as for mode and time",
         verdict: Verdict::Ruled(ArgRule::Ioctl),
         calls: &[call(16, "ioctl")],
     },
@@ -648,6 +714,14 @@ pub static FAMILIES: &[Family] = &[
         ],
     },
     Family {
+        name: "setsockopt",
+        reason: "every option but binding a socket to an interface by its number, the only layer \
+                 for a socket made outside the run's own network, which would then tell the \
+                 interface's name",
+        verdict: Verdict::Ruled(ArgRule::Setsockopt),
+        calls: &[call(54, "setsockopt")],
+    },
+    Family {
         name: "sockets",
         reason: "using a socket once made, which only the `socket` and `socketpair` rules \
                  decide",
@@ -664,7 +738,6 @@ pub static FAMILIES: &[Family] = &[
             call(50, "listen"),
             call(51, "getsockname"),
             call(52, "getpeername"),
-            call(54, "setsockopt"),
             call(55, "getsockopt"),
             call(288, "accept4"),
             call(299, "recvmmsg"),
@@ -936,16 +1009,28 @@ fn decision(verdict: Verdict, net: NetForm) -> Decision {
         Verdict::Ruled(ArgRule::Clone) => {
             check(0, int(CLONE_NAMESPACES), vec![(0, allow())], refuse())
         }
-        // the request, the second argument
-        Verdict::Ruled(ArgRule::Ioctl) => check(
-            1,
-            u32::MAX,
-            REFUSED_IOCTLS
+        // the request, the second argument: by its type, then whole
+        Verdict::Ruled(ArgRule::Ioctl) => {
+            let kept = || {
+                KEPT_SOCKET_IOCTLS
+                    .iter()
+                    .map(|request| (*request, allow()))
+                    .collect()
+            };
+            let refused = REFUSED_IOCTLS
                 .iter()
                 .map(|request| (ioctl_low(*request), refuse()))
-                .collect(),
-            allow(),
-        ),
+                .collect();
+            check(
+                1,
+                0xff00,
+                REFUSED_IOCTL_TYPES
+                    .iter()
+                    .map(|kind| (u32::from(*kind) << 8, check(1, u32::MAX, kept(), refuse())))
+                    .collect(),
+                check(1, u32::MAX, refused, allow()),
+            )
+        }
         // the persona, the first argument
         Verdict::Ruled(ArgRule::Personality) => check(
             0,
@@ -958,6 +1043,12 @@ fn decision(verdict: Verdict, net: NetForm) -> Decision {
         ),
         // the pid, the first argument
         Verdict::Ruled(ArgRule::Prlimit) => check(0, u32::MAX, vec![(0, allow())], refuse()),
+        // the level, the second argument, then the option's name, the third
+        Verdict::Ruled(ArgRule::Setsockopt) => {
+            let (level, name) = REFUSED_SOCKET_OPTION;
+            let option = check(2, u32::MAX, vec![(int(name), refuse())], allow());
+            check(1, u32::MAX, vec![(int(level), option)], allow())
+        }
         // the domain, the first argument, then the type, the second, its
         // flags masked off, then the protocol, the third
         Verdict::Ruled(ArgRule::Socket) => match net {

@@ -10,7 +10,9 @@
 //! outside the filter, and installs nothing in the parent.
 //!
 //! Two cases name a socket's protocol, which std can't: the child runs
-//! `python3` under its filter for them, and fails them where there's none.
+//! `python3` under its filter for them, and fails them where there's none. It
+//! does for a socket's `ioctl` requests too, on a unix socket made before the
+//! filter and handed to `python3` on stdin, as a launcher hands a run one.
 
 #![expect(clippy::unwrap_used, reason = "a test's setup and its failures panic")]
 
@@ -62,6 +64,45 @@ mod denylist {
         }
     }
 
+    /// What python3, run under the filter with the unix socket `socket` on
+    /// stdin, answers for each of its requests: `ok`, or the error number's
+    /// name. It prints nothing a request gave.
+    fn requests_by_python(socket: &UnixStream) -> String {
+        let script = "import array, errno, fcntl, struct\n\
+             list = array.array('B', bytes(4096))\n\
+             lo = struct.pack('16s24x', b'lo')\n\
+             first = struct.pack('16xi20x', 1)\n\
+             for name, request, argument in [\n    \
+             ('list the interfaces', 0x8912, struct.pack('iP', 4096, list.buffer_info()[0])),\n    \
+             ('name an interface', 0x8910, first),\n    \
+             ('an address', 0x8915, lo),\n    \
+             ('a hardware address', 0x8927, lo),\n    \
+             ('number an interface', 0x8933, lo),\n    \
+             ('its owner', 0x8904, bytes(4)),\n\
+             ]:\n    \
+             try:\n        fcntl.ioctl(0, request, argument)\n        answer = 'ok'\n    \
+             except OSError as error:\n        answer = errno.errorcode[error.errno]\n    \
+             print(f'{name}: {answer}')\n\
+             import socket\n\
+             stdin = socket.socket(fileno=0)\n\
+             try:\n    stdin.setsockopt(socket.SOL_SOCKET, 62, 1)\n    answer = 'ok'\n\
+             except OSError as error:\n    answer = errno.errorcode[error.errno]\n\
+             print(f'bind it by number: {answer}')";
+        let stdin = std::os::fd::OwnedFd::from(socket.try_clone().unwrap());
+        match Command::new("python3")
+            .args(["-I", "-c", script])
+            .stdin(stdin)
+            .output()
+        {
+            Ok(output) => format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ),
+            Err(error) => format!("python3 failed to start: {error}\n"),
+        }
+    }
+
     /// What the child prints in each form: the internet sockets made in the
     /// run's own network namespace, and refused where it has none.
     pub fn parent() {
@@ -78,6 +119,13 @@ mod denylist {
                  udp socket: {inet}\n\
                  tcp socket by protocol: {inet}\n\
                  ping socket: EPERM\n\
+                 list the interfaces: EPERM\n\
+                 name an interface: EPERM\n\
+                 an address: EPERM\n\
+                 a hardware address: EPERM\n\
+                 number an interface: ok\n\
+                 its owner: ok\n\
+                 bind it by number: EPERM\n\
                  chown: EPERM\n\
                  lchown: EPERM\n\
                  fchown: EPERM\n\
@@ -97,7 +145,7 @@ mod denylist {
 
     /// Installs the denylist for the form `form` and reports what each call
     /// answers. Every case is one the kernel would answer otherwise without
-    /// the filter: a unix socket's connect `ENOENT`, `chown` to no change
+    /// the filter: a unix socket's connect `ENOENT`, a request of it `ok`, `chown` to no change
     /// `ok`, `chroot` `EPERM` to an unprivileged process.
     pub fn child(form: &str) {
         let net = if form == "namespace" {
@@ -109,6 +157,7 @@ mod denylist {
         let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("denylist_{form}"));
         std::fs::write(&file, "").unwrap();
         let filter = denylist_filter(net).unwrap();
+        let (handed, _peer) = UnixStream::pair().unwrap();
         seccompiler::apply_filter(&filter).unwrap();
         let mut out = String::new();
         let mut line = |name: &str, answer: String| writeln!(out, "{name}: {answer}").unwrap();
@@ -148,6 +197,8 @@ mod denylist {
         // crate makes no raw call, so python3 makes them, under the filter
         line("tcp socket by protocol", socket_by_python(1, 6));
         line("ping socket", socket_by_python(2, 1));
+        out.push_str(&requests_by_python(&handed));
+        let mut line = |name: &str, answer: String| writeln!(out, "{name}: {answer}").unwrap();
 
         line("chown", answer(std::os::unix::fs::chown(&file, None, None)));
         line(

@@ -356,6 +356,9 @@ fn the_filters_decide_by_the_allowlist() {
             ENOSYS,
         ),
         (libc::SYS_ioctl, [2, libc::TIOCSTI, 0, 0, 0, 0], ENOSYS),
+        // a socket's, for the interfaces and an address of its network
+        (libc::SYS_ioctl, [0, libc::SIOCGIFCONF, 0, 0, 0, 0], ENOSYS),
+        (libc::SYS_ioctl, [0, libc::SIOCGIFADDR, 0, 0, 0, 0], ENOSYS),
         (libc::SYS_ioctl, [2, 0, 0, 0, 0, 0], ENOSYS),
         // the kept socketpair, with its flags, and others refused
         (libc::SYS_socketpair, [unix, stream, 0, 0, 0, 0], ALLOW),

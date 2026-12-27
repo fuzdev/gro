@@ -605,6 +605,16 @@
 			"new": "[libc::Ioctl; 2] = [libc::TIOCSTI, libc::TIOCLINUX]"
 		},
 		{
+			"name": "box_socket_tells_the_host_s_interfaces",
+			"promise": null,
+			"what": "the denylist allows a socket's own requests, so a program lists the machine's interfaces by the unix socket a launcher put on its stdin",
+			"test": "crates/gro_cli/tests/run_box/walls.rs::walls",
+			"expect": "interfaces by the socket on stdin: ok",
+			"file": "crates/gro_runtime/src/confine/seccomp/denylist.rs",
+			"old": "[u8; 2] = [0x89, 0x8b]",
+			"new": "[u8; 1] = [0x8b]"
+		},
+		{
 			"name": "box_socket_held_across_the_box",
 			"promise": null,
 			"what": "the box goes up over a socket held above stderr, which keeps the network it was made in",

@@ -443,6 +443,7 @@ fn expected(case: &str) -> String {
                 if namespace { "EROFS" } else { "EACCES" }
             ));
             line("a device's ioctl: EACCES");
+            line("interfaces by the socket on stdin: EPERM");
             line("nested user namespace: ENOSYS");
             line("a program runs: exit 3");
             line("a program writing outside: refused");
@@ -749,6 +750,13 @@ fn run_case(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // the walls' stdin is a socket, as Node's `spawn` makes one, whose read ends
+    // when the parent's end closes, as a pipe's does
+    let mut socket = case.starts_with("walls").then(|| {
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        command.stdin(std::os::fd::OwnedFd::from(theirs));
+        ours
+    });
     let mut child = KillOnDrop(command.spawn().unwrap());
     let pid = child.id();
     let lines = support::lines(child.stdout.take().unwrap());
@@ -763,6 +771,7 @@ fn run_case(
                     outside = inspect(pid, case);
                     // the child's read ends, and it exits
                     drop(stdin.take());
+                    drop(socket.take());
                 }
                 stdout.push_str(&line);
             }
