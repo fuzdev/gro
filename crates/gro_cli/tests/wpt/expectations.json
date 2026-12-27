@@ -1,14 +1,4 @@
 {
-	"fetch/api/body/textstream.any.js": {
-		"cases": {
-			"textStream method existence": "needs `Request`, which gro doesn't have",
-			"Request.textStream() basic functionality": "needs `Request`, which gro doesn't have",
-			"Request.textStream() on consumed body throws TypeError": "needs `Request`, which gro doesn't have",
-			"Request.textStream() on locked body throws TypeError": "needs `Request`, which gro doesn't have",
-			"Request.textStream() with null body": "needs `Request`, which gro doesn't have",
-			"Request.textStream() ignores Content-Type charset (UTF-16LE)": "needs `Request`, which gro doesn't have"
-		}
-	},
 	"fetch/api/headers/header-setcookie.any.js": {
 		"cases": {
 			"Set-Cookie is a forbidden response header": "gro's `Headers` has no `response` guard, on purpose: it protects a user from a page, and a server has to set cookies"
@@ -21,10 +11,113 @@
 		"every_case": "each sends a request, by `fetch` or `XMLHttpRequest`"
 	},
 	"fetch/api/headers/headers-forbidden-override.any.js": {
-		"load": "assigns a variable it never declares, which a module refuses, and each of its cases needs `Request`"
+		"load": "assigns a variable it never declares, which a module refuses, and most of its cases are of the forbidden headers, which gro's `Request` doesn't have"
 	},
 	"fetch/api/headers/headers-no-cors.any.js": {
-		"every_case": "each needs `Request`, or `fetch` for its data"
+		"every_case": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page, and one needs `fetch` for its data"
+	},
+	"fetch/api/request/request-consume-empty.any.js": {
+		"cases": {
+			"Consume request's body as formData with correct multipart type (error case)": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Consume request's body as formData with correct urlencoded type": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Consume request's body as formData without correct type (error case)": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Consume empty FormData request body as text": "needs `FormData` or `formData()`, which gro doesn't have"
+		}
+	},
+	"fetch/api/request/request-consume.any.js": {
+		"cases": {
+			"Consume FormData request's body as FormData": "needs `FormData` or `formData()`, which gro doesn't have"
+		}
+	},
+	"fetch/api/request/request-disturbed.any.js": {
+		"cases": {
+			"Input request used for creating new request became disturbed even if body is not used": "asserts what the spec doesn't have: a request made with a body of its own leaves the other's alone"
+		}
+	},
+	"fetch/api/request/request-error.any.js": {
+		"cases": {
+			"RequestInit's referrer is invalid": "gro's `Request` ignores `referrer`",
+			"RequestInit's mode is no-cors and method is not simple": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Request with cache mode: only-if-cached and fetch mode: same-origin": "gro's `Request` refuses both values, on purpose: each asks for a check gro doesn't make"
+		}
+	},
+	"fetch/api/request/request-headers.any.js": {
+		"cases": {
+			"Adding invalid request header \"Accept-Charset: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"accept-charset: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"ACCEPT-ENCODING: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Accept-Encoding: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Access-Control-Request-Headers: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Access-Control-Request-Method: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Connection: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Content-Length: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Cookie: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Cookie2: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Date: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"DNT: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Expect: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Host: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Keep-Alive: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Origin: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Referer: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Set-Cookie: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"TE: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Trailer: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Transfer-Encoding: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Upgrade: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Via: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Proxy-: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"proxy-a: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"Sec-: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid request header \"sec-b: KO\"": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Adding invalid no-cors request header \"Content-Type: KO\"": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Adding invalid no-cors request header \"Potato: KO\"": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Adding invalid no-cors request header \"proxy: KO\"": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Adding invalid no-cors request header \"proxya: KO\"": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Adding invalid no-cors request header \"sec: KO\"": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Adding invalid no-cors request header \"secb: KO\"": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Adding invalid no-cors request header \"Empty-Value: \"": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Check that request constructor is filtering headers provided as init parameter": "gro's `Request` has no forbidden headers, on purpose: they keep a page from what its browser sets",
+			"Check that no-cors request constructor is filtering headers provided as init parameter": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Check that no-cors request constructor is filtering headers provided as part of request parameter": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page"
+		}
+	},
+	"fetch/api/request/request-init-002.any.js": {
+		"load": "names a case by the text of a `FormData`, which gro doesn't have"
+	},
+	"fetch/api/request/request-init-contenttype.any.js": {
+		"cases": {
+			"Default Content-Type for Request with FormData body": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Can override Content-Type for Request with FormData body": "needs `FormData` or `formData()`, which gro doesn't have"
+		}
+	},
+	"fetch/api/request/request-init-priority.any.js": {
+		"cases": {
+			"fetch() with a 'high' priority completes successfully": "needs `fetch`, which gro has no global for",
+			"fetch() with a 'low' priority completes successfully": "needs `fetch`, which gro has no global for",
+			"fetch() with a 'auto' priority completes successfully": "needs `fetch`, which gro has no global for",
+			"fetch() with an invalid priority returns a rejected promise with a TypeError": "needs `fetch`, which gro has no global for"
+		}
+	},
+	"fetch/api/request/request-structure.any.js": {
+		"cases": {
+			"Request has formData method": "needs `FormData` or `formData()`, which gro doesn't have",
+			"Check method attribute": "assigns to an accessor with no setter, which throws in a module",
+			"Check url attribute": "assigns to an accessor with no setter, which throws in a module",
+			"Check headers attribute": "assigns to an accessor with no setter, which throws in a module",
+			"Check destination attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check referrer attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check referrerPolicy attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check mode attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check credentials attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check cache attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check redirect attribute": "assigns to an accessor with no setter, which throws in a module",
+			"Check integrity attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check isReloadNavigation attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check isHistoryNavigation attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check duplex attribute": "gro's `Request` has none of the fields that tell a browser how to fetch",
+			"Check bodyUsed attribute": "assigns to an accessor with no setter, which throws in a module"
+		}
 	},
 	"fetch/api/response/json.any.js": {
 		"every_case": "each needs `fetch`, which gro has no global for"

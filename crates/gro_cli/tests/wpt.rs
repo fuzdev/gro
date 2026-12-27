@@ -1,7 +1,7 @@
-//! The web-platform-tests of `Headers`, `Response`, `ReadableStream`,
-//! `TransformStream`, `structuredClone`, and `WebAssembly`'s streaming
-//! functions, upstream's own files at the commit `wpt/pin.json` names, each
-//! run whole by `gro run`.
+//! The web-platform-tests of `Headers`, `Request`, `Response`,
+//! `ReadableStream`, `TransformStream`, `structuredClone`, and
+//! `WebAssembly`'s streaming functions, upstream's own files at the commit
+//! `wpt/pin.json` names, each run whole by `gro run`.
 //!
 //! None of them is in the repo: `cargo xtask fetch-wpt`, which `check-rust`
 //! and `build --verify` run first, puts them in `target/wpt/`, and without
@@ -45,8 +45,11 @@ const EXPECTATIONS: &str = include_str!("wpt/expectations.json");
 /// which gro has no global for, what upstream's server defines ahead of an
 /// `.any.js` file, a stand-in for `FormData`, which gro has none of: it
 /// only constructs, so a file that makes one for a few of its cases loads and
-/// those alone fail; and the global a helper makes by assigning to it with no
-/// declaration, which a module refuses unless it exists.
+/// those alone fail; the base URL upstream's server gives a page, which gro
+/// has none of, for a `Request` of a relative URL alone, so any other URL is
+/// gro's own to take or refuse; and the globals a helper and a test make by
+/// assigning to them with no declaration, which a module refuses unless they
+/// exist.
 const PROLOGUE: &str = "const print = console.log;
 const to_json = JSON.stringify;
 globalThis.self = globalThis;
@@ -57,7 +60,25 @@ self.FormData = class FormData {
 		throw new Error('gro has no FormData');
 	}
 };
+self.Request = new Proxy(Request, {
+	construct(target, args, new_target) {
+		const [url, ...rest] = args;
+		const base = 'http://web-platform.test/fetch/api/';
+		// with no arguments there's no URL, which is gro's to refuse
+		const is_relative =
+			args.length > 0 &&
+			!(url instanceof target) &&
+			!URL.canParse(url) &&
+			URL.canParse(url, base);
+		return Reflect.construct(
+			target,
+			is_relative ? [new URL(url, base).href, ...rest] : args,
+			new_target
+		);
+	}
+});
 self.structuredCloneBatteryOfTests = undefined;
+self.idx = undefined;
 ";
 
 /// What runs after the harness: its own timeout off, since `spawn` has one,

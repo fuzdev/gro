@@ -472,6 +472,35 @@ fn a_response_loads_only_what_its_body_needs() {
     }
 }
 
+/// A request with a body in memory loads the fetch classes' script alone, as
+/// a response does, however it's made: of a URL, of another, or as a clone,
+/// with a signal or none.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a snapshot build embeds the script caches"
+)]
+fn a_request_loads_only_what_its_body_needs() {
+    let project = project_with(
+        "request_scripts",
+        &[(
+            "memory.js",
+            "const { signal } = new AbortController();\n\
+             const params = new URLSearchParams({ a: 'b' });\n\
+             for (const body of ['a', new Uint8Array(1), params, null]) {\n\
+             \tconst init = { method: 'POST', headers: { a: '1' }, body, signal };\n\
+             \tconst request = new Request(new Request('https://x.test/', init));\n\
+             \tawait request.clone().text();\n\
+             \tawait request.bytes();\n\
+             \tvoid request.signal;\n\
+             }\n",
+        )],
+    );
+    let (code, output, reported) = run_reporting(&project.0, &["run", "memory.js"]);
+    assert_eq!(code, Some(0), "{output}");
+    assert_eq!(reported.script, ["ext:gro/fetch_classes.js"], "{output}");
+}
+
 /// Another engine's script cache is rejected, loudly: with the testing
 /// report's variable naming an engine other than each run's, the loader
 /// hands that engine's cache, V8 rejects each, the report names every

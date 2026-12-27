@@ -67,6 +67,7 @@ search_params=DOMException DataCloneError: Cannot clone object of unsupported ty
 url_pattern=DOMException DataCloneError: Cannot clone object of unsupported type. | DOMException DataCloneError: Cannot clone object of unsupported type. | 8
 headers=DOMException DataCloneError: Cannot clone object of unsupported type. | DOMException DataCloneError: Cannot clone object of unsupported type. | 8
 headers_subclass=DOMException DataCloneError: Cannot clone object of unsupported type. | DOMException DataCloneError: Cannot clone object of unsupported type. | 8
+request=DOMException DataCloneError: Cannot clone object of unsupported type. | DOMException DataCloneError: Cannot clone object of unsupported type. | 8
 response=DOMException DataCloneError: Cannot clone object of unsupported type. | DOMException DataCloneError: Cannot clone object of unsupported type. | 8
 readable=DOMException DataCloneError: Object that needs transfer was found in message but not listed in transferList | DOMException DataCloneError: Object that needs transfer was found in message but not listed in transferList | 8
 writable=DOMException DataCloneError: Object that needs transfer was found in message but not listed in transferList | DOMException DataCloneError: Object that needs transfer was found in message but not listed in transferList | 8

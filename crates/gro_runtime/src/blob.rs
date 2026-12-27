@@ -1,4 +1,4 @@
-//! A blob's bytes, read for a `Response` made of one
+//! A blob's bytes, read for a `Request` or a `Response` made of one
 //! (`js/fetch_classes.js`): its parts copied into one buffer in the call,
 //! where `deno_web`'s own read hands each part to a promise.
 //!

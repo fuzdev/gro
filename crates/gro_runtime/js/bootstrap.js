@@ -6,11 +6,11 @@
 // its siblings will be on the net host module's handle, never installed here.
 // The set is the part of the WinterTC minimum common API that deno_web carries,
 // less `MessageChannel` and `MessagePort`, which wait for a consumer, plus
-// gro's own `Headers` and `Response` (`fetch_classes.js`), and `crypto` with
-// `getRandomValues`, `randomUUID`, and `subtle.digest` alone, made here over
-// the host's functions. `BroadcastChannel` is a by-name channel, so it carries
-// authority, and gro builds deno_web without it. `reportError`, `self`, and
-// the global object as an `EventTarget` wait for a consumer.
+// gro's own `Headers`, `Request`, and `Response` (`fetch_classes.js`), and
+// `crypto` with `getRandomValues`, `randomUUID`, and `subtle.digest` alone,
+// made here over the host's functions. `BroadcastChannel` is a by-name channel,
+// so it carries authority, and gro builds deno_web without it. `reportError`,
+// `self`, and the global object as an `EventTarget` wait for a consumer.
 //
 // This file must stay 7-bit ASCII: the build fails otherwise.
 
@@ -197,6 +197,12 @@ captured_core.array_iterator_next = ArrayIteratorPrototype.next;
 captured_core.url_href = /** @type {PropertyDescriptor} */ (
 	ObjectGetOwnPropertyDescriptor(url_ns.URLPrototype, 'href')
 ).get;
+captured_core.url_password = /** @type {PropertyDescriptor} */ (
+	ObjectGetOwnPropertyDescriptor(url_ns.URLPrototype, 'password')
+).get;
+captured_core.url_username = /** @type {PropertyDescriptor} */ (
+	ObjectGetOwnPropertyDescriptor(url_ns.URLPrototype, 'username')
+).get;
 captured_core.search_params_to_string = url_ns.URLSearchParamsPrototype.toString;
 const dom_exception_ns = load('ext:deno_web/01_dom_exception.js');
 const event_ns = load('ext:deno_web/02_event.js');
@@ -377,6 +383,7 @@ const FETCH_CLASSES = 'ext:gro/fetch_classes.js';
 // prototype and asks the script whether it is one (`is_uncloneable`)
 const fetch_classes_group = lazy_group(FETCH_CLASSES, {
 	Headers: 'refused',
+	Request: 'refused',
 	Response: 'refused'
 });
 const LAZY_GROUPS = [
@@ -1260,6 +1267,7 @@ const globals = {
 	DecompressionStream: compression_group,
 
 	Headers: fetch_classes_group,
+	Request: fetch_classes_group,
 	Response: fetch_classes_group,
 
 	performance: performance_ns.performance,
@@ -1499,10 +1507,10 @@ const replace_member = (owner, name, replace) => {
  * `determinism: deny`, eval's only mode: every operation that reads the
  * clock, randomness, or a fact of the machine, or schedules a timer,
  * throws a refusal naming it and the reason; the garbage collector is made
- * unobservable; and the timers, `Blob`, `File`, `Headers`, and `Response`
- * are absent. Runs once per run, before any user or driver code, after the
- * time origin is set. The originals are replaced where they live, so no
- * global or member user code can name leads to one: they survive in this
+ * unobservable; and the timers, `Blob`, `File`, `Headers`, `Request`, and
+ * `Response` are absent. Runs once per run, before any user or driver code,
+ * after the time origin is set. The originals are replaced where they live, so
+ * no global or member user code can name leads to one: they survive in this
  * function's closures and in the web classes' own module scopes, which no
  * code in the run can read.
  *
@@ -1749,5 +1757,6 @@ const deny = () => {
 
 	// nor the fetch classes, whose bodies read as blobs, until a config needs one
 	delete global.Headers;
+	delete global.Request;
 	delete global.Response;
 };

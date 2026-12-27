@@ -96,6 +96,7 @@ declare module 'ext:core/mod.js' {
 		StringPrototypeIndexOf: (text: string, part: string, from?: number) => number;
 		StringPrototypeSlice: (text: string, start: number, end?: number) => string;
 		StringPrototypeToLowerCase: (text: string) => string;
+		StringPrototypeToUpperCase: (text: string) => string;
 		StringPrototypeToWellFormed: (text: string) => string;
 		SymbolFor: typeof Symbol.for;
 		SymbolIterator: typeof Symbol.iterator;
@@ -110,6 +111,7 @@ declare module 'ext:core/mod.js' {
 		/** `%TypedArray%.prototype[Symbol.toStringTag]`'s getter, called on `value`: its kind's name, or `undefined` for anything but a typed array. */
 		TypedArrayPrototypeGetSymbolToStringTag: (value: unknown) => string | undefined;
 		TypeError: TypeErrorConstructor;
+		TypeErrorPrototype: TypeError;
 		Uint8Array: Uint8ArrayConstructor;
 	};
 }
@@ -132,6 +134,10 @@ declare const __bootstrap: {
 		search_params_to_string: () => string;
 		/** The getter of `URL.prototype.href`, as gro installed it. */
 		url_href: () => string;
+		/** The getter of `URL.prototype.password`, as gro installed it. */
+		url_password: () => string;
+		/** The getter of `URL.prototype.username`, as gro installed it. */
+		url_username: () => string;
 		ops: {
 			/** The text `data` ends, as `decoder` has it; more is to come when `stream` is true. */
 			op_encoding_decode: (data: Uint8Array, decoder: object, stream: boolean) => string;

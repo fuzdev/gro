@@ -210,6 +210,13 @@ check(
 	`${response.status} ${response.ok} ${await response.text()} ${response.bodyUsed} ` +
 		`${(await response_clone.bytes()).length} ${(await Response.json([1]).json())[0]}`
 );
+const request = new Request('https://x.test/', { method: 'post', body: 'body' });
+const next_request = new Request(request);
+check(
+	'Request',
+	`${request.method} ${request.url} ${request.bodyUsed} ${await next_request.clone().text()} ` +
+		`${(await next_request.bytes()).length} ${next_request.signal.aborted}`
+);
 check('Headers', `${[...response.headers]} ${response_clone.headers.get('A')}`);
 
 check(

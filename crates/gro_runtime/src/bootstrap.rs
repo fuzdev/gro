@@ -117,7 +117,7 @@
 //!
 //! **The lazily loaded globals.** No snapshot holds the scripts of
 //! `URLPattern`, the streams, `Blob` and `File`, the compression streams,
-//! and `Headers` and `Response`, whose script is gro's own
+//! and `Headers`, `Request`, and `Response`, whose script is gro's own
 //! (`js/fetch_classes.js`): each group's globals are accessors until a run
 //! first gets or sets one, which loads the group's script
 //! (`crate::web_script`) and makes each global of the group the data property
@@ -147,12 +147,12 @@
 //! So does eval's [`Determinism`]: denied, the start installs
 //! `determinism: deny` (the bootstrap's `deny`, which refuses the clock,
 //! randomness, and the machine's facts, and deletes the timers, `Blob`,
-//! `File`, `Headers`, and `Response`), before any user or driver code runs.
-//! One snapshot serves both: the snapshot holds the function, and only the
-//! run's start calls it. Beneath it, [`refuse_ops`] is the op middleware an
-//! eval runtime is built with: it replaces each op in [`REFUSED_OPS`] with
-//! [`op_gro_refused`], which throws, so a path past the bootstrap's refusals
-//! still finds none of them.
+//! `File`, `Headers`, `Request`, and `Response`), before any user or driver
+//! code runs. One snapshot serves both: the snapshot holds the function, and
+//! only the run's start calls it. Beneath it, [`refuse_ops`] is the op
+//! middleware an eval runtime is built with: it replaces each op in
+//! [`REFUSED_OPS`] with [`op_gro_refused`], which throws, so a path past the
+//! bootstrap's refusals still finds none of them.
 //!
 //! **gro's own functions**, the console's write and the loader's check among
 //! them, are native and no ops, handed to the bootstrap as each runtime
@@ -189,12 +189,12 @@ const BOOTSTRAP_ESM: &[ExtensionFileSource] = &[ExtensionFileSource::new(
     ascii_str_include!("../js/bootstrap.js"),
 )];
 
-/// The specifier of the script of `Headers` and `Response`.
+/// The specifier of the script of `Headers`, `Request`, and `Response`.
 pub const FETCH_CLASSES_SPECIFIER: &str = "ext:gro/fetch_classes.js";
 
-/// The script of `Headers` and `Response`, embedded: a lazily loaded one of
-/// gro's own, which no snapshot holds and `deno_core` compiles at a run's
-/// first use of either ([`residual_scripts`]).
+/// The script of `Headers`, `Request`, and `Response`, embedded: a lazily
+/// loaded one of gro's own, which no snapshot holds and `deno_core` compiles
+/// at a run's first use of any ([`residual_scripts`]).
 const FETCH_CLASSES: FastStaticString = ascii_str_include!("../js/fetch_classes.js");
 
 /// The specifier of the backing script of the builtin named `$specifier`, a
@@ -846,7 +846,9 @@ mod tests {
         assert!(wrapped.starts_with("\"use strict\"; return ("));
         assert_eq!(
             wrapped
-                .matches("return { Headers, Response, is_uncloneable, table_data, read_wasm };")
+                .matches(
+                    "return { Headers, Request, Response, is_uncloneable, table_data, read_wasm };"
+                )
                 .count(),
             1
         );

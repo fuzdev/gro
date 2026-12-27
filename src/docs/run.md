@@ -131,13 +131,13 @@ The ECMAScript globals, including `Intl`, `Temporal`, and `WebAssembly`, plus th
 - `TextEncoder`, `TextDecoder`, `TextEncoderStream`, `TextDecoderStream`, `atob`, `btoa`
 - `ReadableStream`, `WritableStream`, `TransformStream`, their readers, writers, controllers, and queuing strategies
 - `Blob`, `File`, `CompressionStream`, `DecompressionStream`
-- `Headers` and `Response`, without `formData()`
+- `Headers`, `Request`, and `Response`, without `formData()`
 - `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `DOMException`
 - `crypto`, with `crypto.getRandomValues`, `crypto.randomUUID`, and `crypto.subtle.digest` alone, for SHA-1, SHA-256, SHA-384, and SHA-512
 
 Absent by design are the [authority globals](glossary.md#authority-globals), `fetch`, `WebSocket`, and `EventSource` among them,
 which would reach outside the run ([designed](#designed) has where each goes).
-Absent until a consumer needs them, with no grant involved, are, among others, `Request`, `FormData`,
+Absent until a consumer needs them, with no grant involved, are, among others, `FormData`,
 the rest of Web Crypto (`SubtleCrypto` past `digest`),
 `self`, `navigator`, `location`, `reportError`, `MessageChannel`,
 `MessagePort`, and `FileReader`.
@@ -152,7 +152,7 @@ randomness reaches nothing outside the run, so it's on the determinism axis, whi
 `import.meta.resolve` runs the same strict resolver as an import,
 so unlike the web's it throws a `TypeError` for a file that's missing or refused.
 
-[The globals](#the-globals) has when a group's code loads, where `Headers`, `Response`, and `WebAssembly`'s streaming functions differ from the web's and Node's, where events, `Math`, `structuredClone`, and `crypto` differ from Node, and what `import.meta.resolve` returns for a package.
+[The globals](#the-globals) has when a group's code loads, where `Headers`, `Request`, `Response`, and `WebAssembly`'s streaming functions differ from the web's and Node's, where events, `Math`, `structuredClone`, and `crypto` differ from Node, and what `import.meta.resolve` returns for a package.
 
 ## Errors and exit codes
 
@@ -474,17 +474,21 @@ Each row is held by the test it names, in the file of `gro_cli`'s `tests/` or `g
 
 | where | what happens | held by |
 | --- | --- | --- |
-| `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), the compression streams, and `Headers` and `Response` | accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property | `a_lazy_global_is_an_accessor_until_its_first_use` (`tests/run/basics.rs`) |
+| `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), the compression streams, and `Headers`, `Request`, and `Response` | accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property | `a_lazy_global_is_an_accessor_until_its_first_use` (`tests/run/basics.rs`) |
 | one of these the program changed before its group's code loads | one made non-configurable, by freezing or sealing its owner, stays the accessor, and a static on `URL` that was deleted or redefined stays as the program left it | `a_lazy_script_s_load_leaves_what_the_program_changed`, `a_hardened_realm_keeps_the_lazy_globals_working` (`tests/run/basics.rs`) |
-| a use that first loads a group's code, a blob's first `stream()` and a response's first `body` among them | runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing | `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works` (`tests/run/basics.rs`) |
+| a use that first loads a group's code, a blob's first `stream()` and the first `body` of a request or a response among them | runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing | `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works` (`tests/run/basics.rs`) |
 | `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming` | gro's own: each reads the whole `Response`, then compiles it, so a compile starts when the last byte has arrived, and V8's error for bytes that are no module names `WebAssembly.compile` or `WebAssembly.instantiate`; a source that never settles ends the run, as any promise nothing settles does | `wasm_streaming_is_nodes_but_where_it_says`, `a_streaming_compile_whose_source_never_settles_ends_the_run` (`tests/run/fetch_classes.rs`) |
 | a stream reader's `closed` after its `releaseLock()` | rejects with a `TypeError` whose `stack` names the release where `closed` was read before it on an open stream, and otherwise the first read of `closed` after it, which makes the error; Node rejects every reader's with the one error its first release made | `a_stream_reader_s_release_is_nodes_but_where_it_says` (`tests/run/streams.rs`) |
 | the streams, in some corners | `ReadableStream.from` refuses a string; `pipeTo` writes a chunk within the `enqueue()` that delivers it; and a readable side's `cancel()` can resolve though the transformer's `cancel()` errored the stream. Node does otherwise in each | `the_web_platform_tests_pass_but_the_ones_listed` (`tests/wpt.rs`), whose list has each case |
 | `Set-Cookie` in a `Response`'s headers | an ordinary header, where the web's `Response` drops it: a server sets cookies with it, as on Node | the same |
-| a relative URL given to `Response.redirect` | refused, with no base URL to resolve it against, as on Node | `the_fetch_classes_are_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`) |
-| a `SharedArrayBuffer`, or a view on one, as a `Response`'s body | refused with a `TypeError`, where Node makes text of it, `[object SharedArrayBuffer]` for the buffer itself | the same |
+| a relative URL given to `Response.redirect` or `new Request` | refused, with no base URL to resolve it against, as on Node | `the_fetch_classes_are_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`), `a_request_is_nodes_but_where_it_says` (`tests/run/fetch_request.rs`) |
+| a `Request`'s fields | `method`, `url`, `headers`, `body`, `bodyUsed`, `redirect`, and `signal`, and none of those that tell a browser how to fetch: `mode`, `credentials`, `cache`, `referrer`, `referrerPolicy`, `integrity`, `keepalive`, `destination`, `duplex`, `isReloadNavigation`, and `isHistoryNavigation` are `undefined` | `a_request_is_nodes_but_where_it_says` (`tests/run/fetch_request.rs`) |
+| one of those in a `Request`'s `init` | ignored once its type is checked, but for the values that ask for a check gro doesn't make, each a `TypeError`: a non-empty `integrity`, a `mode` of `same-origin`, and a `cache` of `only-if-cached`; a `mode` of `navigate` and a `window` that isn't `null` are too, as on the web. So `no-cors` limits neither the method nor the headers | the same, with `the_web_platform_tests_pass_but_the_ones_listed` (`tests/wpt.rs`) for `no-cors` |
+| a `Request`'s headers | none is refused or dropped, where the web's `Request` drops the ones a page can't set, such as `Cookie` and `Host`; Node keeps them too | the same |
+| a URL a `Request` refuses, or a value that's none of its `init` member's | the error prints none of it, since it can hold a credential, where Node prints it whole | the same |
+| a `SharedArrayBuffer`, or a view on one, as the body of a `Request` or a `Response` | refused with a `TypeError`, where Node makes text of it, `[object SharedArrayBuffer]` for the buffer itself | `the_fetch_classes_are_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`), `a_request_is_nodes_but_where_it_says` (`tests/run/fetch_request.rs`) |
 | a header name or value that isn't one | refused with a `TypeError` that never prints the bad text, which can be a credential, where Node's can print it; a bad name's error gives its first bad character and that one's place, and a bad value's gives its header's name | the same |
-| `Headers` and `Response`, in some corners | text that starts with two byte order marks keeps the second, where Node drops both; a blob of several parts streams as one chunk, where Node gives one for each; a function given to `Headers` as a record gives no `length` or `name`, where Node's does; and a body that only inherits from a stream or a blob, as `Object.create(blob)` does, is a string, where Node reads the stream or the blob it inherits from | the same, with `two_responses_of_one_body_share_its_state` for the blob of several parts and `a_body_that_is_no_stream_or_blob_of_its_own_is_a_string` for what inherits |
+| `Headers`, `Request`, and `Response`, in some corners | text that starts with two byte order marks keeps the second, where Node drops both; a blob of several parts streams as one chunk, where Node gives one for each; a function given to `Headers` as a record gives no `length` or `name`, where Node's does; and a body that only inherits from a stream or a blob, as `Object.create(blob)` does, is a string, where Node reads the stream or the blob it inherits from | the same, with `two_responses_of_one_body_share_its_state` for the blob of several parts and `a_body_that_is_no_stream_or_blob_of_its_own_is_a_string` for what inherits |
 | a `Response` given to a streaming function whose type is `application/wasm` in another case, or a blob's with a blank after it | compiled, where Node refuses it | `wasm_streaming_is_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`) |
 | an event listener's throw in a dispatch in a microtask, as at the top level of a module in the entry's graph or after an `await` | reported as an uncaught error where Node reports it, from a next tick queued at the throw, the listeners after it running and `dispatchEvent` returning, and the run stops once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first | `a_listener_s_throw_is_reported_after_its_dispatch`, `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
 | an event listener's throw in a callback the event loop calls, such as a timer's | the same, but the run stops as the callback returns, before any microtask it queued runs | `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
@@ -735,12 +739,12 @@ the entry's included, which exits 1.
 A console write whose reader has left, a run piped to `head`, is dropped, and the run goes on to its own exit code, so a run that never ends on its own runs until signalled;
 any other failed write, like one to a full disk, throws an `Error` naming the stream, where Node's console drops it.
 
-The console prints a `Response`'s status, status text, URL, `bodyUsed`, and headers, never its body.
-It prints `<redacted>` for the value of each header whose name can mean a credential, in a `Headers` or a `Response` however deep it's nested:
+The console prints a `Request`'s method, URL, `bodyUsed`, and headers, and a `Response`'s status, status text, URL, `bodyUsed`, and headers, never the body of either.
+It prints `<redacted>` for the value of each header whose name can mean a credential, in a `Headers`, a `Request`, or a `Response` however deep it's nested:
 a name with `authorization`, `cookie`, `token`, or `secret` among its dash-separated words, as `x-daemon-token` has, or one that ends in `api-key`.
 No option prints the value; `headers.get()` returns it.
 This is a [guardrail](glossary.md#guardrail) against a credential left in a log:
-a credential under any other name prints, as does a value read out of the headers, by `get()` or by iterating them.
+a credential under any other name prints, as does a value read out of the headers, by `get()` or by iterating them, and one in a `Request`'s URL, which prints whole, its query included.
 
 Whether a stream is colored is decided once per process, in order:
 
@@ -801,7 +805,7 @@ and any other web API that carries authority is an import too, if Gro implements
 The seal on the global object is designed ([authority](authority.md#by-construction-or-by-default)).
 
 `.wasm` imports wait on WASM's ES module integration, which comes later.
-`Request`, and `FormData` with `formData()`, are designed as pure globals, needing no grant, and the rest of Web Crypto is later.
+`FormData`, with `formData()`, is designed as a pure global, needing no grant, and the rest of Web Crypto is later.
 
 Caps on a run's heap, time, and output and its console output escaped for the terminal ([box](box.md#designed)),
 and `--allow-net=` with the grant flags of the host modules to come ([authority](authority.md#how-grants-are-proposed-and-accepted)) are designed too.

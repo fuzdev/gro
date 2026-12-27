@@ -38,7 +38,7 @@ const GROUPS = {
 	],
 	file: ['Blob', 'File'],
 	compression: ['CompressionStream', 'DecompressionStream'],
-	fetch_classes: ['Headers', 'Response']
+	fetch_classes: ['Headers', 'Request', 'Response']
 };
 const STATICS = ['createObjectURL', 'revokeObjectURL'];
 

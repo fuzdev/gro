@@ -155,17 +155,19 @@ result.deleted = deleted
 
 // absent, with every name a user could reach them by: `Blob` and `File`
 // keep the clock and randomness in their instances' own state, the object
-// URLs exist only for blobs, and a `Response` reads as one
+// URLs exist only for blobs, and a `Request` or a `Response` reads as one
 result.absent = [
 	typeof Blob,
 	typeof File,
 	typeof URL.createObjectURL,
 	typeof URL.revokeObjectURL,
 	typeof Headers,
+	typeof Request,
 	typeof Response,
 	'Blob' in globalThis,
 	'File' in globalThis,
 	'Headers' in globalThis,
+	'Request' in globalThis,
 	'Response' in globalThis
 ];
 

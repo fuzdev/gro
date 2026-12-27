@@ -7,7 +7,7 @@ use crate::{fixtures, fixtures_frame_url, run, run_under_a_data_cap};
 
 /// Runs `<name>.js` and holds what it prints to what Node printed for it,
 /// `<name>.txt`, but for the lines `differs` names.
-fn assert_is_nodes_but(name: &str, differs: &[(&str, &str)]) {
+pub fn assert_is_nodes_but(name: &str, differs: &[(&str, &str)]) {
     let run = run(&format!("{name}.js"));
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
@@ -478,9 +478,10 @@ fn a_streaming_compile_whose_source_never_settles_ends_the_run() {
     );
 }
 
-/// No read of a response's body lets a program's `Object.prototype.then`
-/// supply its bytes, as it does those of the program's own read of a
-/// stream, whose `read()` settles with an object a promise reads `then` of.
+/// No read of a response's body, or of a request's that's another's stream,
+/// lets a program's `Object.prototype.then` supply its bytes, as it does
+/// those of the program's own read of a stream, whose `read()` settles with
+/// an object a promise reads `then` of.
 #[test]
 fn a_body_s_read_takes_no_bytes_from_a_program_s_then() {
     let run = run("fetch_then.js");
@@ -489,7 +490,7 @@ fn a_body_s_read_takes_no_bytes_from_a_program_s_then() {
     assert_eq!(
         run.stdout,
         format!(
-            r#"{{"own":["\"swap\"",1],"reads":{{"stream":{real},"stream_clone":{real},"memory":{real},"memory_stream":{real}}},"swaps":0}}{}"#,
+            r#"{{"own":["\"swap\"",1],"reads":{{"stream":{real},"stream_clone":{real},"memory":{real},"memory_stream":{real},"request_of_a_stream":{real}}},"swaps":0}}{}"#,
             "\n"
         )
     );
@@ -556,16 +557,16 @@ fn a_body_past_what_memory_holds_is_a_range_error() {
 }
 
 /// A response that's kept holds none of its body once its stream has been
-/// read or cancelled, by it or by a second response of that stream: under a
-/// 1 GiB data cap, each way takes 1.5 GiB of bodies whose responses all
-/// stay.
+/// read or cancelled, by it or by a second response of that stream, and a
+/// request none once another is made of it: under a 1 GiB data cap, each way
+/// takes 1.5 GiB of bodies whose requests and responses all stay.
 #[test]
 fn a_kept_response_lets_go_of_a_body_its_stream_gave() {
     let run = run_under_a_data_cap("fetch_body_released.js");
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.stdout,
-        "read\ncancelled\ndrained\ndrained_with_a_clone\nread_by_another\n"
+        "read\ncancelled\ndrained\ndrained_with_a_clone\nread_by_another\ntaken_by_a_request\n"
     );
 }
 
@@ -672,11 +673,12 @@ fn a_body_that_is_no_stream_or_blob_of_its_own_is_a_string() {
     );
 }
 
-/// The console prints a `Response`'s fields and never its body, and hides
-/// each header the word rule names behind `<redacted>`, however it's
-/// printed: alone, nested, in a response, as a subclass's, behind a proxy,
-/// and as `console.table`'s rows. A program that calls the hook the console
-/// calls is handed the same, and `get` returns the value.
+/// The console prints the fields of a `Request` and a `Response` and never
+/// the body, and hides each header the word rule names behind `<redacted>`,
+/// however it's printed: alone, nested, in a request or a response, as a
+/// subclass's, behind a proxy, and as `console.table`'s rows. A program that
+/// calls the hook the console calls is handed the same, and `get` returns the
+/// value.
 #[test]
 fn the_console_hides_a_credential_header() {
     let run = run("fetch_console.js");

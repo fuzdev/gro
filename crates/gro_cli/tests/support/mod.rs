@@ -926,7 +926,8 @@ fn place_executable(source: &Path, target: &Path) {
 /// Each first load of a web script swept up from the stack's limit, by its
 /// fixture in `lazy_stack/`: a lazily loaded global's first use, or a web
 /// script's own load inside a call; the type a use after the sweep gets;
-/// and whether eval runs it (eval deletes `Blob`, `File`, and `Response`).
+/// and whether eval runs it (eval deletes `Blob`, `File`, and the fetch
+/// classes).
 pub const LAZY_STACK_CASES: [(&str, &str, bool); 8] = [
     ("url_pattern.js", "function", true),
     ("streams.js", "function", true),

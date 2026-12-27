@@ -496,6 +496,7 @@ const platform = {
 	url_pattern: () => new URLPattern({ pathname: '/a' }),
 	headers: () => new Headers({ a: 'b' }),
 	headers_subclass: () => new (class extends Headers {})({ a: 'b' }),
+	request: () => new Request('https://example.test/'),
 	response: () => new Response('a'),
 	readable: () => new ReadableStream(),
 	writable: () => new WritableStream(),

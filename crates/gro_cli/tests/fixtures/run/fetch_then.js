@@ -1,7 +1,7 @@
 // A `then` on `Object.prototype` that swaps the bytes of any `{ value, done }` a promise resolves
 // with, as a stream's `read()` does: a program's own read of a stream gets the swapped bytes, and
-// each read of a response's body, streamed or cloned, gets what the body holds. Prints one JSON
-// object.
+// each read of a response's body, streamed or cloned, or of a request's made of another's stream,
+// gets what the body holds. Prints one JSON object.
 const encoder = new TextEncoder();
 const real = encoder.encode('"real"');
 const swapped = encoder.encode('"swap"');
@@ -44,6 +44,16 @@ for (const [name, make] of /** @type {const} */ ([
 			void response.body;
 			return response.clone();
 		}
+	],
+	[
+		'request_of_a_stream',
+		() =>
+			new Request(
+				new Request(
+					'https://x.test/',
+					/** @type {any} */ ({ method: 'POST', body: source(), duplex: 'half' })
+				)
+			)
 	]
 ])) {
 	reads[name] = [

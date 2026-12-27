@@ -15,6 +15,7 @@ mod basics;
 mod color;
 mod env;
 mod fetch_classes;
+mod fetch_request;
 mod policy;
 mod refusals;
 mod reports;

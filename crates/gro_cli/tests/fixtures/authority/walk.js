@@ -183,6 +183,7 @@ const seeds = async () => {
 		ReadableStreamBYOBRequest: () => controllers.ReadableStreamBYOBRequest,
 		ReadableStreamDefaultController: () => controllers.ReadableStreamDefaultController,
 		ReadableStreamDefaultReader: () => new ReadableStream().getReader(),
+		Request: () => new Request('walk:'),
 		Response: () => new Response('walk'),
 		TextDecoder: () => new TextDecoder(),
 		TextDecoderStream: () => new TextDecoderStream(),

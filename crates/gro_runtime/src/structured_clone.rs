@@ -1,6 +1,7 @@
 //! `structuredClone`'s native half: one call that writes a value with V8's
 //! serializer and reads the copy back, for the bootstrap's `structuredClone`,
-//! `performance`'s `detail`, and the chunks of a cloned `Response`'s body.
+//! `performance`'s `detail`, and the chunks of a cloned `Request`'s or
+//! `Response`'s body.
 //!
 //! V8's format holds plain data. What it can't hold, a buffer the caller
 //! moves, a `SharedArrayBuffer`, a `WebAssembly.Module`, a copy of an object
@@ -28,10 +29,10 @@
 //! property each of `deno_web`'s that is copied or refused has under
 //! `deno_webidl`'s brand (an event has none, and clones as plain data), a
 //! symbol a program can read off any of them and put on its own object, or,
-//! for gro's `Headers` and `Response`, which have no such property, by their
-//! prototypes. Either way it asks `copy_ours` about that object and no more,
-//! and never about one whose prototype is `Object.prototype`, no class's.
-//! Neither test runs a proxy's trap.
+//! for gro's `Headers`, `Request`, and `Response`, which have no such
+//! property, by their prototypes. Either way it asks `copy_ours` about that
+//! object and no more, and never about one whose prototype is
+//! `Object.prototype`, no class's. Neither test runs a proxy's trap.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

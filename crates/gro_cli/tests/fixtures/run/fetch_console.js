@@ -1,6 +1,6 @@
-// What the console prints of a `Headers` and a `Response`: each hidden header's value as
-// `<redacted>`, by every way a value is printed, and what a program that calls the printing itself
-// is handed.
+// What the console prints of a `Headers`, a `Request`, and a `Response`: each hidden header's value
+// as `<redacted>`, by every way a value is printed, and what a program that calls the printing
+// itself is handed.
 const SECRET = 'LEAKED';
 const hidden = [
 	'authorization',
@@ -51,11 +51,15 @@ console.group(some);
 console.groupEnd();
 console.assert(false, some);
 console.log(new Response(), Response.error());
+const request = new Request('https://x.test/?a=b', { method: 'PUT', body: 'BODY', headers: some });
+console.log(request, [request.clone()]);
+console.table([request]);
+console.log(new Request('https://x.test/'));
 
 // the hook is any program's to call, and hands it what's printed, not the values
 /** @type {Array<unknown>} */
 const handed = [];
-for (const value of [some, response]) {
+for (const value of [some, response, request]) {
 	/** @type {any} */ (value)[Symbol.for('Deno.privateCustomInspect')](
 		(/** @type {unknown} */ printed) => {
 			handed.push(printed);
@@ -64,8 +68,8 @@ for (const value of [some, response]) {
 		{}
 	);
 }
-const [printed, printed_response] = /** @type {Array<any>} */ (handed);
+const [printed, printed_response, printed_request] = /** @type {Array<any>} */ (handed);
 console.log(Object.keys(printed), printed.accept, typeof printed.authorization);
 console.log(Object.keys(printed.authorization), Object.isFrozen(printed.authorization));
-console.log(Object.keys(printed_response));
+console.log(Object.keys(printed_response), Object.keys(printed_request));
 console.log(some.get('authorization') === SECRET);

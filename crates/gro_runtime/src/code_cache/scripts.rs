@@ -26,7 +26,7 @@
 //! and were the name kept it would be no row's, and the function would refuse
 //! it. Only a run's blob holds them, and the cache of the fetch classes'
 //! script, which is found by its own name: an eval imports no builtin and has
-//! no `Response` ([`ScriptEngine::caches_gro_scripts`]).
+//! none of those classes ([`ScriptEngine::caches_gro_scripts`]).
 //!
 //! [`make_script_cache`] makes a blob in a process of its own, set up with
 //! the flags of the engine it is for ([`ScriptEngine`]): V8 rejects a cache

@@ -1,6 +1,6 @@
-// `Headers` and `Response`, gro's own, written from the Fetch and WebIDL
-// specs. They hold data and reach nothing: `fetch` isn't here, nor any other
-// authority. One script, loaded at a run's first use of either name
+// `Headers`, `Request`, and `Response`, gro's own, written from the Fetch and
+// WebIDL specs. They hold data and reach nothing: `fetch` isn't here, nor any
+// other authority. One script, loaded at a run's first use of one of the names
 // (`bootstrap.js`'s lazy groups), so its top level runs after the program's
 // code may have changed an intrinsic: it calls the captured primordials, and
 // the members of the other web classes it needs as `bootstrap.js` captured
@@ -15,8 +15,13 @@
 //   server has to set cookies.
 // - A body can't be a `SharedArrayBuffer` or a view on one, which another
 //   thread could change while it's copied: a `TypeError`.
-// - There's no base URL, so a relative `Response.redirect` is a `TypeError`.
+// - There's no base URL, so a relative URL is a `TypeError`, in a `Request` as
+//   in `Response.redirect`.
 // - `formData()` is absent, and a `FormData` body with it.
+// - A `Request` has none of the fields that say how a browser fetches (`mode`,
+//   `credentials`, `cache`, and the rest). One set in its `init` is ignored
+//   once its type is checked, but for the three values that ask for a check
+//   ignoring them would skip, each a `TypeError` (`check_unsupported`).
 // - A read of a body already in memory settles before it's returned, where
 //   the spec queues a task.
 //
@@ -26,7 +31,14 @@
 
 (function () {
 	const { core, host, primordials } = __bootstrap;
-	const { array_iterator_next, array_values, search_params_to_string, url_href } = core;
+	const {
+		array_iterator_next,
+		array_values,
+		search_params_to_string,
+		url_href,
+		url_password,
+		url_username
+	} = core;
 	const { op_encoding_decode, op_encoding_new_decoder } = core.ops;
 	const {
 		ArrayBufferIsView,
@@ -67,6 +79,7 @@
 		StringPrototypeIndexOf,
 		StringPrototypeSlice,
 		StringPrototypeToLowerCase,
+		StringPrototypeToUpperCase,
 		StringPrototypeToWellFormed,
 		SymbolFor,
 		SymbolIterator,
@@ -77,12 +90,16 @@
 		TypedArrayPrototypeGetByteOffset,
 		TypedArrayPrototypeGetSymbolToStringTag,
 		TypedArrayPrototypeSet,
+		TypeErrorPrototype,
 		Uint8Array
 	} = primordials;
 
 	const webidl = core.loadExtScript('ext:deno_webidl/00_webidl.js');
 	const { createFilteredInspectProxy } = core.loadExtScript('ext:deno_web/01_console.js');
 	const { URL, URLSearchParamsPrototype } = core.loadExtScript('ext:deno_web/00_url.js');
+	const { AbortSignalPrototype, createDependentAbortSignal, newSignal } = core.loadExtScript(
+		'ext:deno_web/03_abort_signal.js'
+	);
 
 	// The scripts only some bodies need, each kept once it's loaded, whoever
 	// loaded it. A value is a stream or a blob only when that class's script
@@ -242,18 +259,23 @@
 	// names its header.
 
 	/**
+	 * What keeps `text`, which `lower_name` refused, from being a token.
+	 * @param {string} text
+	 */
+	const token_fault = (text) => {
+		let at = 0;
+		for (; at < text.length; at++) {
+			if (!is_token_code(StringPrototypeCharCodeAt(text, at))) break;
+		}
+		return text.length === 0 ? 'it is empty' : bad_character(text, at);
+	};
+
+	/**
 	 * @param {string} prefix
 	 * @param {string} name one `lower_name` refused
 	 */
-	const bad_name = (prefix, name) => {
-		let at = 0;
-		for (; at < name.length; at++) {
-			const code = StringPrototypeCharCodeAt(name, at);
-			if (!is_token_code(code)) break;
-		}
-		const what = name.length === 0 ? 'it is empty' : bad_character(name, at);
-		return new TypeError(`${prefix}: Invalid header name: ${what}`);
-	};
+	const bad_name = (prefix, name) =>
+		new TypeError(`${prefix}: Invalid header name: ${token_fault(name)}`);
 
 	/**
 	 * @param {string} prefix
@@ -929,6 +951,50 @@
 		return list;
 	};
 
+	/**
+	 * New headers of `list`, given `type`, their body's, when it isn't `null`
+	 * and they name none.
+	 * @param {HeaderList} list
+	 * @param {string | null} type
+	 */
+	const make_typed_headers = (list, type) => {
+		if (type !== null && !list_has(list, 'content-type')) {
+			ArrayPrototypePush(list, 'content-type', 'Content-Type', type);
+		}
+		return make_headers(list, false);
+	};
+
+	/**
+	 * The headers of an object whose program gave none, `type` alone when it
+	 * isn't `null`.
+	 * @param {string | null} type
+	 */
+	const make_type_header = (type) =>
+		make_headers(type === null ? [] : ['content-type', 'Content-Type', type], false);
+
+	/**
+	 * What the `Content-Type` headers in `headers`, a class's own as it holds
+	 * them, hold, joined, or `null` for none.
+	 * @param {Headers | string | null} headers
+	 * @returns {string | null}
+	 */
+	const type_in = (headers) =>
+		headers === null || typeof headers === 'string'
+			? headers
+			: list_get(/** @type {HeaderList} */ (list_of(headers)), 'content-type');
+
+	/**
+	 * A copy of `headers`, a class's own as it holds them.
+	 * @param {Headers | string | null} headers
+	 */
+	const copy_headers = (headers) =>
+		headers === null || typeof headers === 'string'
+			? headers
+			: make_headers(
+					copy_list(/** @type {HeaderList} */ (list_of(headers))),
+					is_immutable(headers)
+				);
+
 	const KEYS = 0;
 	const VALUES = 1;
 	const ENTRIES = 2;
@@ -1055,8 +1121,8 @@
 	};
 
 	/**
-	 * The body each stream made here streams, so a response made of
-	 * another's `.body` is still read from the source.
+	 * The body each stream made here streams, so a request or a response made
+	 * of another's `.body` is still read from the source.
 	 */
 	const streamed = new SafeWeakMap();
 
@@ -1144,15 +1210,16 @@
 	 * name is a string.
 	 * @param {unknown} value
 	 * @param {string} prefix
+	 * @param {string} context
 	 */
-	const kind_of = (value, prefix) => {
+	const kind_of = (value, prefix, context) => {
 		if (typeof value !== 'object' || value === null) return TEXT;
 		if (ArrayBufferIsView(value) || core.isAnyArrayBuffer(value)) {
 			if (!ArrayBufferIsView(value) && !core.isArrayBuffer(value)) {
-				throw new TypeError(`${prefix}: Argument 1 is a SharedArrayBuffer, which is not allowed`);
+				throw new TypeError(`${prefix}: ${context} is a SharedArrayBuffer, which is not allowed`);
 			}
 			// throws for a view on one
-			webidl.converters.BufferSource(value, prefix, 'Argument 1');
+			webidl.converters.BufferSource(value, prefix, context);
 			return BYTES;
 		}
 		// a stream, a blob, and a `URLSearchParams` each hold webidl's brand as
@@ -1183,8 +1250,8 @@
 		if (streams.isReadableStreamLocked(value)) {
 			throw new TypeError(`${prefix}: the stream is locked`);
 		}
-		// the same body as the response's whose stream it is, so a read by either
-		// lets go of the source for both
+		// the same body as that of the request or response whose stream it is, so
+		// a read by either lets go of the source for both
 		return streamed.get(value) ?? stream_body(value);
 	};
 
@@ -1348,12 +1415,12 @@
 
 	/**
 	 * @param {Body} body
-	 * @param {Response} response
+	 * @param {string | null} type the `Content-Type` of what holds it
 	 */
-	const to_blob = (body, response) => {
+	const to_blob = (body, type) => {
 		const { Blob } = load_file();
 		// `Blob` keeps what it's given in a plain array on the way
-		return new Blob(new Only(to_bytes(body)), { __proto__: null, type: mime_type(response) });
+		return new Blob(new Only(to_bytes(body)), { __proto__: null, type: mime_type(type) });
 	};
 
 	/**
@@ -1493,11 +1560,11 @@
 	const ALLOW_SHARED = ObjectFreeze({ __proto__: null, allowShared: true });
 
 	/**
-	 * The text of a stream of bytes, decoded as UTF-8 a chunk at a time into
-	 * `controller`'s stream, as a `TextDecoderStream` would, whose own parts a
-	 * program can replace.
+	 * The chunks of a stream handed on to `controller`'s stream as they are, as
+	 * through a `TransformStream` that changes none, whose own parts a program
+	 * can replace.
 	 */
-	class TextRead extends Read {
+	class PipedRead extends Read {
 		/**
 		 * @param {any} stream
 		 * @param {any} controller
@@ -1505,11 +1572,9 @@
 		constructor(stream, controller) {
 			super(stream);
 			this.controller = controller;
-			// not fatal, and a byte order mark is dropped
-			this.decoder = op_encoding_new_decoder('utf-8', false, false);
 			/**
-			 * Settles the pull waiting for text. One that no text comes for is
-			 * left as it is: the stream has ended, and pulls no more.
+			 * Settles the pull waiting for a chunk. One that none comes for is left
+			 * as it is: the stream has ended, and pulls no more.
 			 * @type {() => void}
 			 */
 			this.pulled = () => {};
@@ -1517,7 +1582,7 @@
 			this.over = false;
 		}
 
-		/** Reads until there's text to hand on, or the stream ends. */
+		/** Reads until there's a chunk to hand on, or the stream ends. */
 		pull() {
 			return new Promise((/** @type {(value: undefined) => void} */ resolve) => {
 				this.pulled = () => resolve(undefined);
@@ -1556,9 +1621,45 @@
 
 		/** @param {unknown} chunk */
 		chunkSteps(chunk) {
+			load_streams().readableStreamDefaultControllerEnqueue(this.controller, chunk);
+			this.pulled();
+		}
+
+		closeSteps() {
+			// does nothing once the stream's reader has cancelled it
+			load_streams().readableStreamDefaultControllerClose(this.controller);
+			this.end();
+		}
+
+		/** @param {unknown} error */
+		errorSteps(error) {
+			load_streams().readableStreamDefaultControllerError(this.controller, error);
+			this.end();
+		}
+	}
+
+	/**
+	 * The text of a stream of bytes, decoded as UTF-8 a chunk at a time, as
+	 * through a `TextDecoderStream`.
+	 */
+	class TextRead extends PipedRead {
+		/**
+		 * @param {any} stream
+		 * @param {any} controller
+		 * @param {string} prefix what its errors start with
+		 */
+		constructor(stream, controller, prefix) {
+			super(stream, controller);
+			this.prefix = prefix;
+			// not fatal, and a byte order mark is dropped
+			this.decoder = op_encoding_new_decoder('utf-8', false, false);
+		}
+
+		/** @param {unknown} chunk */
+		chunkSteps(chunk) {
 			let text;
 			try {
-				const prefix = "Failed to execute 'textStream' on 'Response'";
+				const { prefix } = this;
 				const given = webidl.converters.BufferSource(chunk, prefix, 'chunk', ALLOW_SHARED);
 				// a shared one is copied, since another thread can write to it while
 				// it's decoded
@@ -1576,41 +1677,118 @@
 			}
 			// a character's first bytes alone are no text yet
 			if (text === '') this.read();
-			else {
-				load_streams().readableStreamDefaultControllerEnqueue(this.controller, text);
-				this.pulled();
-			}
+			else super.chunkSteps(text);
 		}
 
 		closeSteps() {
-			// neither does anything once the stream's reader has cancelled it
-			const streams = load_streams();
 			const rest = op_encoding_decode(NO_BYTES, this.decoder, false);
-			if (rest !== '') streams.readableStreamDefaultControllerEnqueue(this.controller, rest);
-			streams.readableStreamDefaultControllerClose(this.controller);
-			this.end();
-		}
-
-		/** @param {unknown} error */
-		errorSteps(error) {
-			load_streams().readableStreamDefaultControllerError(this.controller, error);
-			this.end();
+			// does nothing once the stream's reader has cancelled it
+			if (rest !== '') {
+				load_streams().readableStreamDefaultControllerEnqueue(this.controller, rest);
+			}
+			super.closeSteps();
 		}
 	}
 
 	/**
-	 * A read of `response`'s `body`: a promise of what `convert` makes of it,
+	 * A stream of what a `Piped`'s read of `stream` hands its controller.
+	 * `stream` is locked and read from now on, a chunk ahead of what's asked for,
+	 * as one piped through a transform is.
+	 * @param {any} stream
+	 * @param {new (stream: any, controller: any, prefix: string) => PipedRead} Piped
+	 * @param {string} prefix what a `TextRead`'s errors start with
+	 */
+	const pipe = (stream, Piped, prefix) => {
+		const streams = load_streams();
+		/** @type {PipedRead} */
+		let read;
+		const piped = streams.createReadableStream(
+			(/** @type {any} */ controller) => {
+				read = new Piped(stream, controller, prefix);
+			},
+			() => read.pull(),
+			(/** @type {unknown} */ reason) => read.cancel(reason)
+		);
+		streams.readableStreamDisturb(stream);
+		return piped;
+	};
+
+	// What `Request` and `Response` do alike with the body each holds, `null`
+	// for none.
+
+	/** @param {Body | null} body */
+	const is_used = (body) => {
+		if (body === null) return false;
+		if (body.stream === undefined) return body.used;
+		return /** @type {boolean} */ (load_streams().isReadableStreamDisturbed(body.stream));
+	};
+
+	/**
+	 * `body` as two, each read apart from the other: the one its holder keeps,
+	 * and the one its clone gets.
+	 * @param {Body} body
+	 * @returns {[Body, Body]}
+	 */
+	const fork = (body) => {
+		check_usable(body);
+		if (body.stream === undefined) {
+			const copied = new Body(body.kind, body.source);
+			copied.shared = body.shared = true;
+			return [body, copied];
+		}
+		// each reads its own branch from here, whatever the source was
+		const branches = load_streams().readableStreamTee(body.stream, true);
+		return [stream_body(branches[0]), stream_body(branches[1])];
+	};
+
+	/**
+	 * What `body` holds moved to a new body, as a request made of another takes
+	 * its body: `body` is left used, as reading it whole would leave it.
+	 * @param {Body} body
+	 * @returns {Body}
+	 */
+	const take = (body) => {
+		check_usable(body);
+		if (body.kind === STREAM) return stream_body(pipe(body.stream, PipedRead, ''));
+		const taken = new Body(body.kind, body.source);
+		taken.shared = body.shared;
+		if (body.stream === undefined) body.used = true;
+		else spend(body.stream);
+		body.source = undefined;
+		return taken;
+	};
+
+	/**
+	 * What `textStream` returns.
+	 * @param {Body | null} body
+	 * @param {string} prefix what its errors start with
+	 */
+	const text_stream = (body, prefix) => {
+		if (body === null) {
+			const streams = load_streams();
+			const nothing = () => PromiseResolve(undefined);
+			const empty = streams.createReadableStream(() => {}, nothing, nothing);
+			streams.readableStreamClose(empty);
+			return empty;
+		}
+		check_usable(body);
+		return pipe(stream_of(body), TextRead, prefix);
+	};
+
+	/**
+	 * A read of `holder`'s `body`: a promise of what `convert` makes of it,
 	 * settled already when the body is in memory, unless `convert` returns a
 	 * promise.
 	 * @template T
-	 * @param {Response} response
+	 * @template {Request | Response} Holder
+	 * @param {Holder} holder
 	 * @param {Body | null} body
-	 * @param {(body: Body, response: Response) => T} convert
+	 * @param {(body: Body, holder: Holder) => T} convert
 	 * @returns {Promise<T>}
 	 */
-	const consume = (response, body, convert) => {
+	const consume = (holder, body, convert) => {
 		try {
-			if (body === null) return PromiseResolve(convert(new Body(TEXT, ''), response));
+			if (body === null) return PromiseResolve(convert(new Body(TEXT, ''), holder));
 			check_usable(body);
 			if (body.kind === STREAM) {
 				return new Promise((resolve, reject) => {
@@ -1618,7 +1796,7 @@
 						body.stream,
 						(read) => {
 							try {
-								resolve(convert(read, response));
+								resolve(convert(read, holder));
 							} catch (error) {
 								reject(error);
 							}
@@ -1631,15 +1809,21 @@
 			if (body.stream === undefined) body.used = true;
 			else spend(body.stream);
 			try {
-				return PromiseResolve(convert(body, response));
+				return PromiseResolve(convert(body, holder));
 			} finally {
-				// a response kept after its body is read keeps none of it
+				// a holder kept after its body is read keeps none of it
 				body.source = undefined;
 			}
 		} catch (error) {
 			return PromiseReject(error);
 		}
 	};
+
+	/**
+	 * @param {Body} body
+	 * @param {Response} response
+	 */
+	const to_response_blob = (body, response) => to_blob(body, content_type_of(response));
 
 	/** @param {number} status */
 	const is_null_body_status = (status) =>
@@ -1742,11 +1926,7 @@
 
 		static {
 			is_response = (value) => typeof value === 'object' && value !== null && #body in value;
-			content_type_of = (response) => {
-				const headers = response.#headers;
-				if (headers === null || typeof headers === 'string') return headers;
-				return list_get(/** @type {HeaderList} */ (list_of(headers)), 'content-type');
-			};
+			content_type_of = (response) => type_in(response.#headers);
 			read_wasm = (value, compile) => {
 				if (!is_response(value)) {
 					throw new TypeError(
@@ -1785,10 +1965,7 @@
 					response.#status = status;
 					response.#status_text = status_text;
 					if (headers !== undefined) {
-						if (type !== null && !list_has(headers, 'content-type')) {
-							ArrayPrototypePush(headers, 'content-type', 'Content-Type', type);
-						}
-						response.#headers = make_headers(headers, false);
+						response.#headers = make_typed_headers(headers, type);
 						response.#body = body;
 						return;
 					}
@@ -1811,7 +1988,7 @@
 				return;
 			}
 			// WebIDL converts both arguments before the body's bytes are copied
-			const kind = kind_of(body, prefix);
+			const kind = kind_of(body, prefix, 'Argument 1');
 			const value =
 				kind === TEXT && typeof body !== 'string' ? webidl.converters.DOMString(body) : body;
 			const read = read_response_init(init, prefix);
@@ -1904,10 +2081,7 @@
 			own_response(this);
 			const headers = this.#headers;
 			if (headers !== null && typeof headers !== 'string') return headers;
-			return (this.#headers = make_headers(
-				headers === null ? [] : ['content-type', 'Content-Type', headers],
-				false
-			));
+			return (this.#headers = make_type_header(headers));
 		}
 
 		get body() {
@@ -1917,42 +2091,22 @@
 
 		get bodyUsed() {
 			own_response(this);
-			const body = this.#body;
-			if (body === null) return false;
-			if (body.stream === undefined) return body.used;
-			return /** @type {boolean} */ (load_streams().isReadableStreamDisturbed(body.stream));
+			return is_used(this.#body);
 		}
 
 		clone() {
 			own_response(this);
-			const body = this.#body;
-			/** @type {Body | null} */
-			let copied = null;
-			if (body !== null) {
-				check_usable(body);
-				if (body.stream === undefined) {
-					copied = new Body(body.kind, body.source);
-					copied.shared = body.shared = true;
-				} else {
-					// each reads its own branch from here, whatever the source was; by index,
-					// since destructuring runs an array's iterator, which a program can replace
-					const branches = load_streams().readableStreamTee(body.stream, true);
-					this.#body = stream_body(branches[0]);
-					copied = stream_body(branches[1]);
-				}
-			}
 			const response = new Response();
+			if (this.#body !== null) {
+				// by index, since destructuring runs an array's iterator, which a
+				// program can replace
+				const bodies = fork(this.#body);
+				this.#body = bodies[0];
+				response.#body = bodies[1];
+			}
 			response.#status = this.#status;
 			response.#status_text = this.#status_text;
-			const headers = this.#headers;
-			response.#headers =
-				headers === null || typeof headers === 'string'
-					? headers
-					: make_headers(
-							copy_list(/** @type {HeaderList} */ (list_of(headers))),
-							is_immutable(headers)
-						);
-			response.#body = copied;
+			response.#headers = copy_headers(this.#headers);
 			return response;
 		}
 
@@ -1961,7 +2115,7 @@
 		}
 
 		blob() {
-			return is_response(this) ? consume(this, this.#body, to_blob) : refuse(this);
+			return is_response(this) ? consume(this, this.#body, to_response_blob) : refuse(this);
 		}
 
 		bytes() {
@@ -1978,29 +2132,7 @@
 
 		textStream() {
 			own_response(this);
-			const body = this.#body;
-			const streams = load_streams();
-			if (body === null) {
-				const nothing = () => PromiseResolve(undefined);
-				const empty = streams.createReadableStream(() => {}, nothing, nothing);
-				streams.readableStreamClose(empty);
-				return empty;
-			}
-			check_usable(body);
-			const stream = stream_of(body);
-			/** @type {TextRead} */
-			let read;
-			// the source is locked and read from now on, a chunk ahead of what's
-			// asked for, as one piped through a `TextDecoderStream` is
-			const text = streams.createReadableStream(
-				(/** @type {any} */ controller) => {
-					read = new TextRead(stream, controller);
-				},
-				() => read.pull(),
-				(/** @type {unknown} */ reason) => read.cancel(reason)
-			);
-			streams.readableStreamDisturb(stream);
-			return text;
+			return text_stream(this.#body, "Failed to execute 'textStream' on 'Response'");
 		}
 
 		/**
@@ -2204,14 +2336,13 @@
 	};
 
 	/**
-	 * The type `response`'s `Content-Type` headers name, serialized, `''` for
+	 * The type `text`, a body's `Content-Type`, names, serialized, `''` for
 	 * none: the last that is one, and when it gives no `charset`, the one that
 	 * the first of the types of its essence just before it gave.
-	 * @param {Response} response
+	 * @param {string | null} text
 	 * @returns {string}
 	 */
-	const mime_type = (response) => {
-		const text = content_type_of(response);
+	const mime_type = (text) => {
 		if (text === null) return '';
 		let type = '';
 		let essence = '';
@@ -2231,12 +2362,489 @@
 		return type;
 	};
 
+	// Requests.
+
 	/**
-	 * Whether `value` is a `Headers` or a `Response`, which have no structured
-	 * clone, and not only an object with a prototype of theirs.
+	 * The init's member `name`, `value`, when it's one of `allowed`, the values of
+	 * the enumeration `type`. The error of one that isn't doesn't print it: a URL
+	 * given as `redirect` or a password as `credentials` is a likely mistake.
+	 * @param {unknown} value
+	 * @param {string} name
+	 * @param {string} type
+	 * @param {Array<string>} allowed
+	 * @param {string} prefix
+	 * @returns {string}
+	 */
+	const read_enum = (value, name, type, allowed, prefix) => {
+		const text = webidl.converters.DOMString(value);
+		for (let i = 0; i < allowed.length; i++) if (allowed[i] === text) return text;
+		throw new TypeError(
+			`${prefix}: '${name}' of 'RequestInit' (Argument 2) is not a valid ${type}`
+		);
+	};
+
+	const CACHES = ['default', 'no-store', 'reload', 'no-cache', 'force-cache', 'only-if-cached'];
+	const CREDENTIALS = ['omit', 'same-origin', 'include'];
+	const DUPLEXES = ['half'];
+	const MODES = ['navigate', 'same-origin', 'no-cors', 'cors'];
+	const PRIORITIES = ['high', 'low', 'auto'];
+	const REDIRECTS = ['follow', 'error', 'manual'];
+	const REFERRER_POLICIES = [
+		'',
+		'no-referrer',
+		'no-referrer-when-downgrade',
+		'same-origin',
+		'origin',
+		'strict-origin',
+		'origin-when-cross-origin',
+		'strict-origin-when-cross-origin',
+		'unsafe-url'
+	];
+
+	/** The kind of no body, beside those of `Body`. */
+	const NO_BODY = -1;
+
+	/**
+	 * A `RequestInit`, converted as WebIDL converts it, before anything in it
+	 * is checked; `undefined` for a member left out. Those that change nothing
+	 * once they're converted are left out of it.
+	 * @typedef {{
+	 *   kind: number,
+	 *   value: any,
+	 *   cache: string | undefined,
+	 *   duplex: string | undefined,
+	 *   headers: HeaderList | TypeError | undefined,
+	 *   integrity: string | undefined,
+	 *   method: string | undefined,
+	 *   mode: string | undefined,
+	 *   redirect: string | undefined,
+	 *   signal: object | null | undefined,
+	 *   window: unknown
+	 * }} RequestInit
+	 */
+
+	/**
+	 * `init`'s members, each read once, in WebIDL's order, which is their names'.
+	 * @param {any} init
+	 * @param {string} prefix
+	 * @returns {RequestInit | undefined} `undefined` when no member can be given
+	 */
+	const read_request_init = (init, prefix) => {
+		if (init === undefined || init === null) return undefined;
+		if (!is_object(init)) {
+			throw new TypeError(`${prefix}: Argument 2 can not be converted to a dictionary`);
+		}
+		const { converters } = webidl;
+		let kind = NO_BODY;
+		let value = init.body;
+		if (value !== undefined && value !== null) {
+			kind = kind_of(value, prefix, "'body' of 'RequestInit' (Argument 2)");
+			if (kind === TEXT && typeof value !== 'string') value = converters.DOMString(value);
+		}
+		let { cache } = init;
+		if (cache !== undefined) cache = read_enum(cache, 'cache', 'RequestCache', CACHES, prefix);
+		const { credentials } = init;
+		if (credentials !== undefined) {
+			read_enum(credentials, 'credentials', 'RequestCredentials', CREDENTIALS, prefix);
+		}
+		let { duplex } = init;
+		if (duplex !== undefined)
+			duplex = read_enum(duplex, 'duplex', 'RequestDuplex', DUPLEXES, prefix);
+		// the web's requests have a `duplex` of `half` for an init to give
+		else if (is_request(init)) duplex = 'half';
+		const { headers } = init;
+		const list =
+			headers === undefined
+				? undefined
+				: read_init(headers, prefix, "'headers' of 'RequestInit' (Argument 2)");
+		let { integrity } = init;
+		if (integrity !== undefined) integrity = converters.DOMString(integrity);
+		// any value converts to a boolean, so it's only read
+		void init.keepalive;
+		let { method } = init;
+		if (method !== undefined) {
+			method = converters.ByteString(method, prefix, "'method' of 'RequestInit' (Argument 2)");
+		}
+		let { mode } = init;
+		if (mode !== undefined) mode = read_enum(mode, 'mode', 'RequestMode', MODES, prefix);
+		const { priority } = init;
+		if (priority !== undefined)
+			read_enum(priority, 'priority', 'RequestPriority', PRIORITIES, prefix);
+		let { redirect } = init;
+		if (redirect !== undefined) {
+			redirect = read_enum(redirect, 'redirect', 'RequestRedirect', REDIRECTS, prefix);
+		}
+		const { referrer } = init;
+		if (referrer !== undefined) converters.DOMString(referrer);
+		const { referrerPolicy } = init;
+		if (referrerPolicy !== undefined) {
+			read_enum(referrerPolicy, 'referrerPolicy', 'ReferrerPolicy', REFERRER_POLICIES, prefix);
+		}
+		const { signal } = init;
+		if (signal !== undefined && signal !== null && !is_signal(signal)) {
+			throw webidl.makeException(
+				TypeError,
+				'is not of type AbortSignal',
+				prefix,
+				"'signal' of 'RequestInit' (Argument 2)"
+			);
+		}
+		const { window } = init;
+		return {
+			kind,
+			value,
+			cache,
+			duplex,
+			headers: list,
+			integrity,
+			method,
+			mode,
+			redirect,
+			signal,
+			window
+		};
+	};
+
+	/**
+	 * Whether `value` is an `AbortSignal`, and not only an object that inherits
+	 * from one, which its abort would never reach.
 	 * @param {unknown} value
 	 */
-	const is_uncloneable = (value) => list_of(value) !== undefined || is_response(value);
+	const is_signal = (value) =>
+		is_object(value) &&
+		ObjectHasOwn(/** @type {object} */ (value), webidl.brand) &&
+		ObjectPrototypeIsPrototypeOf(AbortSignalPrototype, value);
 
-	return { Headers, Response, is_uncloneable, table_data, read_wasm };
+	/**
+	 * Throws for what the web refuses of the members a request here doesn't
+	 * keep, and for the values that ask for a check nothing here makes, which
+	 * ignoring them would skip in silence.
+	 * @param {RequestInit} init
+	 * @param {string} prefix
+	 */
+	const check_unsupported = (init, prefix) => {
+		const { cache, integrity, mode, window } = init;
+		if (window !== undefined && window !== null) {
+			throw new TypeError(`${prefix}: 'window' can only be null`);
+		}
+		if (mode === 'navigate') throw new TypeError(`${prefix}: mode 'navigate' isn't allowed`);
+		if (mode === 'same-origin') {
+			throw new TypeError(
+				`${prefix}: mode 'same-origin' isn't supported: the request's origin would go unchecked`
+			);
+		}
+		if (cache === 'only-if-cached') {
+			throw new TypeError(
+				`${prefix}: cache 'only-if-cached' isn't supported: the request would go to the network`
+			);
+		}
+		if (integrity !== undefined && integrity !== '') {
+			throw new TypeError(
+				`${prefix}: 'integrity' isn't supported: the response would go unchecked`
+			);
+		}
+	};
+
+	/**
+	 * `method` as a request holds it: one of the six the spec normalizes in
+	 * upper case, and any other as it is.
+	 * @param {string} method
+	 * @param {string} prefix
+	 * @returns {string}
+	 */
+	const read_method = (method, prefix) => {
+		if (method === 'GET' || method === 'POST') return method;
+		const lower = lower_name(method);
+		switch (lower) {
+			case undefined:
+				throw new TypeError(`${prefix}: Invalid method: ${token_fault(method)}`);
+			case 'connect':
+			case 'trace':
+			case 'track':
+				throw new TypeError(
+					`${prefix}: the method ${StringPrototypeToUpperCase(lower)} isn't allowed`
+				);
+			case 'delete':
+			case 'get':
+			case 'head':
+			case 'options':
+			case 'post':
+			case 'put':
+				return StringPrototypeToUpperCase(lower);
+			default:
+				return method;
+		}
+	};
+
+	/**
+	 * `url`, absolute, serialized. The errors print none of it, since its query,
+	 * its path, and its credentials can each hold a secret.
+	 * @param {string} url
+	 * @param {string} prefix
+	 * @returns {string}
+	 */
+	const read_url = (url, prefix) => {
+		let parsed;
+		try {
+			parsed = new URL(url);
+		} catch (error) {
+			// no stack left to parse it with
+			if (!ObjectPrototypeIsPrototypeOf(TypeErrorPrototype, error)) throw error;
+			let is_relative = true;
+			try {
+				new URL(url, 'http://base.invalid/');
+			} catch {
+				is_relative = false;
+			}
+			throw new TypeError(
+				`${prefix}: Argument 1 is not ${is_relative ? 'an absolute' : 'a valid'} URL`
+			);
+		}
+		/** @type {string} */
+		const href = ReflectApply(url_href, parsed, []);
+		if (
+			StringPrototypeIndexOf(href, '@') !== -1 &&
+			(ReflectApply(url_username, parsed, []) !== '' ||
+				ReflectApply(url_password, parsed, []) !== '')
+		) {
+			throw new TypeError(`${prefix}: the URL has a username or a password, which isn't allowed`);
+		}
+		return href;
+	};
+
+	/**
+	 * A new signal that aborts when `signal` does, with its reason. It's made
+	 * when a request is given `signal`, never at a later read: a program can
+	 * tell by the order the listeners of two requests' signals run in, and by a
+	 * listener added while `signal`'s own run.
+	 * @param {object} signal
+	 * @returns {object}
+	 */
+	const follow = (signal) => createDependentAbortSignal(new Only(signal), undefined);
+
+	/** What makes a request with nothing in it, for `clone` to fill. */
+	const BLANK = ObjectFreeze({ __proto__: null });
+
+	/** @type {(value: unknown) => boolean} */
+	let is_request;
+	/** @type {(request: Request) => string | null} */
+	let request_type_of;
+
+	/**
+	 * @param {Body} body
+	 * @param {Request} request
+	 */
+	const to_request_blob = (body, request) => to_blob(body, request_type_of(request));
+
+	class Request {
+		#method = 'GET';
+		#url = '';
+		#redirect = 'follow';
+		/**
+		 * The headers, as a `Response` holds its own.
+		 * @type {Headers | string | null}
+		 */
+		#headers = null;
+		/** @type {Body | null} */
+		#body = null;
+		/**
+		 * The signal, or until something reads it, when it follows no other and
+		 * so never aborts, `undefined`.
+		 * @type {object | undefined}
+		 */
+		#signal = undefined;
+
+		static {
+			is_request = (value) => typeof value === 'object' && value !== null && #body in value;
+			request_type_of = (request) => type_in(request.#headers);
+		}
+
+		/**
+		 * @param {unknown} input
+		 * @param {unknown} [init]
+		 */
+		constructor(input, init = undefined) {
+			if (input === BLANK) return;
+			const prefix = "Failed to construct 'Request'";
+			webidl.requiredArguments(arguments.length, 1, prefix);
+			// WebIDL converts both arguments before anything in either is checked
+			const from = is_request(input) ? /** @type {Request} */ (input) : undefined;
+			const url = from === undefined ? webidl.converters.USVString(input) : from.#url;
+			const read = read_request_init(init, prefix);
+			this.#url = from === undefined ? read_url(url, prefix) : url;
+			if (from !== undefined) {
+				this.#method = from.#method;
+				this.#redirect = from.#redirect;
+			}
+			let signal = from === undefined ? undefined : from.#signal;
+			/** @type {HeaderList | undefined} */
+			let headers;
+			/** @type {string | null} */
+			let type = null;
+			/** @type {Body | null} */
+			let body = null;
+			if (read !== undefined) {
+				check_unsupported(read, prefix);
+				if (read.method !== undefined) this.#method = read_method(read.method, prefix);
+				if (read.redirect !== undefined) this.#redirect = read.redirect;
+				if (read.signal !== undefined) signal = read.signal ?? undefined;
+				if (read.headers !== undefined) {
+					if (!ArrayIsArray(read.headers)) throw read.headers;
+					({ headers } = read);
+				}
+			}
+			const kind = read === undefined ? NO_BODY : read.kind;
+			const taken = from === undefined ? null : from.#body;
+			if (
+				(kind !== NO_BODY || taken !== null) &&
+				(this.#method === 'GET' || this.#method === 'HEAD')
+			) {
+				throw new TypeError(`${prefix}: a request with method ${this.#method} can't have a body`);
+			}
+			if (read !== undefined && kind !== NO_BODY) {
+				body = extract(kind, read.value, prefix);
+				type = type_of(kind, read.value);
+				if (kind === STREAM && read.duplex === undefined) {
+					throw new TypeError(`${prefix}: a body that is a stream needs 'duplex' to be 'half'`);
+				}
+			} else if (taken !== null) {
+				// the last thing that throws, so a refused request takes no body
+				body = take(taken);
+			}
+			this.#body = body;
+			const held = from === undefined ? null : from.#headers;
+			if (headers === undefined && held !== null && typeof held !== 'string') {
+				headers = copy_list(/** @type {HeaderList} */ (list_of(held)));
+			}
+			this.#headers = headers === undefined ? (held ?? type) : make_typed_headers(headers, type);
+			if (signal !== undefined) this.#signal = follow(signal);
+		}
+
+		get method() {
+			own_request(this);
+			return this.#method;
+		}
+
+		get url() {
+			own_request(this);
+			return this.#url;
+		}
+
+		/** @returns {Headers} */
+		get headers() {
+			own_request(this);
+			const headers = this.#headers;
+			if (headers !== null && typeof headers !== 'string') return headers;
+			return (this.#headers = make_type_header(headers));
+		}
+
+		get redirect() {
+			own_request(this);
+			return this.#redirect;
+		}
+
+		/** @returns {object} */
+		get signal() {
+			own_request(this);
+			return (this.#signal ??= newSignal());
+		}
+
+		get body() {
+			own_request(this);
+			return this.#body === null ? null : stream_of(this.#body);
+		}
+
+		get bodyUsed() {
+			own_request(this);
+			return is_used(this.#body);
+		}
+
+		clone() {
+			own_request(this);
+			const request = new Request(BLANK);
+			if (this.#body !== null) {
+				// by index, as in a response's
+				const bodies = fork(this.#body);
+				this.#body = bodies[0];
+				request.#body = bodies[1];
+			}
+			request.#method = this.#method;
+			request.#url = this.#url;
+			request.#redirect = this.#redirect;
+			request.#headers = copy_headers(this.#headers);
+			if (this.#signal !== undefined) request.#signal = follow(this.#signal);
+			return request;
+		}
+
+		arrayBuffer() {
+			return is_request(this) ? consume(this, this.#body, to_array_buffer) : refuse_request(this);
+		}
+
+		blob() {
+			return is_request(this) ? consume(this, this.#body, to_request_blob) : refuse_request(this);
+		}
+
+		bytes() {
+			return is_request(this) ? consume(this, this.#body, to_bytes) : refuse_request(this);
+		}
+
+		json() {
+			return is_request(this) ? consume(this, this.#body, to_json) : refuse_request(this);
+		}
+
+		text() {
+			return is_request(this) ? consume(this, this.#body, to_text) : refuse_request(this);
+		}
+
+		textStream() {
+			own_request(this);
+			return text_stream(this.#body, "Failed to execute 'textStream' on 'Request'");
+		}
+
+		/**
+		 * What the console prints: never the body, and the headers as `Headers`
+		 * prints them.
+		 * @param {(value: unknown, options: unknown) => string} inspect
+		 * @param {unknown} options
+		 */
+		[INSPECT](inspect, options) {
+			return inspect(
+				createFilteredInspectProxy({
+					object: this,
+					evaluate: is_request(this),
+					keys: ['method', 'url', 'bodyUsed', 'headers']
+				}),
+				options
+			);
+		}
+	}
+	const RequestPrototype = Request.prototype;
+	webidl.configureInterface(Request);
+
+	/**
+	 * Throws webidl's `TypeError` for a receiver that is no `Request`.
+	 * @param {unknown} receiver
+	 */
+	const own_request = (receiver) => {
+		if (!is_request(receiver)) throw wrong_receiver(receiver, RequestPrototype, 'Request');
+	};
+
+	/**
+	 * What a member that returns a promise gives a receiver that is no
+	 * `Request`: the error as a rejection, as WebIDL has it.
+	 * @param {unknown} receiver
+	 * @returns {Promise<never>}
+	 */
+	const refuse_request = (receiver) =>
+		PromiseReject(wrong_receiver(receiver, RequestPrototype, 'Request'));
+
+	/**
+	 * Whether `value` is of one of the three classes, none of which has a
+	 * structured clone, and not only an object with a prototype of theirs.
+	 * @param {unknown} value
+	 */
+	const is_uncloneable = (value) =>
+		list_of(value) !== undefined || is_request(value) || is_response(value);
+
+	return { Headers, Request, Response, is_uncloneable, table_data, read_wasm };
 })();
