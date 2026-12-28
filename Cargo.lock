@@ -830,9 +830,11 @@ name = "gro_runtime"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "brotli",
  "deno_core",
  "deno_web",
  "deno_webidl",
+ "flate2",
  "getrandom 0.4.3",
  "graviola",
  "gro_bench",

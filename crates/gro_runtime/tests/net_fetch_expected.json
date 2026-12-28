@@ -3609,6 +3609,270 @@
 			"text": "abc"
 		}
 	},
+	"codings": {
+		"204": {
+			"status": 204,
+			"url": "http://A/bodiless/204",
+			"redirected": false,
+			"text": ""
+		},
+		"205": {
+			"status": 205,
+			"url": "http://A/bodiless/205",
+			"redirected": false,
+			"text": ""
+		},
+		"304": {
+			"status": 304,
+			"url": "http://A/bodiless/304",
+			"redirected": false,
+			"text": ""
+		},
+		"gzip": [
+			"gzip",
+			"33",
+			"hello hello hello world"
+		],
+		"x-gzip": [
+			"x-gzip",
+			"33",
+			"hello hello hello world"
+		],
+		"any case": [
+			"GZip",
+			"33",
+			"hello hello hello world"
+		],
+		"deflate": [
+			"deflate",
+			"21",
+			"hello hello hello world"
+		],
+		"deflate, bare": [
+			"deflate",
+			"15",
+			"hello hello hello world"
+		],
+		"br": [
+			"br",
+			"23",
+			"hello hello hello world"
+		],
+		"two": [
+			"gzip, br",
+			"37",
+			"hello hello hello world"
+		],
+		"two headers": [
+			"gzip, br",
+			"37",
+			"hello hello hello world"
+		],
+		"zstd": [
+			"zstd",
+			"26",
+			"hello hello hello world"
+		],
+		"none of compress": [
+			"compress",
+			"33",
+			"as sent"
+		],
+		"none of identity, gzip": [
+			"identity, gzip",
+			"33",
+			"as sent"
+		],
+		"none of gzip, other": [
+			"gzip, other",
+			"33",
+			"as sent"
+		],
+		"none of gzip,": [
+			"gzip,",
+			"33",
+			"as sent"
+		],
+		"none of gzip;q=1": [
+			"gzip;q=1",
+			"33",
+			"as sent"
+		],
+		"none of ": [
+			"",
+			"33",
+			"as sent"
+		],
+		"five": [
+			"other, gzip, gzip, gzip, gzip",
+			"33",
+			"as sent"
+		],
+		"six": {
+			"name": "TypeError",
+			"message": "fetch failed",
+			"has_cause": true
+		},
+		"six, HEAD": [
+			"gzip, gzip, gzip, gzip, gzip, gzip",
+			"33",
+			""
+		],
+		"HEAD": [
+			"gzip",
+			"33",
+			""
+		],
+		"POST": [
+			"gzip",
+			"33",
+			"hello hello hello world"
+		],
+		"empty": [
+			"gzip",
+			"0",
+			"as sent"
+		],
+		"members": [
+			"gzip",
+			"66",
+			"hello hello hello worldhello hello hello world"
+		],
+		"padded": [
+			"gzip",
+			"37",
+			"hello hello hello world"
+		],
+		"br and more": [
+			"br",
+			"25",
+			"hello hello hello world"
+		],
+		"gzip and more": [
+			"gzip",
+			"35",
+			{
+				"failed": "TypeError"
+			}
+		],
+		"gzip and half a start": [
+			"gzip",
+			"34",
+			"hello hello hello world"
+		],
+		"deflate, too far back": [
+			"deflate",
+			"14",
+			{
+				"failed": "TypeError"
+			}
+		],
+		"not gzip": [
+			"gzip",
+			"23",
+			{
+				"failed": "TypeError"
+			}
+		],
+		"not deflate": [
+			"deflate",
+			"23",
+			{
+				"failed": "TypeError"
+			}
+		],
+		"not br": [
+			"br",
+			"23",
+			{
+				"failed": "TypeError"
+			}
+		],
+		"bad sum": [
+			"gzip",
+			"33",
+			{
+				"failed": "TypeError"
+			}
+		],
+		"cut": [
+			"gzip",
+			"24",
+			"hello hello hello worl"
+		],
+		"cut br": [
+			"br",
+			"21",
+			""
+		],
+		"cut second member": [
+			"gzip",
+			"57",
+			"hello hello hello worldhello hello hello worl"
+		],
+		"closed": [
+			"gzip",
+			"33",
+			{
+				"failed": "TypeError"
+			}
+		],
+		"closed at the end": [
+			"gzip",
+			"34",
+			{
+				"failed": "TypeError"
+			}
+		],
+		"{}": [
+			"gzip",
+			"33",
+			"hello hello hello world"
+		],
+		"{\"accept-encoding\":\"identity\"}": [
+			"gzip",
+			"33",
+			"hello hello hello world"
+		],
+		"{\"Accept-Encoding\":\"\"}": [
+			"gzip",
+			"33",
+			"hello hello hello world"
+		],
+		"{\"range\":\"bytes=0-1\"}": [
+			"gzip",
+			"33",
+			"hello hello hello world"
+		],
+		"{\"range\":\"bytes=0-1\",\"accept-encoding\":\"br\"}": [
+			"gzip",
+			"33",
+			"hello hello hello world"
+		],
+		"asked": [
+			{
+				"accept": "*/*"
+			},
+			{
+				"accept": "*/*",
+				"accept-encoding": "identity"
+			},
+			{
+				"accept": "*/*",
+				"accept-encoding": ""
+			},
+			{
+				"accept": "*/*",
+				"accept-encoding": "identity",
+				"range": "bytes=0-1"
+			},
+			{
+				"accept": "*/*",
+				"accept-encoding": "br, identity",
+				"range": "bytes=0-1"
+			}
+		]
+	},
 	"failures": {
 		"drop": {
 			"name": "TypeError",

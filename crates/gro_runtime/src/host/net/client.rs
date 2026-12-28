@@ -66,7 +66,7 @@ use crate::error_chain::with_causes;
 use crate::host::body::{BodySource, FaultCause, Pulled, SourceFault};
 use crate::host::copied::{bytes_of, text_of};
 use crate::host::error_class::{DeclaredFamily, NET_ERROR};
-use crate::host::fetched::{self, Fetched, FetchedBody};
+use crate::host::fetched::{self, Fetched};
 use crate::host::handle::{self, HandleKind, NET, NativeTable, SPAWN_NET};
 use crate::host::later::{self, Deferred, LaterId};
 use crate::host::native::{self, native_members};
@@ -525,7 +525,11 @@ fn finish<'s>(
     let state = state.run.as_ref()?;
     let fetch = state.net.fetches.borrow_mut().remove(&id)?;
     let Fetch { signal, upload, .. } = fetch;
-    let Incoming { hop, response } = match sent {
+    let Incoming {
+        hop,
+        response,
+        codings,
+    } = match sent {
         Ok(incoming) => incoming,
         Err(unanswered) => {
             let error = upload.and_then(|upload| upload.error);
@@ -571,9 +575,11 @@ fn finish<'s>(
             status: response.head.status,
             status_text: &response.head.reason,
             headers: &headers,
-            body: has_body.then(|| FetchedBody {
-                source: Box::new(Downloading(response.body)),
-                held,
+            body: has_body.then(|| {
+                codings.decode(Downloading {
+                    body: response.body,
+                    held,
+                })
             }),
             signal,
             url: hop.head().url.clone(),
@@ -971,12 +977,16 @@ fn pull(scope: &v8::PinScope<'_, '_>, id: FetchId) {
 }
 
 /// A response's body, as the program's reads pull it.
-struct Downloading(ResponseBody<Connection>);
+struct Downloading {
+    body: ResponseBody<Connection>,
+    /// About how many bytes it keeps.
+    held: usize,
+}
 
 impl BodySource for Downloading {
     fn pull(&mut self) -> std::pin::Pin<Box<dyn Future<Output = Pulled> + Send + '_>> {
         Box::pin(async {
-            self.0.chunk().await.map_err(|error| SourceFault {
+            self.body.chunk().await.map_err(|error| SourceFault {
                 message: with_causes(&error),
                 cause: match &error {
                     ExchangeError::Source => FaultCause::Blamed,
@@ -988,6 +998,10 @@ impl BodySource for Downloading {
                 },
             })
         })
+    }
+
+    fn held(&self) -> usize {
+        self.held
     }
 }
 

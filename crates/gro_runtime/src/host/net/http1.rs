@@ -30,8 +30,8 @@
 //! [`BodyDecoder`](body::BodyDecoder)) take bytes as they come, each byte
 //! once, and what they answer depends on the bytes alone.
 //!
-//! No content coding is undone, and none is asked for: a response's
-//! `Content-Encoding` is its caller's to refuse or to decode, from what
+//! No content coding is undone, and none is asked for: both are its caller's
+//! ([`coding`](super::coding)), from what
 //! [`ResponseBody::chunk`](exchange::ResponseBody::chunk) gives.
 //!
 //! An error holds no part of the URL and no field's value, and neither does

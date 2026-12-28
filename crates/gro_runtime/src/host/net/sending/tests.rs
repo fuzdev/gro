@@ -40,7 +40,12 @@ fn a_name_is_sent_once_as_first_written() {
             &["x-a", "cookie", "accept"],
             Cache::Default
         ),
-        ["X-A: 1,", "COOKIE: a=1; b=2", "Accept: x"]
+        [
+            "X-A: 1,",
+            "COOKIE: a=1; b=2",
+            "Accept: x",
+            "accept-encoding: gzip, deflate, br"
+        ]
     );
 }
 
@@ -51,7 +56,13 @@ fn only_blanks_are_cut_from_a_value_s_end() {
     let list = [("x-a", "1\u{c}"), ("x-b", "1 \t"), ("x-c", "")];
     assert_eq!(
         sent(&list, &["x-a", "x-b", "x-c"], Cache::Default),
-        ["x-a: 1\u{c}", "x-b: 1", "x-c: ", "accept: */*"]
+        [
+            "x-a: 1\u{c}",
+            "x-b: 1",
+            "x-c: ",
+            "accept: */*",
+            "accept-encoding: gzip, deflate, br"
+        ]
     );
 }
 
@@ -60,10 +71,21 @@ fn only_blanks_are_cut_from_a_value_s_end() {
 fn a_referrer_joins_a_given_referer() {
     let from = Some("http://a.test/");
     for (list, expected) in [
-        (&[][..], ["referer: http://a.test/", "accept: */*"]),
+        (
+            &[][..],
+            [
+                "referer: http://a.test/",
+                "accept: */*",
+                "accept-encoding: gzip, deflate, br",
+            ],
+        ),
         (
             &[("Referer", "mine")],
-            ["Referer: mine, http://a.test/", "accept: */*"],
+            [
+                "Referer: mine, http://a.test/",
+                "accept: */*",
+                "accept-encoding: gzip, deflate, br",
+            ],
         ),
     ] {
         assert_eq!(
@@ -142,6 +164,47 @@ fn a_program_s_length_is_the_body_s() {
     assert_eq!(framed(&twice, bytes("abc")).0, mismatch());
 }
 
+/// A program's own codings are asked for as it gives them, none or empty ones too,
+/// and none is for a range.
+#[test]
+fn a_program_s_own_codings_are_asked_for() {
+    for (given, expected) in [
+        (
+            &[("Accept-Encoding", "br")][..],
+            &["Accept-Encoding: br", "accept: */*"][..],
+        ),
+        (
+            &[("accept-encoding", "")],
+            &["accept-encoding: ", "accept: */*"],
+        ),
+        (
+            &[("Range", "bytes=0-1")],
+            &[
+                "Range: bytes=0-1",
+                "accept-encoding: identity",
+                "accept: */*",
+            ],
+        ),
+        (
+            &[("range", "bytes=0-1"), ("Accept-Encoding", "br")],
+            &[
+                "range: bytes=0-1",
+                "Accept-Encoding: br, identity",
+                "accept: */*",
+            ],
+        ),
+    ] {
+        assert_eq!(
+            sent(given, &["range", "accept-encoding"], Cache::Default),
+            expected
+        );
+    }
+    assert_eq!(
+        sent(&[("Range", "bytes=0-1")], &[], Cache::Default),
+        ["accept: */*", "accept-encoding: gzip, deflate, br"]
+    );
+}
+
 /// A name the hop no longer has isn't sent, and doesn't count as the program's
 /// own.
 #[test]
@@ -153,15 +216,32 @@ fn a_dropped_name_is_sent_as_if_never_given() {
     ];
     assert_eq!(
         sent(&list, &[], Cache::PassedBy),
-        ["accept: */*", "pragma: no-cache", "cache-control: no-cache"]
+        [
+            "accept: */*",
+            "accept-encoding: gzip, deflate, br",
+            "pragma: no-cache",
+            "cache-control: no-cache"
+        ]
     );
-    assert_eq!(sent(&list, &[], Cache::Default), ["accept: */*"]);
+    assert_eq!(
+        sent(&list, &[], Cache::Default),
+        ["accept: */*", "accept-encoding: gzip, deflate, br"]
+    );
     assert_eq!(
         sent(&list, &["if-match"], Cache::Forced),
-        ["If-Match: x", "accept: */*"]
+        [
+            "If-Match: x",
+            "accept: */*",
+            "accept-encoding: gzip, deflate, br"
+        ]
     );
     assert_eq!(
         sent(&list, &["cache-control", "if-match"], Cache::Revalidated),
-        ["Cache-Control: mine", "If-Match: x", "accept: */*"]
+        [
+            "Cache-Control: mine",
+            "If-Match: x",
+            "accept: */*",
+            "accept-encoding: gzip, deflate, br"
+        ]
     );
 }

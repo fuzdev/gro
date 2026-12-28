@@ -17,9 +17,13 @@
 // - `/twice?<location>`: a 302 with that `Location` twice
 // - `/count/<n>`: a 302 to `/count/<n - 1>`, or `counted` at 0
 // - `/status/<status>`: that status, with `ok` for a body where it has one
+// - `/bodiless/<status>`: that status, with no body and more codings than a body may have
 // - `/headers`: two `Set-Cookie`, two `X-Many`, and a value of a byte past ASCII
 // - `/drop`: nothing, the connection closed
 // - `/short`: `abc` of a body said to be ten bytes, and the connection closed
+// - `/coded/<codings>/<count>?<bytes>`: the bytes, percent-encoded each, with each of
+//   the codings, joined with `|`, a `Content-Encoding` of its own, and the connection
+//   closed with the last `<count>` of them unsent
 // - `/open`: `abc` of a body with no length, ended by the connection's close
 // - `/stall`: nothing, until the client leaves
 // - `/half`: a head and `abc`, and no more until the client leaves
@@ -553,6 +557,90 @@
 			const head = await net.fetch(`${a}/ok`, { method: 'HEAD' });
 			got.head = [head.status, head.body === null];
 			got.open = await settled(net.fetch(`${a}/open`));
+			return got;
+		},
+		async codings({ net, a }) {
+			const text = 'hello hello hello world';
+			// what Node's encoders make of it
+			const hex = {
+				text: Array.from(text, (c) => c.charCodeAt(0).toString(16)).join(''),
+				gzip: '1f8b0800000000000003cb48cdc9c957c84022cbf38b72520026e65a8117000000',
+				zlib: '789ccb48cdc9c957c84022cbf38b725200687d08c5',
+				deflate: 'cb48cdc9c957c84022cbf38b725200',
+				br: '1b1600f88d946ede445586966c206f35483c7540098923',
+				gzip_br: '0b10801f8b0800000000000003cb48cdc9c957c84022cbf38b72520026e65a811700000003',
+				zstd: '28b52ffd20178d00005868656c6c6f20776f726c640100e14a11'
+			};
+			hex.bad_sum = hex.gzip.replace('26e65a81', '26e65a82');
+			hex.cut = hex.gzip.slice(0, -18);
+			const got = {};
+			const go = async (name, codings, bytes, { unsent = 0, ...init } = {}) => {
+				const url = `${a}/coded/${encodeURIComponent(codings)}/${unsent}?${bytes.replace(/../g, '%$&')}`;
+				try {
+					const response = await net.fetch(url, init);
+					const { headers } = response;
+					const head = [headers.get('content-encoding'), headers.get('content-length')];
+					const read = await response.bytes().then(
+						(read) => {
+							const characters = String.fromCharCode(...read);
+							const as_hex = Array.from(read, (byte) => byte.toString(16).padStart(2, '0'));
+							return as_hex.join('') === bytes ? 'as sent' : characters;
+						},
+						(error) => ({ failed: error.name })
+					);
+					got[name] = [...head, read];
+				} catch (error) {
+					got[name] = failure(error);
+				}
+			};
+			await go('gzip', 'gzip', hex.gzip);
+			await go('x-gzip', 'x-gzip', hex.gzip);
+			await go('any case', 'GZip', hex.gzip);
+			await go('deflate', 'deflate', hex.zlib);
+			await go('deflate, bare', 'deflate', hex.deflate);
+			await go('br', 'br', hex.br);
+			await go('two', 'gzip, br', hex.gzip_br);
+			await go('two headers', 'gzip|br', hex.gzip_br);
+			await go('zstd', 'zstd', hex.zstd);
+			for (const name of ['compress', 'identity, gzip', 'gzip, other', 'gzip,', 'gzip;q=1', '']) {
+				await go(`none of ${name}`, name, hex.gzip);
+			}
+			await go('five', 'other, gzip, gzip, gzip, gzip', hex.gzip);
+			await go('six', 'gzip, gzip, gzip, gzip, gzip, gzip', hex.gzip);
+			await go('six, HEAD', 'gzip, gzip, gzip, gzip, gzip, gzip', hex.gzip, { method: 'HEAD' });
+			await go('HEAD', 'gzip', hex.gzip, { method: 'HEAD' });
+			await go('POST', 'gzip', hex.gzip, { method: 'POST', body: 'x' });
+			await go('empty', 'gzip', '');
+			await go('members', 'gzip', hex.gzip + hex.gzip);
+			await go('padded', 'gzip', `${hex.gzip}00000102`);
+			await go('br and more', 'br', `${hex.br}0102`);
+			await go('gzip and more', 'gzip', `${hex.gzip}0102`);
+			await go('gzip and half a start', 'gzip', `${hex.gzip}1f`);
+			// a copy from before the first byte
+			await go('deflate, too far back', 'deflate', 'ab840472585e0b5eb01d736c1b00');
+			await go('not gzip', 'gzip', hex.text);
+			await go('not deflate', 'deflate', hex.text);
+			await go('not br', 'br', hex.text);
+			await go('bad sum', 'gzip', hex.bad_sum);
+			await go('cut', 'gzip', hex.cut);
+			await go('cut br', 'br', hex.br.slice(0, -4));
+			await go('cut second member', 'gzip', hex.gzip + hex.cut);
+			await go('closed', 'gzip', hex.gzip, { unsent: 9 });
+			await go('closed at the end', 'gzip', `${hex.gzip}00`, { unsent: 1 });
+			for (const status of [204, 205, 304]) {
+				got[status] = await settled(net.fetch(`${a}/bodiless/${status}`));
+			}
+			await seen(net, a);
+			for (const headers of [
+				{},
+				{ 'accept-encoding': 'identity' },
+				{ 'Accept-Encoding': '' },
+				{ range: 'bytes=0-1' },
+				{ range: 'bytes=0-1', 'accept-encoding': 'br' }
+			]) {
+				await go(JSON.stringify(headers), 'gzip', hex.gzip, { headers });
+			}
+			got.asked = (await seen(net, a)).map(({ headers }) => headers);
 			return got;
 		},
 		async failures({ net, a }) {

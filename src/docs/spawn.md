@@ -179,6 +179,9 @@ for await (const chunk of server.stdout!) {
 - It needs no grant past the one that started the child,
   so code holding a `SpawnChild` can speak HTTP to every server the run started.
 - On gro a request has no `User-Agent` unless its `headers` give one, where Node's `fetch` sends `node`.
+- A body in gzip, deflate, or brotli is decoded, and its response's `Content-Encoding` and `Content-Length` stay as the server sent them.
+  On gro a body cut short of its coding's end rejects its read with a `TypeError`, where Node gives what came as if it were whole,
+  and one in zstd is given as it came, where Node decodes it.
 - What holds it to the run is the box's network namespace, a [boundary](glossary.md#boundary) against what the run's code and its programs reach.
   The list of hosts is a clear error there, and on Node and under `-A` a [guardrail](glossary.md#guardrail).
   Where the box could make no namespace ([box](box.md#namespaces)) no program can listen, and every fetch rejects with a `TypeError` saying so.

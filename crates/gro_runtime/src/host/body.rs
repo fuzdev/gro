@@ -32,13 +32,13 @@
 //! with the bytes bare, whose `then` a program could define on a prototype.
 //!
 //! V8 is told what a body's source keeps while it waits to be read (a
-//! connection's buffer), until the source is dropped or the handle is
-//! collected, since that's what collecting the handle frees. What a pending
-//! read has taken isn't counted: no collection frees it, so counting it would
-//! only bring collections on. A whole read's limit bounds what it gives, and
-//! it can take a few times that: its buffer grows by doubling, and is copied
-//! into V8's. Once delivered, the bytes are in a buffer of V8's own, which V8
-//! counts.
+//! connection's buffer, a coding's window), again after each read, until the
+//! source is dropped or the handle is collected, since that's what collecting
+//! the handle frees. What a pending read has taken isn't counted: no collection
+//! frees it, so counting it would only bring collections on. A whole read's
+//! limit bounds what it gives, and it can take a few times that: its buffer
+//! grows by doubling, and is copied into V8's. Once delivered, the bytes are in
+//! a buffer of V8's own, which V8 counts.
 
 use std::cell::OnceCell;
 use std::pin::Pin;
@@ -103,6 +103,10 @@ pub trait BodySource: Send {
     /// called again after an end or a failure, and its future is dropped
     /// unfinished only with the source.
     fn pull(&mut self) -> Pin<Box<dyn Future<Output = Pulled> + Send + '_>>;
+
+    /// About how many bytes it keeps while it waits to be read, which can
+    /// change with each pull.
+    fn held(&self) -> usize;
 }
 
 /// The run's bodies, kept in its state from when it starts, empty: the table
@@ -234,38 +238,42 @@ impl BodiesState {
         error
     }
 
-    /// Leaves body `id` idle with `rest`, returning what it was doing, its
-    /// source no longer counted unless `rest` has it. `None`, `rest` dropped,
-    /// when the body was collected.
+    /// Leaves body `id` idle with `rest`, returning what it was doing, and
+    /// counts what its source keeps now, nothing unless `rest` has it. `None`,
+    /// `rest` dropped, when the body was collected.
     fn leave(&self, scope: &mut v8::PinScope<'_, '_>, id: u64, rest: Rest) -> Option<State> {
         let table = self.table.get()?;
         if !matches!(rest, Rest::More(_)) {
             self.take_blamed(scope, id);
         }
-        let (was, let_go) = table.with(id, |body| {
-            let let_go = match rest {
-                Rest::More(_) => 0,
-                Rest::End | Rest::Lost => std::mem::take(&mut body.held),
-            };
+        let held = match &rest {
+            Rest::More(source) => source.held(),
+            Rest::End | Rest::Lost => 0,
+        };
+        let (was, counted) = table.with(id, |body| {
             (
                 std::mem::replace(&mut body.state, State::Idle(rest)),
-                let_go,
+                std::mem::replace(&mut body.held, held),
             )
         })?;
-        table.shrink(scope, id, let_go);
+        if held > counted {
+            table.grow(scope, id, held - counted);
+        } else if held < counted {
+            table.shrink(scope, id, counted - held);
+        }
         Some(was)
     }
 }
 
-/// A new body read from `source`, which keeps about `held` bytes while it
-/// waits to be. `None` with an exception pending when V8 failed to make it.
+/// A new body read from `source`. `None` with an exception pending when V8
+/// failed to make it.
 pub fn make<'s>(
     state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     source: Box<dyn BodySource>,
-    held: usize,
 ) -> Option<v8::Local<'s, v8::Object>> {
     let table = state.bodies.table.get_or_init(Rc::default);
+    let held = source.held();
     let body = Body {
         state: State::Idle(Rest::More(source)),
         held,

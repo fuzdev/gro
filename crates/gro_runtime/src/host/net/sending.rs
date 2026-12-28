@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use super::coding::{ACCEPTED, Codings};
 use super::connect::{BLOCKED_PORT, ConnectError, ConnectFailure, Scheme};
 use super::dial::{Connection, Dialer};
 use super::http1::exchange::{
@@ -89,6 +90,8 @@ pub struct Incoming<C> {
     /// The last request.
     pub hop: Hop,
     pub response: Response<Connection, C>,
+    /// What its body is to be decoded from.
+    pub codings: Codings,
 }
 
 /// Why a fetch has no response.
@@ -302,7 +305,21 @@ pub async fn send<C: ChunkSource>(
         };
         let location = location_of(&response.head.fields);
         match hop.follow(response.head.status, location.as_deref()) {
-            Ok(None) => return Ok(Incoming { hop, response }),
+            Ok(None) => {
+                let has_body =
+                    hop.head().method != "HEAD" && !matches!(response.head.status, 204 | 205 | 304);
+                let codings = if has_body {
+                    Codings::of(&response.head.fields)
+                        .map_err(|error| Unanswered::Failed(error.to_string().into()))?
+                } else {
+                    Codings::default()
+                };
+                return Ok(Incoming {
+                    hop,
+                    response,
+                    codings,
+                });
+            }
             // the response is dropped, and its connection with it
             Ok(Some(next)) => {
                 referrer.redirected(&response.head.fields);
@@ -314,9 +331,11 @@ pub async fn send<C: ChunkSource>(
 }
 
 /// The fields of one request: those of `fields` that `names` still has, then the
-/// ones Fetch adds where the program gave none, for any `Accept` and for `cache`,
-/// and `referrer` as the `Referer`, which Fetch joins to one the program gave as
-/// a header, with no policy of its own.
+/// ones Fetch adds where the program gave none, for any `Accept`, for the codings
+/// that are decoded, and for `cache`. To a request for a `Range` it adds that no
+/// coding is to be used, since a part of a coded body can't be decoded, joined to
+/// what the program accepts, and `referrer` as the `Referer`, which Fetch joins to
+/// one the program gave as a header, with no policy of its own.
 ///
 /// Nothing else is added, so no request says what runtime, machine, or user it's
 /// from unless its program does.
@@ -336,18 +355,13 @@ fn hop_fields(
         .cloned()
         .collect();
     if let Some(referrer) = referrer {
-        let given = sent
-            .iter_mut()
-            .find(|field| field.name.eq_ignore_ascii_case("referer"));
-        match given {
-            Some(given) => {
-                given.value = [&*given.value, referrer.as_bytes()].join(&b", "[..]).into();
-            }
-            None => sent.push(Field {
-                name: "referer".into(),
-                value: referrer.as_bytes().into(),
-            }),
-        }
+        join(&mut sent, "referer", referrer);
+    }
+    if sent
+        .iter()
+        .any(|field| field.name.eq_ignore_ascii_case("range"))
+    {
+        join(&mut sent, "accept-encoding", "identity");
     }
     let is_conditional = sent.iter().any(|field| is_one_of(&field.name, &CONDITIONS));
     let cache = match cache {
@@ -359,7 +373,8 @@ fn hop_fields(
         Cache::PassedBy => &[("pragma", "no-cache"), ("cache-control", "no-cache")],
         Cache::Revalidated => &[("cache-control", "max-age=0")],
     };
-    for (name, value) in std::iter::once(&("accept", "*/*")).chain(for_cache) {
+    let always = [("accept", "*/*"), ("accept-encoding", ACCEPTED)];
+    for (name, value) in always.iter().chain(for_cache) {
         if !sent
             .iter()
             .any(|field| field.name.eq_ignore_ascii_case(name))
@@ -371,6 +386,23 @@ fn hop_fields(
         }
     }
     sent
+}
+
+/// Adds `value` to `fields` as `name`, joined to what's there as `Headers` joins
+/// it.
+fn join(fields: &mut Vec<Field>, name: &str, value: &str) {
+    let given = fields
+        .iter_mut()
+        .find(|field| field.name.eq_ignore_ascii_case(name));
+    match given {
+        Some(given) => {
+            given.value = [&*given.value, value.as_bytes()].join(&b", "[..]).into();
+        }
+        None => fields.push(Field {
+            name: name.into(),
+            value: value.as_bytes().into(),
+        }),
+    }
 }
 
 fn is_one_of(name: &str, names: &[&str]) -> bool {

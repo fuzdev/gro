@@ -9,9 +9,12 @@ description = "gro's JS host: a minimal web-standards runtime on V8"
 
 [dependencies]
 blake3.workspace = true
+# with `flate2`, what `net.fetch` decodes a body with, both linked by `deno_web`
+brotli.workspace = true
 deno_core.workspace = true
 deno_web.workspace = true
 deno_webidl.workspace = true
+flate2.workspace = true
 getrandom.workspace = true
 graviola.workspace = true
 # the system calls std lacks: the out-of-memory backstop's exit, which skips

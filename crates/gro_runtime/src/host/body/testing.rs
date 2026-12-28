@@ -75,6 +75,10 @@ impl BodySource for Fake {
             }
         })
     }
+
+    fn held(&self) -> usize {
+        HELD
+    }
 }
 
 impl Drop for Fake {

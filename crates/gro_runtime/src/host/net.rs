@@ -17,7 +17,8 @@
 //! What the system refuses has its name for a program to tell it by ([`code`]).
 //!
 //! Over them all is `net.fetch` itself: a fetch's requests, one after another
-//! ([`sending`]), and the handles a program calls it on ([`client`]).
+//! ([`sending`]), its body's codings undone as it's read ([`coding`]), and the
+//! handles a program calls it on ([`client`]).
 //!
 //! The rules are written once, apart from what connects, because each has to
 //! be asked again at every hop: a host the grant holds can redirect to one it
@@ -32,6 +33,7 @@
 pub mod addresses;
 pub mod client;
 pub mod code;
+pub mod coding;
 pub mod connect;
 pub mod dial;
 pub mod helper;

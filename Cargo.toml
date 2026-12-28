@@ -22,11 +22,16 @@ publish = false
 [workspace.dependencies]
 argh = "0.1"
 blake3 = "1"
+# the content codings of `net.fetch`, with `flate2`, as `deno_web` links both for
+# `CompressionStream`
+brotli = "9.1"
 # the JS host's V8 binding and its web-standard extensions; one release line
 # from the Deno monorepo, so the three versions move together
 deno_core = "0.414.0"
 deno_web = "0.292.0"
 deno_webidl = "0.261.0"
+# gzip and deflate, as `brotli`
+flate2 = "1.1"
 # V8's entropy source, the operating system's random source
 getrandom = "0.4.3"
 # the cryptography of `net.fetch`'s TLS, in Rust and assembly with no C to

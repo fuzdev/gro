@@ -21,7 +21,7 @@ native_members! {
     /// `body(steps)`: a body of the [`Fake`] `steps` spells.
     fn body(state; scope, steps) for "@fuzdev/gro/blake3.ts" {
         let steps = steps.to_rust_string_lossy(scope);
-        make(state, scope, Box::new(Fake::new(&steps)), HELD).map(Into::into)
+        make(state, scope, Box::new(Fake::new(&steps))).map(Into::into)
     }
 
     /// `read(body)` ([`read`]).

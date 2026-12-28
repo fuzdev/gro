@@ -63,7 +63,7 @@ pub struct Fetched<'a> {
     /// a token, and its value less the blanks around it, a byte a character.
     pub headers: &'a [(&'a str, &'a [u8])],
     /// The body, or none, as the response to a `HEAD` has whatever its status.
-    pub body: Option<FetchedBody>,
+    pub body: Option<Box<dyn BodySource>>,
     /// The `AbortSignal` the fetch was given, whose abort ends the body's
     /// reads with its reason, from before the program has the response: one
     /// that aborts while the promise of the response resolves ends them too.
@@ -74,14 +74,6 @@ pub struct Fetched<'a> {
     pub url: Url,
     /// Whether a redirect led there.
     pub redirected: bool,
-}
-
-/// A fetched body.
-pub struct FetchedBody {
-    /// Where it comes from.
-    pub source: Box<dyn BodySource>,
-    /// About how many bytes the source keeps while it waits to be read.
-    pub held: usize,
 }
 
 impl FetchedState {
@@ -131,8 +123,8 @@ pub fn make<'s>(
     url.set_fragment(None);
     let url = string(scope, url.as_str())?;
     let (body, number) = match body {
-        Some(FetchedBody { source, held }) => {
-            let body = body::make(state, scope, source, held)?;
+        Some(source) => {
+            let body = body::make(state, scope, source)?;
             (body.into(), body::number_of(scope, body))
         }
         None => (v8::null(scope).into(), None),

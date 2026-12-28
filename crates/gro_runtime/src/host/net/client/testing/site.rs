@@ -9,9 +9,11 @@ use std::time::Duration;
 use rustls::ServerConfig;
 use serde_json::{Value, json};
 
+use super::super::super::coding::ACCEPTED;
 use super::tls_server::{Serving, TlsSocket, accept, close_notify, reset_on_close};
 
-/// What a client sends of its own, which the cases leave out.
+/// What a client sends of its own, which the cases leave out, as they do the
+/// codings it accepts where the program names none.
 const UNRECORDED: [&str; 4] = ["connection", "content-length", "host", "transfer-encoding"];
 
 /// The server, whose threads go on to the test's end.
@@ -197,7 +199,8 @@ impl Asked {
         // a name sent twice shows as Node's server has it, joined
         let mut headers = std::collections::BTreeMap::<&str, String>::new();
         for (name, value) in &self.fields {
-            if UNRECORDED.contains(&name.as_str()) {
+            let is_default = name == "accept-encoding" && value == ACCEPTED;
+            if is_default || UNRECORDED.contains(&name.as_str()) {
                 continue;
             }
             headers
@@ -247,10 +250,8 @@ fn answer(socket: Socket, state: &Mutex<State>) -> io::Result<()> {
         None => (asked.path.clone(), None),
     };
     let mut parts = path.split('/').skip(1);
-    let (route, value) = (
-        parts.next().unwrap_or_default(),
-        parts.next().unwrap_or_default(),
-    );
+    let mut next = || parts.next().unwrap_or_default();
+    let (route, value, count) = (next(), next(), next());
     if matches!(route, "early" | "early_unread" | "stall") {
         let record = asked.recorded(b"");
         state().seen.push(record);
@@ -330,6 +331,26 @@ fn answer(socket: Socket, state: &Mutex<State>) -> io::Result<()> {
             let head = b"HTTP/1.1 302 \r\nContent-Length: 0\r\n".as_slice();
             [head, &field, &field, b"\r\n"].concat()
         }
+        "coded" => {
+            let mut body = decoded(&query.unwrap_or_default());
+            let mut said =
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n", body.len()).into_bytes();
+            for coding in decoded(value).split(|byte| *byte == b'|') {
+                said.extend_from_slice(b"Content-Encoding: ");
+                said.extend_from_slice(coding);
+                said.extend_from_slice(b"\r\n");
+            }
+            said.extend_from_slice(b"\r\n");
+            if asked.method != "HEAD" {
+                body.truncate(body.len() - count.parse().unwrap_or(0));
+                said.extend(body);
+            }
+            said
+        }
+        "bodiless" => format!(
+            "HTTP/1.1 {value} \r\nContent-Encoding: gzip, gzip, gzip, gzip, gzip, gzip\r\n\r\n"
+        )
+        .into_bytes(),
         "count" => value.parse().unwrap_or(0_u32).checked_sub(1).map_or_else(
             || whole("counted"),
             |next| format!("HTTP/1.1 302 \r\nLocation: /count/{next}\r\n\r\n").into_bytes(),

@@ -93,5 +93,45 @@
 				]
 			]
 		}
+	],
+	"codings": [
+		{
+			"at": "/zstd/2",
+			"why": "zstd isn't decoded, nor asked for, so what's sent in it anyway is given as it came",
+			"got": "as sent"
+		},
+		{
+			"at": "/cut/2",
+			"why": "a coding that ends early is a body cut short, where Node gives what came of it as if it were whole",
+			"got": {
+				"failed": "TypeError"
+			}
+		},
+		{
+			"at": "/cut br/2",
+			"why": "a coding that ends early is a body cut short, where Node gives what came of it as if it were whole",
+			"got": {
+				"failed": "TypeError"
+			}
+		},
+		{
+			"at": "/cut second member/2",
+			"why": "a coding that ends early is a body cut short, where Node gives what came of it as if it were whole",
+			"got": {
+				"failed": "TypeError"
+			}
+		},
+		{
+			"at": "/gzip and half a start/2",
+			"why": "what follows a member begins as another does and ends early, where Node takes a lone byte for no member and drops it",
+			"got": {
+				"failed": "TypeError"
+			}
+		},
+		{
+			"at": "/deflate, too far back/2",
+			"why": "the decoder reads zeros before a body's start, where Node's fails; bare deflate has no sum, so either gives other corrupt bodies as whole",
+			"got": "y\u0000\u0000\u0000\u0000\u0000\u0000Vn\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u0084\u00b7\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
+		}
 	]
 }

@@ -78,9 +78,9 @@ const expected_of = (name: string): unknown =>
 /**
  * What a case leaves out of the headers it saw: those Node's `fetch` adds and the binary doesn't, and
  * those each client writes for its connection, of which the host and the framing are recorded apart.
+ * An `accept-encoding` is left out only where it's one of Node's.
  */
 const NODE_HEADERS = new Set([
-	'accept-encoding',
 	'accept-language',
 	'connection',
 	'content-length',
@@ -89,6 +89,9 @@ const NODE_HEADERS = new Set([
 	'transfer-encoding',
 	'user-agent'
 ]);
+
+/** What Node accepts where the program says nothing, by scheme and version. */
+const NODE_CODINGS = /^(br, )?gzip, deflate(, zstd)?$/;
 
 const tls_fixture = (name: string): string =>
 	readFileSync(join(FIXTURES, 'fixtures/tls', name), 'utf8');
@@ -99,7 +102,11 @@ const start_server = async (is_tls: boolean): Promise<{ origin: string; close: (
 	let seen: Array<unknown> = [];
 	let left = 0;
 	const record = (req: http.IncomingMessage, body: string): void => {
-		const names = Object.keys(req.headers).filter((name) => !NODE_HEADERS.has(name));
+		const names = Object.keys(req.headers).filter(
+			(name) =>
+				!NODE_HEADERS.has(name) &&
+				!(name === 'accept-encoding' && NODE_CODINGS.test(req.headers[name]!))
+		);
 		seen.push({
 			method: req.method,
 			path: req.url,
@@ -111,7 +118,7 @@ const start_server = async (is_tls: boolean): Promise<{ origin: string; close: (
 	};
 	const answer: http.RequestListener = (req, res) => {
 		const [path = '', query] = req.url!.split('?');
-		const [, route, value = ''] = path.split('/');
+		const [, route, value = '', count = '0'] = path.split('/');
 		if (route === 'early') {
 			record(req, '');
 			res.writeHead(200);
@@ -166,6 +173,20 @@ const start_server = async (is_tls: boolean): Promise<{ origin: string; close: (
 					res.writeHead(302, ['Location', location, 'Location', location]).end();
 					return;
 				}
+				case 'coded': {
+					const body = Buffer.from(query!.replaceAll('%', ''), 'hex');
+					res.setHeader('Content-Encoding', decodeURIComponent(value).split('|'));
+					res.setHeader('Content-Length', body.length);
+					if (count === '0') res.end(body);
+					else res.write(body.subarray(0, -Number(count)), () => req.socket.end());
+					return;
+				}
+				case 'bodiless':
+					res.writeHead(Number(value), {
+						'content-encoding': 'gzip, gzip, gzip, gzip, gzip, gzip'
+					});
+					res.end();
+					return;
 				case 'count':
 					if (value === '0') res.end('counted');
 					else res.writeHead(302, { location: `/count/${Number(value) - 1}` }).end();

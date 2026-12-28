@@ -782,11 +782,11 @@ note('got', net.fetch(url).then(() => net.fetch(url, {{ method: 'POST', body: 't
         );
     });
     let get = format!(
-        "GET /path?query HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\naccept: */*\r\nConnection: close\r\n\r\n"
+        "GET /path?query HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\naccept: */*\r\naccept-encoding: gzip, deflate, br\r\nConnection: close\r\n\r\n"
     );
     let post = format!(
         "POST /path?query HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
-         Content-Type: text/plain;charset=UTF-8\r\naccept: */*\r\n\
+         Content-Type: text/plain;charset=UTF-8\r\naccept: */*\r\naccept-encoding: gzip, deflate, br\r\n\
          Content-Length: 4\r\nConnection: close\r\n\r\ntext"
     );
     assert_eq!(server.join().unwrap(), [get, post]);
@@ -1026,6 +1026,10 @@ fn each_failure_says_why() {
 }
 note('error', net.fetch(`${a}/to/302?x`, { redirect: 'error' }));
 note('short', net.fetch(`${a}/short`).then(text));
+note('cut', net.fetch(`${a}/coded/gzip?%1f%8b`).then(text));
+note('closed', net.fetch(`${a}/coded/gzip/1?%1f%8b%08`).then(text));
+note('not br', net.fetch(`${a}/coded/br?hello%20hello%20hello%20world`).then(text));
+note('many', net.fetch(`${a}/coded/br,br,br,br,br,br?%06`));
 note('own', net.fetch('https://none.test/').catch((error) => Object.keys(error).length));",
         );
         assert_eq!(
@@ -1041,6 +1045,10 @@ note('own', net.fetch('https://none.test/').catch((error) => Object.keys(error).
                 "a/to/302?https%3A%2F%2Fnone.test%2F": "TypeError: fetch failed < none.test has no address",
                 "error": "TypeError: fetch failed < unexpected redirect",
                 "own": 0,
+                "cut": "TypeError: the response's body can't be decoded: it ended before its gzip did",
+                "closed": "TypeError: the response's body can't be read: the connection closed before the body's end",
+                "not br": "TypeError: the response's body can't be decoded: it isn't valid brotli",
+                "many": "TypeError: fetch failed < the response has more than 5 content codings",
                 "short": "TypeError: the response's body can't be read: the connection closed before the body's end",
             })
         );

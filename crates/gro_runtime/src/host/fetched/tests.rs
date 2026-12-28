@@ -2,9 +2,9 @@
 //! by. The tests are `runtime/tests/fetched.rs`, since each needs a started
 //! runtime.
 
-use super::{Fetched, FetchedBody};
-use crate::host::body;
-use crate::host::body::testing::{Fake, HELD};
+use super::Fetched;
+use crate::host::body::testing::Fake;
+use crate::host::body::{self, BodySource};
 use crate::host::native::native_members;
 
 /// What `fetched` is passed, as JSON.
@@ -34,10 +34,9 @@ native_members! {
             status: given.status,
             status_text: given.reason.as_bytes(),
             headers: &headers,
-            body: given.body.map(|steps| FetchedBody {
-                source: Box::new(Fake::new(&steps)),
-                held: HELD,
-            }),
+            body: given
+                .body
+                .map(|steps| -> Box<dyn BodySource> { Box::new(Fake::new(&steps)) }),
             signal: v8::Local::<v8::Object>::try_from(signal).ok(),
             url: given.url.parse().unwrap(),
             redirected: given.redirected,
