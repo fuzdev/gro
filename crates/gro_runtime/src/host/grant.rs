@@ -134,6 +134,7 @@ mod tests {
     use super::*;
     use crate::Grants;
     use crate::host::HostData;
+    use crate::host::later::testing::event_loop;
     use crate::policy::{AcceptedGrants, AcceptedPackage, Installed};
     use crate::runtime_state::testing::run_state;
 
@@ -149,6 +150,9 @@ mod tests {
                 ..AcceptedGrants::default()
             },
         }];
+        // V8 posts a task with a delay to it where the machine is loaded, and aborts with none
+        let event_loop = event_loop();
+        let _entered = event_loop.enter();
         let runtime = JsRuntime::new(RuntimeOptions::default());
         for granted in [false, true] {
             let authority = Authority::Confined {

@@ -154,17 +154,15 @@ mod tests {
     use deno_core::{JsRuntime, RuntimeOptions};
 
     use super::{TextFault, WORD_MAX, nul_free_of, text_of, well_formed_of, word_of};
+    use crate::host::later::testing::event_loop;
 
     /// A string copies as what its UTF-16 decodes to, for each way V8 holds
     /// one, and an ill-formed one's error is at its first lone surrogate.
     #[test]
     fn a_string_copies_as_its_utf_16_decodes() {
-        // a collection these strings bring on posts its next step to it
-        let tokio = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
-        let _entered = tokio.enter();
+        // V8 posts a task with a delay to it where the machine is loaded, and aborts with none
+        let event_loop = event_loop();
+        let _entered = event_loop.enter();
         let mut runtime = JsRuntime::new(RuntimeOptions::default());
         deno_core::scope!(scope, &mut runtime);
         let mut cases: Vec<Vec<u16>> = vec![
@@ -238,6 +236,9 @@ mod tests {
     /// A NUL is found before a lone surrogate, wherever each is.
     #[test]
     fn a_nul_is_the_fault_of_an_ill_formed_string_too() {
+        // V8 posts a task with a delay to it where the machine is loaded, and aborts with none
+        let event_loop = event_loop();
+        let _entered = event_loop.enter();
         let mut runtime = JsRuntime::new(RuntimeOptions::default());
         deno_core::scope!(scope, &mut runtime);
         for (units, expected) in [
@@ -257,6 +258,9 @@ mod tests {
     /// Only a string short enough to be a word of the host's is one.
     #[test]
     fn a_word_is_a_short_string() {
+        // V8 posts a task with a delay to it where the machine is loaded, and aborts with none
+        let event_loop = event_loop();
+        let _entered = event_loop.enter();
         let mut runtime = JsRuntime::new(RuntimeOptions::default());
         deno_core::scope!(scope, &mut runtime);
         let longest = "a".repeat(WORD_MAX);

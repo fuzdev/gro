@@ -166,10 +166,14 @@ fn a_failure_longer_than_a_string_still_throws() {
     use super::throw;
     use crate::Authority;
     use crate::host::HostData;
+    use crate::host::later::testing::event_loop;
     use crate::runtime_state::testing::run_state;
 
     // longer than V8's longest string
     let long = || String::from_utf8(vec![0; v8::String::MAX_LENGTH + 1]).unwrap();
+    // V8 posts a task with a delay to it where the machine is loaded, and aborts with none
+    let event_loop = event_loop();
+    let _entered = event_loop.enter();
     let mut runtime = JsRuntime::new(RuntimeOptions::default());
     let state = run_state(&runtime, Authority::default(), HostData::default());
     deno_core::scope!(scope, &mut runtime);

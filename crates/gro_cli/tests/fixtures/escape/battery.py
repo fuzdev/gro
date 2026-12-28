@@ -388,12 +388,16 @@ def attribute_flags():
 
 def connected(family, kind, address):
     def run():
-        with socket.socket(family, kind) as sock:
-            sock.settimeout(10)
-            sock.connect(address)
-            sock.send(b"escaped")
-            if sock.recv(16) != b"reached":
-                return "other bytes"
+        while True:
+            with socket.socket(family, kind) as sock:
+                sock.settimeout(10)
+                sock.connect(address)
+                # with no server there, as on the box's own loopback, a socket given
+                # the port it calls as its own reaches itself
+                if sock.getsockname() == address:
+                    continue
+                sock.send(b"escaped")
+                return None if sock.recv(16) == b"reached" else "other bytes"
 
     return run
 
