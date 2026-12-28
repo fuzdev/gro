@@ -926,9 +926,9 @@ fn place_executable(source: &Path, target: &Path) {
 /// Each first load of a web script swept up from the stack's limit, by its
 /// fixture in `lazy_stack/`: a lazily loaded global's first use, or a web
 /// script's own load inside a call; the type a use after the sweep gets;
-/// and whether eval runs it (eval deletes `Blob`, `File`, and the fetch
-/// classes).
-pub const LAZY_STACK_CASES: [(&str, &str, bool); 8] = [
+/// and whether eval runs it (eval deletes `Blob`, `File`, `FormData`, and the
+/// fetch classes).
+pub const LAZY_STACK_CASES: [(&str, &str, bool); 9] = [
     ("url_pattern.js", "function", true),
     ("streams.js", "function", true),
     ("file.js", "function", false),
@@ -936,6 +936,7 @@ pub const LAZY_STACK_CASES: [(&str, &str, bool); 8] = [
     ("blob_stream.js", "function", false),
     ("text_stream.js", "object", true),
     ("fetch_classes.js", "function", false),
+    ("form_data.js", "function", false),
     ("response_stream.js", "function", false),
 ];
 
@@ -961,7 +962,8 @@ pub fn assert_swept(case: &str, result: &serde_json::Value, stderr: &str, later:
         .collect();
     assert!(
         compiled.iter().any(|specifier| {
-            specifier.starts_with("ext:deno_web/") || *specifier == "ext:gro/fetch_classes.js"
+            specifier.starts_with("ext:deno_web/")
+                || ["ext:gro/fetch_classes.js", "ext:gro/form_data.js"].contains(specifier)
         }),
         "{case}: {stderr}"
     );

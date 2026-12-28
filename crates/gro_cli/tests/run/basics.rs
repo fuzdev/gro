@@ -682,12 +682,13 @@ fn a_lazy_global_is_an_accessor_until_its_first_use() {
         r#"{\"value\":\"function\",\"writable\":true,\"enumerable\":true,\"configurable\":true}"#;
     let expected = format!(
         concat!(
-            r#"{{"before":{{"url_pattern":["{a}"],"streams":["{a}"],"file":["{a}"],"compression":["{a}"],"fetch_classes":["{a}"],"statics":["{e}"]}},"#,
-            r#""after_get":{{"value":"function","streams":["{qd}"],"same":true,"others":[["{a}"],["{a}"],["{a}"],["{a}"],["{e}"]]}},"#,
+            r#"{{"before":{{"url_pattern":["{a}"],"streams":["{a}"],"file":["{a}"],"compression":["{a}"],"fetch_classes":["{a}"],"form_data":["{a}"],"statics":["{e}"]}},"#,
+            r#""after_get":{{"value":"function","streams":["{qd}"],"same":true,"others":[["{a}"],["{a}"],["{a}"],["{a}"],["{a}"],["{e}"]]}},"#,
             r#""text_streams":"gro","#,
             r#""after_set":{{"file":[{d},{{"value":7,"writable":true,"enumerable":false,"configurable":true}}],"file_value":7,"statics":["{sd}"],"url":true}},"#,
             r#""left_alone":{{"compression":[{d},null],"readable":true,"url_pattern":{{"value":"mine","writable":false,"enumerable":false,"configurable":true}}}},"#,
-            r#""fetch_classes":{{"text":"gro","shapes":["{qd}"]}}}}"#,
+            r#""fetch_classes":{{"text":"gro","shapes":["{qd}"],"form_data":["{a}"]}},"#,
+            r#""form_data":{{"made":"object","shapes":["{qd}"]}}}}"#,
             "\n"
         ),
         a = accessor,

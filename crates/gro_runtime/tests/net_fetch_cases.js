@@ -220,6 +220,29 @@
 			await post('stream_303', stream_of('a', 'b'), 303);
 			return got;
 		},
+		// a boundary is random, and of another length on each runtime
+		async forms_sent_again({ net, a, b }) {
+			const got = {};
+			const sent = (requests) =>
+				requests.map(({ method, headers, framing, body }) => {
+					const boundary = headers['content-type'].split('boundary=')[1];
+					const type = headers['content-type'].replace(boundary, 'B');
+					const is_whole = Number(framing) === new TextEncoder().encode(body).length;
+					return { method, type, is_whole, body: body.replaceAll(boundary, 'B') };
+				});
+			const post = async (name, value) => {
+				const form = new FormData();
+				form.append('a\n"', 'b\nc');
+				form.append('d', value);
+				const response = await settled(
+					net.fetch(a + to(307, `${b}/next`), { method: 'POST', body: form })
+				);
+				got[name] = [response, sent(await seen(net, a)), sent(await seen(net, b))];
+			};
+			await post('text', '\u00e9');
+			await post('file', new File(['\u00e9'], 'f.txt', { type: 'text/x' }));
+			return got;
+		},
 		async framing({ net, a }) {
 			const got = {};
 			const post = async (name, init) => {

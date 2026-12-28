@@ -1884,6 +1884,56 @@
 			]
 		]
 	},
+	"forms_sent_again": {
+		"text": [
+			{
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				{
+					"method": "POST",
+					"type": "multipart/form-data; boundary=B",
+					"is_whole": true,
+					"body": "--B\r\nContent-Disposition: form-data; name=\"a%0D%0A%22\"\r\n\r\nb\r\nc\r\n--B\r\nContent-Disposition: form-data; name=\"d\"\r\n\r\né\r\n--B--\r\n"
+				}
+			],
+			[
+				{
+					"method": "POST",
+					"type": "multipart/form-data; boundary=B",
+					"is_whole": true,
+					"body": "--B\r\nContent-Disposition: form-data; name=\"a%0D%0A%22\"\r\n\r\nb\r\nc\r\n--B\r\nContent-Disposition: form-data; name=\"d\"\r\n\r\né\r\n--B--\r\n"
+				}
+			]
+		],
+		"file": [
+			{
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				{
+					"method": "POST",
+					"type": "multipart/form-data; boundary=B",
+					"is_whole": true,
+					"body": "--B\r\nContent-Disposition: form-data; name=\"a%0D%0A%22\"\r\n\r\nb\r\nc\r\n--B\r\nContent-Disposition: form-data; name=\"d\"; filename=\"f.txt\"\r\nContent-Type: text/x\r\n\r\né\r\n--B--\r\n"
+				}
+			],
+			[
+				{
+					"method": "POST",
+					"type": "multipart/form-data; boundary=B",
+					"is_whole": true,
+					"body": "--B\r\nContent-Disposition: form-data; name=\"a%0D%0A%22\"\r\n\r\nb\r\nc\r\n--B\r\nContent-Disposition: form-data; name=\"d\"; filename=\"f.txt\"\r\nContent-Type: text/x\r\n\r\né\r\n--B--\r\n"
+				}
+			]
+		]
+	},
 	"framing": {
 		"none": [
 			{

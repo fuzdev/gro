@@ -24,7 +24,7 @@
 //   thread could change while it's copied: a `TypeError`.
 // - There's no base URL, so a relative URL is a `TypeError`, in a `Request` as
 //   in `Response.redirect`.
-// - `formData()` is absent, and a `FormData` body with it.
+// - `formData()` is absent.
 // - A `Request` has none of the fields that say how a browser fetches (`mode`,
 //   `credentials`, `cache`, and the rest). One set in its `init` is ignored
 //   once its type is checked, but for the three values that ask for a check
@@ -120,14 +120,18 @@
 	} = core.loadExtScript('ext:deno_web/03_abort_signal.js');
 
 	// The scripts only some bodies need, each kept once it's loaded, whoever
-	// loaded it. A value is a stream or a blob only when that class's script
-	// has loaded, so asking whether it's one loads neither.
+	// loaded it. A value is a stream, a blob, or a form only when that class's
+	// script has loaded, so asking whether it's one loads none.
 	const STREAMS = 'ext:deno_web/06_streams.js';
 	const FILE = 'ext:deno_web/09_file.js';
+	// `FormData`'s, which loads this one, and which this one never loads
+	const FORM_DATA = 'ext:gro/form_data.js';
 	/** @type {any} */
 	let streams_script;
 	/** @type {any} */
 	let file_script;
+	/** @type {any} */
+	let form_data_script;
 	/** The streams' script's exports, the script loaded if it isn't. */
 	const load_streams = () => (streams_script ??= core.loadExtScript(STREAMS));
 	/** The blobs' script's exports, the script loaded if it isn't. */
@@ -172,6 +176,42 @@
 	};
 
 	/**
+	 * Makes `Iterator` what iterates a `Class`, whose own `[Symbol.iterator]` is its
+	 * `entries`, as WebIDL has it: its prototype has `next` and a tag alone, over
+	 * `prototype`, `%IteratorPrototype%`.
+	 * @param {any} Class
+	 * @param {any} Iterator
+	 * @param {object} prototype
+	 */
+	const configure_iterator = (Class, Iterator, prototype) => {
+		ObjectDefineProperty(
+			Class.prototype,
+			SymbolIterator,
+			/** @type {any} */ ({
+				__proto__: null,
+				value: Class.prototype.entries,
+				writable: true,
+				enumerable: false,
+				configurable: true
+			})
+		);
+		ReflectDeleteProperty(Iterator.prototype, 'constructor');
+		configure_interface(Iterator);
+		ObjectDefineProperty(
+			Iterator.prototype,
+			SymbolToStringTag,
+			/** @type {any} */ ({
+				__proto__: null,
+				value: `${Class.name} Iterator`,
+				writable: false,
+				enumerable: false,
+				configurable: true
+			})
+		);
+		ObjectSetPrototypeOf(Iterator.prototype, prototype);
+	};
+
+	/**
 	 * Whether `value` inherits from a stream, as each stream does.
 	 * @param {object} value
 	 */
@@ -186,8 +226,18 @@
 	const is_stream = (value) =>
 		// `isReadableStream` alone also passes a writable or a transform stream
 		inherits_stream(value) && streams_script.isReadableStream(value) === true;
+	/**
+	 * Whether `value` is a blob, which holds webidl's brand as its own, and not
+	 * only an object that inherits from one.
+	 * @param {unknown} value
+	 */
+	const is_blob = (value) =>
+		is_object(value) &&
+		ObjectHasOwn(/** @type {object} */ (value), webidl.brand) &&
+		(file_script ??= core.loadedExtScript(FILE))?.isBlob(value) === true;
 	/** @param {unknown} value */
-	const is_blob = (value) => (file_script ??= core.loadedExtScript(FILE))?.isBlob(value) === true;
+	const is_form = (value) =>
+		(form_data_script ??= core.loadedExtScript(FORM_DATA))?.is_form(value) === true;
 
 	/** The key the console calls an object's own printing by. */
 	const INSPECT = SymbolFor('Deno.privateCustomInspect');
@@ -780,32 +830,43 @@
 	};
 
 	/**
+	 * What `console.table` reads for `pairs`, flat, each value as `shown` has it:
+	 * a table is made of what a value iterates, never of the value's own
+	 * printing, so what's hidden is hidden here.
+	 * @template T
+	 * @param {Array<T>} pairs
+	 * @param {(name: T, value: T) => unknown} shown
+	 * @returns {object}
+	 */
+	const table_of = (pairs, shown) => ({
+		__proto__: null,
+		[SymbolIterator]: () => {
+			let i = 0;
+			return {
+				__proto__: null,
+				next: () => {
+					if (i >= pairs.length) return { value: undefined, done: true };
+					const name = /** @type {T} */ (pairs[i]);
+					const value = shown(name, /** @type {T} */ (pairs[i + 1]));
+					i += 2;
+					return { value: [name, value], done: false };
+				}
+			};
+		}
+	});
+
+	/**
 	 * What `console.table` reads in place of `data` when it's a `Headers`, and
-	 * `undefined` when it isn't: a table is made of what a value iterates,
-	 * never of the value's own printing, so its hidden values are hidden here.
+	 * `undefined` when it isn't.
 	 * @param {unknown} data
 	 * @returns {object | undefined}
 	 */
-	const table_data = (data) => {
-		if (list_of(data) === undefined) return undefined;
-		const pairs = pairs_of(/** @type {Headers} */ (data));
-		return {
-			__proto__: null,
-			[SymbolIterator]: () => {
-				let i = 0;
-				return {
-					__proto__: null,
-					next: () => {
-						if (i >= pairs.length) return { value: undefined, done: true };
-						const name = /** @type {string} */ (pairs[i]);
-						const value = is_hidden(name) ? REDACTED : pairs[i + 1];
-						i += 2;
-						return { value: [name, value], done: false };
-					}
-				};
-			}
-		};
-	};
+	const table_data = (data) =>
+		list_of(data) === undefined
+			? undefined
+			: table_of(pairs_of(/** @type {Headers} */ (data)), (name, value) =>
+					is_hidden(name) ? REDACTED : value
+				);
 
 	/**
 	 * The name a value of the class `name` prints under, a subclass's its own.
@@ -1133,32 +1194,7 @@
 	const headers_entries = HeadersPrototype.entries;
 
 	configure_interface(Headers);
-	ObjectDefineProperty(
-		HeadersPrototype,
-		SymbolIterator,
-		/** @type {any} */ ({
-			__proto__: null,
-			value: headers_entries,
-			writable: true,
-			enumerable: false,
-			configurable: true
-		})
-	);
-	// WebIDL's iterator prototype: `next` and a tag alone, over %IteratorPrototype%
-	ReflectDeleteProperty(HeadersIteratorPrototype, 'constructor');
-	configure_interface(HeadersIterator);
-	ObjectDefineProperty(
-		HeadersIteratorPrototype,
-		SymbolToStringTag,
-		/** @type {any} */ ({
-			__proto__: null,
-			value: 'Headers Iterator',
-			writable: false,
-			enumerable: false,
-			configurable: true
-		})
-	);
-	ObjectSetPrototypeOf(HeadersIteratorPrototype, ObjectGetPrototypeOf(ArrayIteratorPrototype));
+	configure_iterator(Headers, HeadersIterator, ObjectGetPrototypeOf(ArrayIteratorPrototype));
 
 	// Bodies.
 	//
@@ -1173,7 +1209,7 @@
 	const TEXT = 0;
 	/** A `Uint8Array` of the body's own. */
 	const BYTES = 1;
-	/** A `Blob`, which never changes. */
+	/** A `Blob`, or the text and the files of a form with one, none of which changes. */
 	const BLOB = 2;
 	/** A stream with no other source: the program's, or a branch of a clone's. */
 	const STREAM = 3;
@@ -1183,6 +1219,8 @@
 	const NATIVE = 5;
 	/** An `Iterated`: a program's async iterable, read as it comes. */
 	const ITERABLE = 6;
+	/** A `FormData`, held as `TEXT`, or as `BLOB` when it has a file. */
+	const FORM = 7;
 
 	/**
 	 * Whether a body of `kind` is read once, as it comes, so only by its stream or
@@ -1337,7 +1375,7 @@
 		}
 		// a stream, a blob, and a `URLSearchParams` each hold webidl's brand as
 		// their own, and what only inherits from one is a string
-		if (!ObjectHasOwn(value, webidl.brand)) return TEXT;
+		if (!ObjectHasOwn(value, webidl.brand)) return is_form(value) ? FORM : TEXT;
 		if (is_stream(value)) return STREAM;
 		if (is_blob(value)) return BLOB;
 		if (ObjectPrototypeIsPrototypeOf(URLSearchParamsPrototype, value)) return PARAMS;
@@ -1362,8 +1400,8 @@
 	};
 
 	/**
-	 * The body of `value`, a `kind`, a string by now if it's `TEXT` and an
-	 * `Iterated` if it's `ITERABLE`.
+	 * The body of `value`, a `kind`, a string by now if it's `TEXT`, an
+	 * `Iterated` if it's `ITERABLE`, and what `write` gives if it's a `FORM`.
 	 * @param {number} kind
 	 * @param {any} value
 	 * @param {string} prefix
@@ -1374,6 +1412,10 @@
 		if (kind === BYTES) return copy_bytes(value);
 		if (kind === PARAMS) return new Body(TEXT, ReflectApply(search_params_to_string, value, []));
 		if (kind === BLOB) return new Body(BLOB, value);
+		if (kind === FORM) {
+			const { source } = value;
+			return new Body(typeof source === 'string' ? TEXT : BLOB, source);
+		}
 		const streams = load_streams();
 		if (streams.isReadableStreamDisturbed(value)) {
 			throw new TypeError(`${prefix}: the stream has already been read or cancelled`);
@@ -1388,7 +1430,7 @@
 
 	/**
 	 * The `Content-Type` a body of `value`, a `kind`, gives its headers, or
-	 * `null` for none.
+	 * `null` for none, `value` as `extract` takes it.
 	 * @param {number} kind
 	 * @param {any} value
 	 * @returns {string | null}
@@ -1396,6 +1438,7 @@
 	const type_of = (kind, value) => {
 		if (kind === TEXT) return 'text/plain;charset=UTF-8';
 		if (kind === PARAMS) return 'application/x-www-form-urlencoded;charset=UTF-8';
+		if (kind === FORM) return value.type;
 		if (kind !== BLOB) return null;
 		// the class's own getter, whatever a subclass or a program puts over it
 		const type = ReflectApply(core.blob_type, value, []);
@@ -1892,13 +1935,23 @@
 	};
 
 	/**
-	 * A blob's bytes, read at once, so no promise carries them.
-	 * @param {unknown} blob
+	 * The bytes of a `BLOB`'s source, read at once, so no promise carries them.
+	 * @param {object} source
 	 * @returns {Uint8Array}
 	 */
-	const blob_bytes = (blob) =>
+	const blob_bytes = (source) => {
+		const { getParts } = load_file();
 		// no prototype, so the host's read of the list never runs a program's accessor
-		host.blob_bytes(load_file().getParts(blob, ObjectSetPrototypeOf([], null)));
+		/** @type {Array<string | Uint8Array>} */
+		const parts = ObjectSetPrototypeOf([], null);
+		if (!ArrayIsArray(source)) return host.blob_bytes(getParts(source, parts));
+		for (let i = 0; i < source.length; i++) {
+			const part = source[i];
+			if (typeof part === 'string') parts[parts.length] = core.encode(part);
+			else getParts(part, parts);
+		}
+		return host.blob_bytes(parts);
+	};
 
 	/**
 	 * A reader of `stream` that is its own read request, the streams' own way
@@ -2489,6 +2542,8 @@
 				if (typeof value !== 'string') kind = ITERABLE;
 			}
 			const read = read_response_init(init, prefix);
+			// as it is once both are converted
+			if (kind === FORM) value = form_data_script.write(value);
 			initialize(this, read, extract(kind, value, prefix), type_of(kind, value), prefix);
 		}
 
@@ -3321,8 +3376,9 @@
 				throw new TypeError(`${prefix}: a request with method ${this.#method} can't have a body`);
 			}
 			if (read !== undefined && kind !== NO_BODY) {
-				body = extract(kind, read.value, prefix);
-				type = type_of(kind, read.value);
+				const value = kind === FORM ? form_data_script.write(read.value) : read.value;
+				body = extract(kind, value, prefix);
+				type = type_of(kind, value);
 				if ((kind === STREAM || kind === ITERABLE) && read.duplex === undefined) {
 					throw new TypeError(`${prefix}: a body that is a stream needs 'duplex' to be 'half'`);
 				}
@@ -3644,6 +3700,16 @@
 		open_fetch,
 		open_fetched,
 		table_data,
-		read_wasm
+		read_wasm,
+		// what `FormData`'s script shares
+		INSPECT,
+		REDACTED,
+		configure_interface,
+		configure_iterator,
+		is_blob,
+		load_file,
+		printed_name,
+		table_of,
+		wrong_receiver
 	};
 })();

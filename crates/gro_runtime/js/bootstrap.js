@@ -6,11 +6,12 @@
 // its siblings will be on the net host module's handle, never installed here.
 // The set is the part of the WinterTC minimum common API that deno_web carries,
 // less `MessageChannel` and `MessagePort`, which wait for a consumer, plus
-// gro's own `Headers`, `Request`, and `Response` (`fetch_classes.js`), and
-// `crypto` with `getRandomValues`, `randomUUID`, and `subtle.digest` alone,
-// made here over the host's functions. `BroadcastChannel` is a by-name channel,
-// so it carries authority, and gro builds deno_web without it. `reportError`,
-// `self`, and the global object as an `EventTarget` wait for a consumer.
+// gro's own `Headers`, `Request`, and `Response` (`fetch_classes.js`) and
+// `FormData` (`form_data.js`), and `crypto` with `getRandomValues`,
+// `randomUUID`, and `subtle.digest` alone, made here over the host's functions.
+// `BroadcastChannel` is a by-name channel, so it carries authority, and gro
+// builds deno_web without it. `reportError`, `self`, and the global object as
+// an `EventTarget` wait for a consumer.
 //
 // This file must stay 7-bit ASCII: the build fails otherwise.
 
@@ -389,12 +390,18 @@ const fetch_classes_group = lazy_group(FETCH_CLASSES, {
 	Request: 'refused',
 	Response: 'refused'
 });
+const FORM_DATA = 'ext:gro/form_data.js';
+// no brand either, and its script loads the fetch classes'
+const form_data_group = lazy_group(FORM_DATA, { FormData: 'refused' });
+/** The groups whose objects have no brand, each one's script loaded after those before it. */
+const UNBRANDED_GROUPS = [fetch_classes_group, form_data_group];
 const LAZY_GROUPS = [
 	url_pattern_group,
 	streams_group,
 	file_group,
 	compression_group,
-	fetch_classes_group
+	fetch_classes_group,
+	form_data_group
 ];
 
 /**
@@ -463,9 +470,17 @@ const settle = /** @type {(group: LazyGroup, name: string) => any} */ (
 			stand_in = previous;
 		}
 		if (group === file_group) {
-			// for the fetch classes' script, before a program can replace it
+			// for the fetch classes' and the form's scripts, before a program can
+			// replace them
+			const { BlobPrototype, FilePrototype } = group.namespace;
 			captured_core.blob_type = /** @type {PropertyDescriptor} */ (
-				ObjectGetOwnPropertyDescriptor(group.namespace.BlobPrototype, 'type')
+				ObjectGetOwnPropertyDescriptor(BlobPrototype, 'type')
+			).get;
+			captured_core.file_name = /** @type {PropertyDescriptor} */ (
+				ObjectGetOwnPropertyDescriptor(FilePrototype, 'name')
+			).get;
+			captured_core.file_last_modified = /** @type {PropertyDescriptor} */ (
+				ObjectGetOwnPropertyDescriptor(FilePrototype, 'lastModified')
 			).get;
 		}
 		for (let i = 0; i < group.statics.length; i++) {
@@ -784,7 +799,7 @@ const create_copy_ours = (data_clone_error) => {
 			const group = /** @type {LazyGroup} */ (LAZY_GROUPS[i]);
 			const namespace = loaded[group.specifier];
 			if (namespace === undefined) continue;
-			if (group === fetch_classes_group) {
+			if (group === fetch_classes_group || group === form_data_group) {
 				if (namespace.is_uncloneable(object)) return true;
 				continue;
 			}
@@ -878,7 +893,7 @@ const create_clone = () => {
 
 	/**
 	 * The clone of `object`, one with the web classes' brand as its own key or a
-	 * prototype of gro's fetch classes: a new `Blob`, `File`, or `DOMException`,
+	 * prototype of gro's own classes: a new `Blob`, `File`, or `DOMException`,
 	 * the last in an array with its stack when that isn't a string; nothing for
 	 * an object that clones as the plain data it holds, as a `TextDecoder` does;
 	 * and a throw for one of a class that has no clone. A class whose script
@@ -889,27 +904,32 @@ const create_clone = () => {
 	const copy_ours = (object) => (copy ??= create_copy_ours(data_clone_error))(object);
 
 	/**
-	 * The prototypes of the fetch classes, whose objects have no brand, in an
-	 * array with no prototype, once a clone finds their script loaded.
+	 * The prototypes of the classes whose objects have no brand, in an array with
+	 * no prototype, once a clone finds a script of theirs loaded.
 	 * @type {Array<object> | undefined}
 	 */
-	let fetch_prototypes;
+	let unbranded;
+	/** How many of `UNBRANDED_GROUPS` it has the prototypes of. */
+	let unbranded_groups = 0;
 
 	return (value, options) => {
 		const transfer =
 			options === undefined ? undefined : to_transfer_list(options, data_clone_error);
-		if (fetch_prototypes === undefined && FETCH_CLASSES in loaded) {
-			fetch_prototypes = /** @type {Array<object>} */ (ObjectSetPrototypeOf([], null));
-			const { refused } = fetch_classes_group;
+		while (unbranded_groups < UNBRANDED_GROUPS.length) {
+			const { specifier, refused } = /** @type {LazyGroup} */ (UNBRANDED_GROUPS[unbranded_groups]);
+			if (!(specifier in loaded)) break;
+			unbranded ??= /** @type {Array<object>} */ (ObjectSetPrototypeOf([], null));
 			for (let i = 0; i < refused.length; i++) {
-				fetch_prototypes[i] = loaded[FETCH_CLASSES][/** @type {string} */ (refused[i])].prototype;
+				unbranded[unbranded.length] =
+					loaded[specifier][/** @type {string} */ (refused[i])].prototype;
 			}
+			unbranded_groups++;
 		}
 		return host_structured_clone(
 			value,
 			transfer,
 			webidl.brand,
-			fetch_prototypes,
+			unbranded,
 			copy_ours,
 			data_clone_error
 		);
@@ -1269,6 +1289,7 @@ const globals = {
 	CompressionStream: compression_group,
 	DecompressionStream: compression_group,
 
+	FormData: form_data_group,
 	Headers: fetch_classes_group,
 	Request: fetch_classes_group,
 	Response: fetch_classes_group,
@@ -1284,13 +1305,13 @@ const globals = {
 };
 
 // `console.table` makes its rows of what a value iterates, never of the value's
-// own printing, so a `Headers` gives it rows with the values the console hides
-// hidden. None is one until its script has loaded.
+// own printing, so a `Headers` or a `FormData` gives it rows with the values the
+// console hides hidden. None is one until its script has loaded.
 {
 	const printer = /** @type {any} */ (globals.console);
 	const print_table = printer.table;
 	const table = (/** @type {unknown} */ data = undefined, properties = undefined) => {
-		const rows = loaded[FETCH_CLASSES]?.table_data(data);
+		const rows = loaded[FETCH_CLASSES]?.table_data(data) ?? loaded[FORM_DATA]?.table_data(data);
 		print_table(rows ?? data, properties);
 	};
 	printer.table = table;
@@ -1512,12 +1533,12 @@ const replace_member = (owner, name, replace) => {
  * `determinism: deny`, eval's only mode: every operation that reads the
  * clock, randomness, or a fact of the machine, or schedules a timer,
  * throws a refusal naming it and the reason; the garbage collector is made
- * unobservable; and the timers, `Blob`, `File`, `Headers`, `Request`, and
- * `Response` are absent. Runs once per run, before any user or driver code,
- * after the time origin is set. The originals are replaced where they live, so
- * no global or member user code can name leads to one: they survive in this
- * function's closures and in the web classes' own module scopes, which no
- * code in the run can read.
+ * unobservable; and the timers, `Blob`, `File`, `FormData`, `Headers`,
+ * `Request`, and `Response` are absent. Runs once per run, before any user or
+ * driver code, after the time origin is set. The originals are replaced where
+ * they live, so no global or member user code can name leads to one: they
+ * survive in this function's closures and in the web classes' own module
+ * scopes, which no code in the run can read.
  *
  * `Blob` and `File` are absent rather than refused member by member: a
  * `File` keeps the time it was made in a symbol-keyed field (which
@@ -1760,7 +1781,9 @@ const deny = () => {
 	delete url_ns.URL.createObjectURL;
 	delete url_ns.URL.revokeObjectURL;
 
-	// nor the fetch classes, whose bodies read as blobs, until a config needs one
+	// nor the fetch classes, whose bodies read as blobs, nor a form, which makes
+	// files and whose boundary is random, until a config needs one
+	delete global.FormData;
 	delete global.Headers;
 	delete global.Request;
 	delete global.Response;

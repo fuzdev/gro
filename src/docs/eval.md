@@ -94,9 +94,9 @@ Refused:
 
 Absent: `setTimeout`, `setInterval`, `clearTimeout`, and `clearInterval`.
 With no timers, work left after the evaluation runs as promise jobs, which all run before the value is taken.
-Absent too: `Blob`, `File`, `Headers`, `Request`, `Response`, `URL.createObjectURL()`, and `URL.revokeObjectURL()`.
+Absent too: `Blob`, `File`, `FormData`, `Headers`, `Request`, `Response`, `URL.createObjectURL()`, and `URL.revokeObjectURL()`.
 A `File` keeps the time it was made in a field of its own, which `structuredClone` copies, and every blob part has a random id;
-a `Request` and a `Response` read as blobs, and `Headers` goes with them.
+a `Request` and a `Response` read as blobs, and `Headers` goes with them; a `FormData` makes files.
 With no `Response` to take, `WebAssembly.compileStreaming()` and `instantiateStreaming()`, which `--jit` brings, never resolve: they reject what their source settles to.
 
 Inert: `WeakRef` holds its target, so `deref()` always returns it;

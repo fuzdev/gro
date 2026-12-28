@@ -83,14 +83,16 @@ fn an_engine_is_found_by_its_flags() {
 }
 
 /// The web extensions' scripts are the ones [`is_cached`] takes, and gro's
-/// own not: a builtin's backing script, and the fetch classes'.
+/// own not: a builtin's backing script, and a class script.
 #[test]
 fn the_web_scripts_are_cached_and_gro_s_own_apart() {
     assert!(is_cached("ext:deno_web/06_streams.js"));
     assert!(is_cached("ext:deno_webidl/00_webidl.js"));
     assert!(!is_cached("ext:gro/builtin/@fuzdev/gro/args.ts"));
     assert!(!is_cached(BACKING_PREFIX));
-    assert!(!is_cached(FETCH_CLASSES_SPECIFIER));
+    for (specifier, _) in bootstrap::CLASS_SCRIPTS {
+        assert!(!is_cached(specifier));
+    }
 }
 
 /// A builtin's backing script, a row's or an instance's, is found by its
@@ -106,16 +108,15 @@ fn a_backing_script_s_cache_is_found_by_its_template() {
         .collect();
     let (blob, caches) = blob(&sources);
     let cache = ScriptCache::decode(&blob).unwrap();
-    let [first, second, fetch_classes] = &scripts[..] else {
+    let [first, second, classes @ ..] = &scripts[..] else {
         panic!("{scripts:?}");
     };
-    // the fetch classes' script is found by its own name alone
-    let code = &fetch_classes.code;
-    assert_eq!(
-        cache.find(FETCH_CLASSES_SPECIFIER, code),
-        Some(&caches[2][..])
-    );
-    assert_eq!(cache.find("ext:gro/builtin/x", code), None);
+    // a class script is found by its own name alone
+    for (script, made) in classes.iter().zip(&caches[2..]) {
+        let code = &script.code;
+        assert_eq!(cache.find(&script.specifier, code), Some(&made[..]));
+        assert_eq!(cache.find("ext:gro/builtin/x", code), None);
+    }
     for name in [
         "ext:gro/builtin/@fuzdev/gro/args.ts",
         "ext:gro/builtin/@fuzdev/gro/fs.ts?holder=1",
@@ -132,13 +133,15 @@ fn a_backing_script_s_cache_is_found_by_its_template() {
 
 /// A run's engine caches each backing template once, each named
 /// [`BACKING_PREFIX`], the texts of every row's script: the two the
-/// template module shows; and the fetch classes' script. An eval, which
-/// imports no builtin and has no fetch classes, caches none.
+/// template module shows; and each class script. An eval, which
+/// imports no builtin and has none of those classes, caches none.
 #[test]
 fn a_run_caches_each_of_gro_s_scripts_once() {
     let mut templates = gro_scripts(ScriptEngine::Run, None);
-    let fetch_classes = templates.pop().unwrap();
-    assert_eq!(fetch_classes.specifier, FETCH_CLASSES_SPECIFIER);
+    let classes = templates.split_off(templates.len() - bootstrap::CLASS_SCRIPTS.len());
+    for (script, (specifier, _)) in classes.iter().zip(bootstrap::CLASS_SCRIPTS) {
+        assert_eq!(script.specifier, specifier);
+    }
     assert_eq!(templates.len(), 2, "{templates:?}");
     assert!(
         templates

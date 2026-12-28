@@ -9,7 +9,7 @@
 //! the snapshot holds no copy: the `deno_web` and `deno_webidl` scripts that
 //! load on demand and weren't loaded while the snapshot was made, each read
 //! from its file on the build machine ([`WebScripts`] for `deno_web`'s), and
-//! gro's own, the fetch classes' and the builtins' backing scripts, these made
+//! gro's own, the class scripts and the builtins' backing scripts, these made
 //! each from its row (`bootstrap::residual_scripts`), all of them by their
 //! text. The binary that starts from the snapshot embeds them as a table
 //! ([`StartupSnapshot`]) read on a script's first load, a web script's by
@@ -96,11 +96,11 @@ use crate::engine::Engine;
 
 /// The scripts of `deno_web` a run can load, by file name, sorted.
 ///
-/// They're the ones the bootstrap and the fetch classes name and each one a
+/// They're the ones the bootstrap and gro's class scripts name and each one a
 /// script among them names, the only way a script loads one. The runtime
 /// declares these and no other of the crate's, so no other is read, held in a
 /// snapshot, or embedded. The tests of `bootstrap::web_scripts` walk the
-/// scripts from those two and hold the walk to this list: a script it names
+/// scripts from those and hold the walk to this list: a script it names
 /// that the list lacks fails the walk, and one on the list it doesn't reach
 /// fails the comparison. `02_structured_clone.js` and `13_message_port.js` are
 /// named and not among them: the bootstrap's loader answers for the first with

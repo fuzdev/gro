@@ -24,9 +24,9 @@
 //! row's or the instance's, which is how the namespace function knows the row
 //! (`host/native.rs`), so no row's script is served another's namespace,
 //! and were the name kept it would be no row's, and the function would refuse
-//! it. Only a run's blob holds them, and the cache of the fetch classes'
-//! script, which is found by its own name: an eval imports no builtin and has
-//! none of those classes ([`ScriptEngine::caches_gro_scripts`]).
+//! it. Only a run's blob holds them, and the cache of each class script
+//! (`bootstrap::CLASS_SCRIPTS`), which is found by its own name: an eval imports
+//! no builtin and has none of those classes ([`ScriptEngine::caches_gro_scripts`]).
 //!
 //! [`make_script_cache`] makes a blob in a process of its own, set up with
 //! the flags of the engine it is for ([`ScriptEngine`]): V8 rejects a cache
@@ -36,11 +36,11 @@
 //! lazily, so the cache holds the functions V8
 //! compiles before the first call and none it would compile later, and
 //! serializes it. A cache compiled eagerly would hold every function and
-//! cost several times the bytes, past the binary's size budgets. The fetch
-//! classes' script alone is small enough, and is compiled eagerly: a run that
-//! makes a `Response` calls much of it, and compiling that as it is called
-//! costs more than reading it all. A run that only looks at `Response` pays
-//! for the reading. The bytes are a function of the sources, the snapshot,
+//! cost several times the bytes, past the binary's size budgets. The class
+//! scripts alone are small enough, and are compiled eagerly: a run that
+//! makes a `Response` calls much of its script, and compiling that as it is
+//! called costs more than reading it all. A run that only looks at `Response`
+//! pays for the reading. The bytes are a function of the sources, the snapshot,
 //! V8, and the engine's flags.
 //!
 //! **Not a protection.** As the embed's cache, the blobs carry the binary's
@@ -60,7 +60,7 @@ use deno_core::JsRuntime;
 
 use super::CodeCacheError;
 use super::peers::{HashedEntry, PeerCache, encode_hashed};
-use crate::bootstrap::{self, BACKING_PREFIX, FETCH_CLASSES_SPECIFIER, Ops};
+use crate::bootstrap::{self, BACKING_PREFIX, Ops, is_class_script};
 use crate::confine::Jit;
 use crate::engine::{Engine, EngineOptions};
 use crate::report::report;
@@ -110,7 +110,7 @@ impl ScriptEngine {
     }
 
     /// Whether its blob holds gro's own scripts ([`gro_scripts`]): a run's
-    /// alone, since an eval imports no builtin and has no fetch classes.
+    /// alone, since an eval imports no builtin and has none of the classes.
     #[must_use]
     pub const fn caches_gro_scripts(self) -> bool {
         matches!(self, Self::Run)
@@ -239,12 +239,12 @@ pub fn read_listed_scripts(
 ///
 /// They are the builtins' backing templates, each named
 /// `bootstrap::BACKING_PREFIX`, under which the build compiles it, and the
-/// fetch classes' script, under its own name.
+/// class scripts, each under its own name.
 ///
 /// None for an engine that loads none of them
 /// ([`ScriptEngine::caches_gro_scripts`]), and otherwise each distinct text
-/// among the backing scripts of `table`, in its order, then the fetch
-/// classes'.
+/// among the backing scripts of `table`, in its order, then the
+/// class scripts.
 ///
 /// `table` is a snapshot's table of residual lazy scripts, a binary's own;
 /// with none, the table a runtime that starts without a snapshot makes,
@@ -270,7 +270,7 @@ pub fn gro_scripts(engine: ScriptEngine, table: Option<&[(&str, &str)]>) -> Vec<
     scripts.extend(
         table
             .iter()
-            .filter(|(specifier, _)| *specifier == FETCH_CLASSES_SPECIFIER)
+            .filter(|(specifier, _)| is_class_script(specifier))
             .map(|(specifier, code)| ScriptSource {
                 specifier: (*specifier).to_owned(),
                 code: (*code).to_owned(),
@@ -387,14 +387,14 @@ pub fn make_script_cache(
 }
 
 /// The code cache of the script `specifier` with `code`, compiled in
-/// `scope` as a run compiles it ([`web_script::compile`]), lazily, but for the
-/// fetch classes', whose every function the cache holds.
+/// `scope` as a run compiles it ([`web_script::compile`]), lazily, but for a
+/// class script of gro's own, whose every function the cache holds.
 fn compile(
     scope: &mut v8::PinScope<'_, '_>,
     specifier: &str,
     code: &str,
 ) -> Result<Vec<u8>, CodeCacheError> {
-    let how = if specifier == FETCH_CLASSES_SPECIFIER {
+    let how = if is_class_script(specifier) {
         Compile::Eagerly
     } else {
         Compile::Lazily

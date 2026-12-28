@@ -277,9 +277,9 @@ mod embedded {
 #[cfg(feature = "snapshot")]
 fn each_engine_s_script_cache_holds_every_residual_web_script() {
     use gro_runtime::code_cache::scripts::{ScriptCache, ScriptEngine, is_cached};
-    const FETCH_CLASSES: &str = "ext:gro/fetch_classes.js";
+    const CLASSES: [&str; 2] = ["ext:gro/fetch_classes.js", "ext:gro/form_data.js"];
     let is_backing = |specifier: &str| specifier.starts_with("ext:gro/builtin/");
-    let is_own = |specifier: &str| is_backing(specifier) || specifier == FETCH_CLASSES;
+    let is_own = |specifier: &str| is_backing(specifier) || CLASSES.contains(&specifier);
     let scripts = embedded::RESIDUAL_LAZY_JS;
     let web = scripts
         .iter()
@@ -302,8 +302,12 @@ fn each_engine_s_script_cache_holds_every_residual_web_script() {
         let blob = std::fs::read(Path::new(embedded::DIR).join(engine.file())).unwrap();
         let cache = ScriptCache::decode(&blob).unwrap();
         assert!(cache.is_keyed(), "{engine:?}");
-        // each template once, and the fetch classes' script
-        let held = if run { web + templates.len() + 1 } else { web };
+        // each template once, and each class script
+        let held = if run {
+            web + templates.len() + CLASSES.len()
+        } else {
+            web
+        };
         assert_eq!(cache.len(), held, "{engine:?}");
         for (specifier, source) in scripts {
             assert_eq!(
@@ -417,8 +421,8 @@ fn each_engine_hands_each_lazily_loaded_script_its_own_cache() {
 
 /// A response with a body in memory loads the fetch classes' script alone,
 /// however it's made and read, and a run that names neither class loads
-/// nothing: the streams' script comes with `body`, and the blobs' with
-/// `blob()`.
+/// nothing: the streams' script comes with `body`, the blobs' with
+/// `blob()`, and a form's with a use of `FormData`.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -426,7 +430,8 @@ fn each_engine_hands_each_lazily_loaded_script_its_own_cache() {
 )]
 fn a_response_loads_only_what_its_body_needs() {
     const FETCH_CLASSES: &str = "ext:gro/fetch_classes.js";
-    let cases: [(&str, &str, &[&str]); 5] = [
+    const FORM_DATA: &str = "ext:gro/form_data.js";
+    let cases: [(&str, &str, &[&str]); 7] = [
         ("none.js", "console.log(typeof fetch);", &[]),
         (
             "glue.js",
@@ -453,6 +458,20 @@ fn a_response_loads_only_what_its_body_needs() {
             "blob.js",
             "await new Response('a').blob();",
             &["ext:deno_web/09_file.js", FETCH_CLASSES],
+        ),
+        (
+            "form.js",
+            "const form = new FormData();\n\
+             form.append('a', 'b');\n\
+             await new Response(form).clone().text();\n",
+            &[FETCH_CLASSES, FORM_DATA],
+        ),
+        (
+            "form_file.js",
+            "const form = new FormData();\n\
+             form.append('a', new Blob(['b']));\n\
+             await new Response(form).clone().text();\n",
+            &["ext:deno_web/09_file.js", FETCH_CLASSES, FORM_DATA],
         ),
     ];
     let files: Vec<(&str, &str)> = cases.iter().map(|(file, code, _)| (*file, *code)).collect();

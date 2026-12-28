@@ -58,8 +58,8 @@
 //!   `import()`s gro's rules refused
 //! - `bootstrap`: the extension that installs the pure web globals from
 //!   `deno_web` (console, URL, encoding, timers, streams, `AbortController`,
-//!   `performance`, and the rest) and gro's own, `structuredClone`, `Headers`,
-//!   `Request`, `Response`, and `crypto`, with `getRandomValues`,
+//!   `performance`, and the rest) and gro's own, `structuredClone`, `FormData`,
+//!   `Headers`, `Request`, `Response`, and `crypto`, with `getRandomValues`,
 //!   `randomUUID`, and `subtle.digest` alone, serves the builtins (the host
 //!   modules the runtime implements, each a synthetic module over a script
 //!   made from its row, which no snapshot holds, run when a run first imports

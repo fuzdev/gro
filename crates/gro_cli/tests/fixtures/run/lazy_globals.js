@@ -38,7 +38,8 @@ const GROUPS = {
 	],
 	file: ['Blob', 'File'],
 	compression: ['CompressionStream', 'DecompressionStream'],
-	fetch_classes: ['Headers', 'Request', 'Response']
+	fetch_classes: ['Headers', 'Request', 'Response'],
+	form_data: ['FormData']
 };
 const STATICS = ['createObjectURL', 'revokeObjectURL'];
 
@@ -59,6 +60,7 @@ out.before = {
 	file: shapes('file'),
 	compression: shapes('compression'),
 	fetch_classes: shapes('fetch_classes'),
+	form_data: shapes('form_data'),
 	statics: statics()
 };
 
@@ -73,6 +75,7 @@ out.after_get = {
 		shapes('file'),
 		shapes('compression'),
 		shapes('fetch_classes'),
+		shapes('form_data'),
 		statics()
 	]
 };
@@ -110,7 +113,10 @@ out.left_alone = {
 // the blobs' through its group, as a use of `Blob` does
 out.fetch_classes = {
 	text: await new Response('gro').text(),
-	shapes: shapes('fetch_classes')
+	shapes: shapes('fetch_classes'),
+	// a response loads none of a form's script, and a form's loads the fetch classes'
+	form_data: shapes('form_data')
 };
+out.form_data = { made: typeof new FormData(), shapes: shapes('form_data') };
 
 console.log(JSON.stringify(out));

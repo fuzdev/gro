@@ -43,9 +43,7 @@ const EXPECTATIONS: &str = include_str!("wpt/expectations.json");
 
 /// What runs before the harness: the printers a case can't replace, `self`,
 /// which gro has no global for, what upstream's server defines ahead of an
-/// `.any.js` file, a stand-in for `FormData`, which gro has none of: it
-/// only constructs, so a file that makes one for a few of its cases loads and
-/// those alone fail; the base URL upstream's server gives a page, which gro
+/// `.any.js` file; the base URL upstream's server gives a page, which gro
 /// has none of, for a `Request` of a relative URL alone, so any other URL is
 /// gro's own to take or refuse; and the globals a helper and a test make by
 /// assigning to them with no declaration, which a module refuses unless they
@@ -54,12 +52,6 @@ const PROLOGUE: &str = "const print = console.log;
 const to_json = JSON.stringify;
 globalThis.self = globalThis;
 self.GLOBAL = {isWindow: () => false, isWorker: () => false, isShadowRealm: () => false};
-self.FormData = class FormData {
-	append() {}
-	toString() {
-		throw new Error('gro has no FormData');
-	}
-};
 self.Request = new Proxy(Request, {
 	construct(target, args, new_target) {
 		const [url, ...rest] = args;

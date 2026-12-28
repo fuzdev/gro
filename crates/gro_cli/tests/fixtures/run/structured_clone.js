@@ -494,6 +494,7 @@ const platform = {
 	url_subclass: () => new (class extends URL {})('https://example.test/'),
 	search_params: () => new URLSearchParams('a=1'),
 	url_pattern: () => new URLPattern({ pathname: '/a' }),
+	form_data: () => new FormData(),
 	headers: () => new Headers({ a: 'b' }),
 	headers_subclass: () => new (class extends Headers {})({ a: 'b' }),
 	request: () => new Request('https://example.test/'),
@@ -521,7 +522,8 @@ const platform = {
 	performance: () => performance,
 	crypto: () => crypto,
 	url_prototype_alone: () => Object.create(URL.prototype),
-	headers_prototype_alone: () => Object.create(Headers.prototype)
+	headers_prototype_alone: () => Object.create(Headers.prototype),
+	form_data_prototype_alone: () => Object.create(FormData.prototype)
 };
 for (const [name, make] of Object.entries(platform)) {
 	const alone = thrown(() => structuredClone(make()));

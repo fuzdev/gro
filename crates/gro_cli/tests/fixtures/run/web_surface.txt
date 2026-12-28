@@ -32,6 +32,7 @@ CompressionStream=TypeError
 Response=201 true body true 4 1
 Request=POST https://x.test/ true body 4 false
 Headers=a,1, 2 1
+FormData=1 11
 performance=1 true true number
 crypto=32 186 [object Crypto]
 text 1 1 1.5 { a: [ 1 ] } { b: 2 } %

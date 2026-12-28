@@ -53,6 +53,7 @@ declare module 'ext:core/mod.js' {
 		DataViewPrototypeGetBuffer: (view: DataView) => ArrayBuffer;
 		DataViewPrototypeGetByteLength: (view: DataView) => number;
 		DataViewPrototypeGetByteOffset: (view: DataView) => number;
+		DateNow: typeof Date.now;
 		Error: ErrorConstructor;
 		/** `Error.captureStackTrace`: sets `error`'s stack to the current one, less `above` and the frames it called. */
 		ErrorCaptureStackTrace: (error: Error, above?: Function) => void;
@@ -131,6 +132,10 @@ declare const __bootstrap: {
 		array_values: () => Iterator<unknown>;
 		/** The getter of `Blob.prototype.type`, as gro installed it, once the blobs' script has loaded. */
 		blob_type: () => string;
+		/** The getter of `File.prototype.lastModified`, as gro installed it, once the blobs' script has loaded. */
+		file_last_modified: () => number;
+		/** The getter of `File.prototype.name`, as gro installed it, once the blobs' script has loaded. */
+		file_name: () => string;
 		/** `URLSearchParams.prototype.toString`, as gro installed it. */
 		search_params_to_string: () => string;
 		/** The getter of `AbortSignal.prototype.reason`, as gro installed it. */
@@ -159,8 +164,8 @@ declare const __bootstrap: {
 interface BootstrapHost {
 	/** Whether every level of the console goes to stderr. */
 	readonly all_to_stderr: boolean;
-	/** The bytes of the blob parts `ids` name, in order, as one new array. */
-	readonly blob_bytes: (ids: Array<string>) => Uint8Array;
+	/** The bytes of `parts`, each its own or the id of a blob's part, in order, as one new array. */
+	readonly blob_bytes: (parts: Array<string | Uint8Array>) => Uint8Array;
 	/** Throws V8's stack-overflow `RangeError` when too little stack is left to load a web script. */
 	readonly check_headroom: () => void;
 	readonly color_stderr: boolean;

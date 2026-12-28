@@ -1,6 +1,6 @@
 //! The load of a web script after a run has started: a script of
-//! `deno_web`'s that no snapshot holds, or the fetch classes'
-//! (`js/fetch_classes.js`), compiled and run once for the bootstrap's `load`
+//! `deno_web`'s that no snapshot holds, or a class script of gro's own
+//! (`crate::bootstrap::CLASS_SCRIPTS`), compiled and run once for the bootstrap's `load`
 //! (`js/bootstrap.js`), which keeps what it returns.
 //!
 //! A script is the body of a function of one parameter, `__bootstrap`,

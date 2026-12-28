@@ -131,14 +131,13 @@ The ECMAScript globals, including `Intl`, `Temporal`, and `WebAssembly`, plus th
 - `TextEncoder`, `TextDecoder`, `TextEncoderStream`, `TextDecoderStream`, `atob`, `btoa`
 - `ReadableStream`, `WritableStream`, `TransformStream`, their readers, writers, controllers, and queuing strategies
 - `Blob`, `File`, `CompressionStream`, `DecompressionStream`
-- `Headers`, `Request`, and `Response`, without `formData()`
+- `Headers`, `Request`, and `Response`, without `formData()`, and `FormData`
 - `AbortController`, `AbortSignal`, `Event`, `EventTarget`, `CustomEvent`, `ErrorEvent`, `PromiseRejectionEvent`, `DOMException`
 - `crypto`, with `crypto.getRandomValues`, `crypto.randomUUID`, and `crypto.subtle.digest` alone, for SHA-1, SHA-256, SHA-384, and SHA-512
 
 Absent by design are the [authority globals](glossary.md#authority-globals), `fetch`, `WebSocket`, and `EventSource` among them,
 which would reach outside the run ([designed](#designed) has where each goes).
-Absent until a consumer needs them, with no grant involved, are, among others, `FormData`,
-the rest of Web Crypto (`SubtleCrypto` past `digest`),
+Absent until a consumer needs them, with no grant involved, are, among others, the rest of Web Crypto (`SubtleCrypto` past `digest`),
 `self`, `navigator`, `location`, `reportError`, `MessageChannel`,
 `MessagePort`, and `FileReader`.
 The global object isn't an `EventTarget`, so there's no `addEventListener('unhandledrejection')` or `addEventListener('error')`.
@@ -152,7 +151,7 @@ randomness reaches nothing outside the run, so it's on the determinism axis, whi
 `import.meta.resolve` runs the same strict resolver as an import,
 so unlike the web's it throws a `TypeError` for a file that's missing or refused.
 
-[The globals](#the-globals) has when a group's code loads, where `Headers`, `Request`, `Response`, and `WebAssembly`'s streaming functions differ from the web's and Node's, where events, `Math`, `structuredClone`, and `crypto` differ from Node, and what `import.meta.resolve` returns for a package.
+[The globals](#the-globals) has when a group's code loads, where `Headers`, `Request`, `Response`, `FormData`, and `WebAssembly`'s streaming functions differ from the web's and Node's, where events, `Math`, `structuredClone`, and `crypto` differ from Node, and what `import.meta.resolve` returns for a package.
 
 ## Errors and exit codes
 
@@ -474,7 +473,7 @@ Each row is held by the test it names, in the file of `gro_cli`'s `tests/` or `g
 
 | where | what happens | held by |
 | --- | --- | --- |
-| `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), the compression streams, and `Headers`, `Request`, and `Response` | accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property | `a_lazy_global_is_an_accessor_until_its_first_use` (`tests/run/basics.rs`) |
+| `URLPattern`, the streams, `Blob` and `File` (with `URL.createObjectURL` and `URL.revokeObjectURL`), the compression streams, `Headers`, `Request`, and `Response`, and `FormData` | accessors until a run first gets or sets one of a group, which loads its code and makes each of the group a data property | `a_lazy_global_is_an_accessor_until_its_first_use` (`tests/run/basics.rs`) |
 | one of these the program changed before its group's code loads | one made non-configurable, by freezing or sealing its owner, stays the accessor, and a static on `URL` that was deleted or redefined stays as the program left it | `a_lazy_script_s_load_leaves_what_the_program_changed`, `a_hardened_realm_keeps_the_lazy_globals_working` (`tests/run/basics.rs`) |
 | a use that first loads a group's code, a blob's first `stream()` and the first `body` of a request or a response among them | runs it on the caller's stack: with too little stack left it throws a `RangeError`, as a call past the stack's limit does, and loads nothing | `a_web_script_s_first_load_short_of_stack_throws_and_a_later_one_works` (`tests/run/basics.rs`) |
 | `WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming` | gro's own: each reads the whole `Response`, then compiles it, so a compile starts when the last byte has arrived, and V8's error for bytes that are no module names `WebAssembly.compile` or `WebAssembly.instantiate`; a source that never settles ends the run, as any promise nothing settles does | `wasm_streaming_is_nodes_but_where_it_says`, `a_streaming_compile_whose_source_never_settles_ends_the_run` (`tests/run/fetch_classes.rs`) |
@@ -490,6 +489,9 @@ Each row is held by the test it names, in the file of `gro_cli`'s `tests/` or `g
 | a `SharedArrayBuffer`, or a view on one, as the body of a `Request` or a `Response` | refused with a `TypeError`, where Node makes text of it, `[object SharedArrayBuffer]` for the buffer itself | `the_fetch_classes_are_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`), `a_request_is_nodes_but_where_it_says` (`tests/run/fetch_request.rs`) |
 | a header name or value that isn't one | refused with a `TypeError` that never prints the bad text, which can be a credential, where Node's can print it; a bad name's error gives its first bad character and that one's place, and a bad value's gives its header's name | the same |
 | `Headers`, `Request`, and `Response`, in some corners | text that starts with two byte order marks keeps the second, where Node drops both; a blob of several parts streams as one chunk, where Node gives one for each; a function given to `Headers` as a record gives no `length` or `name`, where Node's does; and a body that only inherits from a stream or a blob, as `Object.create(blob)` does, is a string, where Node reads the stream or the blob it inherits from, but a `Request` refuses one that inherits from a stream with a `TypeError` | the same, with `two_responses_of_one_body_share_its_state` for the blob of several parts and `a_body_that_is_no_stream_or_blob_of_its_own_is_a_string` for what inherits |
+| `FormData`'s errors | in gro's, webidl's, or V8's words, never the value given, where Node prints a string given with a filename | `form_data_is_nodes_but_where_it_says` (`tests/run/form_data.rs`) |
+| a `FormData` given an object that only inherits from a blob, as `Object.create(blob)` does | a string, or refused when a filename is given with it, where Node makes a file of the blob it inherits from | the same |
+| a `FormData` as a body, written out | each has a boundary of its own, from the operating system's random source, where Node 26 uses one for every body of the same form; a file with an empty name has `filename=""`, as the HTML spec has it, where Node leaves the filename out, which makes it a string to whoever reads it; and a file's name is its own, whatever property a program defined over it | the same, with `nothing_of_the_program_s_runs_while_a_form_is_written` for a name |
 | a `Response` given to a streaming function whose type is `application/wasm` in another case, or a blob's with a blank after it | compiled, where Node refuses it | `wasm_streaming_is_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`) |
 | an event listener's throw in a dispatch in a microtask, as at the top level of a module in the entry's graph or after an `await` | reported as an uncaught error where Node reports it, from a next tick queued at the throw, the listeners after it running and `dispatchEvent` returning, and the run stops once the microtask queue is empty, so the microtasks queued after the dispatch and the code after a later `await` run first | `a_listener_s_throw_is_reported_after_its_dispatch`, `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
 | an event listener's throw in a callback the event loop calls, such as a timer's | the same, but the run stops as the callback returns, before any microtask it queued runs | `a_listener_s_throw_is_reported_where_node_reports_it` (`tests/run/reports.rs`) |
@@ -746,9 +748,12 @@ The console prints a `Request`'s method, URL, `bodyUsed`, and headers, and a `Re
 It prints `<redacted>` for the value of each header whose name can mean a credential, in a `Headers`, a `Request`, or a `Response` however deep it's nested:
 a name with `authorization`, `cookie`, `token`, or `secret` among its dash-separated words, as `x-daemon-token` has, or one that ends in `api-key`.
 No option prints the value; `headers.get()` returns it.
+It prints a `FormData`'s entries, with `<redacted>` for each string whose name has `password`, `passwd`, `passphrase`, `secret`, `token`, `authorization`, `cookie`, `api-key`, `api_key`, or `apikey` anywhere in it, in any case,
+and a file as its name, size, and type, whatever its entry is named; `form.get()` returns the value.
+`console.table` hides the same values of a `Headers` and a `FormData`.
 It prints a `Response`'s URL with `<redacted>` in place of its query, as in `https://example.com/search?<redacted>`; `response.url` is whole.
 This is a [guardrail](glossary.md#guardrail) against a credential left in a log:
-a credential under any other name prints, as does a value read out of the headers, by `get()` or by iterating them, and one in a `Request`'s URL, which prints whole, its query included, or in a `Response`'s path.
+a credential under any other name prints, as does a value read out of the headers or the form, by `get()` or by iterating it, and one in a `Request`'s URL, which prints whole, its query included, or in a `Response`'s path.
 
 Whether a stream is colored is decided once per process, in order:
 
@@ -809,7 +814,7 @@ and any other web API that carries authority is an import too, if Gro implements
 The seal on the global object is designed ([authority](authority.md#by-construction-or-by-default)).
 
 `.wasm` imports wait on WASM's ES module integration, which comes later.
-`FormData`, with `formData()`, is designed as a pure global, needing no grant, and the rest of Web Crypto is later.
+`formData()` on a `Request` and a `Response` is designed, needing no grant, and the rest of Web Crypto is later.
 
 Caps on a run's heap, time, and output and its console output escaped for the terminal ([box](box.md#designed)),
 and `--allow-net=` with the grant flags of the host modules to come ([authority](authority.md#how-grants-are-proposed-and-accepted)) are designed too.

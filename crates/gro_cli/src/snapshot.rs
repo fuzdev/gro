@@ -115,7 +115,7 @@ pub fn make_snapshot(web_scripts: &str, dir: &Path) -> Result<(), CliError> {
 }
 
 /// Writes `engine`'s code cache of the snapshot's residual web scripts, and
-/// for a run's engine gro's own scripts, the fetch classes' and the builtins'
+/// for a run's engine gro's own scripts, the class scripts and the builtins'
 /// backing templates, into `dir`, creating it first: made on that engine's
 /// flags, set up here, by a runtime started from the startup snapshot this
 /// binary embeds or, for a binary that embeds none, from the `snapshot.bin`

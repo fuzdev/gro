@@ -349,7 +349,7 @@ and an entry inside `node_modules` the directory holding the first `node_modules
 ## pure globals
 
 The web globals that carry no authority, like `URL`, `TextEncoder`, streams, and `console`.
-No grant adds or removes one: each is installed, or absent only until a consumer needs it (`FormData`, `MessageChannel`).
+No grant adds or removes one: each is installed, or absent only until a consumer needs it (`FileReader`, `MessageChannel`).
 Under a hermetic run the ones that reveal the clock or randomness are refused or absent ([eval](eval.md#determinism) lists them).
 
 ## reach, need, and use

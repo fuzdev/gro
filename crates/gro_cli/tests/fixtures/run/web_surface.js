@@ -218,6 +218,10 @@ check(
 		`${(await next_request.bytes()).length} ${next_request.signal.aborted}`
 );
 check('Headers', `${[...response.headers]} ${response_clone.headers.get('A')}`);
+const form = new FormData();
+form.append('a', '1');
+form.append('b', new Blob(['23']));
+check('FormData', `${form.get('a')} ${(await new Response(form).text()).split('\r\n').length}`);
 
 check(
 	'performance',

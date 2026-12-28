@@ -53,7 +53,7 @@ break without noticing, each with the file that owns it.
 
 ### What the build embeds
 
-- Embedded JS (`js/bootstrap.js`, `js/fetch_classes.js`, the backing scripts in
+- Embedded JS (`js/bootstrap.js`, `js/fetch_classes.js`, `js/form_data.js`, the backing scripts in
   `bootstrap/template.rs`, every module of the embed) is 7-bit ASCII.
 - The embed (`embed.rs`) is the modules of `src/lib` that `src/embed.json`
   lists. `make-embed` refuses an `embed.json` whose `host_modules` aren't the

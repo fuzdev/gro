@@ -62,11 +62,12 @@ pub const HOSTED_TOOL_CACHE: &str = "/opt/hostedtoolcache/";
 
 /// The checkout's files the binary carries as text, beside the embed's
 /// modules, relative to the root.
-pub const CARRIED: [&str; 8] = [
-    // gro's extension, which the snapshot evaluates, and the fetch classes,
+pub const CARRIED: [&str; 9] = [
+    // gro's extension, which the snapshot evaluates, and its class scripts,
     // which a run compiles
     "crates/gro_runtime/js/bootstrap.js",
     "crates/gro_runtime/js/fetch_classes.js",
+    "crates/gro_runtime/js/form_data.js",
     // the grants table, `include_str!`'d by `gro_runtime::verb::table`
     "src/builtin_grants.json",
     // deno_core's own sources, which the snapshot runs

@@ -117,8 +117,9 @@
 //!
 //! **The lazily loaded globals.** No snapshot holds the scripts of
 //! `URLPattern`, the streams, `Blob` and `File`, the compression streams,
-//! and `Headers`, `Request`, and `Response`, whose script is gro's own
-//! (`js/fetch_classes.js`): each group's globals are accessors until a run
+//! and two of gro's own ([`CLASS_SCRIPTS`]), that of `Headers`, `Request`, and
+//! `Response` (`js/fetch_classes.js`) and that of `FormData`
+//! (`js/form_data.js`): each group's globals are accessors until a run
 //! first gets or sets one, which loads the group's script
 //! (`crate::web_script`) and makes each global of the group the data property
 //! an eager global is (`js/bootstrap.js` has the rules).
@@ -147,7 +148,7 @@
 //! So does eval's [`Determinism`]: denied, the start installs
 //! `determinism: deny` (the bootstrap's `deny`, which refuses the clock,
 //! randomness, and the machine's facts, and deletes the timers, `Blob`,
-//! `File`, `Headers`, `Request`, and `Response`), before any user or driver
+//! `File`, `FormData`, `Headers`, `Request`, and `Response`), before any user or driver
 //! code runs. One snapshot serves both: the snapshot holds the function, and
 //! only the run's start calls it. Beneath it, [`refuse_ops`] is the op
 //! middleware an eval runtime is built with: it replaces each op in
@@ -192,10 +193,25 @@ const BOOTSTRAP_ESM: &[ExtensionFileSource] = &[ExtensionFileSource::new(
 /// The specifier of the script of `Headers`, `Request`, and `Response`.
 pub const FETCH_CLASSES_SPECIFIER: &str = "ext:gro/fetch_classes.js";
 
-/// The script of `Headers`, `Request`, and `Response`, embedded: a lazily
-/// loaded one of gro's own, which no snapshot holds and `deno_core` compiles
-/// at a run's first use of any ([`residual_scripts`]).
-const FETCH_CLASSES: FastStaticString = ascii_str_include!("../js/fetch_classes.js");
+/// gro's own scripts of web classes, by specifier, embedded: that of `Headers`,
+/// `Request`, and `Response`, and that of `FormData`. Each is loaded lazily, at
+/// a run's first use of a class of its, and no snapshot holds it
+/// ([`residual_scripts`]).
+pub const CLASS_SCRIPTS: [(&str, FastStaticString); 2] = [
+    (
+        FETCH_CLASSES_SPECIFIER,
+        ascii_str_include!("../js/fetch_classes.js"),
+    ),
+    (
+        "ext:gro/form_data.js",
+        ascii_str_include!("../js/form_data.js"),
+    ),
+];
+
+/// Whether `specifier` is one of [`CLASS_SCRIPTS`]'.
+pub fn is_class_script(specifier: &str) -> bool {
+    CLASS_SCRIPTS.iter().any(|(name, _)| *name == specifier)
+}
 
 /// The specifier of the backing script of the builtin named `$specifier`, a
 /// literal: [`BACKING_PREFIX`] and the specifier.
@@ -247,17 +263,18 @@ pub fn backing_scripts() -> Vec<(&'static str, String)> {
 }
 
 /// The lazily loaded scripts of gro's own: each builtin's backing script
-/// ([`backing_scripts`]) and the fetch classes', wrapped as `deno_core`
-/// compiles it, by specifier, sorted by it. No extension declares them, so
+/// ([`backing_scripts`]) and [`CLASS_SCRIPTS`], wrapped as `deno_core`
+/// compiles them, by specifier, sorted by it. No extension declares them, so
 /// no start registers one: `deno_core` finds a backing script, and
-/// `crate::web_script` the fetch classes', in the table of residual lazy
+/// `crate::web_script` a class script, in the table of residual lazy
 /// scripts.
 pub fn residual_scripts() -> Vec<(&'static str, String)> {
     let mut scripts = backing_scripts();
-    scripts.push((
-        FETCH_CLASSES_SPECIFIER,
-        deno_core::wrap_lazy_ext_script(FETCH_CLASSES.as_str()),
-    ));
+    scripts.extend(
+        CLASS_SCRIPTS
+            .iter()
+            .map(|(name, code)| (*name, deno_core::wrap_lazy_ext_script(code.as_str()))),
+    );
     scripts.sort_unstable_by_key(|(specifier, _)| *specifier);
     scripts
 }
@@ -814,7 +831,7 @@ mod tests {
 
     /// The backing scripts are one a row, each its row's, sorted by
     /// specifier as `deno_core`'s table must be; and the table a source
-    /// start reads is the same scripts and the fetch classes', made once.
+    /// start reads is the same scripts and [`CLASS_SCRIPTS`], made once.
     #[test]
     fn the_backing_scripts_are_the_rows_sorted() {
         let scripts = backing_scripts();
@@ -832,24 +849,30 @@ mod tests {
         assert!(std::ptr::eq(table, again));
         assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0));
         let mut backing = table.to_vec();
-        let at = backing
-            .iter()
-            .position(|(specifier, _)| *specifier == FETCH_CLASSES_SPECIFIER)
-            .unwrap();
-        let (_, wrapped) = backing.remove(at);
+        let classes: Vec<(&str, &str)> = backing
+            .extract_if(.., |(specifier, _)| is_class_script(specifier))
+            .collect();
         let kept: Vec<(&str, &str)> = scripts
             .iter()
             .map(|(specifier, script)| (*specifier, script.as_str()))
             .collect();
         assert_eq!(backing, kept);
-        // wrapped already, so `deno_core` compiles it as it is, and whole
-        assert!(wrapped.starts_with("\"use strict\"; return ("));
-        assert_eq!(
-            wrapped
-                .matches("\t\topen_fetched,\n\t\ttable_data,\n\t\tread_wasm\n\t};\n")
-                .count(),
-            1
-        );
+        // each wrapped already, so it's compiled as it is, and whole
+        assert_eq!(classes.len(), CLASS_SCRIPTS.len());
+        for ((specifier, wrapped), (name, code)) in classes.iter().zip(&CLASS_SCRIPTS) {
+            assert_eq!(specifier, name);
+            // but for the comment and blank lines around the function
+            let code = code.as_str();
+            let function = &code[code.find("\n(function () {").unwrap() + 1..];
+            assert_eq!(
+                *wrapped,
+                format!(
+                    "\"use strict\"; return ({});",
+                    function.trim_end().trim_end_matches(';')
+                ),
+                "{name}"
+            );
+        }
     }
 
     /// Another extension's synthetic and lazy ES modules are dropped, and
