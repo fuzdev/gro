@@ -1,4 +1,22 @@
 {
+	"fetch/api/abort/general.any.js": {
+		"cases": {
+			"Call text() twice on aborted response": "asserts what the spec doesn't have: the first `text()` used the body, so the second is refused for that and not for the abort"
+		}
+	},
+	"fetch/api/basic/accept-header.any.js": {
+		"cases": {
+			"Request through fetch should have a 'accept-language' header": "`net.fetch` sends no `Accept-Language` of its own: there's no user whose languages it would name"
+		}
+	},
+	"fetch/api/basic/error-after-response.any.js": {
+		"load": "a bug of gro's: a reader's `closed` never settles when the body fails with no read pending, so the run ends at the case that awaits it"
+	},
+	"fetch/api/basic/request-upload.any.js": {
+		"cases": {
+			"Fetch with POST with text body on 421 response should be retried once on new connection.": "`net.fetch` gives the program a 421 as it is: the spec's one retry is to have a new connection, which each of gro's requests has already"
+		}
+	},
 	"fetch/api/headers/header-setcookie.any.js": {
 		"cases": {
 			"Set-Cookie is a forbidden response header": "gro's `Headers` has no `response` guard, on purpose: it protects a user from a page, and a server has to set cookies"
@@ -15,6 +33,16 @@
 	},
 	"fetch/api/headers/headers-no-cors.any.js": {
 		"every_case": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page, and one needs `fetch` for its data"
+	},
+	"fetch/api/redirect/redirect-empty-location.any.js": {
+		"cases": {
+			"redirect response with empty Location, manual mode": "`redirect: 'manual'` gives the response itself, on purpose: hiding it protects a user from a page"
+		}
+	},
+	"fetch/api/redirect/redirect-location-escape.tentative.any.js": {
+		"cases": {
+			"Redirect to invalid UTF-8": "a `Location` is read as UTF-8, a byte that isn't as U+FFFD, and what the case expects isn't in the spec"
+		}
 	},
 	"fetch/api/request/request-consume-empty.any.js": {
 		"cases": {
@@ -171,6 +199,40 @@
 			"Getting a body reader after consuming as blob (body source: fetch)": "needs `fetch`, which gro has no global for",
 			"Getting a body reader after consuming as json (body source: fetch)": "needs `fetch`, which gro has no global for",
 			"Getting a body reader after consuming as text (body source: fetch)": "needs `fetch`, which gro has no global for"
+		}
+	},
+	"fetch/content-length/api-and-duplicate-headers.any.js": {
+		"cases": {
+			"XMLHttpRequest and duplicate Content-Length/Content-Type headers": "needs `XMLHttpRequest`"
+		}
+	},
+	"fetch/content-length/parsing.window.js": {
+		"cases": {
+			"Input: \"Content-Length: aaaah\\r\\nContent-Length: aaaah\". Expected: 42.": "refused, on purpose, as RFC 9112 has it for a `Content-Length` that isn't one: where Fetch reads the body to the connection's end, a server and a client that disagree on its length can disagree on where it ends",
+			"Input: \"Content-Length: aaaah, aaaah\". Expected: 42.": "refused, on purpose, as RFC 9112 has it for a `Content-Length` that isn't one: where Fetch reads the body to the connection's end, a server and a client that disagree on its length can disagree on where it ends",
+			"Input: \"Content-Length: aaaah\". Expected: 42.": "refused, on purpose, as RFC 9112 has it for a `Content-Length` that isn't one: where Fetch reads the body to the connection's end, a server and a client that disagree on its length can disagree on where it ends",
+			"Input: \"Content-Length: 42s\". Expected: 42.": "refused, on purpose, as RFC 9112 has it for a `Content-Length` that isn't one: where Fetch reads the body to the connection's end, a server and a client that disagree on its length can disagree on where it ends",
+			"Input: \"Content-Length: 30s\". Expected: 42.": "refused, on purpose, as RFC 9112 has it for a `Content-Length` that isn't one: where Fetch reads the body to the connection's end, a server and a client that disagree on its length can disagree on where it ends",
+			"Input: \"Content-Length: -1\". Expected: 42.": "refused, on purpose, as RFC 9112 has it for a `Content-Length` that isn't one: where Fetch reads the body to the connection's end, a server and a client that disagree on its length can disagree on where it ends",
+			"Input: \"Content-Length: 0x20\". Expected: 42.": "refused, on purpose, as RFC 9112 has it for a `Content-Length` that isn't one: where Fetch reads the body to the connection's end, a server and a client that disagree on its length can disagree on where it ends",
+			"Input: \"Content-Length: \\\"30\\\"\". Expected: 42.": "refused, on purpose, as RFC 9112 has it for a `Content-Length` that isn't one: where Fetch reads the body to the connection's end, a server and a client that disagree on its length can disagree on where it ends",
+			"Input: \"Content-Length: \". Expected: 42.": "refused, on purpose, as RFC 9112 has it for a `Content-Length` that isn't one: where Fetch reads the body to the connection's end, a server and a client that disagree on its length can disagree on where it ends"
+		}
+	},
+	"fetch/h1-parsing/lone-cr.window.js": {
+		"cases": {
+			"Parsing response with a lone CR before message-body (HTTP/1.1 200 OK\nHeader: Value\r\n\nBody)": "the response has no lone CR: its one is followed by a line feed, and the empty line after it ends in a line feed alone, which RFC 9112 lets a client take"
+		}
+	},
+	"fetch/range/general.any.js": {
+		"cases": {
+			"Privileged header not allowed for guard type: request-no-cors": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
+			"Cross Origin Fetch with non safe range header": "expects the preflight CORS makes of a page's request to another origin, which gro doesn't make"
+		}
+	},
+	"fetch/security/1xx-response.any.js": {
+		"cases": {
+			"Status(101) should be accepted, with removing body.": "a 101 is an error, since `net.fetch` asks for no upgrade; upstream says the case is still under discussion"
 		}
 	},
 	"html/webappapis/structured-clone/structured-clone.any.js": {

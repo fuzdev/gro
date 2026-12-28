@@ -125,7 +125,7 @@ library that `.cargo/config.toml` names and pins by SHA-256
 (`crates/xtask/src/v8_archive.rs`). On a fresh checkout run
 `cargo xtask fetch-v8` (or any xtask that builds) before plain cargo, which
 fails on the missing file. `cargo xtask fetch-wpt` does the same for the
-web-platform-tests that `gro_cli`'s `tests/wpt.rs` runs.
+web-platform-tests that `gro_cli`'s `tests/wpt.rs` and `tests/net_helper/` run.
 `.cargo/config.toml` also links with `-z pack-relative-relocs` and
 `--icf=safe`; `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` in the environment
 replaces its flags and drops both.

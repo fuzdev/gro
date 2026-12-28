@@ -101,7 +101,7 @@ pub fn run(snapshot: &Path, project: &str, hosts: &str) {
 }
 
 /// A directory with the snapshot in it.
-fn snapshot(name: &str) -> Scratch {
+pub fn snapshot(name: &str) -> Scratch {
     let dir = Scratch::new(name, &[]);
     std::fs::create_dir_all(&dir.0).unwrap();
     let mut made = KillOnDrop(again(&["snapshot", shown(&dir)]).spawn().unwrap());
@@ -110,7 +110,7 @@ fn snapshot(name: &str) -> Scratch {
 }
 
 /// A project whose `main.mjs` is `program`.
-fn with_program(name: &str, program: &str) -> Scratch {
+pub fn with_program(name: &str, program: &str) -> Scratch {
     let project = project(name);
     // named, or the root is looked for above, where the box reads nothing
     std::fs::write(project.0.join("package.json"), r#"{"name": "p"}"#).unwrap();

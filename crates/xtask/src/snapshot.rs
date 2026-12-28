@@ -523,7 +523,7 @@ pub fn verify(root: &Path, release: bool, build: &SnapshotBuild) -> StepResult {
     check_budgets(root, release, binary)?;
     reproduce(root, binary)?;
     check_embed(root, binary)?;
-    // the files `tests/wpt.rs` runs
+    // the files `tests/wpt.rs` and `tests/net_helper/` run
     crate::wpt::ensure(root, None)?;
     // the stage-two environment, so these builds reuse its gro_cli
     let env = build.snapshot.env();

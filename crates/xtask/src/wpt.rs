@@ -1,10 +1,12 @@
-//! The web-platform-tests the runtime is held to (`gro_cli`'s `tests/wpt.rs`):
-//! upstream's files at a pinned commit, none of them kept in the repo.
+//! The web-platform-tests the runtime is held to (`gro_cli`'s `tests/wpt.rs`
+//! and `tests/net_helper/served.rs`): upstream's files at a pinned commit, none
+//! of them kept in the repo.
 //!
 //! The pin ([`PIN`]) names the repository, one commit of it, the directories
-//! whose `.any.js` files are run, and the other files those need. [`ensure`]
-//! writes exactly those files under `target/wpt/files/` ([`DIR`]) and what
-//! they are to `target/wpt/ready.json`, the pin's text and each file's git
+//! whose `.any.js` files are run, the tests run against upstream's own server
+//! (`served`), and the other files those need, the server's among them.
+//! [`ensure`] writes exactly those files under `target/wpt/files/` ([`DIR`])
+//! and what they are to `target/wpt/ready.json`, the pin's text and each file's git
 //! object id, holding a lock on `target/wpt/`. They come from git objects,
 //! never a working tree, whose edits would be tested in upstream's name: from
 //! the checkout's sibling `../wpt` when it holds the commit and every file,
@@ -14,7 +16,7 @@
 //! The commit's id is the check: git holds each tree and each file to the id
 //! that names it in what it fetches, and each file is hashed once more after
 //! it's written, and again by each later [`ensure`], which writes them all
-//! anew when one differs or the pin has changed. The test refuses to run
+//! anew when one differs or the pin has changed. The tests refuse to run
 //! without files that match the pin, naming the command that makes them.
 
 use std::collections::BTreeMap;
@@ -54,7 +56,7 @@ struct Pin {
     /// The directories whose [`TEST_SUFFIX`] files are run, each without its
     /// subdirectories.
     dirs: Vec<String>,
-    /// The other files.
+    /// The other files, the ones the pin names as `served` among them.
     files: Vec<String>,
 }
 
@@ -75,7 +77,7 @@ impl Pin {
         let object = value.as_object().ok_or_else(|| bad("isn't an object"))?;
         if let Some(name) = object
             .keys()
-            .find(|name| !["url", "commit", "dirs", "files"].contains(&name.as_str()))
+            .find(|name| !["url", "commit", "dirs", "files", "served"].contains(&name.as_str()))
         {
             return Err(bad(&format!("has an unknown member `{name}`")));
         }
@@ -116,7 +118,7 @@ impl Pin {
             url: string("url")?,
             commit: string("commit")?,
             dirs: paths("dirs")?,
-            files: paths("files")?,
+            files: [paths("files")?, paths("served")?].concat(),
         };
         let is_id = pin.commit.len() == 40
             && pin
@@ -501,7 +503,7 @@ mod tests {
 
     fn pin_text(upstream: &Path, files: &str) -> String {
         format!(
-            r#"{{"url": "file://{}", "commit": "{}", "dirs": ["a"], "files": [{files}]}}"#,
+            r#"{{"url": "file://{}", "commit": "{}", "dirs": ["a"], "files": [{files}], "served": []}}"#,
             upstream.display(),
             git(upstream, &["rev-parse", "HEAD"])
         )
@@ -547,8 +549,9 @@ mod tests {
     #[test]
     fn a_pin_that_isn_t_one_is_refused() {
         let commit = "0123456789abcdef0123456789abcdef01234567";
-        let good =
-            format!(r#"{{"url": "u", "commit": "{commit}", "dirs": ["a"], "files": ["b/c"]}}"#);
+        let good = format!(
+            r#"{{"url": "u", "commit": "{commit}", "dirs": ["a"], "files": ["b/c"], "served": ["d"]}}"#
+        );
         Pin::parse(&good).unwrap();
         for (from, to, expected) in [
             (commit, "main", "needs `commit` to be a commit's full id"),
@@ -560,6 +563,11 @@ mod tests {
             ("\"a\"", "\"/a\"", "names `/a` in `dirs`, not a plain path"),
             ("\"a\"", "\"a/\"", "names `a/` in `dirs`, not a plain path"),
             ("\"a\"", "1", "needs an array of strings `dirs`"),
+            (
+                "\"d\"",
+                "\"d/\"",
+                "names `d/` in `served`, not a plain path",
+            ),
             ("\"url\"", "\"link\"", "has an unknown member `link`"),
             ("\"url\": \"u\", ", "", "needs a string `url`"),
         ] {

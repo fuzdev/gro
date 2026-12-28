@@ -21,6 +21,9 @@
 //!   runtimes run, through the helper alone, and what a refused one is listed as,
 //!   by `http:` and `https:`; and by the authorities of the system's own bundle,
 //!   which `unshare` puts this test's in place of, where it can.
+//! - The web-platform-tests of `fetch`, by the program's `net.fetch` from inside
+//!   the box, against upstream's own server on loopback (`served.rs`), which needs
+//!   `python3` and the files `cargo xtask fetch-wpt` puts in `target/wpt/`.
 //!
 //! The binary runs without libtest's harness, whose threads would refuse the
 //! box, and of libtest's flags takes `--exact <case>`.
@@ -32,12 +35,15 @@
     reason = "a test's setup and its failures panic"
 )]
 
+#[path = "../wpt/suite.rs"]
+mod suite;
 #[path = "../support/mod.rs"]
 mod support;
 
 mod attacks;
 mod fetches;
 mod names;
+mod served;
 
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -61,7 +67,7 @@ use support::{DEADLINE, KillOnDrop, Scratch, say, wait_bounded};
 const TRUSTS_OURS: &str = "ours.test";
 
 /// The cases, by name.
-const CASES: [(&str, fn()); 15] = [
+const CASES: [(&str, fn()); 16] = [
     ("box", attacks::case),
     ("run_namespace", || run_reaches_its_grant("namespace")),
     ("run_host_network", || run_reaches_its_grant("host")),
@@ -77,6 +83,7 @@ const CASES: [(&str, fn()); 15] = [
     ("fetch_authorities", fetches::authorities),
     ("fetch_refusals", fetches::refusals),
     ("fetch_let_go", fetches::let_go),
+    ("web_platform_tests", served::case),
 ];
 
 fn main() -> ExitCode {

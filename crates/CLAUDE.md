@@ -221,10 +221,11 @@ Most suites' module docs have what they hold and what they need. What a plain
   that is no version manager's shim. A plain `cargo test` needs the first
   too, with `python3`, a `node` on `PATH`, and git at `/usr/bin/git`, which a
   modeled case pins (`tests/run_box/`, `tests/boxed_launch.rs`,
-  `gro_runtime/tests/denylist.rs`), and where a process may make namespaces,
-  `ip` and `unshare` (`tests/net_helper/`). `tests/start_refused.rs` alone needs
-  `strace`, 6.6 or later, with tracing a child allowed. A test of what a
-  mode refuses needs a user the modes bind, neither root nor one holding
+  `gro_runtime/tests/denylist.rs`). `tests/net_helper/` needs `python3` too,
+  and where a process may make namespaces, `ip` and `unshare`.
+  `tests/start_refused.rs` alone needs `strace`, 6.6 or later, with tracing a
+  child allowed. A test of what a mode refuses needs a user the modes bind,
+  neither root nor one holding
   `CAP_DAC_OVERRIDE` or `CAP_DAC_READ_SEARCH`; one that calls its crate's
   `require_modes_bind` fails first for any other user, naming why.
 - `--verify` names each of `gro_cli`'s integration tests (`INTEGRATION_TESTS`
@@ -234,10 +235,15 @@ Most suites' module docs have what they hold and what they need. What a plain
   names the commit and files, and `cargo xtask fetch-wpt` writes them under
   `target/wpt/`, from `../wpt`'s git objects when that checkout holds the
   commit and otherwise by a fetch of that commit; `check-rust` and `--verify`
-  run it first. Without them `tests/wpt.rs` fails, naming the command. A case
-  gro fails is listed in `tests/wpt/expectations.json` with its reason, and a
-  listed case that passes or is gone fails too. To move the pin, change the
-  commit, run `fetch-wpt`, and review each case that moves.
+  run it first. Without them `tests/wpt.rs` and `tests/net_helper/` fail,
+  naming the command. The tests the pin names as `served`, those of `fetch`,
+  are run instead by
+  `net_helper`'s `web_platform_tests` case (`tests/net_helper/served.rs`):
+  `net.fetch` in a run's box, against upstream's own Python server, pinned with
+  them and run outside the box on loopback. A case gro fails is listed in
+  `tests/wpt/expectations.json` with its reason, and a listed case that passes
+  or is gone fails too. To move the pin, change the commit, run `fetch-wpt`,
+  and review each case that moves.
 - The tests run the `fgro` that `cargo test` builds, with `testing` features on.
   Only `--verify`'s off-build-tree run and `tests/escape/in_process.rs`, which
   needs `cc`, check the shipped file.

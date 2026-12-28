@@ -17,8 +17,9 @@
 //!   are identical, byte for byte ([`reproducible`]); CI runs it as a job of
 //!   its own, and `check` doesn't
 //! - `fetch-wpt [--from <dir>]` puts the pinned web-platform-tests files in
-//!   `target/wpt/` ([`wpt`]), which `gro_cli`'s `tests/wpt.rs` runs, from
-//!   `../wpt` or the clone at `<dir>` when it holds them, else from upstream
+//!   `target/wpt/` ([`wpt`]), which `gro_cli`'s `wpt` and `net_helper` tests
+//!   run, from `../wpt` or the clone at `<dir>` when it holds them, else from
+//!   upstream
 //! - `vendor-patch <name>` regenerates `vendor/<name>.patch` from the
 //!   vendored tree ([`vendor`])
 //! - `faults [NAME...]` plants each of the escape suite's kept faults, or
