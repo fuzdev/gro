@@ -423,6 +423,14 @@ mod tests {
 
     use super::*;
 
+    /// Ends `socket`, its copies too: a test beside this one that starts a program
+    /// holds one until the program begins, so closing it alone could leave its peer
+    /// waiting.
+    #[expect(clippy::needless_pass_by_value, reason = "nothing is to use it after")]
+    fn end(socket: OwnedFd) {
+        shut_down(socket.as_fd(), Shutdown::Both).unwrap();
+    }
+
     /// A message keeps its bounds and brings its descriptor, and the one received
     /// is another for the same socket, close-on-exec.
     #[test]
@@ -453,7 +461,7 @@ mod tests {
         assert_eq!(&byte, b"x");
         let empty = receive_with_fd(right.as_fd(), &mut bytes).unwrap_err();
         assert_eq!(empty.kind(), ErrorKind::WouldBlock);
-        drop(left);
+        end(left);
         let (length, fd) = receive_with_fd(right.as_fd(), &mut bytes).unwrap();
         assert_eq!((length, fd.is_none()), (0, true));
         let closed = send_with_fd(right.as_fd(), b"x", kept.as_fd()).unwrap_err();
@@ -525,7 +533,7 @@ mod tests {
         assert_eq!(receive_message(right.as_fd(), &mut bytes).unwrap(), 3);
         assert_eq!(&bytes, b"two");
         assert_eq!((&kept).read(&mut [0]).unwrap(), 0);
-        drop(left);
+        end(left);
         assert_eq!(receive_message(right.as_fd(), &mut bytes).unwrap(), 0);
     }
 
