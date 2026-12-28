@@ -5,7 +5,6 @@ mod interleavings;
 #[cfg(test)]
 mod tests;
 
-use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::fmt;
 use std::future::poll_fn;
@@ -16,6 +15,7 @@ use std::task::{Context, Poll, Waker, ready};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
+use super::super::code;
 use super::body::{BodyDecoder, BodyFault};
 use super::head::{HeadFault, HeadReader, ResponseHead};
 use super::request::{BodyLength, RequestFault, RequestHead, encode_head};
@@ -46,13 +46,16 @@ pub struct SourceFailed;
 
 /// A request's body.
 #[derive(Debug)]
-pub enum RequestBody<'a, C> {
+pub enum RequestBody<C> {
     /// There is none.
     None,
-    /// These bytes, sent with their length.
-    Bytes(Cow<'a, [u8]>),
+    /// These bytes, sent with their length. They're shared, so a caller can keep
+    /// them to send again with no copy.
+    Bytes(Arc<Vec<u8>>),
     /// What a source gives, sent chunked.
     Chunks(C),
+    /// What a source gives, sent with this length, which it's held to.
+    Counted(C, usize),
 }
 
 /// Why an exchange, or the reading of its response's body, failed.
@@ -65,6 +68,10 @@ pub enum ExchangeError {
     /// dropped before it.
     #[error("the request's body failed")]
     Source,
+    /// The source of a [`RequestBody::Counted`] gave more than its length, which
+    /// isn't sent, or less.
+    #[error("{LENGTH_MISMATCH}")]
+    Length,
     /// Writing the request failed, and no response came.
     #[error("sending the request failed")]
     Write(#[source] io::Error),
@@ -95,9 +102,23 @@ pub enum ExchangeError {
     AlreadyFailed,
 }
 
+/// What a body that isn't as long as its program said fails with, whenever that's
+/// known.
+pub const LENGTH_MISMATCH: &str = "the 'content-length' header doesn't match the body's length";
+
+impl ExchangeError {
+    /// The system's name for it, where a system call gave it.
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Write(error) | Self::Read(error) => code::of_io(error),
+            _ => None,
+        }
+    }
+}
+
 /// A response, its body still to be read.
 #[derive(Debug)]
-pub struct Response<'a, S, C> {
+pub struct Response<S, C> {
     /// Its head.
     pub head: ResponseHead,
     /// Its body.
@@ -105,7 +126,7 @@ pub struct Response<'a, S, C> {
     /// What is left of the request's body to send, where the server responded
     /// before its end. The caller runs it as a task of its own, or the body
     /// waits for it.
-    pub rest: Option<RestOfRequest<'a, S, C>>,
+    pub rest: Option<RestOfRequest<S, C>>,
 }
 
 /// Sends `request` with `body` over `connection`, and reads the response's
@@ -128,11 +149,11 @@ pub struct Response<'a, S, C> {
 ///
 /// Fails where the request can't be sent, or no head of a response that can
 /// be read comes back.
-pub async fn exchange<'a, S, C>(
+pub async fn exchange<S, C>(
     mut connection: S,
     request: &RequestHead<'_>,
-    body: RequestBody<'a, C>,
-) -> Result<Response<'a, S, C>, ExchangeError>
+    body: RequestBody<C>,
+) -> Result<Response<S, C>, ExchangeError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     C: ChunkSource,
@@ -159,7 +180,7 @@ where
                 };
                 // a write that failed first is why no response came
                 return Poll::Ready(Err(match std::mem::replace(&mut sending, Sending::Sent) {
-                    Sending::Failed(error) => ExchangeError::Write(error),
+                    Sending::Failed(write) => ExchangeError::Write(why_unwritten(write, error)),
                     Sending::Going | Sending::Sent => error,
                 }));
             }
@@ -170,6 +191,7 @@ where
                 Ok(true) => sending = Sending::Sent,
                 Ok(false) => {}
                 Err(UploadError::Source) => return Poll::Ready(Err(ExchangeError::Source)),
+                Err(UploadError::Length) => return Poll::Ready(Err(ExchangeError::Length)),
                 Err(UploadError::Write(error)) => sending = Sending::Failed(error),
             }
         }
@@ -206,38 +228,73 @@ enum Sending {
     Failed(io::Error),
 }
 
+/// Why `write` failed: what the read after it says, where the write was told
+/// only that the connection had closed, as one the helper relays is of every end.
+fn why_unwritten(write: io::Error, read: ExchangeError) -> io::Error {
+    match read {
+        ExchangeError::Read(read) if write.raw_os_error() == Some(libc::EPIPE) => read,
+        _ => write,
+    }
+}
+
 /// Why an upload stopped.
 enum UploadError {
     Source,
+    Length,
     Write(io::Error),
 }
 
+/// A piece of a request.
+enum Part {
+    Fixed(&'static [u8]),
+    Owned(Vec<u8>),
+    Shared(Arc<Vec<u8>>),
+}
+
+impl Part {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Fixed(bytes) => bytes,
+            Self::Owned(bytes) => bytes,
+            Self::Shared(bytes) => bytes,
+        }
+    }
+}
+
 /// A request being written.
-struct Upload<'a, C> {
+struct Upload<C> {
     /// What is to be written next. The first part is never empty: one that is
     /// goes with the part before it.
-    parts: VecDeque<Cow<'a, [u8]>>,
+    parts: VecDeque<Part>,
     /// How much of the first part has been.
     written: usize,
     /// Where the rest of the body comes from.
     chunks: Option<C>,
+    /// How much more of it there's to be, or `None` where it's sent chunked.
+    left: Option<usize>,
     /// Whether the connection may hold bytes it was given.
     unflushed: bool,
 }
 
-impl<'a, C: ChunkSource> Upload<'a, C> {
-    fn new(request: &RequestHead<'_>, body: RequestBody<'a, C>) -> Result<Self, RequestFault> {
+impl<C: ChunkSource> Upload<C> {
+    fn new(request: &RequestHead<'_>, body: RequestBody<C>) -> Result<Self, RequestFault> {
+        let mut left = None;
         let (length, bytes, chunks) = match body {
             RequestBody::None => (BodyLength::None, None, None),
             RequestBody::Bytes(bytes) => (BodyLength::Known(bytes.len()), Some(bytes), None),
             RequestBody::Chunks(chunks) => (BodyLength::Chunked, None, Some(chunks)),
+            RequestBody::Counted(chunks, length) => {
+                left = Some(length);
+                (BodyLength::Known(length), None, Some(chunks))
+            }
         };
-        let mut parts = VecDeque::from([Cow::Owned(encode_head(request, length)?)]);
-        parts.extend(bytes);
+        let mut parts = VecDeque::from([Part::Owned(encode_head(request, length)?)]);
+        parts.extend(bytes.map(Part::Shared));
         Ok(Self {
             parts,
             written: 0,
             chunks,
+            left,
             unflushed: true,
         })
     }
@@ -253,13 +310,17 @@ impl<'a, C: ChunkSource> Upload<'a, C> {
             && let Some(chunks) = &mut self.chunks
         {
             match chunks.poll_chunk(cx) {
-                Poll::Ready(Some(Ok(chunk))) => self.push_chunk(chunk),
+                Poll::Ready(Some(Ok(chunk))) => self.push_chunk(chunk)?,
                 Poll::Ready(Some(Err(SourceFailed))) => {
                     return Poll::Ready(Err(UploadError::Source));
                 }
                 Poll::Ready(None) => {
                     self.chunks = None;
-                    self.parts.push_back(Cow::Borrowed(b"0\r\n\r\n"));
+                    match self.left {
+                        None => self.parts.push_back(Part::Fixed(b"0\r\n\r\n")),
+                        Some(0) => {}
+                        Some(_) => return Poll::Ready(Err(UploadError::Length)),
+                    }
                 }
                 // the server gets what came before a chunk that is slow
                 Poll::Pending => {
@@ -290,7 +351,7 @@ impl<'a, C: ChunkSource> Upload<'a, C> {
         let mut slices = [IoSlice::new(&[]); 3];
         for (index, (slice, part)) in slices.iter_mut().zip(&self.parts).enumerate() {
             let written = if index == 0 { self.written } else { 0 };
-            *slice = IoSlice::new(&part[written..]);
+            *slice = IoSlice::new(&part.bytes()[written..]);
         }
         let count = slices.len().min(self.parts.len());
         let written = ready!(Pin::new(connection).poll_write_vectored(cx, &slices[..count]))
@@ -302,9 +363,9 @@ impl<'a, C: ChunkSource> Upload<'a, C> {
         self.unflushed = true;
         self.written += written;
         while let Some(part) = self.parts.front()
-            && self.written >= part.len()
+            && self.written >= part.bytes().len()
         {
-            self.written -= part.len();
+            self.written -= part.bytes().len();
             self.parts.pop_front();
         }
         Poll::Ready(Ok(()))
@@ -312,16 +373,20 @@ impl<'a, C: ChunkSource> Upload<'a, C> {
 
     /// Queues `chunk` in its framing. An empty one is dropped, since a chunk
     /// of no bytes is how the body ends.
-    fn push_chunk(&mut self, chunk: Vec<u8>) {
+    fn push_chunk(&mut self, chunk: Vec<u8>) -> Result<(), UploadError> {
         if chunk.is_empty() {
-            return;
+            return Ok(());
+        }
+        if let Some(left) = &mut self.left {
+            // past the length, a server reads another request
+            *left = left.checked_sub(chunk.len()).ok_or(UploadError::Length)?;
+            self.parts.push_back(Part::Owned(chunk));
+            return Ok(());
         }
         let size = format!("{:x}\r\n", chunk.len()).into_bytes();
-        self.parts.extend([
-            Cow::Owned(size),
-            Cow::Owned(chunk),
-            Cow::Borrowed(b"\r\n".as_slice()),
-        ]);
+        self.parts
+            .extend([Part::Owned(size), Part::Owned(chunk), Part::Fixed(b"\r\n")]);
+        Ok(())
     }
 
     fn poll_flush<S: AsyncWrite + Unpin>(
@@ -418,23 +483,23 @@ impl Incoming {
 /// A dropped body closes the connection as this is next polled. Dropped
 /// before its own end, this closes it at once, and the body fails.
 #[must_use = "the rest of the request is sent only as this is polled"]
-pub struct RestOfRequest<'a, S, C> {
-    upload: Upload<'a, C>,
+pub struct RestOfRequest<S, C> {
+    upload: Upload<C>,
     /// `None` once it's handed over.
     state: Option<BodyState<S>>,
     handoff: Arc<Handoff<S>>,
 }
 
 /// Nothing in it is pinned.
-impl<S, C> Unpin for RestOfRequest<'_, S, C> {}
+impl<S, C> Unpin for RestOfRequest<S, C> {}
 
-impl<S, C> fmt::Debug for RestOfRequest<'_, S, C> {
+impl<S, C> fmt::Debug for RestOfRequest<S, C> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RestOfRequest").finish_non_exhaustive()
     }
 }
 
-impl<S, C> Future for RestOfRequest<'_, S, C>
+impl<S, C> Future for RestOfRequest<S, C>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     C: ChunkSource,
@@ -472,13 +537,17 @@ where
                     *state = BodyState::Faulted(ExchangeError::Source);
                     this.hand_over();
                 }
+                Err(UploadError::Length) => {
+                    *state = BodyState::Faulted(ExchangeError::Length);
+                    this.hand_over();
+                }
             }
         }
         Poll::Ready(())
     }
 }
 
-impl<S, C> RestOfRequest<'_, S, C> {
+impl<S, C> RestOfRequest<S, C> {
     /// Gives the body back to its reader, which reads the connection itself
     /// from then on.
     fn hand_over(&mut self) {
@@ -488,7 +557,7 @@ impl<S, C> RestOfRequest<'_, S, C> {
     }
 }
 
-impl<S, C> Drop for RestOfRequest<'_, S, C> {
+impl<S, C> Drop for RestOfRequest<S, C> {
     fn drop(&mut self) {
         if let Some(state) = &mut self.state {
             *state = BodyState::Faulted(ExchangeError::Source);

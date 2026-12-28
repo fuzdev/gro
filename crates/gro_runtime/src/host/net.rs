@@ -9,7 +9,9 @@
 //! [`connect`] does the first two, and asks the rules as it does. A boxed run
 //! has no way to: a process of its own does it for it ([`helper`]), asked over
 //! a control pair ([`wire`]) from the run's side of it ([`link`]), and passes
-//! the bytes along ([`relay`]). A run in no box connects in its own process.
+//! the bytes along ([`relay`]). A run in no box connects in its own process
+//! ([`dial`] is either). Names are looked up on threads kept for it ([`lookup`]).
+//! What the system refuses has its name for a program to tell it by ([`code`]).
 //!
 //! The rules are written once, apart from what connects, because each has to
 //! be asked again at every hop: a host the grant holds can redirect to one it
@@ -22,11 +24,14 @@
 //! value. The rules take one, a response's `Location`.
 
 pub mod addresses;
+pub mod code;
 pub mod connect;
+pub mod dial;
 pub mod helper;
 pub mod hosts;
 pub mod http1;
 pub mod link;
+pub mod lookup;
 pub mod redirects;
 pub mod refusal;
 pub mod relay;

@@ -204,10 +204,7 @@ pub(super) const fn request(method: &str) -> RequestHead<'_> {
 }
 
 /// Sends a request with no body.
-pub(super) fn ask(
-    method: &str,
-    peer: Peer,
-) -> Result<Response<'static, Peer, NoChunks>, ExchangeError> {
+pub(super) fn ask(method: &str, peer: Peer) -> Result<Response<Peer, NoChunks>, ExchangeError> {
     run(exchange(
         peer,
         &request(method),

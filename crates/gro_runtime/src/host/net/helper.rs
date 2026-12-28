@@ -82,13 +82,6 @@ use crate::error_chain::with_causes;
 /// own.
 pub const HELPER_ARG: &str = "net-helper";
 
-/// The most names looked up at a time, each on a thread. Another waits, its limit
-/// running.
-const LOOKUP_LIMIT: usize = 16;
-
-/// A lookup thread's stack. glibc's resolver keeps its buffers on it.
-const LOOKUP_STACK: usize = 256 * 1024;
-
 /// The stack of the thread that waits for the run's end.
 const WATCH_STACK: usize = 64 * 1024;
 
@@ -185,29 +178,23 @@ pub fn serve(hosts: impl IntoIterator<Item = OsString>) -> u8 {
     let Ok(control) = control_end() else {
         return 1;
     };
-    let ready = prepare(&control, hosts);
+    let ready = prepare(&control, hosts).map(|hosts| {
+        let connector = Connector::new(hosts, TIME_LIMITS);
+        // before it says it's ready, so that where this process's user comes to
+        // have as many threads as it may, a lookup waits, its limit running
+        connector.start_lookup_thread();
+        connector
+    });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .max_blocking_threads(LOOKUP_LIMIT)
-        .thread_stack_size(LOOKUP_STACK)
-        // for as long as this process lives
-        .thread_keep_alive(Duration::MAX)
         .build();
     let Ok(runtime) = runtime else { return 1 };
-    if ready.is_ok() {
-        // tokio panics at a lookup there's no thread for and none to be had, as
-        // where this process's user has as many as it may: with one already there,
-        // the lookup waits for it, its limit running
-        runtime.spawn_blocking(|| ());
-    }
     let started = Started(ready.as_ref().map(drop).map_err(ToString::to_string));
     let said = send(control.as_fd(), &started.encode());
-    let (Ok(hosts), Ok(_)) = (ready, said) else {
+    let (Ok(connector), Ok(_)) = (ready, said) else {
         return 1;
     };
-    let ended = runtime.block_on(requests(control, Connector::new(hosts, TIME_LIMITS)));
-    // a lookup's thread isn't waited for
-    runtime.shutdown_background();
+    let ended = runtime.block_on(requests(control, connector));
     u8::from(ended.is_err())
 }
 
@@ -408,4 +395,4 @@ async fn answer(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

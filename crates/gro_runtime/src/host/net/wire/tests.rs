@@ -81,8 +81,14 @@ fn replies() -> Vec<Reply> {
         ConnectFailure::BlockedPort,
         ConnectFailure::Address(AddressRefusal::of(v4)),
         ConnectFailure::Address(AddressRefusal::of(v6)),
-        ConnectFailure::Lookup("nö".to_owned()),
-        ConnectFailure::Lookup(String::new()),
+        ConnectFailure::Lookup {
+            why: "nö".to_owned(),
+            number: libc::EAI_NONAME,
+        },
+        ConnectFailure::Lookup {
+            why: String::new(),
+            number: 0,
+        },
         ConnectFailure::Connect {
             address: v6,
             errno: libc::ECONNREFUSED,
@@ -116,7 +122,7 @@ fn a_reply_comes_back_as_it_was_sent() {
 #[test]
 fn bytes_that_are_no_reply_are_refused() {
     for reply in replies() {
-        if matches!(reply, Reply::Refused(ConnectFailure::Lookup(_))) {
+        if matches!(reply, Reply::Refused(ConnectFailure::Lookup { .. })) {
             continue;
         }
         let bytes = reply.encode(Slot(7));
@@ -127,7 +133,14 @@ fn bytes_that_are_no_reply_are_refused() {
             "{reply:?}"
         );
     }
-    for bytes in [&[][..], &[0], &[0, 14], &[0, 255], &[0, tag::LOOKUP, 0xff]] {
+    for bytes in [
+        &[][..],
+        &[0],
+        &[0, 14],
+        &[0, 255],
+        &[0, tag::LOOKUP, 0, 0, 0],
+        &[0, tag::LOOKUP, 0, 0, 0, 0, 0xff],
+    ] {
         assert_eq!(Reply::decode(bytes), None, "{bytes:?}");
     }
 }
@@ -137,9 +150,14 @@ fn bytes_that_are_no_reply_are_refused() {
 fn a_long_text_is_cut_to_fit() {
     // an odd byte first, so the limit falls inside a character
     let text = format!("a{}", "é".repeat(MESSAGE_LIMIT));
-    let bytes = Reply::Refused(ConnectFailure::Lookup(text.clone())).encode(Slot(0));
+    let bytes = Reply::Refused(ConnectFailure::Lookup {
+        why: text.clone(),
+        number: 0,
+    })
+    .encode(Slot(0));
     assert!(bytes.len() <= MESSAGE_LIMIT);
-    let Some((_, Reply::Refused(ConnectFailure::Lookup(cut)))) = Reply::decode(&bytes) else {
+    let Some((_, Reply::Refused(ConnectFailure::Lookup { why: cut, .. }))) = Reply::decode(&bytes)
+    else {
         panic!("{bytes:?}");
     };
     assert!(cut.len() > 1 && text.starts_with(&cut));

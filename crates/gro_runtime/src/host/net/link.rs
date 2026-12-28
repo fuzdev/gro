@@ -57,6 +57,16 @@ pub enum LinkError {
     Ended,
 }
 
+impl LinkError {
+    /// The system's name for it ([`ConnectFailure::code`]).
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Connect(error) => error.failure.code(),
+            Self::Full | Self::Ended => None,
+        }
+    }
+}
+
 /// The run's link to its helper, which ends once this and every [`LinkStream`]
 /// of it are dropped.
 #[derive(Debug, Clone)]

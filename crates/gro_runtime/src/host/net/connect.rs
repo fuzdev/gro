@@ -14,16 +14,20 @@
 
 use std::fmt;
 use std::io;
-use std::net::{IpAddr, SocketAddr, ToSocketAddrs as _};
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout, timeout_at};
 use url::Host;
 
+use gro_sys::lookup_error_text;
+
 use super::addresses::{AddressRefusal, Allowed, reachable};
+use super::code::{self, LOOKUPS};
 use super::hosts::{Endpoint, Hosts};
+use super::lookup::{Lookups, Unanswered};
 
 /// The longest name DNS has, its trailing dot included.
 pub const NAME_LIMIT: usize = 254;
@@ -59,16 +63,17 @@ pub enum ConnectFailure {
     NameTooLong,
     /// The lookup gave no address.
     NoAddress,
-    /// The lookup failed: why, in the C library's words.
-    Lookup(String),
+    /// The lookup failed: why, in the C library's words, and the error's number,
+    /// `getaddrinfo`'s own or the system's, or 0 for one it gave none of.
+    Lookup { why: String, number: i32 },
     /// The limit came during the lookup.
     LookupTime,
     /// No address took a connection: the last to fail, and its error number.
     Connect { address: IpAddr, errno: i32 },
     /// The limit came after the lookup.
     ConnectTime,
-    /// Nothing was tried, since a process had no room for the connection: the
-    /// error's number.
+    /// Nothing was tried, since a process had no room for the connection, or for
+    /// a thread to look its name up on: the error's number.
     Unmade(i32),
 }
 
@@ -79,6 +84,9 @@ pub struct ConnectError {
     pub failure: ConnectFailure,
 }
 
+/// Why a port Fetch blocks isn't connected to, whoever refuses it.
+pub const BLOCKED_PORT: &str = "the port is one net.fetch never reaches";
+
 impl fmt::Display for ConnectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { endpoint, failure } = self;
@@ -86,11 +94,11 @@ impl fmt::Display for ConnectError {
         let error = |errno: &i32| io::Error::from_raw_os_error(*errno);
         match failure {
             ConnectFailure::NotGranted => f.write_str("the host isn't one the run was granted"),
-            ConnectFailure::BlockedPort => f.write_str("the port is one net.fetch never reaches"),
+            ConnectFailure::BlockedPort => f.write_str(BLOCKED_PORT),
             ConnectFailure::Address(refusal) => write!(f, "{} is {refusal}", refusal.address),
             ConnectFailure::NameTooLong => f.write_str("the name is longer than a DNS name can be"),
             ConnectFailure::NoAddress => write!(f, "{host} has no address"),
-            ConnectFailure::Lookup(why) => write!(f, "failed to look up {host}: {why}"),
+            ConnectFailure::Lookup { why, .. } => write!(f, "failed to look up {host}: {why}"),
             ConnectFailure::LookupTime => write!(f, "looking up {host} took too long"),
             ConnectFailure::ConnectTime => write!(f, "connecting to {endpoint} took too long"),
             ConnectFailure::Connect { address, errno } if matches!(host, Host::Domain(_)) => {
@@ -107,11 +115,27 @@ impl fmt::Display for ConnectError {
 
 impl std::error::Error for ConnectError {}
 
+impl ConnectFailure {
+    /// The system's name for it, or `None` where it's no error of the system's.
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::NotGranted
+            | Self::BlockedPort
+            | Self::Address(_)
+            | Self::NameTooLong
+            | Self::NoAddress => None,
+            Self::Lookup { number, .. } => code::of_lookup(*number),
+            Self::LookupTime | Self::ConnectTime => Some(code::TIMED_OUT),
+            Self::Connect { errno, .. } | Self::Unmade(errno) => code::of_errno(*errno),
+        }
+    }
+}
+
 /// Where names are looked up.
 #[derive(Debug)]
 enum Names {
     /// The system's way, by `getaddrinfo`.
-    System,
+    System(Lookups),
     /// A test's own list, each answer as long in coming as `delay`, where a name
     /// not in it is never answered.
     #[cfg(test)]
@@ -122,22 +146,9 @@ enum Names {
 }
 
 impl Names {
-    async fn addresses(&self, name: &str) -> io::Result<Vec<IpAddr>> {
+    async fn addresses(&self, name: &str) -> Result<Vec<IpAddr>, Unanswered> {
         match self {
-            Self::System => {
-                let name = name.to_owned();
-                // std asks for both families (`AF_UNSPEC`), so an IPv4 address
-                // never comes back mapped, which the rules refuse. It asks for no
-                // port, which goes with the address after it's checked
-                // dropped with this, which takes one no thread has begun off the
-                // queue
-                let mut lookup = JoinSet::new();
-                lookup.spawn_blocking(move || {
-                    let found = (name.as_str(), 0).to_socket_addrs()?;
-                    Ok(found.map(|address| address.ip()).collect())
-                });
-                lookup.join_next().await.unwrap_or(Ok(Ok(Vec::new())))?
-            }
+            Self::System(lookups) => lookups.addresses(name).await,
             #[cfg(test)]
             Self::Listed { names, delay } => {
                 match names.iter().find(|(listed, _)| *listed == name) {
@@ -166,10 +177,10 @@ pub struct Connector {
 }
 
 impl Connector {
-    pub const fn new(hosts: Hosts, limits: TimeLimits) -> Self {
+    pub fn new(hosts: Hosts, limits: TimeLimits) -> Self {
         Self {
             hosts,
-            names: Names::System,
+            names: Names::System(Lookups::new()),
             limits,
         }
     }
@@ -189,12 +200,21 @@ impl Connector {
         }
     }
 
+    /// Makes a thread to look names up on, where one can be, so that a later
+    /// lookup waits for it and doesn't fail for want of one.
+    pub fn start_lookup_thread(&self) {
+        // without it, each lookup tries again
+        match &self.names {
+            Names::System(lookups) => drop(lookups.start_thread()),
+            #[cfg(test)]
+            Names::Listed { .. } => {}
+        }
+    }
+
     /// Connects to `endpoint`, giving the address that took the connection.
     ///
     /// A lookup that has begun can't be cancelled, so one that's given up on, by
-    /// its limit or by dropping this, goes on, on a thread of the runtime's
-    /// blocking pool. Dropping the runtime waits for it, which
-    /// `shutdown_background` doesn't.
+    /// its limit or by dropping this, goes on, on a thread nothing waits for.
     pub async fn connect(
         &self,
         endpoint: &Endpoint,
@@ -225,11 +245,20 @@ impl Connector {
         if name.len() > NAME_LIMIT {
             return Err(ConnectFailure::NameTooLong);
         }
-        self.names.addresses(name).await.map_err(|error| {
-            let error = error.to_string();
-            let why = error.strip_prefix(STD_LOOKUP).unwrap_or(&error);
-            ConnectFailure::Lookup(why.to_owned())
-        })
+        self.names
+            .addresses(name)
+            .await
+            .map_err(|error| match error {
+                Unanswered::NoThread(error) => ConnectFailure::Unmade(errno(&error)),
+                Unanswered::Failed(error) => {
+                    let text = error.to_string();
+                    let why = text.strip_prefix(STD_LOOKUP).unwrap_or(&text);
+                    ConnectFailure::Lookup {
+                        why: why.to_owned(),
+                        number: error.raw_os_error().unwrap_or_else(|| lookup_number(why)),
+                    }
+                }
+            })
     }
 
     /// The first of `allowed` to take a connection, each begun in turn: once the
@@ -268,7 +297,13 @@ impl Connector {
 
 /// Connects to `address`.
 async fn connect_one(address: SocketAddr) -> Result<(TcpStream, SocketAddr), ConnectFailure> {
-    let stream = TcpStream::connect(address)
+    let socket = match address {
+        SocketAddr::V4(_) => TcpSocket::new_v4(),
+        SocketAddr::V6(_) => TcpSocket::new_v6(),
+    };
+    let stream = socket
+        .map_err(|error| ConnectFailure::Unmade(errno(&error)))?
+        .connect(address)
         .await
         .map_err(|error| ConnectFailure::Connect {
             address: address.ip(),
@@ -283,6 +318,16 @@ async fn connect_one(address: SocketAddr) -> Result<(TcpStream, SocketAddr), Con
 /// `error`'s number, or `EIO` for one of no system call's.
 pub fn errno(error: &io::Error) -> i32 {
     error.raw_os_error().unwrap_or(libc::EIO)
+}
+
+/// The number of `getaddrinfo`'s own error that's `why` in words, which are all
+/// std gives of it, or 0 for one no code is for.
+fn lookup_number(why: &str) -> i32 {
+    LOOKUPS
+        .iter()
+        .map(|(number, _)| *number)
+        .find(|number| lookup_error_text(*number).to_bytes() == why.as_bytes())
+        .unwrap_or(0)
 }
 
 /// What std puts before the C library's reason for a lookup that failed.

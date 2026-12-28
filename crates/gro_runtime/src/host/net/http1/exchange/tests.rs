@@ -25,6 +25,7 @@ fn ok() -> Step {
 type Given = Option<Result<Vec<u8>, SourceFailed>>;
 
 /// A source of what `given` has.
+#[derive(Debug)]
 struct Chunks {
     given: VecDeque<Given>,
     /// How many times a chunk was asked for.
@@ -80,12 +81,9 @@ impl ChunkSource for Endless {
 }
 
 /// What came of a request, and what its peer saw.
-type Posted<'a, C> = (
-    Result<Response<'a, Peer, C>, ExchangeError>,
-    Rc<RefCell<Log>>,
-);
+type Posted<C> = (Result<Response<Peer, C>, ExchangeError>, Rc<RefCell<Log>>);
 
-fn post<C: ChunkSource>(peer: Peer, body: RequestBody<'_, C>) -> Posted<'_, C> {
+fn post<C: ChunkSource>(peer: Peer, body: RequestBody<C>) -> Posted<C> {
     let log = Rc::clone(&peer.log);
     (run(exchange(peer, &request("POST"), body)), log)
 }
@@ -101,17 +99,17 @@ fn after(text: &str) -> Peer {
 
 #[test]
 fn a_body_is_sent_in_its_framing_whatever_a_write_takes() {
-    type Body = fn() -> RequestBody<'static, Chunks>;
+    type Body = fn() -> RequestBody<Chunks>;
     let bodies: [(&str, Body); 6] = [
         ("Content-Length: 0\r\nConnection: close\r\n\r\n", || {
             RequestBody::None
         }),
         ("Content-Length: 0\r\nConnection: close\r\n\r\n", || {
-            RequestBody::Bytes(b"".into())
+            RequestBody::Bytes(Vec::new().into())
         }),
         (
             "Content-Length: 5\r\nConnection: close\r\n\r\nhello",
-            || RequestBody::Bytes(b"hello".into()),
+            || RequestBody::Bytes(b"hello".to_vec().into()),
         ),
         (
             "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n",
@@ -144,6 +142,83 @@ fn a_body_is_sent_in_its_framing_whatever_a_write_takes() {
             }
         }
     }
+}
+
+/// A source's length can be sent before the source says that it's over, so the
+/// answer may come first.
+#[test]
+fn a_counted_body_is_sent_unframed() {
+    for (chunks, length, body) in [(&[""][..], 0, ""), (&["hello", "", "you"], 8, "helloyou")] {
+        let expected = format!("{POST}Content-Length: {length}\r\nConnection: close\r\n\r\n{body}");
+        for write_size in [1, 7, usize::MAX] {
+            let peer = Peer {
+                write_size,
+                ..after(&expected)
+            };
+            let (response, log) = post(peer, RequestBody::Counted(Chunks::of(chunks), length));
+            let mut response = response.unwrap();
+            if let Some(rest) = response.rest.take() {
+                run(rest);
+            }
+            while run(response.body.chunk()).unwrap().is_some() {}
+            assert_eq!(sent(&log), expected);
+        }
+    }
+}
+
+/// A source is held to the length said, and nothing past it is sent: a server
+/// would read it as another request.
+#[test]
+fn a_counted_body_is_its_length_or_fails() {
+    for (chunks, length, whole) in [
+        (&["hello"][..], 6, "hello"),
+        (&["hello", "you"], 7, "hello"),
+        (&["hello"], 4, ""),
+        (&["a"], 0, ""),
+        (&[], 1, ""),
+    ] {
+        let peer = Peer::new([Step::Hang]);
+        let (response, log) = post(peer, RequestBody::Counted(Chunks::of(chunks), length));
+        let error = response.unwrap_err();
+        assert!(matches!(error, ExchangeError::Length), "{error:?}");
+        assert_eq!(error.to_string(), LENGTH_MISMATCH);
+        let head = format!("{POST}Content-Length: {length}\r\nConnection: close\r\n\r\n");
+        assert_eq!(sent(&log), format!("{head}{whole}"));
+    }
+}
+
+/// Where the response came first, it's the response's body that says so.
+#[test]
+fn a_counted_body_that_mismatches_after_the_answer_fails_the_response() {
+    let head = format!("{POST}Content-Length: 2\r\nConnection: close\r\n\r\n");
+    let answer = b"HTTP/1.1 200 OK\r\n\r\nxy".to_vec();
+    let peer = Peer::new([Step::Sent(head.len()), Step::Bytes(answer), Step::Hang]);
+    let source = Chunks::new([None, None, None, Some(Ok(b"abc".to_vec()))]);
+    let (response, log) = post(peer, RequestBody::Counted(source, 2));
+    let mut response = response.unwrap();
+    run(response.rest.take().unwrap());
+    assert_eq!(run(response.body.chunk()).unwrap().unwrap(), b"xy");
+    let error = run(response.body.chunk()).unwrap_err();
+    assert!(matches!(error, ExchangeError::Length), "{error:?}");
+    assert_eq!(sent(&log), head);
+}
+
+/// A write that's told only that the connection closed says what the read after
+/// it does, and one told more says that.
+#[test]
+fn an_unwritten_request_says_what_ended_it() {
+    let error = io::Error::from_raw_os_error;
+    let read = |errno| ExchangeError::Read(error(errno));
+    for (write, read, expected) in [
+        (libc::EPIPE, read(libc::ECONNRESET), "ECONNRESET"),
+        (libc::EPIPE, read(libc::ETIMEDOUT), "ETIMEDOUT"),
+        (libc::ECONNRESET, read(libc::ETIMEDOUT), "ECONNRESET"),
+        (libc::EPIPE, ExchangeError::NoResponse, "EPIPE"),
+    ] {
+        let error = ExchangeError::Write(why_unwritten(error(write), read));
+        assert_eq!(error.code(), Some(expected));
+    }
+    assert_eq!(ExchangeError::NoResponse.code(), None);
 }
 
 /// A connection that takes several slices in one write.
@@ -191,8 +266,8 @@ fn a_body_leaves_with_its_head_and_a_chunk_with_its_framing() {
     let chunks = || RequestBody::Chunks(Chunks::of(&["hello", "you"]));
     let framed = "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n3\r\nyou\r\n0\r\n\r\n";
     let known = "Content-Length: 5\r\nConnection: close\r\n\r\nhello";
-    let bodies: [(&str, RequestBody<'_, Chunks>, usize); 2] = [
-        (known, RequestBody::Bytes(b"hello".into()), 1),
+    let bodies: [(&str, RequestBody<Chunks>, usize); 2] = [
+        (known, RequestBody::Bytes(b"hello".to_vec().into()), 1),
         (framed, chunks(), 4),
     ];
     for (expected, body, writes) in bodies {
@@ -230,7 +305,7 @@ fn a_slow_source_holds_back_nothing_it_gave() {
 }
 
 /// Polls `rest` until it's done or has to wait `polls` times.
-fn step<S, C>(rest: &mut RestOfRequest<'_, S, C>, polls: usize) -> bool
+fn step<S, C>(rest: &mut RestOfRequest<S, C>, polls: usize) -> bool
 where
     S: AsyncRead + AsyncWrite + Unpin,
     C: ChunkSource,
@@ -395,7 +470,7 @@ fn a_response_that_faults_stops_the_upload_after_what_came_before() {
 }
 
 /// An early response, the source of its request having given `given`.
-fn early(given: Vec<Given>) -> (Response<'static, Peer, Chunks>, Rc<RefCell<Log>>) {
+fn early(given: Vec<Given>) -> (Response<Peer, Chunks>, Rc<RefCell<Log>>) {
     let peer = around(POST.len() + CHUNKED.len(), &" ".repeat(10_000));
     let (response, log) = post(peer, RequestBody::Chunks(Chunks::new(given)));
     (response.unwrap(), log)
@@ -475,7 +550,10 @@ fn an_interim_response_stops_no_upload() {
             Step::Bytes(b"00 OK\r\n\r\n".to_vec()),
         ])
     };
-    let (response, log) = post(peer, RequestBody::<NoChunks>::Bytes(b"hello".into()));
+    let (response, log) = post(
+        peer,
+        RequestBody::<NoChunks>::Bytes(b"hello".to_vec().into()),
+    );
     assert!(response.unwrap().rest.is_none());
     assert_eq!(sent(&log), expected);
 }

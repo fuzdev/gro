@@ -69,6 +69,8 @@
 //! - [`file_handle`] reads a directory's file handle, the kernel's identity
 //!   for it, which a directory made again at the same path doesn't share.
 //! - [`effective_uid`] reads the process's effective user id.
+//! - [`lookup_error_text`] gives the C library's words for a failed name lookup's
+//!   number.
 //!
 //! With the `child` feature, which `gro_runtime` enables, so a crate without
 //! it builds no tokio, it also has:
@@ -111,6 +113,7 @@ use std::io;
 mod env;
 mod fds;
 mod limits;
+mod lookup;
 #[cfg(feature = "testing")]
 mod mapping;
 mod process;
@@ -139,6 +142,7 @@ pub use fds::{
 pub use limits::{
     Resource, ResourceLimit, limit_data, lower_hard_limit, raise_open_files_limit, resource_limit,
 };
+pub use lookup::lookup_error_text;
 #[cfg(feature = "testing")]
 pub use mapping::{map_anonymous, protect_anonymous};
 pub(crate) use process::positive_pid;

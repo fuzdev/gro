@@ -22,7 +22,7 @@ use super::*;
 const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 /// The helper's loop for a run granted `hosts`, `a.test` a name for loopback.
-async fn serving(control: OwnedFd, hosts: &[&str]) -> io::Result<()> {
+pub(in super::super) async fn serving(control: OwnedFd, hosts: &[&str]) -> io::Result<()> {
     let hosts = Hosts::granted(hosts.iter().copied()).unwrap();
     let names = vec![("a.test", vec![LOOPBACK])];
     requests(
@@ -344,8 +344,10 @@ fn a_connection_given_up_on_frees_its_slot() {
             assert_eq!(run.hear(), (first, Reply::Closed), "{host}");
         }
     }
-    drop((others, run.connected(first)));
+    let last = run.connected(first);
     run.end().unwrap();
+    // held until then, since a run that ends with a reply unread is a reset
+    drop((others, last));
 }
 
 /// As many connections given up on as there are slots leave none waiting.

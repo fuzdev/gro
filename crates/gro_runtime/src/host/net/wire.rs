@@ -186,8 +186,9 @@ impl Reply {
                     bytes.push(tag::ADDRESS);
                     push_address(&mut bytes, refused.address);
                 }
-                ConnectFailure::Lookup(why) => {
+                ConnectFailure::Lookup { why, number } => {
                     bytes.push(tag::LOOKUP);
+                    bytes.extend(number.to_le_bytes());
                     bytes.extend(cut(why).bytes());
                 }
                 ConnectFailure::Connect { address, errno } => {
@@ -243,8 +244,10 @@ fn take_failure(tag: u8, bytes: &[u8]) -> Option<(ConnectFailure, &[u8])> {
             (ConnectFailure::Address(AddressRefusal::of(address)), rest)
         }
         tag::LOOKUP => {
-            let why = String::from_utf8(bytes.to_vec()).ok()?;
-            (ConnectFailure::Lookup(why), &[])
+            let (number, why) = bytes.split_first_chunk()?;
+            let why = String::from_utf8(why.to_vec()).ok()?;
+            let number = i32::from_le_bytes(*number);
+            (ConnectFailure::Lookup { why, number }, &[])
         }
         tag::CONNECT => {
             let (errno, rest) = bytes.split_first_chunk()?;

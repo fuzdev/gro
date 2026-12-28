@@ -192,7 +192,10 @@ fn a_refusal_comes_as_it_was_said() {
         for failure in [
             ConnectFailure::NotGranted,
             ConnectFailure::Address(AddressRefusal::of(ADDRESS.ip())),
-            ConnectFailure::Lookup("why".to_owned()),
+            ConnectFailure::Lookup {
+                why: "why".to_owned(),
+                number: libc::EAI_AGAIN,
+            },
         ] {
             let (refused, ()) = tokio::join!(link.connect(&endpoint), async {
                 let request = script.request().await;

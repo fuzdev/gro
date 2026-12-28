@@ -156,8 +156,6 @@ fn a_name_with_no_address_is_refused() {
     );
 }
 
-const MOMENT: Duration = Duration::from_millis(100);
-
 /// What a name whose addresses are `addresses`, given once `delay` has gone by,
 /// comes to on a port of a listener that takes no connection on [`LOOPBACK`], with
 /// how long it took.
@@ -194,30 +192,6 @@ fn one_limit_holds_both_steps() {
         assert_eq!(failed, Err(ConnectFailure::ConnectTime));
         assert!(took >= connect && took < connect * 3 / 2, "{took:?}");
     });
-}
-
-/// A wait for a thread to look a name up on is under the limit too.
-#[test]
-fn a_lookup_with_no_thread_has_the_limit() {
-    let (held, holds) = std::sync::mpsc::channel::<()>();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .max_blocking_threads(1)
-        .build()
-        .unwrap();
-    let limits = TimeLimits {
-        connect: MOMENT,
-        ..TIME_LIMITS
-    };
-    let failed = runtime.block_on(async {
-        tokio::task::spawn_blocking(move || holds.recv());
-        let connector = Connector::new(Hosts::unconfined(), limits);
-        // an address's text, which a resolver looks up nowhere
-        let host = Host::Domain("127.0.0.1".to_owned());
-        connector.connect(&Endpoint { host, port: 80 }).await
-    });
-    drop(held);
-    assert_eq!(failed.map(drop), Err(ConnectFailure::LookupTime));
 }
 
 /// Addresses that never answer don't hold up one that does, each begun once the
@@ -295,7 +269,10 @@ fn a_failure_names_the_host() {
         ),
         (
             "example.com",
-            ConnectFailure::Lookup("Name or service not known".to_owned()),
+            ConnectFailure::Lookup {
+                why: "Name or service not known".to_owned(),
+                number: libc::EAI_NONAME,
+            },
             "failed to look up example.com: Name or service not known",
         ),
         (
@@ -346,8 +323,44 @@ fn a_lookup_s_failure_is_the_resolver_s() {
         let label = "a".repeat(64);
         connector.look_up(&label).await.unwrap_err()
     });
-    let ConnectFailure::Lookup(why) = failed else {
+    let ConnectFailure::Lookup { why, number } = &failed else {
         panic!("{failed:?}");
     };
     assert!(!why.is_empty() && !why.contains("lookup"), "{why}");
+    assert_eq!(lookup_error_text(*number).to_str().unwrap(), why);
+    assert_eq!(failed.code(), Some("ENOTFOUND"));
+}
+
+/// Each failure's code is the system's name for it, and what's none of the
+/// system's has none.
+#[test]
+fn only_a_system_error_has_a_code() {
+    let lookup = |number| ConnectFailure::Lookup {
+        why: "ECONNREFUSED".to_owned(),
+        number,
+    };
+    let refused = |errno| ConnectFailure::Connect {
+        address: Ipv4Addr::LOCALHOST.into(),
+        errno,
+    };
+    for (failure, code) in [
+        (ConnectFailure::NotGranted, None),
+        (ConnectFailure::BlockedPort, None),
+        (ConnectFailure::NameTooLong, None),
+        (ConnectFailure::NoAddress, None),
+        (lookup(libc::EAI_NONAME), Some("ENOTFOUND")),
+        (lookup(libc::EAI_NODATA), Some("ENOTFOUND")),
+        (lookup(libc::EAI_AGAIN), Some("EAI_AGAIN")),
+        (lookup(libc::EMFILE), Some("EMFILE")),
+        (lookup(0), None),
+        (ConnectFailure::LookupTime, Some("ETIMEDOUT")),
+        (ConnectFailure::ConnectTime, Some("ETIMEDOUT")),
+        (refused(libc::ECONNREFUSED), Some("ECONNREFUSED")),
+        (refused(libc::EHOSTUNREACH), Some("EHOSTUNREACH")),
+        (refused(libc::EIO), None),
+        (refused(-1), None),
+        (ConnectFailure::Unmade(libc::EMFILE), Some("EMFILE")),
+    ] {
+        assert_eq!(failure.code(), code, "{failure:?}");
+    }
 }
