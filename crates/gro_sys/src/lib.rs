@@ -98,7 +98,7 @@
 //!   with a protection, or map one and change it to that protection, and
 //!   unmap it, so a box's tests reach its rule on executable mappings.
 //! - `attempts`, calls std has no way to make, so a box's tests reach its rules
-//!   on them.
+//!   on them, and one that has a process let them be tried on it.
 //!
 //! Its own `cargo test -p gro_sys` turns no feature on, so the `signal`
 //! test's hand-off case, which needs `testing`, runs only with

@@ -217,6 +217,9 @@ pub fn attack(is_confined: bool, granted: u16, other: u16, scratch: &Path) {
 }
 
 pub fn case() {
+    // the attacker is this process's child, whose memory it opens with no box; a
+    // kernel with no Yama has nothing to lift
+    attempts::allow_any_tracer().ok();
     let granted = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let other = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = |listener: &TcpListener| listener.local_addr().unwrap().port().to_string();

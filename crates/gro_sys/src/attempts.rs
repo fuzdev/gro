@@ -1,5 +1,5 @@
 //! Calls std has no way to make, for tests of a box that refuses them, from
-//! inside it.
+//! inside it, and [`allow_any_tracer`], for the process they're tried on.
 
 use std::io;
 use std::os::fd::{AsRawFd as _, BorrowedFd};
@@ -94,4 +94,32 @@ pub fn set_owner(fd: BorrowedFd<'_>, pid: libc::pid_t) -> io::Result<()> {
 pub fn close_on_exec(fd: BorrowedFd<'_>) -> io::Result<()> {
     // SAFETY: the request takes no argument and touches no memory
     checked(unsafe { libc::ioctl(fd.as_raw_fd(), libc::FIOCLEX) }).map(drop)
+}
+
+/// Has Yama refuse no process that traces this one or opens its memory, by
+/// `prctl`'s `PR_SET_PTRACER`.
+///
+/// Under a `kernel.yama.ptrace_scope` of 1, Ubuntu's default, it refuses all but
+/// this process's ancestors and a holder of `CAP_SYS_PTRACE`, so a child's try
+/// would fail with no box. This holds until the process ends or sets another, and
+/// for none it starts. It lifts no scope above 1, and none of the kernel's other
+/// checks.
+///
+/// # Errors
+///
+/// Returns the call's error, `EINVAL` under a kernel with no Yama.
+#[expect(unsafe_code, reason = "std has no `prctl`")]
+pub fn allow_any_tracer() -> io::Result<()> {
+    let zero: libc::c_ulong = 0;
+    // SAFETY: the option takes integers and touches no memory
+    checked(unsafe {
+        libc::prctl(
+            libc::PR_SET_PTRACER,
+            libc::PR_SET_PTRACER_ANY,
+            zero,
+            zero,
+            zero,
+        )
+    })
+    .map(drop)
 }

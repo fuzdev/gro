@@ -394,7 +394,8 @@ fn has_namespaces() -> bool {
 }
 
 /// A run in its box that sends its helper a TCP socket whose close waits for bytes
-/// its peer never takes, the peer held by a program, and as [`leak`] from there.
+/// its peer never takes, the peer held by a program, once it's told to, and as
+/// [`leak`] from there.
 fn stall(project: &str) {
     let mut confined = confined("namespace", project, "a.test").unwrap();
     let end = OwnedFd::from(confined.take_helper().unwrap());
@@ -406,6 +407,8 @@ fn stall(project: &str) {
     stream.set_nonblocking(false).unwrap();
     let hour = Some(Duration::from_secs(3600));
     socket2::SockRef::from(&stream).set_linger(hour).unwrap();
+    say("ready");
+    let _ = std::io::stdin().read(&mut [0]);
     send_with_fd(end.as_fd(), b"no request", stream.as_fd()).unwrap();
     drop(stream);
     hold(end, Stdio::from(OwnedFd::from(peer)));
@@ -464,13 +467,13 @@ fn runs(pid: u32) -> bool {
 }
 
 fn kill(pid: u32) {
+    signal("-KILL", pid);
+}
+
+fn signal(signal: &str, pid: u32) {
     let mut kill = Command::new("kill");
-    assert!(
-        kill.args(["-KILL", &pid.to_string()])
-            .status()
-            .unwrap()
-            .success()
-    );
+    let sent = kill.args([signal, &pid.to_string()]).status();
+    assert!(sent.unwrap().success());
 }
 
 /// The helper ends with a run that's killed, by the run's pidfd alone: its end
@@ -484,8 +487,9 @@ fn run_killed() {
     wait_until("the helper kept its session", || {
         stat(helper).is_some_and(|stat| stat[3] == helper.to_string() && stat[4] == "0")
     });
-    // no other process of its user's reads it, as one reads the program
-    assert!(is_readable(program));
+    // no other process of its user's reads it, as one reads the program, once that
+    // has let go of the memory it's started with, the run's, which none reads
+    wait_until("the program isn't readable", || is_readable(program));
     wait_until("the helper is readable", || !is_readable(helper));
     // as many descriptors as it may have, and no memory dumped
     let limits = std::fs::read_to_string(format!("/proc/{helper}/limits")).unwrap();
@@ -513,8 +517,16 @@ fn run_killed_stalling() {
     }
     let project = project("stalled");
     let mut run = Spoken::start(again(&["stall", shown(&project)]));
-    let program: u32 = run.hear().parse().unwrap();
+    assert_eq!(run.hear(), "ready");
     let helper = helper_of(run.child.id());
+    // the last to close the socket is who waits, so the helper takes it only once
+    // the run has let go of it
+    signal("-STOP", helper);
+    wait_until("the helper wasn't stopped", || {
+        stat(helper).is_some_and(|stat| stat[0] == "T")
+    });
+    let program: u32 = run.ask("").parse().unwrap();
+    signal("-CONT", helper);
     // a message that's no request ends it, but for that wait
     std::thread::sleep(Duration::from_millis(200));
     assert!(runs(helper));
@@ -561,21 +573,15 @@ fn wait_for_helper() {
 fn late_helper() {
     let run = std::os::unix::process::parent_id();
     let is = |state: &str| stat(run).is_some_and(|stat| stat[0] == state);
-    let signal = |signal: &str| {
-        let sent = Command::new("kill")
-            .args([signal, &run.to_string()])
-            .status();
-        assert!(sent.unwrap().success());
-    };
     // asleep for as long as a read is, and as nothing before it is
     let mut asleep = 0;
     wait_until("the run never waited", || {
         asleep = if is("S") { asleep + 1 } else { 0 };
         asleep > 20
     });
-    signal("-STOP");
+    signal("-STOP", run);
     wait_until("the run wasn't stopped", || is("T"));
-    signal("-CONT");
+    signal("-CONT", run);
     wait_until("the run ended", || is("S"));
     send(std::io::stdin().as_fd(), &[0]).unwrap();
 }
@@ -609,8 +615,16 @@ fn no_room() {
                     && failed.ends_with(": Too many open files (os error 24)"),
                 "{full}: {failed}"
             );
-            let answer = run.ask(&format!("fetch localhost {port}"));
-            assert_eq!(answer, "answer", "{full}");
+            // the helper lets go of its ends as it sees the run's closed, which the
+            // next request can come before
+            wait_until("no room came", || {
+                let answer = run.ask(&format!("fetch localhost {port}"));
+                assert!(
+                    answer == "answer" || answer.ends_with(": Too many open files (os error 24)"),
+                    "{full}: {answer}"
+                );
+                answer == "answer"
+            });
         }
         held.write_all(b"held").unwrap();
         drop(held);
