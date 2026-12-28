@@ -24,6 +24,8 @@ pub fn assert_is_nodes_but(name: &str, differs: &[(&str, &str)]) {
 ///   where webidl makes it, and prints no header's value, nor a name that
 ///   isn't one but for its first bad character and that one's place, since
 ///   either can hold a credential; Node prints both
+/// - `redirect`'s error prints none of a URL that isn't one, by a cause either,
+///   where Node prints it whole
 /// - a record's keys are the own ones enumerable as each is read, as the
 ///   spec has it: not a function's `length`, a hidden symbol, or a key
 ///   that reading an earlier one deleted
@@ -305,12 +307,15 @@ const DIFFERS: &[(&str, &str)] = &[
     ),
     (
         "redirect_relative",
-        r#"threw TypeError TypeError undefined: Failed to execute 'redirect' on 'Response': "/x" is not a valid absolute URL"#,
+        "threw TypeError TypeError undefined: Failed to execute 'redirect' on 'Response': Argument 1 is not an absolute URL",
     ),
     (
         "redirect_not_a_url",
-        r#"threw TypeError TypeError undefined: Failed to execute 'redirect' on 'Response': "http://a b/" is not a valid absolute URL"#,
+        "threw TypeError TypeError undefined: Failed to execute 'redirect' on 'Response': Argument 1 is not a valid URL",
     ),
+    ("redirect_cause_of_/", "true"),
+    ("redirect_cause_of_h", "true"),
+    ("redirect_cause_of_s", "true"),
     (
         "redirect_status",
         "threw RangeError RangeError undefined: Failed to execute 'redirect' on 'Response': the status must be 301, 302, 303, 307, or 308, not 200",
@@ -674,7 +679,8 @@ fn a_body_that_is_no_stream_or_blob_of_its_own_is_a_string() {
 }
 
 /// The console prints the fields of a `Request` and a `Response` and never
-/// the body, and hides each header the word rule names behind `<redacted>`,
+/// the body, and hides a response's query and each header the word rule names
+/// behind `<redacted>`,
 /// however it's printed: alone, nested, in a request or a response, as a
 /// subclass's, behind a proxy, and as `console.table`'s rows. A program that
 /// calls the hook the console calls is handed the same, and `get` returns the

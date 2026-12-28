@@ -949,6 +949,56 @@ return [show(r), show(r.clone()), show(r.clone().clone()), refused(r), refused(r
     });
 }
 
+/// What the console prints of a response has its URL without the query, and
+/// shows that it had one, a clone's and a subclass's own among them, and so
+/// has what a program that calls the printing is handed. `url` is whole, and a
+/// request's prints whole.
+#[test]
+fn the_console_prints_no_query_of_a_response_s_url() {
+    on_fetches("printed", |runtime, _| {
+        let got = returned(
+            runtime,
+            "const hook = Symbol.for('Deno.privateCustomInspect');
+const handed = (value) => {
+	let url;
+	value[hook]((printed) => { url = printed.url; return ''; }, {});
+	return url;
+};
+const at = (url) => answer({ url });
+const urls = ['https://a.test/p?q=s3cret', 'https://a.test/p?q=s3cret?r#s3cret', 'https://a.test/?s3cret',
+	'https://a.test/p?', 'https://a.test/p', 'https://a.test/p#s3cret'];
+class Mine extends Response { get url() { return 'https://b.test/?s3cret'; } }
+class Odd extends Response { get url() { return null; } }
+const whole = at(urls[0]);
+return {
+	urls: urls.map((url) => handed(at(url))),
+	clone: handed(whole.clone()),
+	mine: handed(new Mine()),
+	odd: handed(new Odd()),
+	own: handed(new Response('a')),
+	prototype: Response.prototype[hook](() => 'printed', {}),
+	whole: whole.url,
+	request: handed(new Request(urls[0])),
+};",
+        );
+        let hidden = "https://a.test/p?<redacted>";
+        assert_eq!(
+            got,
+            json!({
+                "urls": [hidden, hidden, "https://a.test/?<redacted>", "https://a.test/p?",
+                    "https://a.test/p", "https://a.test/p"],
+                "clone": hidden,
+                "mine": "https://b.test/?<redacted>",
+                "odd": null,
+                "own": "",
+                "prototype": "printed",
+                "whole": "https://a.test/p?q=s3cret",
+                "request": "https://a.test/p?q=s3cret",
+            })
+        );
+    });
+}
+
 /// A status that has no body gives none, whatever the server sent, and its
 /// source is dropped there and then; any other keeps its body.
 #[test]

@@ -75,6 +75,15 @@ Response {
   bodyUsed: false,
   headers: Headers {}
 }
+[
+  Fetched {
+    status: 200,
+    statusText: "",
+    url: "https://x.test/a?<redacted>",
+    bodyUsed: false,
+    headers: Headers {}
+  }
+]
 Request {
   method: "PUT",
   url: "https://x.test/?a=b",

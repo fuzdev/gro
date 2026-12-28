@@ -695,6 +695,13 @@ await refusal('json_status_text', () => Response.json(1, { statusText: 'a\0' }))
 await refusal('json_header', () => Response.json(1, { headers: { 'a b': '1' } }));
 await refusal('redirect_relative', () => Response.redirect('/x'));
 await refusal('redirect_not_a_url', () => Response.redirect('http://a b/'));
+for (const url of ['/x?s3cret', 'http://a b/?s3cret', 's3cret']) {
+	try {
+		Response.redirect(url);
+	} catch (error) {
+		check(`redirect_cause_of_${url[0]}`, any(error).cause === undefined);
+	}
+}
 await refusal('redirect_status', () => Response.redirect('http://a.test/', 200));
 await refusal('redirect_no_args', () => any(Response).redirect());
 const used = new Response('a');

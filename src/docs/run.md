@@ -485,7 +485,7 @@ Each row is held by the test it names, in the file of `gro_cli`'s `tests/` or `g
 | a `Request`'s fields | `method`, `url`, `headers`, `body`, `bodyUsed`, `redirect`, and `signal`, and none of those that tell a browser how to fetch: `mode`, `credentials`, `cache`, `referrer`, `referrerPolicy`, `integrity`, `keepalive`, `destination`, `duplex`, `isReloadNavigation`, and `isHistoryNavigation` are `undefined` | `a_request_is_nodes_but_where_it_says` (`tests/run/fetch_request.rs`) |
 | one of those in a `Request`'s `init` | ignored once its type is checked, but for the values that ask for a check gro doesn't make, each a `TypeError`: a non-empty `integrity`, a `mode` of `same-origin`, and a `cache` of `only-if-cached`; a `mode` of `navigate`, a `window` that isn't `null`, and a `referrer` that's no absolute URL are too, the last as on Node. So `no-cors` limits neither the method nor the headers | the same, with `the_web_platform_tests_pass_but_the_ones_listed` (`tests/wpt.rs`) for `no-cors` |
 | a `Request`'s headers | none is refused or dropped, where the web's `Request` drops the ones a page can't set, such as `Cookie` and `Host`; Node keeps them too | the same |
-| a URL a `Request` refuses, or a value that's none of its `init` member's | the error prints none of it, since it can hold a credential, where Node prints it whole | the same |
+| a URL a `Request` or `Response.redirect` refuses, or a value that's none of a `Request`'s `init` member's | the error prints none of it, since it can hold a credential, where Node prints it whole | the same, with `the_fetch_classes_are_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`) for `redirect` |
 | an async iterable that isn't a `ReadableStream`, as the body of a `Request` | refused with a `TypeError` and none of it run, where Node reads it. A `Response` makes text of one | `a_request_is_nodes_but_where_it_says` (`tests/run/fetch_request.rs`) |
 | a `SharedArrayBuffer`, or a view on one, as the body of a `Request` or a `Response` | refused with a `TypeError`, where Node makes text of it, `[object SharedArrayBuffer]` for the buffer itself | `the_fetch_classes_are_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`), `a_request_is_nodes_but_where_it_says` (`tests/run/fetch_request.rs`) |
 | a header name or value that isn't one | refused with a `TypeError` that never prints the bad text, which can be a credential, where Node's can print it; a bad name's error gives its first bad character and that one's place, and a bad value's gives its header's name | the same |
@@ -746,8 +746,9 @@ The console prints a `Request`'s method, URL, `bodyUsed`, and headers, and a `Re
 It prints `<redacted>` for the value of each header whose name can mean a credential, in a `Headers`, a `Request`, or a `Response` however deep it's nested:
 a name with `authorization`, `cookie`, `token`, or `secret` among its dash-separated words, as `x-daemon-token` has, or one that ends in `api-key`.
 No option prints the value; `headers.get()` returns it.
+It prints a `Response`'s URL with `<redacted>` in place of its query, as in `https://example.com/search?<redacted>`; `response.url` is whole.
 This is a [guardrail](glossary.md#guardrail) against a credential left in a log:
-a credential under any other name prints, as does a value read out of the headers, by `get()` or by iterating them, and one in a `Request`'s URL, which prints whole, its query included.
+a credential under any other name prints, as does a value read out of the headers, by `get()` or by iterating them, and one in a `Request`'s URL, which prints whole, its query included, or in a `Response`'s path.
 
 Whether a stream is colored is decided once per process, in order:
 

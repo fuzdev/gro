@@ -51,6 +51,13 @@ console.group(some);
 console.groupEnd();
 console.assert(false, some);
 console.log(new Response(), Response.error());
+// only a fetch gives a response a URL, but a subclass can have its own
+class Fetched extends Response {
+	get url() {
+		return `https://x.test/a?token=${SECRET}`;
+	}
+}
+console.log([new Fetched()]);
 const request = new Request('https://x.test/?a=b', { method: 'PUT', body: 'BODY', headers: some });
 console.log(request, [request.clone()]);
 console.table([request]);

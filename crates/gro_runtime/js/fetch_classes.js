@@ -745,8 +745,32 @@
 		}
 	};
 
+	/** What's printed in place of what's hidden. */
+	const REDACTED_TEXT = '<redacted>';
 	/** What stands for a hidden value in what's printed, printed without quotes. */
-	const REDACTED = ObjectFreeze({ __proto__: null, [INSPECT]: () => '<redacted>' });
+	const REDACTED = ObjectFreeze({ __proto__: null, [INSPECT]: () => REDACTED_TEXT });
+
+	/**
+	 * Hides the query of `printed`'s `url`, which can hold a credential, and what
+	 * follows it. What stands for it can't be read as a query: a serialized URL
+	 * has no `<` in one.
+	 * @param {any} printed
+	 */
+	const hide_query = (printed) => {
+		const { url } = printed;
+		// a subclass's own can be anything
+		if (typeof url !== 'string') return;
+		const query = StringPrototypeIndexOf(url, '?') + 1;
+		if (query === 0 || query === url.length) return;
+		ObjectDefineProperty(
+			printed,
+			'url',
+			/** @type {any} */ ({
+				__proto__: null,
+				value: `${StringPrototypeSlice(url, 0, query)}${REDACTED_TEXT}`
+			})
+		);
+	};
 
 	/**
 	 * What `console.table` reads in place of `data` when it's a `Headers`, and
@@ -2302,13 +2326,7 @@
 			webidl.requiredArguments(arguments.length, 1, prefix);
 			const given = webidl.converters.USVString(url, prefix, 'Argument 1');
 			const code = webidl.converters['unsigned short'](status, prefix, 'Argument 2');
-			let location;
-			try {
-				location = ReflectApply(url_href, new URL(given), []);
-			} catch (cause) {
-				const options = { __proto__: null, cause };
-				throw new TypeError(`${prefix}: "${given}" is not a valid absolute URL`, options);
-			}
+			const location = ReflectApply(url_href, parse_argument(given, prefix), []);
 			if (!is_redirect_status(code)) {
 				throw new RangeError(
 					`${prefix}: the status must be 301, 302, 303, 307, or 308, not ${code}`
@@ -2412,20 +2430,20 @@
 		}
 
 		/**
-		 * What the console prints: never the body, and the headers as `Headers`
-		 * prints them.
+		 * What the console prints: never the body, the URL without its query, and
+		 * the headers as `Headers` prints them.
 		 * @param {(value: unknown, options: unknown) => string} inspect
 		 * @param {unknown} options
 		 */
 		[INSPECT](inspect, options) {
-			return inspect(
-				createFilteredInspectProxy({
-					object: this,
-					evaluate: is_response(this),
-					keys: ['status', 'statusText', 'url', 'bodyUsed', 'headers']
-				}),
-				options
-			);
+			const evaluate = is_response(this);
+			const printed = createFilteredInspectProxy({
+				object: this,
+				evaluate,
+				keys: ['status', 'statusText', 'url', 'bodyUsed', 'headers']
+			});
+			if (evaluate) hide_query(printed);
+			return inspect(printed, options);
 		}
 	}
 	const ResponsePrototype = Response.prototype;
@@ -2917,27 +2935,37 @@
 	};
 
 	/**
-	 * `url`, absolute, serialized. The errors print none of it, since its query,
-	 * its path, and its credentials can each hold a secret.
+	 * `url`, a member's first argument, parsed. The error prints none of it, nor
+	 * has a cause that would, since its query, its path, and its credentials can
+	 * each hold a secret.
+	 * @param {string} url
+	 * @param {string} prefix
+	 * @returns {any}
+	 */
+	const parse_argument = (url, prefix) => {
+		const parsed = parse_url(url);
+		if (parsed !== undefined) return parsed;
+		let is_relative = true;
+		try {
+			new URL(url, 'http://base.invalid/');
+		} catch {
+			is_relative = false;
+		}
+		throw new TypeError(
+			`${prefix}: Argument 1 is not ${is_relative ? 'an absolute' : 'a valid'} URL`
+		);
+	};
+
+	/**
+	 * `url`, absolute, serialized. The errors print none of it.
 	 * @param {string} url
 	 * @param {string | undefined} prefix - `undefined` for a fetch's own URL,
 	 * whose errors are its own
 	 * @returns {string}
 	 */
 	const read_url = (url, prefix) => {
-		const parsed = parse_url(url);
-		if (parsed === undefined) {
-			if (prefix === undefined) throw new TypeError('a request has an invalid URL');
-			let is_relative = true;
-			try {
-				new URL(url, 'http://base.invalid/');
-			} catch {
-				is_relative = false;
-			}
-			throw new TypeError(
-				`${prefix}: Argument 1 is not ${is_relative ? 'an absolute' : 'a valid'} URL`
-			);
-		}
+		const parsed = prefix === undefined ? parse_url(url) : parse_argument(url, prefix);
+		if (parsed === undefined) throw new TypeError('a request has an invalid URL');
 		/** @type {string} */
 		const href = ReflectApply(url_href, parsed, []);
 		if (
