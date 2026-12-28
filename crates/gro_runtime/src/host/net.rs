@@ -11,7 +11,8 @@
 //! has no way to: a process of its own does it for it ([`helper`]), asked over
 //! a control pair ([`wire`]) from the run's side of it ([`link`]), and passes
 //! the bytes along ([`relay`]). A run in no box connects in its own process
-//! ([`dial`] is either). Names are looked up on threads kept for it ([`lookup`]).
+//! ([`dial`] is either), and so does every run for the servers its own programs
+//! are, where they listen on a loopback it may reach ([`loopback`]). Names are looked up on threads kept for it ([`lookup`]).
 //! What the system refuses has its name for a program to tell it by ([`code`]).
 //!
 //! Over them all is `net.fetch` itself: a fetch's requests, one after another
@@ -37,6 +38,7 @@ pub mod hosts;
 pub mod http1;
 pub mod link;
 pub mod lookup;
+pub mod loopback;
 pub mod redirects;
 pub mod referrer;
 pub mod refusal;

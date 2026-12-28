@@ -78,6 +78,8 @@
 @fuzdev/gro/spawn.ts start method of @fuzdev/gro/spawn.ts#SpawnProgram length 2 async grant spawn throws SpawnError
 @fuzdev/gro/spawn.ts kill method of @fuzdev/gro/spawn.ts#SpawnChild length 0 grant spawn
 @fuzdev/gro/spawn.ts [Symbol.asyncDispose] method of @fuzdev/gro/spawn.ts#SpawnChild length 0 async grant spawn
+@fuzdev/gro/spawn.ts narrow method of @fuzdev/gro/spawn.ts#Net length 1 grant spawn throws NetError
+@fuzdev/gro/spawn.ts fetch own of @fuzdev/gro/spawn.ts#Net length 2 async grant spawn throws NetError
 @fuzdev/gro/spawn.ts write method of @fuzdev/gro/spawn.ts#SpawnStdin length 1 async grant spawn
 @fuzdev/gro/spawn.ts close method of @fuzdev/gro/spawn.ts#SpawnStdin length 0 async grant spawn
 @fuzdev/gro/spawn.ts [Symbol.asyncIterator] method of @fuzdev/gro/spawn.ts#AsyncIterable length 0 grant spawn
@@ -114,6 +116,7 @@
 @fuzdev/gro/spawn.ts stdout data of @fuzdev/gro/spawn.ts#SpawnChild handle @fuzdev/gro/spawn.ts#AsyncIterable grant spawn
 @fuzdev/gro/spawn.ts stderr data of @fuzdev/gro/spawn.ts#SpawnChild handle @fuzdev/gro/spawn.ts#AsyncIterable grant spawn
 @fuzdev/gro/spawn.ts stdin data of @fuzdev/gro/spawn.ts#SpawnChild handle @fuzdev/gro/spawn.ts#SpawnStdin grant spawn
+@fuzdev/gro/spawn.ts net data of @fuzdev/gro/spawn.ts#SpawnChild handle @fuzdev/gro/spawn.ts#Net grant spawn
 @fuzdev/gro/stdout.ts is_terminal data of @fuzdev/gro/stdout.ts#ProcessOutput data grant stdout
 @fuzdev/gro/stdout.ts colors data of @fuzdev/gro/stdout.ts#ProcessOutput data grant stdout
 @fuzdev/gro/stderr.ts is_terminal data of @fuzdev/gro/stderr.ts#ProcessOutput data grant stderr

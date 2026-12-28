@@ -1,6 +1,7 @@
 //! A run's way to a server: through its network helper ([`Link`]) for a run in
 //! its box, and by a [`Connector`] in its own process for one in no box (`-A`),
-//! where a helper would hold nothing back.
+//! where a helper would hold nothing back, and for the loopback a run's own
+//! programs listen on, which its helper isn't on.
 //!
 //! What a connection gives and how it fails is the same for both, but for what
 //! only a helper has: [`LinkError::Ended`], and its limit on how many are open,
@@ -24,6 +25,9 @@ use super::link::{Link, LinkError, LinkStream};
 pub enum Dialer {
     Helper(Link),
     InProcess(Connector),
+    /// None is made: the run's box refuses every internet socket, its programs'
+    /// as its own.
+    NoSockets,
 }
 
 impl Dialer {
@@ -39,6 +43,7 @@ impl Dialer {
                     failure,
                 })),
             },
+            Self::NoSockets => Err(LinkError::NoSockets),
         }
     }
 }

@@ -141,7 +141,7 @@ pub enum RunDefault {
     /// loopback up and nested user namespaces refused, and the mounts made in
     /// it. Off, the process stays in the
     /// host's namespaces and its box is built for its own network's form
-    /// all the same (`RunNetwork::Namespace`), so the steps after it do the
+    /// all the same (`RunNetwork::Priced`), so the steps after it do the
     /// work they do by default. On a host where the namespaces are refused,
     /// the default's form is `RunNetwork::InetRefused` and the stand-in's
     /// isn't, so the price there also counts the form's change: the TCP wall

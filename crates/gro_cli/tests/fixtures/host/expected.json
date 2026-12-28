@@ -28164,6 +28164,12 @@
 							"writable": false,
 							"enumerable": true,
 							"configurable": false
+						},
+						"net": {
+							"type": "object",
+							"writable": false,
+							"enumerable": true,
+							"configurable": false
 						}
 					}
 				},

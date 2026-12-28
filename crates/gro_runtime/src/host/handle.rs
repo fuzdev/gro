@@ -184,8 +184,8 @@ pub const SPAWN_PROGRAM: HandleKind = HandleKind {
 };
 
 /// The spawn host module's started children, its `SpawnChild`, each
-/// holding its `pid`, its `closed` promise, its output streams, and its
-/// `stdin`.
+/// holding its `pid`, its `closed` promise, its output streams, its `stdin`,
+/// and its `net`.
 pub const SPAWN_CHILD: HandleKind = HandleKind {
     brand: "@fuzdev/gro/spawn.ts#SpawnChild",
     parent: None,
@@ -204,7 +204,20 @@ pub const SPAWN_CHILD: HandleKind = HandleKind {
             name: "stdin",
             handle: Some(&SPAWN_STDIN),
         },
+        Field {
+            name: "net",
+            handle: Some(&SPAWN_NET),
+        },
     ],
+};
+
+/// The net of the loopback the run's children listen on, a `Net` as the net host
+/// module's is, of a kind of its own, so neither's `narrow` takes the other's
+/// handle, and an import of `spawn` makes none of the other's.
+pub const SPAWN_NET: HandleKind = HandleKind {
+    brand: "@fuzdev/gro/spawn.ts#Net",
+    parent: None,
+    fields: &[Field::data("fetch")],
 };
 
 /// The spawn host module's children's stdin, its `SpawnStdin`.

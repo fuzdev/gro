@@ -366,13 +366,16 @@ const EXERCISES = new Map([
 	['@fuzdev/gro/spawn.ts spawn.narrow(arguments 1).find_in', [[written, '']]],
 	// the started child's: its streams' iterators, the first call taking each, the rest refused;
 	// each iterator's `next()`, with its end, and its `return()` and `throw()`; its stdin's
-	// writes, text and bytes, and its close; a signal sent, past the child's end or not; and its
-	// disposal, twice
+	// writes, text and bytes, and its close; a signal sent, past the child's end or not; its net's
+	// `fetch`, given a URL that's none, since a host would be refused in no box, which fails the
+	// run, and its `narrow`; and its disposal, twice
 	['@fuzdev/gro/spawn.ts started.stdout.Symbol(Symbol.asyncIterator)', []],
 	['@fuzdev/gro/spawn.ts started.stderr.Symbol(Symbol.asyncIterator)', []],
 	['@fuzdev/gro/spawn.ts started.stdin.write', [['a'], [new Uint8Array(1)]]],
 	['@fuzdev/gro/spawn.ts started.stdin.close', []],
 	['@fuzdev/gro/spawn.ts started.kill', [['SIGTERM']]],
+	['@fuzdev/gro/spawn.ts started.net.fetch', [['no url', { __proto__: null, method: 'POST' }]]],
+	['@fuzdev/gro/spawn.ts started.net.narrow', [[{ hosts: ['localhost:3000'] }]]],
 	['@fuzdev/gro/spawn.ts started.Symbol(Symbol.asyncDispose)', [[], []]],
 	['@fuzdev/gro/spawn.ts started_iterator.next', []],
 	['@fuzdev/gro/spawn.ts started_iterator.return', []],

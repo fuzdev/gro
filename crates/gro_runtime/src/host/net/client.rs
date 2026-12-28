@@ -5,14 +5,16 @@
 //! frozen function of its own that carries what the handle holds, so it's the
 //! same capability wherever it's passed, with no receiver, and one kept past its
 //! handle still works. The run's root handle is made from what the run reaches
-//! ([`Reached`]), and every other by `narrow`, which only shrinks. A run given
-//! none has no root, and nothing here is made for it.
+//! ([`Reached`]), each child's `net` from the loopback the run's programs listen
+//! on ([`child_net`]), and every other by `narrow`, which only shrinks and goes
+//! the way its parent does. A run given no root has none, and nothing here is
+//! made for it but a child's.
 //!
 //! Kind: a boundary where a [`Dialer`] is a helper's, which checks every host and
 //! address again in a process of its own. The checks here are a guardrail beside
 //! it: they give a refusal its words, and end a fetch before anything is asked of
-//! the helper. In a run in no box they're all there is, and it's granted
-//! everything.
+//! the helper. For a child's `net` the boundary is the run's network namespace
+//! ([`ProgramLoopback`]). In a run in no box the checks are all there is.
 //!
 //! A fetch, in order:
 //!
@@ -54,6 +56,7 @@ use super::code;
 use super::dial::{Connection, Dialer};
 use super::hosts::{HostFault, Hosts, NarrowRefusal};
 use super::http1::exchange::{ChunkSource, ExchangeError, RequestBody, ResponseBody, SourceFailed};
+use super::loopback::ProgramLoopback;
 use super::redirects::{Body, Hop, RedirectMode, RequestHead};
 use super::referrer::Referrer;
 use super::refusal::NetRefusal;
@@ -64,7 +67,7 @@ use crate::host::body::{BodySource, FaultCause, Pulled, SourceFault};
 use crate::host::copied::{bytes_of, text_of};
 use crate::host::error_class::{DeclaredFamily, NET_ERROR};
 use crate::host::fetched::{self, Fetched, FetchedBody};
-use crate::host::handle::{self, HandleKind, NET, NativeTable};
+use crate::host::handle::{self, HandleKind, NET, NativeTable, SPAWN_NET};
 use crate::host::later::{self, Deferred, LaterId};
 use crate::host::native::{self, native_members};
 use crate::host::{
@@ -89,13 +92,13 @@ const FAILED: &str = "fetch failed";
 
 /// About how many bytes a response's body keeps while it waits to be read: what
 /// one read of its connection gives.
-const HELD: usize = super::http1::exchange::READ_SIZE;
+const BODY_HELD: usize = super::http1::exchange::READ_SIZE;
 
-/// What a narrowed handle and its `fetch` hold: a handle no program is handed,
-/// naming a [`Hosts`] of the run's table, which lives until neither is left. The
-/// root and its `fetch` hold `null`, for the run's own.
-const HELD_HOSTS: HandleKind = HandleKind {
-    brand: "gro_runtime/host/net/client.rs#Hosts",
+/// What every handle but the root and its `fetch` hold: a handle no program is
+/// handed, naming a [`Reached`] of the run's table, which lives until neither is
+/// left. The root and its `fetch` hold `null`, for the run's own.
+const HELD: HandleKind = HandleKind {
+    brand: "gro_runtime/host/net/client.rs#Reached",
     parent: None,
     fields: &[],
 };
@@ -111,7 +114,7 @@ native_members! {
     fn narrow(state; scope, options) for "@fuzdev/gro/net.ts" on NET(receiver)
         throws NET_ERROR(errors)
     {
-        narrow(state, scope, receiver, options, errors).map(Into::into)
+        narrow(state, scope, &NET, receiver, options, errors).map(Into::into)
     }
 
     /// `net.fetch(input, init)`: the response, once its headers are here.
@@ -122,19 +125,23 @@ native_members! {
     }
 }
 
-/// What a run reaches, and how.
+/// What a handle reaches, and how.
 #[derive(Debug, Clone)]
 pub struct Reached {
     pub hosts: Hosts,
     pub dialer: Arc<Dialer>,
 }
 
-/// What a run keeps of its `net`, empty in one that reaches nothing.
+/// What a run keeps of its `net` and its children's, empty in one that reaches
+/// nothing.
 #[derive(Default)]
 pub struct NetState {
+    /// What the root reaches.
     reached: OnceCell<Reached>,
-    /// The hosts of each narrowed handle.
-    hosts: OnceCell<Rc<NativeTable<Hosts>>>,
+    /// What each child's `net` reaches.
+    children: OnceCell<Reached>,
+    /// What each handle but the root reaches.
+    held: OnceCell<Rc<NativeTable<Reached>>>,
     script: OnceCell<Script>,
     /// The number the next fetch takes, an integer exact as a JS number.
     next: Cell<u32>,
@@ -211,16 +218,16 @@ impl NetState {
         self.fetches.borrow().len()
     }
 
-    /// How many narrowed handles' hosts are held.
+    /// How many handles but the root are held.
     #[cfg(test)]
     pub fn handles(&self) -> usize {
-        self.hosts.get().map_or(0, |hosts| hosts.len())
+        self.held.get().map_or(0, |held| held.len())
     }
 
-    /// Drops the hosts of every narrowed handle ([`NativeTable::clear`]).
+    /// Drops what every handle but the root reaches ([`NativeTable::clear`]).
     pub fn clear(&self) {
-        if let Some(hosts) = self.hosts.get() {
-            hosts.clear();
+        if let Some(held) = self.held.get() {
+            held.clear();
         }
     }
 
@@ -230,17 +237,18 @@ impl NetState {
         number
     }
 
-    /// The hosts of what holds `held`, or `None` in a run that reaches none.
-    fn hosts_of(
+    /// What the handle that holds `held` reaches, or `None` for the root of a run
+    /// that reaches nothing.
+    fn reached_by(
         &self,
         scope: &v8::PinScope<'_, '_>,
         held: v8::Local<'_, v8::Value>,
-    ) -> Option<Hosts> {
+    ) -> Option<Reached> {
         if held.is_null() {
-            return self.reached.get().map(|reached| reached.hosts.clone());
+            return self.reached.get().cloned();
         }
-        let id = handle::read_number(scope, &HELD_HOSTS, held)?;
-        self.hosts.get()?.with(id, |hosts| hosts.clone())
+        let id = handle::read_number(scope, &HELD, held)?;
+        self.held.get()?.with(id, |reached| reached.clone())
     }
 
     /// Takes `id`'s upload, if its body is one still being read.
@@ -259,36 +267,70 @@ fn root<'s>(
         throw_error(scope, NO_NET);
         return None;
     }
-    make(scope, prototype, v8::null(scope).into())
+    make(scope, &NET, prototype, v8::null(scope).into())
 }
 
-/// A handle that holds `held`, as its `fetch` does, made of `prototype`.
+/// A child's `net`, made of `prototype`, of the loopback the run's programs
+/// listen on, which is `loopback`.
+pub fn child_net<'s>(
+    state: &RunState,
+    scope: &mut v8::PinScope<'s, '_>,
+    prototype: v8::Local<'s, v8::Object>,
+    loopback: ProgramLoopback,
+) -> Option<v8::Local<'s, v8::Object>> {
+    let net = &state.net;
+    let reached = net
+        .children
+        .get_or_init(|| loopback.reached(net.reached.get().map(|reached| &reached.hosts)));
+    hold(state, scope, &SPAWN_NET, prototype, reached.clone())
+}
+
+/// A handle of `kind` that reaches `reached`, made of `prototype`.
+fn hold<'s>(
+    state: &RunState,
+    scope: &mut v8::PinScope<'s, '_>,
+    kind: &'static HandleKind,
+    prototype: v8::Local<'s, v8::Object>,
+    reached: Reached,
+) -> Option<v8::Local<'s, v8::Object>> {
+    let table = state.net.held.get_or_init(Rc::default);
+    let null = v8::null(scope);
+    let held = table.make(scope, &HELD, null, reached, &[])?;
+    make(scope, kind, prototype, held.into())
+}
+
+/// A handle of `kind` that holds `held`, as its `fetch` does, made of
+/// `prototype`.
 fn make<'s>(
     scope: &v8::PinScope<'s, '_>,
+    kind: &'static HandleKind,
     prototype: v8::Local<'s, v8::Object>,
     held: v8::Local<'s, v8::Value>,
 ) -> Option<v8::Local<'s, v8::Object>> {
     let fetch = NATIVE_MEMBERS
         .iter()
-        .find(|member| member.place == native::Place::Own(&NET))?;
+        .chain(crate::host::NATIVE_MEMBERS)
+        .find(|member| member.place == native::Place::Own(kind))?;
     let fetch = native::own_function(scope, fetch, held)?;
-    handle::make(scope, &NET, prototype, held, &[fetch.into()])
+    handle::make(scope, kind, prototype, held, &[fetch.into()])
 }
 
-/// `receiver.narrow(options)`. `hosts` is an array of the options' own data, and
-/// each host a string of its own data, so no accessor and no proxy runs.
-fn narrow<'s>(
+/// `receiver.narrow(options)`, `receiver` a handle of `kind`. `hosts` is an array
+/// of the options' own data, and each host a string of its own data, so no
+/// accessor and no proxy runs.
+pub fn narrow<'s>(
     state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
+    kind: &'static HandleKind,
     receiver: v8::Local<'s, v8::Value>,
     options: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Object>> {
-    let Some((parent, held)) = handle::read(scope, &NET, receiver) else {
+    let Some((parent, held)) = handle::read(scope, kind, receiver) else {
         throw_type_error(scope, NOT_A_HANDLE);
         return None;
     };
-    let hosts = state.net.hosts_of(scope, held)?;
+    let Reached { hosts, dialer } = state.net.reached_by(scope, held)?;
     let options = v8::Local::<v8::Object>::try_from(options).ok();
     let listed = match options {
         Some(options) => own_data(scope, options, string(scope, "hosts")?.into()).ok()?,
@@ -316,12 +358,9 @@ fn narrow<'s>(
         }
     }
     match hosts.narrow(requested.iter().map(String::as_str)) {
-        Ok(narrowed) => {
+        Ok(hosts) => {
             let prototype = handle::prototype_of(scope, parent)?;
-            let table = state.net.hosts.get_or_init(Rc::default);
-            let null = v8::null(scope);
-            let held = table.make(scope, &HELD_HOSTS, null, narrowed, &[])?;
-            make(scope, prototype, held.into())
+            hold(state, scope, kind, prototype, Reached { hosts, dialer })
         }
         Err(NarrowRefusal::Invalid(invalid)) => {
             let glob = requested.get(invalid.index).map_or("", String::as_str);
@@ -367,15 +406,14 @@ fn refuse(
 }
 
 /// `held`'s `fetch`, given `input` and `init`.
-fn fetch<'s>(
+pub fn fetch<'s>(
     state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     held: v8::Local<'s, v8::Value>,
     [input, init]: [v8::Local<'s, v8::Value>; 2],
     errors: DeclaredFamily,
 ) -> Option<Deferred<'s>> {
-    let (Some(hosts), Some(reached)) = (state.net.hosts_of(scope, held), state.net.reached.get())
-    else {
+    let Some(Reached { hosts, dialer }) = state.net.reached_by(scope, held) else {
         throw_error(scope, NO_NET);
         return None;
     };
@@ -452,7 +490,6 @@ fn fetch<'s>(
         referrer: asked.referrer,
         body,
     };
-    let dialer = Arc::clone(&reached.dialer);
     let deferred = later::defer_task(state, scope, finish, |settler| async move {
         let sent = sending::send(outgoing, &dialer).await;
         settler.settle(Settled { id, errors, sent });
@@ -499,9 +536,9 @@ fn finish<'s>(
     };
     let signal = signal.map(|signal| v8::Local::new(scope, signal));
     let held = if response.rest.is_some() {
-        3 * HELD
+        3 * BODY_HELD
     } else {
-        HELD
+        BODY_HELD
     };
     if let Some(rest) = response.rest {
         let rest = later::defer_task(state, scope, finish_rest, |settler| async move {

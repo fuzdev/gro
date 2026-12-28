@@ -39,6 +39,18 @@ pub enum NetRefusal {
         endpoint: Endpoint,
         named_by: NamedBy,
     },
+    /// The handle is a program's own, and a URL's host isn't the loopback the
+    /// program listens on.
+    OffLoopback {
+        endpoint: Endpoint,
+        named_by: NamedBy,
+    },
+    /// The handle is a program's own, in a run in no box whose grant doesn't name
+    /// a URL's host, which is the machine's loopback.
+    NoBox {
+        endpoint: Endpoint,
+        named_by: NamedBy,
+    },
     /// The handle doesn't hold a host `narrow` was asked for.
     Narrow(HostGrant),
     /// The handle holds a URL's host, and not at any address it came to.
@@ -75,7 +87,10 @@ impl NetRefusal {
     pub fn target(&self) -> String {
         match self {
             Self::Scheme(RefusedScheme { scheme, .. }) => format!("{scheme}:"),
-            Self::Host { endpoint, .. } | Self::Address { endpoint, .. } => endpoint.to_string(),
+            Self::Host { endpoint, .. }
+            | Self::OffLoopback { endpoint, .. }
+            | Self::NoBox { endpoint, .. }
+            | Self::Address { endpoint, .. } => endpoint.to_string(),
             Self::Narrow(host) => host.to_string(),
         }
     }
@@ -86,9 +101,10 @@ impl NetRefusal {
     pub fn fails_run(&self) -> bool {
         match self {
             Self::Narrow(_) => true,
-            Self::Scheme(RefusedScheme { named_by, .. }) | Self::Host { named_by, .. } => {
-                *named_by == NamedBy::Program
-            }
+            Self::Scheme(RefusedScheme { named_by, .. })
+            | Self::Host { named_by, .. }
+            | Self::OffLoopback { named_by, .. }
+            | Self::NoBox { named_by, .. } => *named_by == NamedBy::Program,
             Self::Address {
                 endpoint, named_by, ..
             } => *named_by == NamedBy::Program && endpoint.own_addresses().is_some(),
@@ -114,6 +130,19 @@ impl fmt::Display for NetRefusal {
                     "a redirect leads to {target}, which isn't in this net's hosts"
                 ),
             },
+            Self::OffLoopback { named_by, .. } => match named_by {
+                NamedBy::Program => {
+                    write!(f, "{target} isn't on the loopback the program listens on")
+                }
+                NamedBy::Redirect => write!(
+                    f,
+                    "a redirect leads to {target}, which isn't on the loopback the program \
+                     listens on"
+                ),
+            },
+            Self::NoBox { .. } => f.write_str(
+                "this run is in no box, so its programs listen on the machine's loopback",
+            ),
             Self::Narrow(_) => write!(
                 f,
                 "{target} isn't in this net's hosts, and narrow only shrinks"

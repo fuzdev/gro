@@ -152,6 +152,38 @@ so a tool installed only in an ancestor's `node_modules`, as a workspace hoists 
   and returns `false` once the child has ended, sending nothing, so it can't reach a reused pid.
 - Disposing the child (`await using`) stops it, `SIGTERM` then `SIGKILL` after a grace period, and waits for `closed`.
 
+## A child's net
+
+`child.net` is a [`Net`](host_modules.md#net) of the run's own loopback, to ask a server the run started for something:
+
+```ts
+await using server = await spawn.program('node').start(['server.js'], {stdio: ['ignore', 'pipe', 'inherit']});
+for await (const chunk of server.stdout!) {
+	const port = parseInt(new TextDecoder().decode(chunk), 10); // the server prints it once it listens
+	const res = await server.net.fetch(`http://localhost:${port}/health`);
+	console.log(res.status);
+	break;
+}
+```
+
+- It reaches `localhost`, `127.0.0.1`, and `[::1]`, on every port, over `http:` alone.
+  Any other host is `not_granted`, a redirect to one too, and `https:` is a `TypeError`.
+  On gro asking for another host fails the run, as [any refusal](run.md#a-refusal-fails-the-run) does, and a server's redirect to one doesn't.
+  `child.net.narrow({hosts: ['localhost:3000']})` is a handle limited to that server.
+- **Whatever listens there answers**, not the child alone.
+  For a run in gro's box that's this run's programs, whichever started them.
+  Under `gro run -A`, and on Node, it's every server on the machine's loopback.
+- It waits for no server. Have the child print its port once it listens, as above (`await using` stops the server, which would keep the program running), and watch `child.closed` for one that ends first.
+  A `net` outlives its child, so it reaches the next server on that port.
+  `spawn_restartable` makes a child for each start, so read `.child.net` again after one.
+- It needs no grant past the one that started the child,
+  so code holding a `SpawnChild` can speak HTTP to every server the run started.
+- On gro a request has no `User-Agent` unless its `headers` give one, where Node's `fetch` sends `node`.
+- What holds it to the run is the box's network namespace, a [boundary](glossary.md#boundary) against what the run's code and its programs reach.
+  The list of hosts is a clear error there, and on Node and under `-A` a [guardrail](glossary.md#guardrail).
+  Where the box could make no namespace ([box](box.md#namespaces)) no program can listen, and every fetch rejects with a `TypeError` saying so.
+  Where `gro run` is in no box by `GRO_FALLBACK=all`, every host is `not_granted`, since the loopback is the machine's, and the refusal fails the run.
+
 ## Groups and stops
 
 - **A group per child.** A child with no inherited stream leads its own process group, a captured child among them unless its `stdin` is `'inherit'`,

@@ -1,0 +1,104 @@
+{
+	"by_address": "answered",
+	"by_name": "answered",
+	"another_child_s": "answered",
+	"v6_by_address": "answered",
+	"v6_by_name": "answered",
+	"seen": {
+		"host": "localhost:<port>",
+		"referer": "https://a.test/"
+	},
+	"other_host": {
+		"texts": [
+			"NetError: not_granted: b.test:80",
+			"Error: b.test:80 isn't on the loopback the program listens on"
+		]
+	},
+	"other_host_https": {
+		"texts": [
+			"NetError: not_granted: b.test:443",
+			"Error: b.test:443 isn't on the loopback the program listens on"
+		]
+	},
+	"other_address": {
+		"texts": [
+			"NetError: not_granted: 192.0.2.1:81",
+			"Error: 192.0.2.1:81 isn't on the loopback the program listens on"
+		]
+	},
+	"https": {
+		"texts": [
+			"TypeError: fetch failed",
+			"Error: a program's own net is http only"
+		]
+	},
+	"https_aborted": {
+		"texts": [
+			"RangeError: mine"
+		]
+	},
+	"scheme": {
+		"texts": [
+			"NetError: not_granted: data:",
+			"Error: data: isn't http or https"
+		]
+	},
+	"redirect": "answered",
+	"redirect_to_other_host": {
+		"texts": [
+			"NetError: not_granted: c.test:80",
+			"Error: a redirect leads to c.test:80, which isn't on the loopback the program listens on"
+		]
+	},
+	"redirect_to_https": {
+		"texts": [
+			"TypeError: fetch failed",
+			"Error: a program's own net is http only"
+		]
+	},
+	"redirect_unfollowed": 302,
+	"narrowed": "answered",
+	"narrowed_other_name": {
+		"texts": [
+			"NetError: not_granted: 127.0.0.1:<port>",
+			"Error: 127.0.0.1:<port> isn't in this net's hosts"
+		]
+	},
+	"narrowed_redirect": {
+		"texts": [
+			"NetError: not_granted: 127.0.0.1:<port>",
+			"Error: a redirect leads to 127.0.0.1:<port>, which isn't in this net's hosts"
+		]
+	},
+	"narrowed_emptied": {
+		"texts": [
+			"NetError: not_granted: 127.0.0.1:<port>",
+			"Error: 127.0.0.1:<port> isn't in this net's hosts"
+		]
+	},
+	"narrow_past_it": {
+		"texts": [
+			"NetError: not_granted: b.test",
+			"Error: b.test isn't in this net's hosts, and narrow only shrinks"
+		]
+	},
+	"narrow_by_all": {
+		"texts": [
+			"TypeError: a host is exact, never a glob: *"
+		]
+	},
+	"after_its_end": {
+		"texts": [
+			"TypeError: fetch failed"
+		],
+		"code": "ECONNREFUSED"
+	},
+	"before_it_listens": {
+		"texts": [
+			"TypeError: fetch failed"
+		],
+		"code": "ECONNREFUSED"
+	},
+	"restarted": true,
+	"first_child_s_net": true
+}

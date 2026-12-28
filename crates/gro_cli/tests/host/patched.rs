@@ -60,9 +60,9 @@ const TRAPPED_INDICES: std::ops::Range<u32> = 0..16;
 /// so each use is listed here once it's been reviewed, any other fails the
 /// test, and so does one listed that no run made.
 ///
-/// Only an error class's constructor makes any: it converts its kind and
-/// its target to strings for its message, and asks its options for a
-/// `cause`, as the Node class does. What it runs is the caller's conversions and the caller's
+/// Only an error class's constructor and a `fetch` ([`FETCH_USES`]) make
+/// any. The constructor converts its kind and its target to strings for its
+/// message, and asks its options for a `cause`, as the Node class does. What it runs is the caller's conversions and the caller's
 /// options, and a function exported beside it runs none.
 const ERROR_CLASS_USES: &[&str] = &[
     // a kind or a target converted to a string
@@ -85,8 +85,59 @@ const ERROR_CLASS_USES: &[&str] = &[
     "array.cause",
 ];
 
-/// [`ERROR_CLASS_USES`], by each error family's class.
-const ARGUMENT_USES: [(&str, &[&str]); 5] = [
+/// What a `fetch` makes of its arguments, as `new Request` does by `WebIDL`:
+/// a URL that's no string is converted to one, and `init` is asked for each
+/// member once. All of it runs before the request's host is checked, and the
+/// check and the send read the one request it made.
+const FETCH_USES: &[&str] = &[
+    // the URL converted to a string
+    "proxy.get Symbol(Symbol.toPrimitive)",
+    "proxy.get toString",
+    "proxy.get valueOf",
+    "callable.get Symbol(Symbol.toPrimitive)",
+    "callable.get toString",
+    "callable.get valueOf",
+    "getters.Symbol(Symbol.toPrimitive)",
+    "getters.toString",
+    "getters.valueOf",
+    "string[Symbol.toPrimitive]",
+    "array[Symbol.toPrimitive]",
+    // the members of `init`
+    "proxy.get body",
+    "proxy.get cache",
+    "proxy.get credentials",
+    "proxy.get duplex",
+    "proxy.get headers",
+    "proxy.get integrity",
+    "proxy.get keepalive",
+    "proxy.get method",
+    "proxy.get mode",
+    "proxy.get priority",
+    "proxy.get redirect",
+    "proxy.get referrer",
+    "proxy.get referrerPolicy",
+    "proxy.get signal",
+    "proxy.get window",
+    "callable.get body",
+    "callable.get cache",
+    "callable.get credentials",
+    "callable.get duplex",
+    "callable.get headers",
+    "callable.get integrity",
+    "callable.get keepalive",
+    "callable.get method",
+    "callable.get mode",
+    "callable.get priority",
+    "callable.get redirect",
+    "callable.get referrer",
+    "callable.get referrerPolicy",
+    "callable.get signal",
+    "callable.get window",
+];
+
+/// [`ERROR_CLASS_USES`], by each error family's class, and [`FETCH_USES`].
+const ARGUMENT_USES: [(&str, &[&str]); 6] = [
+    ("@fuzdev/gro/spawn.ts started.net.fetch", FETCH_USES),
     ("new @fuzdev/gro/env_error.ts EnvError", ERROR_CLASS_USES),
     ("new @fuzdev/gro/fs_error.ts FsError", ERROR_CLASS_USES),
     (

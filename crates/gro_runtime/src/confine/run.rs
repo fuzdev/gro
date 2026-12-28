@@ -420,13 +420,17 @@ pub enum RunNetwork {
     /// The host's network, every internet socket refused, since the run
     /// starts no program and so takes no network namespace of its own.
     Host,
+    /// The host's network with internet sockets allowed, by a priced build
+    /// that took no namespace (`prices`): the box is built as for
+    /// [`Self::Namespace`], and its loopback is the machine's.
+    Priced,
 }
 
 impl RunNetwork {
     /// The network form the box's walls are built for.
     pub const fn form(&self) -> NetForm {
         match self {
-            Self::Namespace => NetForm::Namespace,
+            Self::Namespace | Self::Priced => NetForm::Namespace,
             Self::InetRefused { .. } | Self::Host => NetForm::InetRefused,
         }
     }
@@ -561,7 +565,7 @@ impl RunClosed {
         if prices::off(RunDefault::Namespace) {
             return Ok(RunNetworked {
                 helper: self.helper,
-                network: RunNetwork::Namespace,
+                network: RunNetwork::Priced,
                 mounts: None,
             });
         }

@@ -1037,6 +1037,7 @@ fn network_line(network: &RunNetwork) -> String {
             errno.map_or_else(|| "none".to_owned(), |errno| errno.to_string())
         ),
         RunNetwork::Host => "network: host".to_owned(),
+        RunNetwork::Priced => "network: priced".to_owned(),
     }
 }
 

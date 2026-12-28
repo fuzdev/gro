@@ -52,6 +52,7 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import type { Writable } from 'node:stream';
 
 import type { FsReadDir } from './fs.ts';
+import { create_child_net } from './internal/net_handles.ts';
 import { create_record, freeze_methods, read_own, to_chunk_result } from './internal/records.ts';
 import { to_fs_handle_resolve, type FsHandleResolve } from './internal/fs_handles.ts';
 import {
@@ -85,6 +86,7 @@ import {
 	type Allowed,
 	type ResolvedProgram
 } from './internal/spawn_resolve.ts';
+import type { Net } from './net.ts';
 import { SpawnError } from './spawn_error.ts';
 
 // copied at load rather than imported by name, since a named import of a builtin is a live
@@ -403,6 +405,21 @@ export interface SpawnChild extends AsyncDisposable {
 	 */
 	readonly stdin: SpawnStdin | null;
 	/**
+	 * HTTP to a server the child runs: a `Net` of `localhost`, `127.0.0.1`, and `[::1]` on every port,
+	 * and of no other host, by a redirect either. It speaks `http:` only.
+	 *
+	 * It reaches whatever listens on that loopback, not the child alone. On gro in the run's box
+	 * that's this run's programs. Under `-A`, and on Node, it's every server on the machine.
+	 *
+	 * It waits for no server, so have the child print its port once it listens, and watch `closed`
+	 * for one that ends first.
+	 *
+	 * On gro `localhost` is `127.0.0.1`, then `[::1]`, a request has no `User-Agent` unless `headers`
+	 * gives one, and where the box could take no network of its own, every fetch rejects with a
+	 * `TypeError` whose `cause` says so.
+	 */
+	readonly net: Net;
+	/**
 	 * Sends `signal`, `SIGTERM` by default, to the child, or to its group when it leads
 	 * one, once per call, so `SIGTERM` then `SIGKILL` works.
 	 * @returns `false` when the child has already ended and no signal was sent
@@ -697,6 +714,7 @@ class NodeSpawnChild implements SpawnChild {
 	readonly stdout: AsyncIterable<Uint8Array<ArrayBuffer>> | null;
 	readonly stderr: AsyncIterable<Uint8Array<ArrayBuffer>> | null;
 	readonly stdin: SpawnStdin | null;
+	readonly net: Net;
 	readonly #watch: ChildWatch;
 
 	constructor(
@@ -713,6 +731,7 @@ class NodeSpawnChild implements SpawnChild {
 		this.stderr = stderr === null ? null : freeze(new NodeSpawnOutput(HANDLE_KEY, stderr));
 		const { stdin } = watch.child;
 		this.stdin = stdin === null ? null : freeze(new NodeSpawnStdin(HANDLE_KEY, stdin));
+		this.net = create_child_net();
 	}
 
 	kill(signal: SpawnSignal = 'SIGTERM'): boolean {

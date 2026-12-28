@@ -3,7 +3,9 @@ use std::fmt::Debug;
 use url::Url;
 
 use super::super::addresses::reachable;
-use super::super::hosts::{GrantFault, HostFault, Hosts, InvalidHost, NarrowRefusal};
+use super::super::hosts::{
+    GrantFault, HostFault, Hosts, InvalidHost, LoopbackGrant, NarrowRefusal,
+};
 use super::super::redirects::{
     Body, FirstRefusal, Hop, RedirectMode, RedirectRefusal, RequestHead,
 };
@@ -55,6 +57,10 @@ fn at(hosts: &Hosts, hop: &Hop, looked_up: Option<&str>) -> NetRefusal {
 fn each_refusal_says_what_was_refused_and_whether_it_fails_the_run() {
     let a = granted(&["a.test"]);
     let every = granted(&["*"]);
+    let own = Hosts::loopback(LoopbackGrant::Whole);
+    let named = Hosts::loopback(LoopbackGrant::Named(Some(Box::new(granted(&[
+        "localhost",
+    ])))));
     let from = "http://a.test/";
     let narrow = |host| match a.narrow([host]) {
         Err(NarrowRefusal::NotGranted(refusal)) => refusal,
@@ -111,6 +117,30 @@ fn each_refusal_says_what_was_refused_and_whether_it_fails_the_run() {
             redirect(&a, from, "ftp://a.test/").unwrap_err(),
             "ftp:",
             "a redirect leads to ftp:, which isn't http or https",
+            false,
+        ),
+        (
+            first(&own, "http://b.test/").unwrap_err(),
+            "b.test:80",
+            "b.test:80 isn't on the loopback the program listens on",
+            true,
+        ),
+        (
+            redirect(&own, "http://localhost/", "http://b.test/x").unwrap_err(),
+            "b.test:80",
+            "a redirect leads to b.test:80, which isn't on the loopback the program listens on",
+            false,
+        ),
+        (
+            first(&named, "http://127.0.0.1:3000/").unwrap_err(),
+            "127.0.0.1:3000",
+            "this run is in no box, so its programs listen on the machine's loopback",
+            true,
+        ),
+        (
+            redirect(&named, "http://localhost/", "http://127.0.0.1:3000/").unwrap_err(),
+            "127.0.0.1:3000",
+            "this run is in no box, so its programs listen on the machine's loopback",
             false,
         ),
         // what a granted name resolved to is its owner's to say

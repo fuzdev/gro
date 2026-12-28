@@ -25,6 +25,9 @@ use crate::error_chain::with_causes;
 /// Why a `https:` URL is fetched from nowhere.
 const NO_TLS: &str = "https: isn't supported yet";
 
+/// Why one is by a program's own `net`.
+const LOOPBACK_IS_HTTP: &str = "a program's own net is http only";
+
 /// The fields a program's request loses, each written for the request that's
 /// sent. A `content-length` is lost too, once it's checked ([`take_framing`]).
 const DROPPED_FIELDS: [&str; 2] = ["connection", "host"];
@@ -255,7 +258,12 @@ pub async fn send<C: ChunkSource>(
     loop {
         let head = hop.head();
         if head.url.scheme() == "https" {
-            return Err(Unanswered::Failed(NO_TLS.into()));
+            let why = if hop.is_on_loopback() {
+                LOOPBACK_IS_HTTP
+            } else {
+                NO_TLS
+            };
+            return Err(Unanswered::Failed(why.into()));
         }
         // the bytes are kept for the next hop to send again. A stream isn't, and a
         // redirect that would have it is refused

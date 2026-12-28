@@ -101,6 +101,7 @@ use super::copied::{TextFault, Unallocated, nul_free_of};
 use super::error_class::DeclaredFamily;
 use super::fs::HandleDirFault;
 use super::handle::{self, FS_READ_DIR, HandleKind, SPAWN, SPAWN_PROGRAM};
+use super::net::loopback::ProgramLoopback;
 use super::{name, native, own_data, string, throw_error, throw_type_error, throw_unallocated};
 use crate::confine::plan::ProgramFile;
 use crate::confine::program::{ProgramBox, ProgramBoxes, ProgramRules, ProgramWrites};
@@ -175,6 +176,8 @@ pub struct SpawnRun {
     /// run held in a box ([`ProgramBoxes`]); none for any other, whose
     /// programs start in none.
     boxes: Option<ProgramBoxes>,
+    /// Whose loopback the run's programs listen on, for a child's `net`.
+    loopback: ProgramLoopback,
     /// The run's started children, by the number their handles name
     /// ([`start::StartedChildren`]).
     started: Rc<start::StartedChildren>,
@@ -295,12 +298,15 @@ impl SpawnRun {
     /// ([`ExecRoot::open`]); for an unconfined one, `/` its exec root. A run
     /// held in a box passes `programs`, the rules its programs' boxes are
     /// built from, so every program it starts starts in a box of its own.
+    /// `loopback` is whose the run's programs listen on, by how the process is
+    /// held.
     pub fn start(
         authority: &Authority,
         env: &EnvVars,
         project: &Path,
         mut pinned: RunPins,
         programs: Option<ProgramRules>,
+        loopback: ProgramLoopback,
     ) -> Option<Self> {
         let grant = match authority {
             Authority::Unconfined => None,
@@ -367,6 +373,7 @@ impl SpawnRun {
             pins: RefCell::new(pins),
             keys: RefCell::new(keys),
             boxes: programs.map(ProgramBoxes::new),
+            loopback,
             started: Rc::default(),
         })
     }
@@ -1236,6 +1243,7 @@ pub fn run_of_scopes(scopes: Vec<TestScope<'_>>) -> SpawnRun {
         pins: RefCell::new(Vec::new()),
         keys: RefCell::new(Vec::new()),
         boxes: None,
+        loopback: ProgramLoopback::Refused,
         started: Rc::default(),
     }
 }

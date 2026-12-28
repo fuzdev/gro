@@ -87,7 +87,8 @@ Before its box goes up the run enters a private user namespace of its own, keepi
 - **a network namespace**, for a run that may start a program, since nothing else closes Landlock's port-only rule.
   It has only a loopback interface, which the run brings up,
   so a test that binds and connects to `127.0.0.1` passes and nothing outside the run is reached, in or out.
-  A run that starts no program stays in the host's network with every internet socket refused, its realm having no socket of its own to bind.
+  The run's own code reaches that loopback by a child's `net` ([spawn](spawn.md#a-childs-net)), over HTTP.
+  A run that starts no program stays in the host's network with every internet socket refused, since only a program could listen on a loopback of its own.
 
 The run takes them all or none.
 Where unprivileged user namespaces are restricted (by a sysctl, by AppArmor's policy, by a seccomp filter, or with none left to make),

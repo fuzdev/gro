@@ -54,7 +54,7 @@ and ends the run or sets its exit code with `exit` and `set_exit_code`, from `@f
 User code can't read stdin (there is no `process` global, `Deno`, or `Bun`) and reads the environment only through `@fuzdev/gro/env.ts`, the variables `--allow-env=` or `-A` grants;
 it reads the filesystem only through `@fuzdev/gro/fs.ts`, beneath the project's root, the directories `--allow-read=` names, and those `fs.temp_dir` makes under `--allow-temp` (everything under `-A`),
 and writes only beneath the directories `--allow-write=` names and those `fs.temp_dir` makes under `--allow-temp`;
-it starts only the programs `--allow-run=` names and those found beneath what `--allow-run-in=` names, through `@fuzdev/gro/spawn.ts` (any under `-A`), and no module gives it the network.
+it starts only the programs `--allow-run=` names and those found beneath what `--allow-run-in=` names, through `@fuzdev/gro/spawn.ts` (any under `-A`), and no module gives it the network past the loopback its programs listen on, which a child's `net` reaches ([spawn](spawn.md#a-childs-net)): the run's own, or under `-A` the machine's.
 Its packages match the `development` condition unless `NODE_ENV` is `production` ([resolver](resolver.md#specifiers)),
 which gro reads as the run starts and grants to no code, so the script learns only which file loaded.
 
@@ -666,16 +666,18 @@ So does a call a builtin module refused for a grant its handle doesn't hold, cau
   - an absolute name or one climbing above the project
   - what a narrowed root refuses
   - a directory no exec root of the root's scope holds, the run's root's being the ones `--allow-run-in=` granted
+- **`net`:** a host the program asks of a child's `net` that isn't one of the handle's, or that `narrow` is asked for, and a scheme but `http:` and `https:`,
+  which throws `NetError` `not_granted`. A host or scheme a server's redirect names rejects the same way and doesn't fail the run
 
 After the run's own error, if it has one, stderr lists the first 8 distinct refusals of either kind in the order they happened,
-`error: import() refused: <its message>` for an import and `error: env refused: not_granted: <name>`, `error: fs refused <need>: not_granted: <path>`, or `error: spawn refused: not_granted: <program>` for a call, never a value,
+`error: import() refused: <its message>` for an import and `error: env refused: not_granted: <name>`, `error: fs refused <need>: not_granted: <path>`, `error: spawn refused: not_granted: <program>`, or `error: net refused: not_granted: <host or scheme>` for a call, never a value,
 `error: fs refused package '<name>' <need>: not_granted: <path>` for a call through a handle of a package the [policy file](authority.md#the-policy-file) accepts `fs`, by its key in the file,
 escaped as a usage error's argument is (`\u{1b}`),
 and a message past 2 KiB cut there and marked with its length,
 then counts the rest, a retry of an unlisted one included: `error: N more refusals, not listed`,
 then closes with `error: a refusal fails the run, whether or not the program caught it`.
 
-One that is the run's uncaught error (a `TypeError`, an `EnvError`, an `FsError`, or a `SpawnError` with its message) prints as that and isn't listed, though past the listed ones it's still counted;
+One that is the run's uncaught error (a `TypeError`, an `EnvError`, an `FsError`, a `SpawnError`, or a `NetError` with its message) prints as that and isn't listed, though past the listed ones it's still counted;
 an `FsError` names no need, so when `fs` refused its path more than once, needing different grants, each of those stays listed,
 and once any refusal was counted, the uncaught one may be among the counted, so every listed one stays.
 Last come the hints, each saying what would let a refused call through:

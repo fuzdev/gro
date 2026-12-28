@@ -52,6 +52,7 @@ const MAKERS = {
 	'@fuzdev/gro/spawn.ts#Spawn': async () => spawn,
 	'@fuzdev/gro/spawn.ts#SpawnProgram': async () => spawn.program('cat'),
 	'@fuzdev/gro/spawn.ts#SpawnChild': started,
+	'@fuzdev/gro/spawn.ts#Net': async () => (await started()).net,
 	'@fuzdev/gro/spawn.ts#SpawnStdin': async () => (await started()).stdin,
 	'@fuzdev/gro/spawn.ts#AsyncIterable': async () => (await started()).stdout,
 	'@fuzdev/gro/spawn.ts#AsyncIterator': async () =>

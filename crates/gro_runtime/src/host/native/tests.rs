@@ -52,7 +52,8 @@ fn pinned_line(member: &NativeMember) -> String {
 
 /// The lines `tests/native_members.txt` pins each kind's fields as, the
 /// own data its handles hold, after the members: each a datum of the
-/// kind that declares it, its row's grant.
+/// kind that declares it, its row's grant, but for the functions among
+/// them, which are members.
 fn pinned_fields() -> Vec<String> {
     let mut kinds: Vec<&'static HandleKind> = Vec::new();
     for member in NATIVE_MEMBERS {
@@ -71,7 +72,12 @@ fn pinned_fields() -> Vec<String> {
             .unwrap()
             .grant
             .map_or_else(|| "grant-free".to_owned(), |grant| format!("grant {grant}"));
-        for field in kind.fields {
+        let is_member = |name| {
+            NATIVE_MEMBERS
+                .iter()
+                .any(|member| member.place == Place::Own(kind) && member.name == name)
+        };
+        for field in kind.fields.iter().filter(|field| !is_member(field.name)) {
             let what = field
                 .handle
                 .map_or_else(|| "data".to_owned(), |of| format!("handle {}", of.brand));

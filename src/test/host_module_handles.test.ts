@@ -68,6 +68,8 @@ describe("the host modules' handles", () => {
 		const child = await cat.start([], { stdio: 'pipe' });
 		handles.push(
 			['child', child],
+			['child.net', child.net],
+			['child.net.narrow', child.net.narrow({ hosts: ['localhost'] })],
 			['child.stdin', child.stdin!],
 			['child.stdout', child.stdout!],
 			['child.stdout iterator', child.stdout![Symbol.asyncIterator]()]

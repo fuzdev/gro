@@ -146,6 +146,11 @@ impl Hop {
         }
     }
 
+    /// Whether the fetch is held to the loopback a run's programs listen on.
+    pub const fn is_on_loopback(&self) -> bool {
+        self.hosts.is_loopback()
+    }
+
     /// Whether a redirect led here, a response's `redirected`.
     pub const fn is_redirected(&self) -> bool {
         self.followed > 0

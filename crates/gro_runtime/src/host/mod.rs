@@ -27,25 +27,11 @@
 //! a member past the loader.
 
 pub mod blake3;
-#[cfg_attr(
-    not(any(test, feature = "testing")),
-    expect(
-        dead_code,
-        reason = "a response's body as `net.fetch` will read it, which no member makes yet"
-    )
-)]
 pub mod body;
 pub mod copied;
 pub mod env;
 pub mod error_class;
 pub mod exit;
-#[cfg_attr(
-    not(any(test, feature = "testing")),
-    expect(
-        dead_code,
-        reason = "the `Response` `net.fetch` will settle with, which no member makes yet"
-    )
-)]
 pub mod fetched;
 pub mod fs;
 mod grant;
@@ -56,7 +42,7 @@ pub mod native;
     not(any(test, feature = "testing")),
     expect(
         dead_code,
-        reason = "what `net.fetch` and `net.narrow` decide and send by, which no member calls yet"
+        reason = "the network past a run's own programs, by its helper, which no grant reaches yet"
     )
 )]
 pub mod net;
@@ -71,8 +57,8 @@ use grant::require_run;
 use gro_v8::PendingArrayBuffer;
 use handle::{
     BLAKE3_HASHER, ENV_HANDLE, FS_DIR, FS_LISTING, FS_READ_DIR, FS_READ_FILE, FS_ROOT, FS_TEMP_DIR,
-    FS_WRITE_FILE, SPAWN, SPAWN_CHILD, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR, SPAWN_PROGRAM,
-    SPAWN_STDIN, STDERR, STDOUT, TSV_IGNORE_STACK,
+    FS_WRITE_FILE, SPAWN, SPAWN_CHILD, SPAWN_NET, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR,
+    SPAWN_PROGRAM, SPAWN_STDIN, STDERR, STDOUT, TSV_IGNORE_STACK,
 };
 use native::native_members;
 use native::{ASYNC_DISPOSE, ASYNC_ITERATOR};
@@ -965,6 +951,21 @@ native_members! {
         on SPAWN_CHILD(handle)
     {
         spawn::start::dispose(state, scope, handle)
+    }
+
+    /// `child.net.narrow({hosts})`, called on `handle` ([`net::client::narrow`]).
+    fn narrow(state, _granted: SpawnGrant; scope, options) for "@fuzdev/gro/spawn.ts"
+        on SPAWN_NET(handle) throws NET_ERROR(errors)
+    {
+        net::client::narrow(state, scope, &SPAWN_NET, handle, options, errors).map(Into::into)
+    }
+
+    /// `child.net.fetch(input, init?)`, by what its handle holds
+    /// ([`net::client::fetch`]).
+    later fetch(state, _granted: SpawnGrant; scope, input, init) for "@fuzdev/gro/spawn.ts"
+        own SPAWN_NET(held) throws NET_ERROR(errors)
+    {
+        net::client::fetch(state, scope, held, [input, init], errors)
     }
 
     /// `stdin.write(data)`, called on `handle` ([`spawn::start::write`]).

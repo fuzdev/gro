@@ -17,8 +17,9 @@ side and not the other fails, naming it:
   or a class
 - each kind of handle the row makes, named in the table `<specifier>#<Interface>`, is the Node
   module's exported interface of that name, which the Node module's handles implement, or, when
-  the module exports none of the name, the interface of the name an export's type is, declared
-  in another module (`stderr`'s `ProcessOutput`, which `stdout.ts` declares), else TypeScript's
+  the module exports none of the name, the interface of the name an export's type is, or the type
+  of a member of one of its kinds, declared in another module (`stderr`'s `ProcessOutput`, which
+  `stdout.ts` declares, and a child's `Net`, which `net.ts` does), else TypeScript's
   own of it, from the compiler's lib (`AsyncIterableIterator`, which what `fs`'s `list` returns
   implements): the interface's members are the kind's methods
 - each function and method of a `length` its declaration allows
@@ -41,7 +42,8 @@ kind's members are the interface's own and those it inherits from an interface t
 of the module's (`AsyncDisposable`), never one a kind it extends declares, which that kind's
 prototype holds; an optional method (`AsyncIterator`'s `return?`) is a method, and a member keyed
 by a well-known symbol is named as JS names its method (`[Symbol.asyncIterator]`), as the table
-names it; a member that isn't a method is data of the kind, a handle when its type is one
+names it. A function each handle holds as its own (`net`'s `fetch`), which the table pins as
+`own of <kind>`, is a method of its interface too. A member that isn't a method is data of the kind, a handle when its type is one
 of those interfaces (`fs.project`), which the table pins as `data of <kind>`: a value of a
 record kind's one object, or a field each handle of the kind holds (`FsReadDir`'s `path`). A class
 is held by its kind alone: its constructor and instances are the host's error class's, which the
@@ -84,7 +86,7 @@ const read_pinned_members = (pinned: string): Map<string, Members> => {
 		let where = place;
 		if (place !== 'export') {
 			assert.equal(rest.shift(), 'of', line);
-			where = `${place} of ${rest.shift()}`;
+			where = `${place === 'own' ? 'method' : place} of ${rest.shift()}`;
 		}
 		const [made, detail] = rest;
 		let what: string;
@@ -230,12 +232,18 @@ const read_node_members = (
 		}
 	}
 	// and each interface the table names a kind for that the module exports none of: the one an
-	// export's type names, declared in another module (`stderr`'s `ProcessOutput`, `stdout.ts`'s),
-	// else TypeScript's own
+	// export's type or a member's names, declared in another module (`stderr`'s `ProcessOutput`,
+	// `stdout.ts`'s), else TypeScript's own
 	const exported = new Set(Array.from(kinds.keys(), (symbol) => symbol.name));
-	for (const symbol of exports) {
-		if (!(symbol.flags & ts.SymbolFlags.Value)) continue;
-		const type = checker.getTypeOfSymbol(symbol);
+	const value_types = [
+		...exports
+			.filter((symbol) => symbol.flags & ts.SymbolFlags.Value)
+			.map((symbol) => checker.getTypeOfSymbol(symbol)),
+		...Array.from(kinds.keys()).flatMap((symbol) =>
+			checker.getPropertiesOfType(checker.getDeclaredTypeOfSymbol(symbol)).map(type_of_member)
+		)
+	];
+	for (const type of value_types) {
 		const type_symbol = type.aliasSymbol ?? type.getSymbol();
 		if (
 			type_symbol &&

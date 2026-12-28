@@ -1252,6 +1252,47 @@ return { results, met, during, kept, seen_of };",
     }
 }
 
+/// The classes come out as `WebIDL` has them, each getter among them, when a
+/// program put a function at `Object.prototype.value` before their script
+/// loads.
+#[test]
+fn a_value_every_object_inherits_leaves_the_classes_their_getters() {
+    on_fetches("inherited_value", |runtime, _| {
+        assert_eq!(
+            returned(
+                runtime,
+                "let reads = 0;
+Object.defineProperty(Object.prototype, 'value', { __proto__: null, configurable: true,
+	get() { reads++; return () => 'taken'; } });
+const { url, headers, method } = new Request('https://a.test/x', { __proto__: null });
+const during = reads;
+delete Object.prototype.value;
+const kinds = {};
+for (const [Class, name] of [[Request, 'url'], [Response, 'ok'], [Request, 'clone'], [Response, 'json']]) {
+	const own = Object.getOwnPropertyDescriptor(Class.prototype, name);
+	kinds[`${Class.name}.${name}`] = [typeof own.get, typeof own.value, own.enumerable];
+}
+return { url, method, tag: String(headers), during, kinds,
+	statics: Object.keys(Response), constructor: Object.keys(Request.prototype).includes('constructor') };"
+            ),
+            json!({
+                "url": "https://a.test/x",
+                "method": "GET",
+                "tag": "[object Headers]",
+                "during": 0,
+                "kinds": {
+                    "Request.url": ["function", "undefined", true],
+                    "Response.ok": ["function", "undefined", true],
+                    "Request.clone": ["undefined", "function", true],
+                    "Response.json": ["undefined", "function", true],
+                },
+                "statics": ["error", "json", "redirect"],
+                "constructor": false,
+            })
+        );
+    });
+}
+
 /// A `then` a program puts on `Object.prototype` swaps no chunk of a fetched
 /// body, streamed, cloned, or read whole, and is asked for by none of the
 /// host's own records.

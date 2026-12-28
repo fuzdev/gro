@@ -1,9 +1,10 @@
-//! Each tool a command starts in a box of its own, and a program whose
-//! box can't be built failing each of its launches alike.
+//! Each tool a command starts in a box of its own, a program whose box
+//! can't be built failing each of its launches alike, and what a genfile
+//! reaches by a program's `net`.
 
 use std::path::{Path, PathBuf};
 
-use crate::support::{Scratch, fgro_command};
+use crate::support::{Scratch, fgro_command, run_takes_a_network_namespace};
 use crate::{CLEARED, checkout_node_modules, copy_tree, probed, python3, run};
 
 /// The genfile of [`each_tool_runs_in_a_box_of_its_own`], `PYDIR` the
@@ -327,4 +328,77 @@ fn a_program_whose_box_can_t_be_built_fails_each_launch_alike() {
         "{output}"
     );
     assert_eq!(probed["box_failed_again"], "same", "{output}");
+}
+
+/// The genfile of [`a_genfile_reaches_its_server_and_not_the_machine_s`],
+/// `PORT` the one the machine's server is on: a server it starts on a port
+/// of its own, then that port, by the child's `net`.
+const SERVER_GENFILE: &str = "import {spawn} from '@fuzdev/gro/spawn.ts';
+const say = (name, what) => console.error(`probe: ${name} ${what}`);
+export const gen = async () => {
+\tawait using child = await spawn.program('python3').start(['-I', 'server.py', '127.0.0.1', '0', '0'], {stdio: ['ignore', 'pipe', 'inherit']});
+\tlet own;
+\tfor await (const chunk of child.stdout) {
+\t\town = parseInt(new TextDecoder().decode(chunk), 10);
+\t\tbreak;
+\t}
+\tfor (const [name, port] of [['own', own], ['machine', PORT]]) {
+\t\ttry {
+\t\t\tsay(name, await (await child.net.fetch(`http://127.0.0.1:${port}/`)).text());
+\t\t} catch (error) {
+\t\t\tsay(name, error.cause.code ?? error.cause.message);
+\t\t}
+\t}
+\treturn '// probed\\n';
+};
+";
+
+/// A genfile gets an answer from the server it starts, by the child's
+/// `net`, and none from the machine's own loopback, which is never
+/// connected to.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_genfile_reaches_its_server_and_not_the_machine_s() {
+    let machine = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    machine.set_nonblocking(true).unwrap();
+    let port = machine.local_addr().unwrap().port().to_string();
+    let scratch = Scratch::new(
+        "verb_box_child_net",
+        &[
+            ("tmp/.keep", ""),
+            ("project/package.json", r#"{"name": "p", "type": "module"}"#),
+            (
+                "project/server.py",
+                include_str!("../fixtures/child_net/server.py"),
+            ),
+            (
+                "project/src/probe.gen.ts",
+                &SERVER_GENFILE.replace("PORT", &port),
+            ),
+            ("project/src/probe.ts", "// probed\n"),
+        ],
+    );
+    let project = scratch.0.join("project");
+    std::os::unix::fs::symlink(checkout_node_modules(), project.join("node_modules")).unwrap();
+    let mut command = fgro_command(&["gen", "--allow-run=python3"]);
+    for name in CLEARED {
+        command.env_remove(name);
+    }
+    command
+        .current_dir(&project)
+        .env("TMPDIR", scratch.0.join("tmp"));
+    if !run_takes_a_network_namespace() {
+        eprintln!("not run: the box has no loopback here, so the server can't listen");
+        return;
+    }
+    let (code, stdout, stderr) = run(command);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let probed = probed(&stdout, &stderr);
+    assert_eq!(probed["own"], "answered", "{stdout}{stderr}");
+    assert_eq!(probed["machine"], "ECONNREFUSED", "{stdout}{stderr}");
+    let unasked = machine.accept().unwrap_err();
+    assert_eq!(unasked.kind(), std::io::ErrorKind::WouldBlock);
 }

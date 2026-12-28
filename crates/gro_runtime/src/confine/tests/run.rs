@@ -47,6 +47,7 @@ fn a_failed_namespace_falls_back_only_when_refused() {
 #[test]
 fn each_network_builds_its_form_s_walls() {
     assert_eq!(RunNetwork::Namespace.form(), NetForm::Namespace);
+    assert_eq!(RunNetwork::Priced.form(), NetForm::Namespace);
     assert_eq!(RunNetwork::Host.form(), NetForm::InetRefused);
     for (cause, errno) in [(Refusal::AppArmor, None), (Refusal::Filtered, Some(1))] {
         assert_eq!(

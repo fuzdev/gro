@@ -227,6 +227,19 @@ pub(super) fn native_members(start: Start) -> Value {
             }
             let key = v8::String::new(scope, "prototypes").unwrap();
             global.set(scope, key.into(), prototypes.into()).unwrap();
+            // a handle's own functions, on no prototype
+            let owned = v8::Object::new(scope);
+            let null = v8::null(scope).into();
+            for member in NATIVE_MEMBERS {
+                if let Place::Own(kind) = member.place {
+                    let function = native::own_function(scope, member, null).unwrap();
+                    let label = format!("{} of {}", member.name, kind.brand);
+                    let label = v8::String::new(scope, &label).unwrap();
+                    owned.set(scope, label.into(), function.into()).unwrap();
+                }
+            }
+            let key = v8::String::new(scope, "owned").unwrap();
+            global.set(scope, key.into(), owned.into()).unwrap();
             let probe = native::probe::function(scope).unwrap();
             let key = v8::String::new(scope, "probe").unwrap();
             global.set(scope, key.into(), probe.into()).unwrap();
@@ -301,7 +314,7 @@ pub(super) fn native_members(start: Start) -> Value {
         let probe_none = script_json(runtime, probe);
         let refused = script_json(
             runtime,
-            "JSON.stringify(Object.fromEntries(members.map(([label, fn]) => [label, thrown(() => fn())])))",
+            "JSON.stringify(Object.fromEntries([...members, ...Object.entries(owned)].map(([label, fn]) => [label, thrown(() => fn())])))",
         );
         // each value made with no authority: whether it was, and what
         // its maker threw

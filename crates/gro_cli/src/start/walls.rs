@@ -259,7 +259,7 @@ pub(super) fn walls_note(
     // in the host's, the denylist refuses the socket itself, with `EPERM`,
     // which a lookup reports as no resolver too
     let (network, unreachable) = match network {
-        RunNetwork::Namespace => (
+        RunNetwork::Namespace | RunNetwork::Priced => (
             "reach no network but the run's own loopback",
             ", or finds no network (ENETUNREACH, or EAI_AGAIN for a host name)",
         ),

@@ -57,8 +57,13 @@ const RETURN_THEIR_RECEIVER: [(&str, &str); 1] = [(
 )];
 
 /// The kinds `structuredClone` refuses whole, for what they hold that it
-/// can't copy: `fs`'s root its functions, a child its `closed` promise.
-const UNCLONEABLE: [&str; 2] = ["@fuzdev/gro/fs.ts#Fs", "@fuzdev/gro/spawn.ts#SpawnChild"];
+/// can't copy: `fs`'s root its functions, a child its `closed` promise, and a
+/// `net` its `fetch`.
+const UNCLONEABLE: [&str; 3] = [
+    "@fuzdev/gro/fs.ts#Fs",
+    "@fuzdev/gro/spawn.ts#SpawnChild",
+    "@fuzdev/gro/spawn.ts#Net",
+];
 
 /// The forgeries of a kind's handle each method is called on.
 const FORGERIES: [&str; 9] = [

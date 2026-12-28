@@ -18,7 +18,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use url::{Host, Url};
 
@@ -55,6 +55,18 @@ enum Granted {
     /// Hosts at public addresses, and these, which it named, where naming
     /// one reaches further.
     Named(Arc<BTreeSet<HostGrant>>),
+    /// The loopback a run's programs listen on, by the three ways to name it.
+    Loopback(LoopbackGrant),
+}
+
+/// Which of the loopback a run's programs listen on its own process may reach.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoopbackGrant {
+    /// All of it.
+    Whole,
+    /// It's the machine's, so only what the run's own grant names there: `None`
+    /// for a run that has none.
+    Named(Option<Box<Hosts>>),
 }
 
 impl Hosts {
@@ -126,6 +138,22 @@ impl Hosts {
         })
     }
 
+    /// The loopback a run's programs listen on, `localhost`, `127.0.0.1`, and
+    /// `[::1]` on every port, as `grant` lets it be reached.
+    pub fn loopback(grant: LoopbackGrant) -> Self {
+        let named = LOOPBACK.clone().map(|host| HostGrant { host, port: None });
+        Self {
+            held: Held::Only(Arc::new(named.into())),
+            granted: Granted::Loopback(grant),
+        }
+    }
+
+    /// Whether these are of the loopback a run's programs listen on
+    /// ([`Self::loopback`]), narrowed or not.
+    pub const fn is_loopback(&self) -> bool {
+        matches!(self.granted, Granted::Loopback(_))
+    }
+
     /// The set of exactly `requested`, each read and then checked, in order,
     /// so the first at fault is the one refused.
     pub fn narrow<'a>(
@@ -161,10 +189,18 @@ impl Hosts {
             port,
         };
         if self.reach(&endpoint).is_some() {
-            Ok(endpoint)
-        } else {
-            Err(NetRefusal::Host { endpoint, named_by })
+            return Ok(endpoint);
         }
+        let host = endpoint.granted_host();
+        Err(match self.granted {
+            Granted::Loopback(_) if !LOOPBACK.contains(&host) => {
+                NetRefusal::OffLoopback { endpoint, named_by }
+            }
+            Granted::Loopback(_) if self.holds(&host, Some(endpoint.port)) => {
+                NetRefusal::NoBox { endpoint, named_by }
+            }
+            _ => NetRefusal::Host { endpoint, named_by },
+        })
     }
 
     /// The addresses `endpoint` may be reached at, or `None` when its host
@@ -181,6 +217,20 @@ impl Hosts {
         let named = match &self.granted {
             Granted::Any => return Some(Reach::Any),
             Granted::Named(named) => named,
+            Granted::Loopback(LoopbackGrant::Whole) => {
+                return Some(match host {
+                    Host::Domain(_) => Reach::Loopback,
+                    Host::Ipv4(address) => Reach::Address(address.into()),
+                    Host::Ipv6(address) => Reach::Address(address.into()),
+                });
+            }
+            // a `*` names no loopback, so what it holds there is `Reach::Public`
+            Granted::Loopback(LoopbackGrant::Named(grant)) => {
+                return grant
+                    .as_ref()?
+                    .reach(endpoint)
+                    .filter(|reach| *reach != Reach::Public);
+            }
         };
         Some(match host {
             _ if !covers(named, &host, port) => Reach::Public,
@@ -212,6 +262,15 @@ impl Hosts {
 /// The one name that reaches loopback when a run names it. A name under it,
 /// like `app.localhost`, is any other name.
 const LOCALHOST: &str = "localhost";
+
+/// The hosts that are loopback by themselves, with no lookup.
+static LOOPBACK: LazyLock<[Host; 3]> = LazyLock::new(|| {
+    [
+        Host::Domain(LOCALHOST.to_owned()),
+        Host::Ipv4(Ipv4Addr::LOCALHOST),
+        Host::Ipv6(Ipv6Addr::LOCALHOST),
+    ]
+});
 
 /// Whether one of `grants` is `host` on `port`, or on every port for `None`.
 fn covers(grants: &BTreeSet<HostGrant>, host: &Host, port: Option<u16>) -> bool {

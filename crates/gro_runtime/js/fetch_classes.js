@@ -130,6 +130,45 @@
 	const load_streams = () => (streams_script ??= core.loadExtScript(STREAMS));
 	/** The blobs' script's exports, the script loaded if it isn't. */
 	const load_file = () => (file_script ??= core.loadExtScript(FILE));
+	/**
+	 * Makes `Class`'s members enumerable and tags its prototype, as WebIDL has
+	 * them. `webidl.configureInterface` does it by reading `value` of each
+	 * member's descriptor, own or not, so a function a program put at
+	 * `Object.prototype.value` would turn every getter to `undefined`.
+	 * @param {any} Class
+	 */
+	const configure_interface = (Class) => {
+		const objects = [Class, Class.prototype];
+		for (let at = 0; at < 2; at++) {
+			const object = objects[at];
+			const names = ObjectGetOwnPropertyNames(object);
+			for (let index = 0; index < names.length; index++) {
+				const name = /** @type {string} */ (names[index]);
+				const member = /** @type {PropertyDescriptor} */ (
+					ObjectGetOwnPropertyDescriptor(object, name)
+				);
+				if (name === 'constructor') continue;
+				if (ObjectHasOwn(member, 'value') && typeof member.value !== 'function') continue;
+				ObjectDefineProperty(
+					object,
+					name,
+					/** @type {any} */ ({ __proto__: null, enumerable: true })
+				);
+			}
+		}
+		ObjectDefineProperty(
+			Class.prototype,
+			SymbolToStringTag,
+			/** @type {any} */ ({
+				__proto__: null,
+				value: Class.name,
+				writable: false,
+				enumerable: false,
+				configurable: true
+			})
+		);
+	};
+
 	/** @param {object} value */
 	const is_stream = (value) => {
 		streams_script ??= core.loadedExtScript(STREAMS);
@@ -1062,7 +1101,7 @@
 	const iterator_next = HeadersIteratorPrototype.next;
 	const headers_entries = HeadersPrototype.entries;
 
-	webidl.configureInterface(Headers);
+	configure_interface(Headers);
 	ObjectDefineProperty(
 		HeadersPrototype,
 		SymbolIterator,
@@ -1076,7 +1115,7 @@
 	);
 	// WebIDL's iterator prototype: `next` and a tag alone, over %IteratorPrototype%
 	ReflectDeleteProperty(HeadersIteratorPrototype, 'constructor');
-	webidl.configureInterface(HeadersIterator);
+	configure_interface(HeadersIterator);
 	ObjectDefineProperty(
 		HeadersIteratorPrototype,
 		SymbolToStringTag,
@@ -2390,7 +2429,7 @@
 		}
 	}
 	const ResponsePrototype = Response.prototype;
-	webidl.configureInterface(Response);
+	configure_interface(Response);
 
 	/**
 	 * Throws webidl's `TypeError` for a receiver that is no `Response`.
@@ -3187,7 +3226,7 @@
 		}
 	}
 	const RequestPrototype = Request.prototype;
-	webidl.configureInterface(Request);
+	configure_interface(Request);
 
 	/**
 	 * Throws webidl's `TypeError` for a receiver that is no `Request`.

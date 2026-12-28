@@ -6,7 +6,8 @@
 //! helper's process ([`helper`](super::helper)), where the checks are a
 //! boundary: a run whose V8 has been taken over can't reach past them. For a run
 //! in no box (`-A`) it's the run's own process, which could open a socket itself,
-//! so there they're only the rules.
+//! so there they're only the rules. So it is for the loopback a run's programs
+//! listen on ([`Hosts::loopback`]), which a boxed run's process may reach too.
 //!
 //! No cap on how many it makes is here. A boxed run's is its helper's.
 //!
@@ -228,7 +229,13 @@ impl Connector {
         }
         let deadline = Instant::now() + self.limits.connect;
         let resolved = match endpoint.own_addresses() {
-            Some(addresses) => addresses,
+            Some(mut addresses) => {
+                // a program that listens on loopback most often does so over IPv4
+                if self.hosts.is_loopback() {
+                    addresses.sort_by_key(IpAddr::is_ipv6);
+                }
+                addresses
+            }
             None => timeout_at(deadline, self.look_up(&endpoint.host.to_string()))
                 .await
                 .unwrap_or(Err(ConnectFailure::LookupTime))?,

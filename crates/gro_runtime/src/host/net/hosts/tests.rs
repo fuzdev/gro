@@ -3,7 +3,8 @@ use url::{Host, Url};
 use super::super::addresses::{Reach, reachable};
 use super::super::refusal::{NamedBy, NetRefusal};
 use super::{
-    BAD_PORTS, GrantFault, HostFault, HostGrant, Hosts, InvalidGrant, InvalidHost, NarrowRefusal,
+    BAD_PORTS, GrantFault, HostFault, HostGrant, Hosts, InvalidGrant, InvalidHost, LoopbackGrant,
+    NarrowRefusal,
 };
 
 /// The set of `hosts`, as a run is granted them.
@@ -731,4 +732,54 @@ fn a_refusal_holds_no_secret() {
     }
     let refusal = hosts.narrow(["user:s3cret@example.com"]).unwrap_err();
     assert!(!format!("{refusal:?}").contains("s3cret"));
+}
+
+/// The loopback a run's programs listen on is three hosts on every port, each at
+/// its own address alone, and narrowing it never gives another.
+#[test]
+fn a_program_s_loopback_is_its_three_names() {
+    let loopback = Hosts::loopback(LoopbackGrant::Whole);
+    for (url, reached) in [
+        ("http://localhost:3000/", Reach::Loopback),
+        ("http://LOCALHOST./", Reach::Loopback),
+        (
+            "http://127.1:3000/",
+            Reach::Address("127.0.0.1".parse().unwrap()),
+        ),
+        ("https://[::1]/", Reach::Address("::1".parse().unwrap())),
+    ] {
+        assert_eq!(reach(&loopback, url), reached, "{url}");
+    }
+    for url in [
+        "http://a.test/",
+        "http://app.localhost/",
+        "http://localhost../",
+        "http://127.0.0.2/",
+        "http://0.0.0.0/",
+        "http://[::]/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://10.0.0.5/",
+        "http://169.254.169.254/",
+    ] {
+        let refusal = check(&loopback, url).unwrap_err();
+        assert!(
+            matches!(refusal, NetRefusal::OffLoopback { .. }),
+            "{refusal:?}"
+        );
+        let host = Url::parse(url).unwrap().host().unwrap().to_string();
+        assert!(is_not_held(&loopback, &host), "{host}");
+    }
+    let one = loopback.narrow(["localhost:3000"]).unwrap();
+    assert!(one.is_loopback());
+    assert!(holds(&one, "http://localhost:3000/"));
+    for url in ["http://localhost:3001/", "http://127.0.0.1:3000/"] {
+        let refusal = check(&one, url).unwrap_err();
+        assert!(matches!(refusal, NetRefusal::Host { .. }), "{refusal:?}");
+    }
+    assert!(is_not_held(&one, "localhost"));
+    let refusal = check(&one, "http://a.test/").unwrap_err();
+    assert!(
+        matches!(refusal, NetRefusal::OffLoopback { .. }),
+        "{refusal:?}"
+    );
 }

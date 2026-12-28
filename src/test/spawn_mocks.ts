@@ -84,6 +84,14 @@ export const create_mock_child = (overrides?: Partial<SpawnChild>): SpawnChild =
 	stdout: null,
 	stderr: null,
 	stdin: null,
+	net: {
+		fetch: async () => {
+			throw Error('mock SpawnChild.net.fetch not set');
+		},
+		narrow: () => {
+			throw Error('mock SpawnChild.net.narrow not set');
+		}
+	},
 	kill: () => true,
 	[Symbol.asyncDispose]: async () => undefined,
 	...overrides

@@ -37,7 +37,7 @@ use super::wire::{CONNECTION_LIMIT, MESSAGE_LIMIT, Reply, Request, ServerEnd, Sl
 /// let in.
 pub const WAIT_LIMIT: Duration = Duration::from_secs(60);
 
-/// Why a run has no connection from its helper.
+/// Why a run has no connection.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LinkError {
     /// The helper made none.
@@ -55,6 +55,9 @@ pub enum LinkError {
         "the process that reaches the network for the run ended, so net.fetch connects no more"
     )]
     Ended,
+    /// The run asks for its programs' loopback, and has no socket to reach it by.
+    #[error("the box refuses every internet socket here, so no program the run starts can listen")]
+    NoSockets,
 }
 
 impl LinkError {
@@ -62,7 +65,7 @@ impl LinkError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::Connect(error) => error.failure.code(),
-            Self::Full | Self::Ended => None,
+            Self::Full | Self::Ended | Self::NoSockets => None,
         }
     }
 }

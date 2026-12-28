@@ -1065,3 +1065,77 @@ note('part', net.fetch(`${a}/half`).then((response) => {
         }
     });
 }
+
+/// In a run that has both, a child's `net` and the root never go each other's
+/// way: neither does a handle narrowed from one.
+#[test]
+fn a_child_s_net_and_the_root_go_their_own_ways() {
+    use crate::host::error_class::{DeclaredFamily, NET_ERROR};
+    use crate::host::handle::{NET as ROOT, SPAWN_NET};
+    use crate::host::net::client;
+    use crate::host::net::loopback::ProgramLoopback;
+
+    // each way alone tells itself apart: the root's makes no connection
+    let nowhere = || Reached {
+        hosts: Hosts::unconfined(),
+        dialer: Arc::new(Dialer::NoSockets),
+    };
+    on_net_from(Start::Source, "both", nowhere, |runtime, event_loop| {
+        let _sites = sites(runtime);
+        change_run(runtime, |run| run.authority = Authority::Unconfined);
+        {
+            let state = state_of(runtime.v8_isolate()).unwrap();
+            let state = state.run.as_ref().unwrap();
+            deno_core::scope!(scope, runtime);
+            let global = scope.get_current_context().global(scope);
+            let name = |text| v8::String::new(scope, text).unwrap();
+            let [net, child, narrowed, child_narrowed, hosts, localhost] = [
+                "net",
+                "child",
+                "narrowed",
+                "child_narrowed",
+                "hosts",
+                "127.0.0.1",
+            ]
+            .map(name);
+            let root = global.get(scope, net.into()).unwrap();
+            let prototype = v8::Object::new(scope);
+            let made =
+                client::child_net(state, scope, prototype, ProgramLoopback::Reached).unwrap();
+            global.set(scope, child.into(), made.into()).unwrap();
+            let options = v8::Object::new(scope);
+            let listed = v8::Array::new_with_elements(scope, &[localhost.into()]);
+            options.set(scope, hosts.into(), listed.into()).unwrap();
+            for (kind, handle, name) in [
+                (&ROOT, root, narrowed),
+                (&SPAWN_NET, made.into(), child_narrowed),
+            ] {
+                let errors = DeclaredFamily::for_test(&NET_ERROR);
+                let options = options.into();
+                let narrowed = client::narrow(state, scope, kind, handle, options, errors).unwrap();
+                global.set(scope, name.into(), narrowed.into()).unwrap();
+            }
+        }
+        let got = recorded(
+            runtime,
+            event_loop,
+            "for (const name of ['net', 'narrowed', 'child', 'child_narrowed']) {
+    note(name, globalThis[name].fetch(`${a}/early`).then((response) => response.status));
+}
+note('child_off', child.fetch('http://a.test/'));",
+        );
+        let nowhere = "TypeError: fetch failed < the box refuses every internet socket here, so no \
+                       program the run starts can listen";
+        assert_eq!(
+            got,
+            json!({
+                "net": nowhere,
+                "narrowed": nowhere,
+                "child": 200,
+                "child_narrowed": 200,
+                "child_off": "NetError: not_granted: a.test:80 < a.test:80 isn't on the loopback the \
+                              program listens on",
+            })
+        );
+    });
+}

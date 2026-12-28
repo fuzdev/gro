@@ -45,9 +45,10 @@ use super::{Failure, frozen_record, read_handle, run_state, throw};
 use crate::host::copied::word_of;
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::{
-    self, HandleKind, SPAWN_CHILD, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR, SPAWN_STDIN,
+    self, HandleKind, SPAWN_CHILD, SPAWN_NET, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR, SPAWN_STDIN,
 };
 use crate::host::later::{self, Deferred};
+use crate::host::net::client;
 use crate::host::{
     ChunkMessages, Unread, chunk_result, name, native, read_chunk, throw_error, throw_type_error,
     throw_unallocated,
@@ -308,20 +309,18 @@ fn make_child<'s>(
     // frozen, as the Node module's is, so no holder of the child gives it
     // a `then` of its own for the next to await
     closed.set_integrity_level(scope, v8::IntegrityLevel::Frozen)?;
+    let made_of = prototype(&SPAWN_CHILD)?;
+    let net_made_of = prototype(&SPAWN_NET)?;
+    let net = client::child_net(state, scope, net_made_of, run.loopback)?;
     let own = [
         v8::Integer::new_from_unsigned(scope, pid).into(),
         closed.into(),
         outputs[0],
         outputs[1],
         stdin,
+        net.into(),
     ];
-    let made = handle::make(
-        scope,
-        &SPAWN_CHILD,
-        prototype(&SPAWN_CHILD)?,
-        token.into(),
-        &own,
-    )?;
+    let made = handle::make(scope, &SPAWN_CHILD, made_of, token.into(), &own)?;
     started.insert(scope, id, token, child);
     Some((id, made))
 }

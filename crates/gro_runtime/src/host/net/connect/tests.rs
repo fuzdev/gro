@@ -5,6 +5,7 @@ use std::net::{Ipv4Addr, TcpListener};
 
 use url::Host;
 
+use super::super::hosts::LoopbackGrant;
 use super::super::testing::{block_on, full_listener};
 use super::*;
 
@@ -363,4 +364,28 @@ fn only_a_system_error_has_a_code() {
     ] {
         assert_eq!(failure.code(), code, "{failure:?}");
     }
+}
+
+/// `localhost` is tried over IPv4 first for the loopback a run's programs listen
+/// on, and over IPv6 first for any other.
+#[test]
+fn a_program_s_localhost_is_tried_over_ipv4_first() {
+    let v6 = IpAddr::V6(std::net::Ipv6Addr::LOCALHOST);
+    // a port free on both
+    let (v4_listener, _v6_listener, port) = (0..100)
+        .find_map(|_| {
+            let (v4_listener, port) = listener();
+            let v6_listener = TcpListener::bind((v6, port)).ok()?;
+            Some((v4_listener, v6_listener, port))
+        })
+        .unwrap();
+    let own = Hosts::loopback(LoopbackGrant::Whole);
+    let connect = |hosts| connect(hosts, TIME_LIMITS, &[], "localhost", port);
+    assert_eq!(connect(own.clone()), Ok(SocketAddr::new(LOOPBACK, port)));
+    assert_eq!(
+        connect(granted(&["localhost"])),
+        Ok(SocketAddr::new(v6, port))
+    );
+    drop(v4_listener);
+    assert_eq!(connect(own), Ok(SocketAddr::new(v6, port)));
 }

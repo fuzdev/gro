@@ -16,6 +16,7 @@ use crate::confine::program::ProgramRules;
 use crate::engine::{Engine, RunEngine};
 use crate::free_global::FreeGlobal;
 use crate::host::HostData;
+use crate::host::net::loopback::ProgramLoopback;
 use crate::host::spawn::{RunPins, SpawnRun};
 use crate::loader::Loader;
 #[cfg(test)]
@@ -659,6 +660,7 @@ fn run_resolved(
         &project,
         pins,
         programs,
+        ProgramLoopback::of(engine.confinement(), &options.authority),
     )
     .map(Rc::new);
     let children = spawn.clone();

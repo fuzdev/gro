@@ -10,7 +10,8 @@
 //! directory, its import graph read before the box and served from those
 //! reads, a module outside it refused, a package a project nested there
 //! links from outside refused, a `node_modules` beside it read by nothing),
-//! a project root that is or holds the home directory, the run's network, a
+//! a project root that is or holds the home directory, the run's network and
+//! what a child's `net` reaches of it and of the machine's, a
 //! working directory below the root, and where the box can't go up: below
 //! the kernel's floor, a socket or a directory on stdin, and a build with no
 //! snapshot.
@@ -2361,4 +2362,346 @@ fn a_store_in_a_linked_root_or_unreadable_refuses_the_run() {
         )),
         "{stderr}"
     );
+}
+
+/// Starts the server of `fixtures/child_net/server.py` from `main.mjs`, as
+/// its cases ask: the port is the first line it prints.
+const SERVE: &str = "import { spawn } from '@fuzdev/gro/spawn.ts';
+export const serve = async (host, port, wait) => {
+\tconst child = await spawn.program('python3').start(['-I', 'server.py', host, `${port}`, `${wait}`], {stdio: ['ignore', 'pipe', 'inherit']});
+\tfor await (const chunk of child.stdout) return {child, port: parseInt(new TextDecoder().decode(chunk), 10)};
+\tthrow new Error('the server printed no port');
+};
+/** A GET's body, or its error's texts and code. */
+export const got = async (net, url, init) => {
+\ttry {
+\t\treturn await (await net.fetch(url, init)).text();
+\t} catch (error) {
+\t\tif (error.cause?.code) return error.cause.code;
+\t\treturn `${error.message}: ${error.cause?.message}`;
+\t}
+};
+";
+
+/// A project with the server, the shared cases, and `main` as `main.mjs`.
+fn child_net_project(name: &str, main: &str) -> Scratch {
+    project(
+        name,
+        &[
+            (
+                "project/server.py",
+                include_str!("fixtures/child_net/server.py"),
+            ),
+            (
+                "project/cases.mjs",
+                include_str!("fixtures/child_net/cases.js"),
+            ),
+            ("project/serve.mjs", SERVE),
+            ("project/main.mjs", main),
+        ],
+    )
+}
+
+/// A listener on the machine's own loopback, on one port of both families,
+/// which answers every request with `the machine's`, and counts the
+/// connections it takes.
+struct MachineServer {
+    port: u16,
+    taken: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl MachineServer {
+    fn start() -> Self {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+        let (v4, v6) = (0..64)
+            .find_map(|_| {
+                let v4 = TcpListener::bind("127.0.0.1:0").unwrap();
+                let port = v4.local_addr().unwrap().port();
+                Some((v4, TcpListener::bind(("::1", port)).ok()?))
+            })
+            .unwrap();
+        let port = v4.local_addr().unwrap().port();
+        let taken = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        for listener in [v4, v6] {
+            let taken = std::sync::Arc::clone(&taken);
+            std::thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let mut stream = stream.unwrap();
+                    taken.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let mut head = [0_u8; 4096];
+                    let _ = stream.read(&mut head);
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\nthe machine's",
+                    );
+                }
+            });
+        }
+        Self { port, taken }
+    }
+
+    fn taken(&self) -> usize {
+        self.taken.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// A child's `net` does what the Node module's does, by the cases both run,
+/// in the run's box and under `-A`, and sends no `User-Agent`.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_child_s_net_answers_as_the_node_module_s() {
+    let scratch = child_net_project(
+        "run_boxed_child_net_cases",
+        "import { run_cases } from './cases.mjs';
+import { serve } from './serve.mjs';
+console.log(JSON.stringify(await run_cases(serve)));
+",
+    );
+    let dir = scratch.0.join("project");
+    let expected: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/child_net/expected.json")).unwrap();
+    let boxed: &[&str] = if support::run_takes_a_network_namespace() {
+        &["--allow-run=python3"]
+    } else {
+        eprintln!("not run in a box: its network has no loopback here");
+        &["-A"]
+    };
+    for grant in [boxed, &["-A"]] {
+        let args = [&["run"], grant, &["main.mjs"]].concat();
+        let (code, stdout, stderr) = run(in_scratch(&scratch, &dir, &args));
+        let got: serde_json::Value =
+            serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{grant:?}: {stdout}{stderr}"));
+        assert_eq!(got["results"], expected, "{grant:?}");
+        assert_eq!(got["user_agent"], serde_json::Value::Null, "{grant:?}");
+        // a host the program asked for fails the run, and one a server's
+        // redirect named doesn't
+        assert_eq!(code, Some(1), "{grant:?}: {stderr}");
+        assert!(
+            stderr.starts_with("error: net refused: not_granted: b.test:80\n"),
+            "{grant:?}: {stderr}"
+        );
+        assert!(!stderr.contains("c.test"), "{grant:?}: {stderr}");
+    }
+}
+
+/// Every way a program has of asking a child's `net` for the port its first
+/// argument names, before a server of the run's listens there and after:
+/// each address, a redirect, a `Host`, and a narrowed handle.
+const REACHES: &str = "import { args } from '@fuzdev/gro/args.ts';
+import { exit } from '@fuzdev/gro/exit.ts';
+import {serve, got} from './serve.mjs';
+const port = args[0];
+const {child, port: own} = await serve('127.0.0.1', 0, 0);
+const {net} = child;
+const inner = `http://127.0.0.1:${own}`;
+const ways = async () => {
+\tconst out = {};
+\tfor (const host of ['localhost', '127.0.0.1', '[::1]']) {
+\t\tconst url = `http://${host}:${port}/`;
+\t\tout[host] = await got(net, url);
+\t\tout[`${host} by a redirect`] = await got(net, `${inner}/to?${encodeURIComponent(url)}`);
+\t\tout[`${host} narrowed`] = await got(net.narrow({hosts: [`${host}:${port}`]}), url);
+\t}
+\treturn out;
+};
+const before = await ways();
+const by_host = await got(net, `${inner}/`, {headers: {host: `localhost:${port}`}});
+let after = null;
+if (args[1] === 'serve') {
+\tawait serve('127.0.0.1', port, 0);
+\tawait serve('::1', port, 0);
+\tafter = await ways();
+}
+const past = await got(net, `${inner}/to?${encodeURIComponent('http://c.test/')}`);
+console.log(JSON.stringify({before, by_host, after, past}));
+exit(0);
+";
+
+/// A server on the machine's loopback, on a port the run asks its child's
+/// `net` for every way it can, is never connected to from the box: nothing
+/// answers there until a program of the run's does, on the same port. Under
+/// `-A` the same run reaches the machine's, so the requests are ones that
+/// would.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_boxed_child_s_net_never_reaches_the_machine_s_loopback() {
+    let scratch = child_net_project("run_boxed_child_net_machine", REACHES);
+    let dir = scratch.0.join("project");
+    let machine = MachineServer::start();
+    let port = machine.port.to_string();
+    let answers = |answer: &str| {
+        let mut all = serde_json::Map::new();
+        for host in ["localhost", "127.0.0.1", "[::1]"] {
+            for way in ["", " by a redirect", " narrowed"] {
+                all.insert(format!("{host}{way}"), answer.into());
+            }
+        }
+        serde_json::Value::Object(all)
+    };
+    if support::run_takes_a_network_namespace() {
+        let args = ["run", "--allow-run=python3", "main.mjs", &port, "serve"];
+        let (code, stdout, stderr) = run(in_scratch(&scratch, &dir, &args));
+        assert_eq!(code, Some(0), "{stderr}");
+        let got: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(got["before"], answers("ECONNREFUSED"));
+        assert_eq!(got["by_host"], "answered");
+        assert_eq!(got["after"], answers("answered"));
+        assert_eq!(
+            got["past"],
+            "not_granted: c.test:80: a redirect leads to c.test:80, which isn't on the loopback \
+             the program listens on"
+        );
+        assert_eq!(machine.taken(), 0, "the machine's server was connected to");
+    }
+    let args = ["run", "-A", "main.mjs", &port];
+    let (code, stdout, stderr) = run(in_scratch(&scratch, &dir, &args));
+    assert_eq!(code, Some(0), "{stderr}");
+    let got: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(got["before"], answers("the machine's"));
+    assert_eq!(machine.taken(), 9);
+}
+
+/// Where the run has no loopback of its own a child's `net` connects to
+/// nothing, the machine's server on the port it asks for included: a run in
+/// no box, by `GRO_FALLBACK=all`, refuses each host, which fails the run,
+/// and one whose namespaces are refused says no program of its can listen.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_child_s_net_connects_to_nothing_where_the_run_has_no_loopback() {
+    let scratch = child_net_project(
+        "run_boxed_child_net_none",
+        "import { args } from '@fuzdev/gro/args.ts';
+import { spawn } from '@fuzdev/gro/spawn.ts';
+import { got } from './serve.mjs';
+const child = await spawn.program('true').start([]);
+const out = [];
+for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+\tconst url = `http://${host}:${args[0]}/`;
+\tout.push(await got(child.net, url));
+\tlet narrowed;
+\ttry {
+\t\tnarrowed = child.net.narrow({hosts: [`${host}:${args[0]}`]});
+\t} catch (error) {
+\t\tout.push(`${error.message}: ${error.cause?.message}`);
+\t\tcontinue;
+\t}
+\tout.push(await got(narrowed, url));
+}
+out.push(await got(child.net, 'http://b.test/'));
+console.log(JSON.stringify(out));
+",
+    );
+    let dir = scratch.0.join("project");
+    let machine = MachineServer::start();
+    let port = machine.port.to_string();
+    let args = ["run", "--allow-run=true", "main.mjs", &port];
+    let refusing = |call, error| {
+        let command = support::seccomp_refusing(call, error);
+        let mut command = support::wrapped_fgro_command(command, &args);
+        in_env(&mut command, &scratch, &dir);
+        command
+    };
+    let hosts = ["localhost", "127.0.0.1", "[::1]"];
+
+    let mut command = refusing(SYS_LANDLOCK_CREATE_RULESET, FILTER_ENOSYS);
+    command.env("GRO_FALLBACK", "all");
+    let (code, stdout, stderr) = run(command);
+    let got: Vec<String> = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{stderr}"));
+    let no_box = "this run is in no box, so its programs listen on the machine's loopback";
+    let mut expected: Vec<String> = hosts
+        .iter()
+        .flat_map(|host| {
+            let refusal = format!("not_granted: {host}:{port}: {no_box}");
+            [refusal.clone(), refusal]
+        })
+        .collect();
+    expected.push(
+        "not_granted: b.test:80: b.test:80 isn't on the loopback the program listens on".to_owned(),
+    );
+    assert_eq!(got, expected);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_eq!(machine.taken(), 0);
+
+    let (code, stdout, stderr) = run(refusing(support::SYS_UNSHARE, support::FILTER_EPERM));
+    let got: Vec<String> = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{stderr}"));
+    let no_loopback = "fetch failed: the box refuses every internet socket here, so no program \
+                       the run starts can listen";
+    let mut expected = vec![no_loopback.to_owned(); 6];
+    expected.push(
+        "not_granted: b.test:80: b.test:80 isn't on the loopback the program listens on".to_owned(),
+    );
+    assert_eq!(got, expected);
+    // by the host past the loopback, which no box changes
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("\nerror: net refused: not_granted: b.test:80\nerror: a refusal fails"),
+        "{stderr}"
+    );
+    assert_eq!(machine.taken(), 0);
+}
+
+/// A run a program of a boxed run starts, in a box inside it or in none,
+/// reaches nothing the machine listens on by a child's `net` either.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_run_inside_a_run_reaches_no_more_by_a_child_s_net() {
+    let scratch = child_net_project(
+        "run_boxed_child_net_nested",
+        "import { args } from '@fuzdev/gro/args.ts';
+import { spawn } from '@fuzdev/gro/spawn.ts';
+for (const grant of ['--allow-run=true', '-A']) {
+\tfor (const env of [{}, {GRO_FALLBACK: 'all'}]) {
+\t\tconst inner = await spawn.program(args[1], {env}).out(['run', grant, 'inner.mjs', args[0]]);
+\t\tconsole.log(JSON.stringify([grant, env.GRO_FALLBACK ?? '', inner.code, inner.stdout, inner.stderr]));
+\t}
+}
+",
+    );
+    std::fs::write(
+        scratch.0.join("project/inner.mjs"),
+        "import { args } from '@fuzdev/gro/args.ts';
+import { spawn } from '@fuzdev/gro/spawn.ts';
+import { got } from './serve.mjs';
+const child = await spawn.program('true').start([]);
+console.log(await got(child.net, `http://127.0.0.1:${args[0]}/`));
+",
+    )
+    .unwrap();
+    let dir = scratch.0.join("project");
+    let machine = MachineServer::start();
+    let port = machine.port.to_string();
+    let bin = Path::new(support::FGRO);
+    let name = bin.file_name().unwrap().to_str().unwrap();
+    let grant = format!("--allow-run={name}");
+    let args = ["run", &grant, "main.mjs", &port, name];
+    let mut command = in_scratch(&scratch, &dir, &args);
+    let path = std::env::var("PATH").unwrap();
+    command.env(
+        "PATH",
+        format!("{}:{path}", bin.parent().unwrap().display()),
+    );
+    let (code, stdout, stderr) = run(command);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout.lines().count(), 4, "{stdout}{stderr}");
+    assert!(!stdout.contains("the machine's\\n"), "{stdout}");
+    // `-A` has no box, and is in the network of the run that started it
+    for line in stdout.lines().filter(|line| line.contains("\"-A\"")) {
+        assert!(
+            !support::run_takes_a_network_namespace() || line.contains("ECONNREFUSED"),
+            "{line}"
+        );
+    }
+    assert_eq!(machine.taken(), 0, "{stdout}");
 }

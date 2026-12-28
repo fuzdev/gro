@@ -71,7 +71,9 @@ await use_library({fetch}); // any library taking an injected `fetch`
 ```
 
 The network is an import rather than a global, and `net.fetch` is the only way to it from a handle.
-There's no bare `fetch` export, so a module using the network shows `net` in its imports.
+There's no bare `fetch` export, so a module using the network shows `net` in its imports,
+but for the loopback a program it starts listens on, which a module holding a `SpawnChild` reaches by [`child.net`](spawn.md#a-childs-net), the same handle over fewer hosts and built on gro.
+That loopback is the run's own in gro's box, and the machine's on Node and under `gro run -A`.
 
 - Any `dispatcher` given in `init` or carried on a `Request` is replaced, so it can't send a request around the check.
   undici's versioned global dispatcher still runs every send, so a proxy from `setGlobalDispatcher` keeps working.
@@ -361,11 +363,11 @@ How Gro's own `src/lib` follows these rules, module by module.
 
 ## Hardening
 
-What the Node implementation of `net` and `watch` keeps; neither is on gro yet. [fs](fs.md#invariants), [spawn](spawn.md#invariants), and [the process modules](process_modules.md#invariants) have theirs on their pages.
+What the Node implementation of `net` and `watch` keeps; neither is importable on gro yet. [fs](fs.md#invariants), [spawn](spawn.md#invariants), and [the process modules](process_modules.md#invariants) have theirs on their pages.
 
 ### net's invariants
 
-- Handles come only from `net` and `narrow`, through a module-private key, and hold their hosts in private fields,
+- Handles come only from `net`, a `SpawnChild`, and `narrow`, through a module-private key, and hold their hosts in private fields,
   so `narrow` called on any other object throws `TypeError`. `fetch` is a closure, so a receiver can't reach or replace a handle's hosts.
 - `net`, a narrowed handle, its `fetch`, their prototypes, and the methods on them are frozen, and the prototypes are null-prototype.
 - One `Request` is built per call, its URL read back from that `Request`, so no caller `toString` runs between the check and the send.
@@ -405,6 +407,10 @@ It documents each gap rather than weakening the API to match, and its checks are
 
 - The hostname is checked, not the address it connects to, so a granted name resolving to a private range, or rebinding between requests, isn't refused.
 - The root handle allows every host, where the runtime's holds only the accepted ones.
+- A child's `net` is over the machine's loopback, so any server on the machine answers it.
+  Node's resolver gives `localhost`'s addresses, in its order, where gro looks nothing up,
+  and a proxy, from `setGlobalDispatcher` or from the environment under `NODE_USE_ENV_PROXY=1`, carries these requests too,
+  headers and body, off the machine where the proxy is elsewhere, as it does the global `fetch`'s, unless `NO_PROXY` names the loopback.
 - Following relies on Node exposing a `manual` response's status and `Location`, where the Fetch standard filters them behind an `opaqueredirect`.
 - A dispatcher placed at undici's global key reroutes every send, as for the global `fetch`, and a missing one rejects rather than sends past it.
 - Three of `Request`'s errors are replaced, since each holds the whole URL: `a request's URL holds credentials`,
