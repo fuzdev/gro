@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use deno_core::JsRuntime;
@@ -11,6 +12,7 @@ use super::super::super::dial::Dialer;
 use super::super::super::helper::ReadyHelper;
 use super::super::super::hosts::Hosts;
 use super::super::super::link::{Link, WAIT_LIMIT};
+use super::super::super::tls::Tls;
 use super::super::Reached;
 use super::install;
 
@@ -21,8 +23,9 @@ thread_local! {
 /// What the next run on this thread reaches.
 #[derive(Debug)]
 pub enum Way {
-    /// Every host, by connections of its own, as a run in no box does.
-    InProcess,
+    /// Every host, by connections of its own, as a run in no box does, trusting
+    /// the certificate authorities in `bundle` alone.
+    InProcess { bundle: PathBuf },
     /// What it's granted, by its helper.
     Helper {
         helper: ReadyHelper,
@@ -57,11 +60,12 @@ pub fn install_next(runtime: &mut JsRuntime) {
 impl Way {
     fn reached(self) -> io::Result<Reached> {
         Ok(match self {
-            Self::InProcess => {
+            Self::InProcess { bundle } => {
                 let hosts = Hosts::unconfined();
                 Reached {
                     dialer: Arc::new(Dialer::InProcess(Connector::new(
                         hosts.clone(),
+                        Tls::trusting(bundle),
                         TIME_LIMITS,
                     ))),
                     hosts,

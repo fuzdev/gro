@@ -6,6 +6,9 @@ use std::time::Duration;
 
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 
+use super::client::testing::tls_server::AUTHORITY;
+use super::tls::Tls;
+
 /// Far past what any case takes, so one that hangs fails.
 const DEADLINE: Duration = Duration::from_secs(60);
 
@@ -18,6 +21,11 @@ pub fn block_on<R>(case: impl Future<Output = R>) -> R {
     runtime
         .block_on(async { tokio::time::timeout(DEADLINE, case).await })
         .unwrap()
+}
+
+/// `https:` for the servers of these tests alone.
+pub fn trusting_ours() -> Tls {
+    Tls::trusting(AUTHORITY.into())
 }
 
 /// A listener on loopback that takes no connection more, with those it has, and its port.

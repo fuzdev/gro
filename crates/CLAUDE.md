@@ -173,11 +173,14 @@ break without noticing, each with the file that owns it.
   helper checks every host, port, and address itself, and takes nothing the run
   sends but a request and the stream to relay over, whose flags the run can
   change, so no call on it may wait (`relay::RunStream`); its grant is its
-  arguments. It sends the run no descriptor, and its box holds no call that
-  could. The run's end of the pair is the one socket above stderr the run's box
-  goes up with (`HelperEnd`). A change to what the helper calls reruns
-  `gro_cli`'s `net_helper` test, whose cases its allowlist
-  (`confine/seccomp/net_helper.rs`) was read from.
+  arguments. It makes `https:`'s TLS too (`host/net/tls.rs`), against the
+  system's certificate authorities, opened before its box goes up. Of that a
+  request says only its scheme: no option, variable, or request changes what's
+  trusted. It sends the run no descriptor, and its box holds no call that could.
+  The run's end of the pair is the one socket above stderr the run's box goes up
+  with (`HelperEnd`). A change to what the helper calls reruns `gro_cli`'s
+  `net_helper` test, whose cases its allowlist (`confine/seccomp/net_helper.rs`)
+  was read from.
 - The run's seccomp denylist (`confine/seccomp/denylist.rs`) classifies every
   `x86_64` call number and refuses those above the highest. Its tests hold it
   to the build machine's kernel headers, so a new call fails them until it's

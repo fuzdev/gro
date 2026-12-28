@@ -2,10 +2,7 @@ use url::Url;
 
 use super::super::hosts::Hosts;
 use super::super::refusal::{NamedBy, NetRefusal};
-use super::{
-    Body, Downgrade, FirstRefusal, Hop, MAX_REDIRECTS, RedirectMode, RedirectRefusal, RequestHead,
-    check_downgrade,
-};
+use super::{Body, FirstRefusal, Hop, MAX_REDIRECTS, RedirectMode, RedirectRefusal, RequestHead};
 
 const A: &str = "http://a.test:8001";
 const B: &str = "http://b.test:8002";
@@ -86,11 +83,11 @@ fn the_first_request_at_a_refused_host_makes_no_hop() {
 
 #[test]
 fn a_hop_says_what_to_send_and_where() {
-    let hop = get("https://EXAMPLE.com./x");
-    assert_eq!(hop.head().url.as_str(), "https://example.com./x");
-    assert_eq!(hop.endpoint().to_string(), "example.com:443");
-    let next = follow(&hop, 302, "http://[::1]:9000/y").unwrap();
-    assert_eq!(next.head().url.as_str(), "http://[::1]:9000/y");
+    let hop = get("http://EXAMPLE.com./x");
+    assert_eq!(hop.head().url.as_str(), "http://example.com./x");
+    assert_eq!(hop.endpoint().to_string(), "example.com:80");
+    let next = follow(&hop, 302, "https://[::1]:9000/y").unwrap();
+    assert_eq!(next.head().url.as_str(), "https://[::1]:9000/y");
     assert_eq!(next.endpoint().to_string(), "[::1]:9000");
 }
 
@@ -277,7 +274,6 @@ fn credentials_are_stripped_on_a_cross_origin_hop() {
         // spelling, which is another origin
         (A, "http://b.test:8001/x"),
         (A, "http://a.test:8002/x"),
-        ("https://a.test:8001", "http://a.test:8001/x"),
         ("http://a.test:8001", "https://a.test:8001/x"),
         (A, "http://a.test.:8001/x"),
     ] {
@@ -408,29 +404,22 @@ fn redirected_holds_from_the_first_redirect_on() {
     assert!(follow(&next, 302, "/y").unwrap().is_redirected());
 }
 
-/// The one rule on leaving https follows it, credentials dropped as on any
-/// change of origin; refusing it would refuse nothing else.
+/// A redirect leaves https for http for no host, held or its own, and any other
+/// change of scheme is followed, credentials dropped as on any change of origin.
 #[test]
-fn https_redirects_to_http_by_the_one_rule() {
-    let next = follow(
-        &first(head("GET", "https://a.test/", SECRETS, Body::None)),
-        302,
-        "http://a.test/",
-    )
-    .unwrap();
-    assert_eq!(next.head().header_names, ["x-keep"]);
-    let http = Url::parse("http://a.test/").unwrap();
-    let https = Url::parse("https://a.test/").unwrap();
-    for rule in [Downgrade::Follow, Downgrade::Refuse] {
-        for (from, to) in [(&http, &http), (&http, &https), (&https, &https)] {
-            assert_eq!(check_downgrade(rule, from, to), Ok(()));
-        }
+fn https_redirects_to_http_never() {
+    let to = |from, to| follow(&first(head("GET", from, SECRETS, Body::None)), 302, to);
+    for http in ["http://a.test/", "http://a.test:443/", "http://b.test/"] {
+        assert_eq!(
+            to("https://a.test/", http).unwrap_err(),
+            RedirectRefusal::Downgrade,
+            "{http}"
+        );
     }
-    assert_eq!(check_downgrade(Downgrade::Follow, &https, &http), Ok(()));
-    assert_eq!(
-        check_downgrade(Downgrade::Refuse, &https, &http),
-        Err(RedirectRefusal::Downgrade)
-    );
+    let next = to("http://a.test/", "https://a.test/").unwrap();
+    assert_eq!(next.head().header_names, ["x-keep"]);
+    let same = to("https://a.test/", "//a.test/x").unwrap();
+    assert_eq!(same.head().header_names.len(), SECRETS.len());
 }
 
 /// The order of the refusals, each `Location` at fault by every rule from

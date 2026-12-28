@@ -6,7 +6,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use url::Host;
 
 use super::super::hosts::LoopbackGrant;
-use super::super::testing::{block_on, full_listener};
+use super::super::testing::{block_on, full_listener, trusting_ours};
 use super::*;
 
 const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -40,13 +40,17 @@ fn connect(
         .iter()
         .map(|(name, addresses)| (*name, addresses.to_vec()))
         .collect();
-    let connector = Connector::listed(hosts, limits, names, Duration::ZERO);
+    let connector = Connector::listed(hosts, trusting_ours(), limits, names, Duration::ZERO);
     let endpoint = Endpoint {
         host: Host::parse(host).unwrap(),
         port,
     };
     block_on(async {
-        let (stream, address) = connector.connect(&endpoint).await?;
+        let (stream, address) = connector.connect(&endpoint, Scheme::Http).await?;
+        let Server::Plain(stream) = stream else {
+            panic!("{stream:?}");
+        };
+        let stream = stream.socket();
         assert_eq!(stream.peer_addr().unwrap(), address);
         assert!(stream.nodelay().unwrap());
         Ok(address)
@@ -167,10 +171,12 @@ async fn stalled(
     port: u16,
 ) -> (Result<SocketAddr, ConnectFailure>, Duration) {
     let names = vec![("a.test", addresses.to_vec())];
-    let connector = Connector::listed(Hosts::unconfined(), limits, names, delay);
+    let connector = Connector::listed(Hosts::unconfined(), trusting_ours(), limits, names, delay);
     let host = Host::parse("a.test").unwrap();
     let began = Instant::now();
-    let connected = connector.connect(&Endpoint { host, port }).await;
+    let connected = connector
+        .connect(&Endpoint { host, port }, Scheme::Http)
+        .await;
     (connected.map(|(_, address)| address), began.elapsed())
 }
 
@@ -319,7 +325,7 @@ fn a_failure_names_the_host() {
 #[test]
 fn a_lookup_s_failure_is_the_resolver_s() {
     let failed = block_on(async {
-        let connector = Connector::new(Hosts::unconfined(), TIME_LIMITS);
+        let connector = Connector::new(Hosts::unconfined(), trusting_ours(), TIME_LIMITS);
         // longer than a query can carry, so no name server is asked
         let label = "a".repeat(64);
         connector.look_up(&label).await.unwrap_err()

@@ -2,9 +2,10 @@
 // (`src/test/net.parity.test.ts`) and the binary (`runtime/tests/net_fetch.rs`),
 // each against servers of its own with the same routes. A case is given `net`, a
 // handle of every host, and the origins `a` and `b`, two servers started for it,
-// and returns what it saw as JSON. What the Node module
-// gives is in `net_fetch_expected.json`, and where the binary differs, with why,
-// in `net_fetch_differences.json`, by each place's JSON pointer.
+// and `c`, one of the other scheme, and returns what it saw as JSON. Each is run
+// by `http:` and by `https:`, and gives the same. What the Node module gives is in
+// `net_fetch_expected.json`, and where the binary differs, with why, in
+// `net_fetch_differences.json`, by each place's JSON pointer.
 //
 // The routes, on each server, every request recorded but one of `/seen`'s:
 //
@@ -50,6 +51,7 @@
 		} else if (error.cause !== undefined) shown.cause = error.cause.message;
 		return shown;
 	};
+	const host_of = (origin) => origin.split('//')[1];
 	const settled = (promise) => promise.then(read, failure);
 	const thrown = (run) => {
 		try {
@@ -113,7 +115,7 @@
 			return got;
 		},
 		async a_redirect_out_of_the_hosts({ net, a, b }) {
-			const only = net.narrow({ hosts: [a.slice(7)] });
+			const only = net.narrow({ hosts: [host_of(a)] });
 			const got = [];
 			for (const location of [`${b}/next`, 'http://b.test/x?secret', 'ftp://b.test/', 'data:,x']) {
 				got.push(await settled(only.fetch(a + to(302, location))));
@@ -121,7 +123,7 @@
 			return { got, a: await lines(net, a), b: await lines(net, b) };
 		},
 		async a_url_out_of_the_hosts({ net, a, b }) {
-			const only = net.narrow({ hosts: [a.slice(7)] });
+			const only = net.narrow({ hosts: [host_of(a)] });
 			const got = [];
 			for (const url of [
 				b,
@@ -163,14 +165,14 @@
 				'../next',
 				'?query',
 				'/next#theirs',
-				`//${b.slice(7)}/next`,
+				`//${host_of(b)}/next`,
 				'  /spaced ',
 				'/caf\u00e9',
 				`${a}/next#theirs`,
 				'http://[bad',
-				`http://user:secret@${b.slice(7)}/next`,
-				`http://user@${b.slice(7)}/next`,
-				`http://@${b.slice(7)}/next`,
+				`${b.replace('//', '//user:secret@')}/next`,
+				`${b.replace('//', '//user@')}/next`,
+				`${b.replace('//', '//@')}/next`,
 				'///b.test/next'
 			]) {
 				got[location] = await settled(net.fetch(`${a + to(302, location)}#ours`));
@@ -189,7 +191,7 @@
 		},
 		async redirect_modes({ net, a, b }) {
 			const manual = await net.fetch(a + to(302, `${b}/next`), { redirect: 'manual' });
-			const refused = net.narrow({ hosts: [a.slice(7)] });
+			const refused = net.narrow({ hosts: [host_of(a)] });
 			const unread = await refused.fetch(a + to(302, `${b}/next`), { redirect: 'manual' });
 			return {
 				manual: [manual.status, manual.type, manual.redirected, manual.headers.get('location')],
@@ -377,6 +379,48 @@
 			got.invalid_request = thrown(() => request({ referrer: '/secret' })).name;
 			return got;
 		},
+		async schemes({ net, a, c }) {
+			const [http, https] = a.startsWith('https') ? [c, a] : [a, c];
+			const shown = (value) => {
+				let text = JSON.stringify(value);
+				for (const [origin, name] of [
+					[http, '<http>'],
+					[https, '<https>']
+				]) {
+					text = text.replaceAll(origin, name).replaceAll(encodeURIComponent(origin), name);
+				}
+				return JSON.parse(text);
+			};
+			const got = {};
+			const go = async (name, url, init) => {
+				const response = await settled(net.fetch(url, init));
+				const requests = [...(await seen(net, http)), ...(await seen(net, https))];
+				got[name] = shown([response, requests.map(({ path, headers }) => [path, headers])]);
+			};
+			const headers = { authorization: 'secret', 'x-kept': 'yes' };
+			await go('up', http + to(302, `${https}/next`), { headers, referrer: `${http}/from` });
+			await go('down', https + to(302, `${http}/next`), { headers, referrer: `${https}/from` });
+			await go('down, manual', https + to(302, `${http}/next`), { redirect: 'manual' });
+			for (const referrerPolicy of [
+				'',
+				'no-referrer-when-downgrade',
+				'same-origin',
+				'origin',
+				'strict-origin',
+				'origin-when-cross-origin',
+				'strict-origin-when-cross-origin',
+				'unsafe-url'
+			]) {
+				for (const [name, from, url] of [
+					['up', http, https],
+					['down', https, http]
+				]) {
+					const init = { referrer: `${from}/from?q`, referrerPolicy };
+					await go(`${name} ${referrerPolicy}`, `${url}/ok`, init);
+				}
+			}
+			return got;
+		},
 		async cache_at_each_hop({ net, a, b }) {
 			const request = new Request(a + to(302, `${b}/next`), { cache: 'no-store' });
 			await (await net.fetch(new Request(request).clone())).text();
@@ -515,7 +559,7 @@
 		async aborted_before({ net, a, b }) {
 			const reason = { mine: true };
 			const signal = AbortSignal.abort(reason);
-			const only = net.narrow({ hosts: [a.slice(7)] });
+			const only = net.narrow({ hosts: [host_of(a)] });
 			const cancelled = [];
 			const body = new ReadableStream({
 				cancel(reason) {
@@ -615,7 +659,7 @@
 			return [status, await response.text()];
 		},
 		async handles({ net, a, b }) {
-			const host = a.slice(7);
+			const host = host_of(a);
 			const only = net.narrow({ hosts: [host] });
 			const { fetch } = only;
 			const descriptor = Object.getOwnPropertyDescriptor(only, 'fetch');
@@ -632,7 +676,7 @@
 				narrow: [net.narrow.name, net.narrow.length],
 				within: typeof only.narrow({ hosts: [host] }).fetch,
 				nothing: await settled(net.narrow({ hosts: [] }).fetch(`${a}/ok`)),
-				wider: thrown(() => only.narrow({ hosts: [b.slice(7)] })),
+				wider: thrown(() => only.narrow({ hosts: [host_of(b)] })),
 				any_port: thrown(() => only.narrow({ hosts: ['127.0.0.1'] })),
 				copied: thrown(() => kept.narrow({ hosts: ['c.test'] })).name,
 				spelled: typeof net.narrow({ hosts: ['B.test.:80'] }).narrow({ hosts: ['b.test:80'] }),
@@ -675,7 +719,7 @@
 				});
 			}
 			try {
-				const only = net.narrow({ hosts: [a.slice(7)] });
+				const only = net.narrow({ hosts: [host_of(a)] });
 				return [
 					await settled(only.fetch(`${a}/ok`, {})),
 					(await settled(only.fetch(`${b}/ok`, {}))).message,

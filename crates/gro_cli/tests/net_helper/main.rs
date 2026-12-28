@@ -18,7 +18,9 @@
 //!   and TCP, in a network with nothing in it but this test's own name server
 //!   (`names.rs`), where `unshare` can make one. No lookup leaves the machine.
 //! - A program's `net.fetch` from inside the box (`fetches.rs`): the cases both
-//!   runtimes run, through the helper alone, and what a refused one is listed as.
+//!   runtimes run, through the helper alone, and what a refused one is listed as,
+//!   by `http:` and `https:`; and by the authorities of the system's own bundle,
+//!   which `unshare` puts this test's in place of, where it can.
 //!
 //! The binary runs without libtest's harness, whose threads would refuse the
 //! box, and of libtest's flags takes `--exact <case>`.
@@ -47,14 +49,19 @@ use std::time::{Duration, Instant};
 
 use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan};
 use gro_runtime::confine::run::{RunClosed, RunConfined, RunNetwork, probe_floor};
-use gro_runtime::net_helper::testing::Client;
+use gro_runtime::net_helper::testing::{Client, serve_trusting};
 use gro_runtime::net_helper::{HELPER_ARG, ReadyHelper, await_ready, serve, start};
+use gro_runtime::net_testing::tls_server::AUTHORITY;
 use gro_sys::helper::{control_pair, receive_message, send, send_with_fd};
 
 use support::{DEADLINE, KillOnDrop, Scratch, say, wait_bounded};
 
+/// The host whose grant has a run's helper trust the authority of this test's
+/// servers, and none of the system's. Nothing connects to it.
+const TRUSTS_OURS: &str = "ours.test";
+
 /// The cases, by name.
-const CASES: [(&str, fn()); 14] = [
+const CASES: [(&str, fn()); 15] = [
     ("box", attacks::case),
     ("run_namespace", || run_reaches_its_grant("namespace")),
     ("run_host_network", || run_reaches_its_grant("host")),
@@ -67,6 +74,7 @@ const CASES: [(&str, fn()); 14] = [
     ("helper_killed", helper_killed),
     ("names", names::case),
     ("fetches", fetches::case),
+    ("fetch_authorities", fetches::authorities),
     ("fetch_refusals", fetches::refusals),
     ("fetch_let_go", fetches::let_go),
 ];
@@ -79,7 +87,14 @@ fn main() -> ExitCode {
         let env: Vec<_> = std::env::vars_os().collect();
         assert_eq!(env, [("RES_OPTIONS".into(), "single-request".into())]);
         assert_eq!(std::env::current_dir().unwrap(), Path::new("/"));
-        return ExitCode::from(serve(args));
+        let args: Vec<_> = args.collect();
+        // the helper is told nothing but its grant, so what it trusts is said there
+        let code = if args.iter().any(|host| host == TRUSTS_OURS) {
+            serve_trusting(AUTHORITY.into(), args)
+        } else {
+            serve(args)
+        };
+        return ExitCode::from(code);
     }
     let args: Vec<String> = first
         .into_iter()

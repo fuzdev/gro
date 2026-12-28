@@ -121,5 +121,29 @@
 			"why": "the same: none of it runs",
 			"got": []
 		}
+	],
+	"schemes": [
+		{
+			"at": "/down",
+			"why": "the Node module follows a redirect from https: to http:, whose request anyone on the way can read",
+			"got": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				[
+					[
+						"/to/302?<http>%2Fnext",
+						{
+							"accept": "*/*",
+							"authorization": "secret",
+							"referer": "<https>/from",
+							"x-kept": "yes"
+						}
+					]
+				]
+			]
+		}
 	]
 }

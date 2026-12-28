@@ -13,6 +13,8 @@
 //!   by files and by DNS is built into it, and a lookup module that isn't
 //!   counts as unavailable, which every one that asks a daemon would be anyway,
 //!   since the box makes no unix socket but a pair.
+//!   One more it has open already: the system's certificate authorities, which
+//!   anyone may read.
 //! - It signals no process, and no process of its user's reads its memory.
 //! - It binds and listens on nothing, and makes no socket but TCP and UDP. A UDP
 //!   one takes packets from anyone once it has sent one.

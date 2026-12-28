@@ -1,15 +1,26 @@
 //! A blocking client of the network helper, for a test whose process is the
 //! run: the run's own side of the link, on a runtime this holds.
 
+use std::ffi::OsString;
 use std::io;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::runtime::Runtime;
 use url::Host;
 
+use super::super::connect::{ConnectFailure, Scheme};
 use super::super::hosts::Endpoint;
-use super::super::link::{Link, LinkStream, WAIT_LIMIT};
-use super::ReadyHelper;
+use super::super::link::{Link, LinkError, LinkStream, WAIT_LIMIT};
+use super::super::tls::Tls;
+use super::{ReadyHelper, serve_by};
+
+/// [`serve`](super::serve), trusting the certificate authorities in `bundle` and
+/// none of the system's.
+pub fn serve_trusting(bundle: PathBuf, hosts: impl IntoIterator<Item = OsString>) -> u8 {
+    serve_by(Tls::trusting(bundle), hosts)
+}
 
 /// The run's link to its helper.
 #[derive(Debug)]
@@ -32,16 +43,29 @@ impl Client {
         Ok(Self { link, runtime })
     }
 
-    /// Connects to `host`.
+    /// Connects to `host`, for `http:`.
+    ///
+    /// Where this process's user has more descriptors on their way than this
+    /// process may have open, another test's among them, it tries again until it
+    /// hasn't.
     ///
     /// # Errors
     ///
     /// Returns the error's text, a run's own.
     pub fn connect(&self, host: &str, port: u16) -> Result<LinkStream, String> {
         let host = Host::parse(host).map_err(|error| error.to_string())?;
-        self.runtime
-            .block_on(self.link.connect(&Endpoint { host, port }))
-            .map_err(|error| error.to_string())
+        let endpoint = Endpoint { host, port };
+        let too_many = ConnectFailure::Unmade(libc::ETOOMANYREFS);
+        self.runtime.block_on(async {
+            loop {
+                match self.link.connect(&endpoint, Scheme::Http).await {
+                    Err(LinkError::Connect(error)) if error.failure == too_many => {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    connected => return connected.map_err(|error| error.to_string()),
+                }
+            }
+        })
     }
 
     /// Writes `bytes`, and nothing after them.

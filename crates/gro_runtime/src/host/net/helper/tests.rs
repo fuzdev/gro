@@ -13,10 +13,10 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use url::Host;
 
 use super::super::addresses::AddressRefusal;
-use super::super::connect::ConnectError;
+use super::super::connect::{ConnectError, Scheme};
 use super::super::hosts::Endpoint;
 use super::super::link::{Link, LinkError, WAIT_LIMIT};
-use super::super::testing::{block_on, full_listener};
+use super::super::testing::{block_on, full_listener, trusting_ours};
 use super::*;
 
 const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -27,7 +27,7 @@ pub(in super::super) async fn serving(control: OwnedFd, hosts: &[&str]) -> io::R
     let names = vec![("a.test", vec![LOOPBACK])];
     requests(
         control,
-        Connector::listed(hosts, TIME_LIMITS, names, Duration::ZERO),
+        Connector::listed(hosts, trusting_ours(), TIME_LIMITS, names, Duration::ZERO),
     )
     .await
 }
@@ -62,11 +62,14 @@ fn a_run_reaches_what_it_was_granted() {
                 ("localhost", 25, ConnectFailure::BlockedPort),
             ] {
                 let endpoint = endpoint(host, port);
-                let refused = link.connect(&endpoint).await.unwrap_err();
+                let refused = link.connect(&endpoint, Scheme::Http).await.unwrap_err();
                 let expected = ConnectError { endpoint, failure };
                 assert_eq!(refused, LinkError::Connect(expected), "{host}");
             }
-            let mut stream = link.connect(&endpoint("localhost", port)).await.unwrap();
+            let mut stream = link
+                .connect(&endpoint("localhost", port), Scheme::Http)
+                .await
+                .unwrap();
             stream.write_all(b"ask").await.unwrap();
             stream.shutdown().await.unwrap();
             let (accepted, _) = listener.accept().unwrap();
@@ -115,7 +118,13 @@ impl Hostile {
     /// Asks for a connection in `slot`, sending `stream`.
     fn ask_with(&self, slot: Slot, host: &str, port: u16, stream: impl AsFd) {
         let endpoint = endpoint(host, port);
-        let request = Request { slot, endpoint }.encode().unwrap();
+        let request = Request {
+            slot,
+            scheme: Scheme::Http,
+            endpoint,
+        }
+        .encode()
+        .unwrap();
         send_with_fd(self.pair.as_fd(), &request, stream.as_fd()).unwrap();
     }
 
@@ -184,7 +193,13 @@ fn a_message_that_is_no_request_ends_the_helper() {
     let request = |index, port| {
         let slot = slot(index);
         let endpoint = endpoint("localhost", port);
-        Request { slot, endpoint }.encode().unwrap()
+        Request {
+            slot,
+            scheme: Scheme::Http,
+            endpoint,
+        }
+        .encode()
+        .unwrap()
     };
     let stream = || OwnedFd::from(UnixStream::pair().unwrap().0);
     let (tcp_listener, port) = listener();
@@ -234,7 +249,13 @@ fn a_run_that_reads_no_answer_gets_no_more_slots() {
             std::thread::sleep(Duration::from_millis(20));
         }
         let endpoint = endpoint("a.test", 80);
-        let request = Request { slot, endpoint }.encode().unwrap();
+        let request = Request {
+            slot,
+            scheme: Scheme::Http,
+            endpoint,
+        }
+        .encode()
+        .unwrap();
         while let Err(error) = send_with_fd(run.pair.as_fd(), &request, helpers.as_fd()) {
             if error.kind() != ErrorKind::WouldBlock {
                 let ended = run.end().unwrap_err();
@@ -360,7 +381,7 @@ fn connections_given_up_on_hold_up_no_other() {
             let link = Link::new(ReadyHelper(ours.into()), WAIT_LIMIT).unwrap();
             let never = endpoint("b.test", 80);
             let mut asked: Vec<_> = (0..CONNECTION_LIMIT)
-                .map(|_| Box::pin(link.connect(&never)))
+                .map(|_| Box::pin(link.connect(&never, Scheme::Http)))
                 .collect();
             poll_fn(|cx| {
                 for connect in &mut asked {
@@ -371,7 +392,7 @@ fn connections_given_up_on_hold_up_no_other() {
             .await;
             drop(asked);
             let answers = endpoint("localhost", port);
-            tokio::time::timeout(SOON, link.connect(&answers))
+            tokio::time::timeout(SOON, link.connect(&answers, Scheme::Http))
                 .await
                 .unwrap()
                 .unwrap();

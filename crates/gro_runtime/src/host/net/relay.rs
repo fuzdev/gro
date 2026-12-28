@@ -23,8 +23,7 @@ use gro_sys::helper::{WatchedFd, receive, shut_down};
 use tokio::io::{AsyncRead, AsyncWrite, Interest, ReadBuf};
 use tokio::time::timeout;
 
-use super::connect::errno;
-use super::wire::ServerEnd;
+use super::wire::{Cut, ServerEnd};
 
 /// The most of each direction held.
 const BUFFER: usize = 64 * 1024;
@@ -116,6 +115,9 @@ impl AsyncWrite for RunStream {
 /// Relays between `server` and `run` until both directions have ended, or the
 /// run has closed its stream and what it wrote is sent, or `drain_limit` is up.
 ///
+/// `server` reads as ended only where its side did, whatever a write to it met,
+/// as each of [`Server`](super::connect::Server)'s does.
+///
 /// `say` is given how the server's side ended, and awaited before `run` reads as
 /// ended. It isn't called where the run closed its stream first.
 pub async fn relay<S>(
@@ -134,14 +136,12 @@ pub async fn relay<S>(
         if run.poll_hang_up(cx).is_ready() {
             return Poll::Ready(None);
         }
-        // the server's side first: a write that fails takes a reset's error with
-        // it, and the read after it sees an end
         let ended = down.poll_copy(&mut server, &mut run, cx);
         let _ = up.poll(&mut server, &mut run, cx);
         Poll::Ready(match ready!(ended) {
-            Ok(()) => Some(up.failed.map_or(Ok(()), Err)),
-            Err(Stopped::Reading(errno)) => Some(Err(errno)),
-            Err(Stopped::Writing(_)) => None,
+            Ok(()) => Some(Ok(())),
+            Err(Stopped::Reading(cut)) => Some(Err(cut)),
+            Err(Stopped::Writing) => None,
         })
     })
     .await;
@@ -184,10 +184,10 @@ struct Way {
     is_read: bool,
 }
 
-/// What stopped a direction before its end, and the error's number.
+/// What stopped a direction before its end.
 enum Stopped {
-    Reading(i32),
-    Writing(i32),
+    Reading(Cut),
+    Writing,
 }
 
 impl Way {
@@ -207,7 +207,7 @@ impl Way {
         to: &mut (impl AsyncWrite + Unpin),
         cx: &mut Context<'_>,
     ) -> Poll<Result<(), Stopped>> {
-        let writing = |error: io::Error| Stopped::Writing(errno(&error));
+        let writing = |_: io::Error| Stopped::Writing;
         loop {
             while self.start < self.end {
                 let bytes = &self.buffer[self.start..self.end];
@@ -221,7 +221,7 @@ impl Way {
                 ready!(Pin::new(&mut *to).poll_flush(cx)).map_err(writing)?;
                 return Poll::Pending;
             };
-            read.map_err(|error| Stopped::Reading(errno(&error)))?;
+            read.map_err(|error| Stopped::Reading(Cut::from(&error)))?;
             (self.start, self.end) = (0, buffer.filled().len());
             self.is_read = self.end == 0;
         }
@@ -232,9 +232,6 @@ impl Way {
 struct Up {
     way: Way,
     is_done: bool,
-    /// The error's number, where the server reset the connection before its own
-    /// end.
-    failed: Option<i32>,
 }
 
 impl Up {
@@ -242,7 +239,6 @@ impl Up {
         Self {
             way: Way::new(),
             is_done: false,
-            failed: None,
         }
     }
 
@@ -262,13 +258,8 @@ impl Up {
             Ok(()) => {
                 let _ = ready!(Pin::new(server).poll_shutdown(cx));
             }
-            Err(Stopped::Writing(errno)) => {
-                // a reset after the server's end is `EPIPE`, and takes nothing
-                // from what the server sent
-                self.failed = Some(errno).filter(|errno| *errno != libc::EPIPE);
-                // the run's next write fails, where it would wait forever
-                run.refuse_writes(&mut self.way.buffer);
-            }
+            // the run's next write fails, where it would wait forever
+            Err(Stopped::Writing) => run.refuse_writes(&mut self.way.buffer),
             // the run closed with bytes unread
             Err(Stopped::Reading(_)) => {}
         }

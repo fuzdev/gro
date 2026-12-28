@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use super::connect::{BLOCKED_PORT, ConnectError, ConnectFailure};
+use super::connect::{BLOCKED_PORT, ConnectError, ConnectFailure, Scheme};
 use super::dial::{Connection, Dialer};
 use super::http1::exchange::{
     ChunkSource, ExchangeError, LENGTH_MISMATCH, RequestBody, Response, exchange,
@@ -22,10 +22,7 @@ use super::referrer::Referrer;
 use super::refusal::NetRefusal;
 use crate::error_chain::with_causes;
 
-/// Why a `https:` URL is fetched from nowhere.
-const NO_TLS: &str = "https: isn't supported yet";
-
-/// Why one is by a program's own `net`.
+/// Why a `https:` URL is fetched from nowhere by a program's own `net`.
 const LOOPBACK_IS_HTTP: &str = "a program's own net is http only";
 
 /// The fields a program's request loses, each written for the request that's
@@ -141,12 +138,14 @@ impl From<RedirectRefusal> for Unanswered {
             RedirectRefusal::NotGranted(refusal) => return Self::NotGranted(refusal),
             RedirectRefusal::Unexpected => return Self::Failed("unexpected redirect".into()),
             RedirectRefusal::BadPort => return Self::Failed(BLOCKED_PORT.into()),
+            RedirectRefusal::Downgrade => {
+                return Self::Failed("a redirect leads from https: to http:".into());
+            }
             RedirectRefusal::InvalidLocation => "a redirect has an invalid `Location`".to_owned(),
             RedirectRefusal::TooMany => {
                 format!("too many redirects, more than {MAX_REDIRECTS}")
             }
             RedirectRefusal::Credentials => "a redirect's `Location` holds credentials".to_owned(),
-            RedirectRefusal::Downgrade => "a redirect leads from https: to http:".to_owned(),
             RedirectRefusal::StreamBody { status } => {
                 format!("a stream body can't replay on a {status} redirect")
             }
@@ -257,14 +256,15 @@ pub async fn send<C: ChunkSource>(
     } = outgoing;
     loop {
         let head = hop.head();
-        if head.url.scheme() == "https" {
-            let why = if hop.is_on_loopback() {
-                LOOPBACK_IS_HTTP
-            } else {
-                NO_TLS
-            };
-            return Err(Unanswered::Failed(why.into()));
-        }
+        // a hop is one or the other
+        let scheme = if head.url.scheme() == "https" {
+            if hop.is_on_loopback() {
+                return Err(Unanswered::Failed(LOOPBACK_IS_HTTP.into()));
+            }
+            Scheme::Https
+        } else {
+            Scheme::Http
+        };
         // the bytes are kept for the next hop to send again. A stream isn't, and a
         // redirect that would have it is refused
         let sent = match &body {
@@ -273,7 +273,7 @@ pub async fn send<C: ChunkSource>(
             _ => std::mem::replace(&mut body, RequestBody::None),
         };
         let connection = dialer
-            .connect(hop.endpoint())
+            .connect(hop.endpoint(), scheme)
             .await
             .map_err(|error| unconnected(&hop, &error))?;
         let query = head.url.query().map(|query| format!("?{query}"));

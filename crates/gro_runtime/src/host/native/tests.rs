@@ -240,9 +240,19 @@ const MAKERS: [&str; 17] = [
     "native::function",
 ];
 
+/// A constructor of rustls's builders, which [`MAKERS`] would find in: V8's API
+/// has nothing of the name.
+const RUSTLS_BUILDER: &str = "::builder_with_provider(";
+
 /// Each line of `source` that names a maker of [`MAKERS`].
 fn makers_in(source: &str) -> Vec<&str> {
     named_in(source, &MAKERS)
+        .into_iter()
+        .filter(|line| {
+            let line = line.replace(RUSTLS_BUILDER, "(");
+            MAKERS.iter().any(|name| line.contains(name))
+        })
+        .collect()
 }
 
 /// What makes a promise the host settles natively, as source names it:
@@ -383,6 +393,9 @@ fn no_native_function_is_made_outside_the_form() {
     ] {
         assert_eq!(makers_in(spelled).len(), 1, "{spelled}");
     }
+    let tls = "ClientConfig::builder_with_provider(provider)";
+    assert_eq!(makers_in(tls).len(), 0);
+    assert_eq!(makers_in(&format!("{tls}; {made}")).len(), 1);
     for maker in MAKERS {
         assert_eq!(makers_in(&format!("x::{maker}y")).len(), 1, "{maker}");
     }

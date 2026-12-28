@@ -16,9 +16,10 @@ use std::task::{Context, Poll, ready};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 
-use super::connect::{ConnectError, Connector};
+use super::connect::{ConnectError, Connector, Scheme, Server};
 use super::hosts::Endpoint;
 use super::link::{Link, LinkError, LinkStream};
+use super::tls::TlsStream;
 
 /// What makes a run's connections.
 #[derive(Debug)]
@@ -31,13 +32,21 @@ pub enum Dialer {
 }
 
 impl Dialer {
-    /// Connects to `endpoint`, once its host and an address it came to are
+    /// Connects to `endpoint` for `scheme`, once its host and an address it came to are
     /// checked where the connection is made.
-    pub async fn connect(&self, endpoint: &Endpoint) -> Result<Connection, LinkError> {
+    pub async fn connect(
+        &self,
+        endpoint: &Endpoint,
+        scheme: Scheme,
+    ) -> Result<Connection, LinkError> {
         match self {
-            Self::Helper(link) => link.connect(endpoint).await.map(Connection::Relayed),
-            Self::InProcess(connector) => match connector.connect(endpoint).await {
-                Ok((stream, _)) => Ok(Connection::Direct(DirectStream::new(stream))),
+            Self::Helper(link) => link
+                .connect(endpoint, scheme)
+                .await
+                .map(Connection::Relayed),
+            Self::InProcess(connector) => match connector.connect(endpoint, scheme).await {
+                Ok((Server::Plain(stream), _)) => Ok(Connection::Direct(stream)),
+                Ok((Server::Tls(stream), _)) => Ok(Connection::Tls(stream)),
                 Err(failure) => Err(LinkError::Connect(ConnectError {
                     endpoint: endpoint.clone(),
                     failure,
@@ -54,9 +63,10 @@ impl Dialer {
 pub enum Connection {
     Relayed(LinkStream),
     Direct(DirectStream),
+    Tls(Box<TlsStream>),
 }
 
-/// A connection of this process's own.
+/// A connection of the process it's made in.
 ///
 /// The kernel tells a connection's reset once, to whichever call meets it first.
 /// Where a write does, the read after it is told of an end, so the write's error
@@ -71,8 +81,13 @@ pub struct DirectStream {
 }
 
 impl DirectStream {
-    const fn new(stream: TcpStream) -> Self {
+    pub const fn new(stream: TcpStream) -> Self {
         Self { stream, cut: None }
+    }
+
+    #[cfg(test)]
+    pub const fn socket(&self) -> &TcpStream {
+        &self.stream
     }
 
     /// Notes what a write came to.
@@ -144,6 +159,7 @@ impl AsyncRead for Connection {
         match self.get_mut() {
             Self::Relayed(stream) => Pin::new(stream).poll_read(cx, buffer),
             Self::Direct(stream) => Pin::new(stream).poll_read(cx, buffer),
+            Self::Tls(stream) => Pin::new(stream).poll_read(cx, buffer),
         }
     }
 }
@@ -157,6 +173,7 @@ impl AsyncWrite for Connection {
         match self.get_mut() {
             Self::Relayed(stream) => Pin::new(stream).poll_write(cx, bytes),
             Self::Direct(stream) => Pin::new(stream).poll_write(cx, bytes),
+            Self::Tls(stream) => Pin::new(stream).poll_write(cx, bytes),
         }
     }
 
@@ -168,6 +185,7 @@ impl AsyncWrite for Connection {
         match self.get_mut() {
             Self::Relayed(stream) => Pin::new(stream).poll_write_vectored(cx, parts),
             Self::Direct(stream) => Pin::new(stream).poll_write_vectored(cx, parts),
+            Self::Tls(stream) => Pin::new(stream).poll_write_vectored(cx, parts),
         }
     }
 
@@ -175,6 +193,7 @@ impl AsyncWrite for Connection {
         match self {
             Self::Relayed(stream) => stream.is_write_vectored(),
             Self::Direct(stream) => stream.is_write_vectored(),
+            Self::Tls(stream) => stream.is_write_vectored(),
         }
     }
 
@@ -182,6 +201,7 @@ impl AsyncWrite for Connection {
         match self.get_mut() {
             Self::Relayed(stream) => Pin::new(stream).poll_flush(cx),
             Self::Direct(stream) => Pin::new(stream).poll_flush(cx),
+            Self::Tls(stream) => Pin::new(stream).poll_flush(cx),
         }
     }
 
@@ -189,6 +209,7 @@ impl AsyncWrite for Connection {
         match self.get_mut() {
             Self::Relayed(stream) => Pin::new(stream).poll_shutdown(cx),
             Self::Direct(stream) => Pin::new(stream).poll_shutdown(cx),
+            Self::Tls(stream) => Pin::new(stream).poll_shutdown(cx),
         }
     }
 }

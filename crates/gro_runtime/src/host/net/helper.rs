@@ -16,6 +16,13 @@
 //! requests, or a pair's two ends, and gets the bytes of two servers it was
 //! granted mixed, or each server's sent to the other, as it could do itself.
 //!
+//! `https:`'s TLS is made here (`tls`), for the name the grant was asked for, and
+//! the run is relayed its plaintext: no key and no certificate reaches the run,
+//! and nothing it sends says whether one is good. Which scheme a connection is for
+//! is the run's word, so one taken over can ask for a plain connection to a host's
+//! TLS port and speak its own TLS there, which a server shared by many names
+//! answers for any of them. It could as well ask such a server by `http:`.
+//!
 //! What the helper doesn't hold:
 //!
 //! - what the run sends a host it was granted, and the `Host` it names there
@@ -35,8 +42,10 @@
 //! 1. [`start`] runs this binary again, before the run takes any wall, with an
 //!    environment of one variable, the grant as its arguments, and one descriptor,
 //!    the pair's other end, on its stdin. The grant never crosses the pair.
-//! 2. [`serve`] leaves the run's session, opens the run's pidfd, goes in its box,
-//!    says so, and takes requests.
+//! 2. [`serve`] leaves the run's session, opens the run's pidfd and the file of the
+//!    system's certificate authorities, goes in its box, says so, and takes
+//!    requests. The file is read at the first request for `https:`, by the
+//!    descriptor, so the box has no rule for it.
 //! 3. It ends as the run does, however that ends, by the pidfd: the run could
 //!    have handed its end of the pair to a program that outlives it. A thread of
 //!    its own waits for that, since the run can stall the other: closing a
@@ -69,9 +78,10 @@ use gro_sys::helper::{WatchedFd, is_connected_stream, leave_terminal, receive_wi
 use tokio::io::Interest;
 use tokio::task::JoinSet;
 
-use super::connect::{ConnectFailure, Connector, TIME_LIMITS, errno};
+use super::connect::{ConnectFailure, Connector, Server, TIME_LIMITS, errno};
 use super::hosts::Hosts;
 use super::relay::{DRAIN_LIMIT, RunStream, relay};
+use super::tls::Tls;
 use super::wire::{CONNECTION_LIMIT, MESSAGE_LIMIT, Reply, Request, Slot, Started};
 use crate::BINARY_NAME;
 use crate::confine::net_helper::{HelperBoxError, confine_helper};
@@ -175,11 +185,16 @@ fn started(end: UnixStream, limit: Duration) -> Result<ReadyHelper, HelperStartE
 /// It fails with nothing connected in a process [`start`] didn't make: one with
 /// no connected unix socket on its stdin.
 pub fn serve(hosts: impl IntoIterator<Item = OsString>) -> u8 {
+    serve_by(Tls::system(), hosts)
+}
+
+/// [`serve`], its `https:` made by `tls`.
+fn serve_by(tls: Tls, hosts: impl IntoIterator<Item = OsString>) -> u8 {
     let Ok(control) = control_end() else {
         return 1;
     };
-    let ready = prepare(&control, hosts).map(|hosts| {
-        let connector = Connector::new(hosts, TIME_LIMITS);
+    let ready = prepare(&control, &tls, hosts).map(|hosts| {
+        let connector = Connector::new(hosts, tls, TIME_LIMITS);
         // before it says it's ready, so that where this process's user comes to
         // have as many threads as it may, a lookup waits, its limit running
         connector.start_lookup_thread();
@@ -223,9 +238,11 @@ enum PrepareError {
     Box(#[from] HelperBoxError),
 }
 
-/// Reads the grant, goes in the box, and has the process end as the run does.
+/// Reads the grant, opens what `tls` reads, goes in the box, and has the process
+/// end as the run does.
 fn prepare(
     control: &OwnedFd,
+    tls: &Tls,
     hosts: impl IntoIterator<Item = OsString>,
 ) -> Result<Hosts, PrepareError> {
     let hosts = hosts
@@ -240,6 +257,7 @@ fn prepare(
     // each connection takes three, and as it's made one for each address tried;
     // where the hard limit has less, one fails
     let _ = gro_sys::raise_open_files_limit();
+    tls.open();
     confine_helper(hosts.ports())?;
     end_with(run).map_err(PrepareError::Run)?;
     Ok(hosts)
@@ -357,7 +375,11 @@ async fn answer(
     connector: Arc<Connector>,
     control: Arc<Control>,
 ) {
-    let Request { slot, endpoint } = request;
+    let Request {
+        slot,
+        scheme,
+        endpoint,
+    } = request;
     let run = stream
         .ok_or_else(|| io::Error::from_raw_os_error(libc::EMFILE))
         .and_then(RunStream::new);
@@ -369,7 +391,7 @@ async fn answer(
         }
     };
     let connected = {
-        let mut connecting = pin!(connector.connect(&endpoint));
+        let mut connecting = pin!(connector.connect(&endpoint, scheme));
         poll_fn(|cx| {
             if run.poll_hang_up(cx).is_ready() {
                 return Poll::Ready(None);
@@ -383,10 +405,13 @@ async fn answer(
         Some(Err(failure)) => Reply::Refused(failure),
         Some(Ok((server, address))) => {
             if control.say(slot, &Reply::Connected(address)).await.is_ok() {
-                relay(server, run, DRAIN_LIMIT, async |ended| {
+                let say = async |ended| {
                     let _ = control.say(slot, &Reply::ServerEnded(ended)).await;
-                })
-                .await;
+                };
+                match server {
+                    Server::Plain(server) => relay(server, run, DRAIN_LIMIT, say).await,
+                    Server::Tls(server) => relay(server, run, DRAIN_LIMIT, say).await,
+                }
             }
             Reply::Closed
         }

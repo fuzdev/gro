@@ -1,5 +1,8 @@
 import { describe, test, assert, afterAll, vi } from 'vitest';
 import * as http from 'node:http';
+import * as https from 'node:https';
+import type { Socket } from 'node:net';
+import { setDefaultCACertificates } from 'node:tls';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInThisContext } from 'node:vm';
@@ -12,10 +15,10 @@ vi.setConfig({ testTimeout: 30_000 });
 /*
 
 The cases both runtimes run (`crates/gro_runtime/tests/net_fetch_cases.js`), on the Node module,
-against what it gave when `net_fetch_expected.json` was written. A Rust test runs them on the
-binary against the same file and `net_fetch_differences.json`, so a change to either's behavior
-fails one of the two. To accept a change deliberately, run this file with
-`GRO_UPDATE_NET_FETCH=1`.
+by `http:` and by `https:`, against what it gave when `net_fetch_expected.json` was written. A
+Rust test runs them on the binary against the same file and `net_fetch_differences.json`, so a
+change to either's behavior fails one of the two. To accept a change deliberately, run this file
+with `GRO_UPDATE_NET_FETCH=1`.
 
 Loopback only, on ephemeral ports.
 
@@ -24,7 +27,7 @@ Loopback only, on ephemeral ports.
 const FIXTURES = join(paths.root, 'crates/gro_runtime/tests');
 const EXPECTED = join(FIXTURES, 'net_fetch_expected.json');
 
-type Case = (given: { net: Net; a: string; b: string }) => Promise<unknown>;
+type Case = (given: { net: Net; a: string; b: string; c: string }) => Promise<unknown>;
 
 const cases: Record<string, Case> = runInThisContext(
 	readFileSync(join(FIXTURES, 'net_fetch_cases.js'), 'utf8')
@@ -47,7 +50,12 @@ const NODE_HEADERS = new Set([
 	'user-agent'
 ]);
 
-const start_server = async (): Promise<{ origin: string; close: () => void }> => {
+const tls_fixture = (name: string): string =>
+	readFileSync(join(FIXTURES, 'fixtures/tls', name), 'utf8');
+
+setDefaultCACertificates([tls_fixture('authority.crt')]);
+
+const start_server = async (is_tls: boolean): Promise<{ origin: string; close: () => void }> => {
 	let seen: Array<unknown> = [];
 	let left = 0;
 	const record = (req: http.IncomingMessage, body: string): void => {
@@ -61,7 +69,7 @@ const start_server = async (): Promise<{ origin: string; close: () => void }> =>
 			body
 		});
 	};
-	const server = http.createServer((req, res) => {
+	const answer: http.RequestListener = (req, res) => {
 		const [path = '', query] = req.url!.split('?');
 		const [, route, value = ''] = path.split('/');
 		if (route === 'early') {
@@ -83,7 +91,7 @@ const start_server = async (): Promise<{ origin: string; close: () => void }> =>
 				res.writeHead(200, { 'content-length': 10 });
 				res.write('abc');
 			}
-			setTimeout(() => req.socket.resetAndDestroy(), 200);
+			setTimeout(() => connections.get(req.socket.remotePort)!.resetAndDestroy(), 200);
 			return;
 		}
 		const chunks: Array<Buffer> = [];
@@ -151,11 +159,20 @@ const start_server = async (): Promise<{ origin: string; close: () => void }> =>
 					res.end('ok');
 			}
 		});
-	});
+	};
+	const server = is_tls
+		? https.createServer(
+				{ cert: tls_fixture('server.crt'), key: tls_fixture('server.key') },
+				answer
+			)
+		: http.createServer(answer);
+	// a TLS socket can't be reset, and the one it's over can
+	const connections = new Map<number | undefined, Socket>();
+	server.on('connection', (socket) => connections.set(socket.remotePort, socket));
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 	const { port } = server.address() as { port: number };
 	return {
-		origin: `http://127.0.0.1:${port}`,
+		origin: `${is_tls ? 'https' : 'http'}://127.0.0.1:${port}`,
 		close: () => {
 			server.close();
 			server.closeAllConnections();
@@ -165,7 +182,11 @@ const start_server = async (): Promise<{ origin: string; close: () => void }> =>
 
 /** `text` with `origin`'s host and port, percent-encoded or not, as `name`. */
 const named = (text: string, origin: string, name: string): string =>
-	text.replace(new RegExp(origin.slice(7).replace(':', '(:|%(25)*3A)'), 'g'), name);
+	text.replace(new RegExp(origin.split('://')[1]!.replace(':', '(:|%(25)*3A)'), 'g'), name);
+
+/** `text` with each `https:` URL's scheme, percent-encoded or not, as `http:`. */
+const by_http = (text: string): string =>
+	text.replace(/https((:|%(25)*3A)(\/|%(25)*2F){2})/g, 'http$1');
 
 describe('net.fetch as both runtimes have it', () => {
 	const got: Record<string, unknown> = {};
@@ -175,16 +196,30 @@ describe('net.fetch as both runtimes have it', () => {
 	});
 
 	for (const [name, run] of Object.entries(cases)) {
-		test(name, async () => {
-			const [a, b] = await Promise.all([start_server(), start_server()]);
+		test.each([
+			['http', false],
+			['https', true]
+		])(`${name} by %s`, async (_, is_tls) => {
+			const [a, b, c] = await Promise.all([is_tls, is_tls, !is_tls].map(start_server));
+			let value;
 			try {
-				const value = JSON.stringify(await run({ net, a: a.origin, b: b.origin }));
-				got[name] = JSON.parse(named(named(value, a.origin, 'A'), b.origin, 'B'));
+				const given = { net, a: a!.origin, b: b!.origin, c: c!.origin };
+				value = JSON.stringify(await run(given));
+				for (const [origin, name] of [
+					[given.a, 'A'],
+					[given.b, 'B'],
+					[given.c, 'C']
+				] as const) {
+					value = named(value, origin, name);
+				}
+				if (is_tls) value = by_http(value);
 			} finally {
-				a.close();
-				b.close();
+				a!.close();
+				b!.close();
+				c!.close();
 			}
-			if (!is_updating) assert.deepEqual(got[name], expected[name]);
+			if (is_updating && !is_tls) got[name] = JSON.parse(value);
+			assert.deepEqual(JSON.parse(value), is_updating ? got[name] : expected[name]);
 		});
 	}
 

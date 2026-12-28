@@ -3,18 +3,20 @@
 //! (`gro_runtime::net_testing`).
 
 use std::path::Path;
+use std::process::Command;
 
 use gro_runtime::code_cache::scripts::ScriptCaches;
 use gro_runtime::confine::Confinement;
 use gro_runtime::engine::{EngineOptions, init_engine};
 use gro_runtime::net_helper::await_ready;
 use gro_runtime::net_testing::site::Site;
+use gro_runtime::net_testing::tls_server::{AUTHORITY, Serving};
 use gro_runtime::net_testing::{Way, cases, give_next_run};
 use gro_runtime::snapshot::{SNAPSHOT_FILE, StartupSnapshot, WebScripts};
 use gro_runtime::{RuntimeOptions, STACK_SIZE, run_main};
 use serde_json::Value;
 
-use super::{Spoken, again, confined, project, say, shown};
+use super::{Spoken, TRUSTS_OURS, again, confined, has_namespaces, project, say, shown};
 use crate::support::{KillOnDrop, Scratch, wait_bounded};
 
 /// The snapshot's residual scripts, beside it.
@@ -119,28 +121,93 @@ fn with_program(name: &str, program: &str) -> Scratch {
 /// Every case both runtimes run gives in the box what it gives in none.
 pub fn case() {
     let snapshot = snapshot("fetches_snapshot");
-    for (case, expected) in cases::expected() {
-        let [a, b] = [Site::start().unwrap(), Site::start().unwrap()];
-        let program = format!(
-            "const cases = {};
-const got = await cases.{case}({{ net, a: 'http://{}', b: 'http://{}' }});
+    for is_tls in [false, true] {
+        for (case, expected) in cases::expected() {
+            each(&snapshot, &case, &expected, is_tls);
+        }
+    }
+}
+
+fn each(snapshot: &Scratch, case: &str, expected: &Value, is_tls: bool) {
+    let sites = cases::Sites::start(is_tls).unwrap();
+    let program = format!(
+        "const cases = {};
+const got = await cases.{case}({{ net, {} }});
 console.log(JSON.stringify(got));",
-            cases::SOURCE.trim_end().trim_end_matches(';'),
-            a.host,
-            b.host
-        );
-        let project = with_program(&format!("fetches_{case}"), &program);
-        // the last two for what a case names and nothing answers
-        let hosts = format!("{},{},127.0.0.1,b.test", a.host, b.host);
-        let args = ["fetches", shown(&snapshot), shown(&project), &hosts];
-        let run = Spoken::start(again(&args));
-        let got = cases::named(&run.hear(), [(&a, "A"), (&b, "B")]);
-        let got: Value =
-            serde_json::from_str(&got).unwrap_or_else(|_| panic!("{case}: {got}: {}", run.hear()));
-        assert_eq!(got, expected, "{case}");
-        assert_eq!(run.hear(), "ok", "{case}");
+        cases::SOURCE.trim_end().trim_end_matches(';'),
+        sites.members()
+    );
+    let project = with_program(&format!("fetches_{case}"), &program);
+    // the last two for what a case names and nothing answers
+    let hosts = format!("{},127.0.0.1,b.test,{TRUSTS_OURS}", sites.hosts().join(","));
+    let args = ["fetches", shown(snapshot), shown(&project), &hosts];
+    let run = Spoken::start(again(&args));
+    let got = sites.named(&run.hear());
+    let got: Value =
+        serde_json::from_str(&got).unwrap_or_else(|_| panic!("{case}: {got}: {}", run.hear()));
+    assert_eq!(got, *expected, "{case}, by TLS: {is_tls}");
+    assert_eq!(run.hear(), "ok", "{case}");
+    run.hear();
+    run.end();
+}
+
+/// Puts `$1` in place of the system's bundle of authorities, then is the run:
+/// `sh -c <this> <binary> <bundle> <its arguments>`.
+const WITH_BUNDLE: &str = r#"
+set -e
+mount --bind "$1" "$(readlink -f /etc/ssl/certs/ca-certificates.crt)"
+shift
+exec "$0" "$@"
+"#;
+
+/// The helper trusts the authorities of the system's bundle and no others, though a
+/// variable of the run's names one.
+pub fn authorities() {
+    let snapshot = snapshot("authorities_snapshot");
+    let site = Site::start_tls(Serving::default()).unwrap();
+    let program = format!(
+        "const said = (error) => error.cause?.message ?? error.message;
+console.log(await net.fetch('{}/ok').then((response) => response.text(), said));",
+        site.origin
+    );
+    let project = with_program("fetch_authorities", &program);
+    let args = ["fetches", shown(&snapshot), shown(&project), &site.host];
+    let said = |mut command: Command| {
+        for name in ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"] {
+            command.env(name, AUTHORITY);
+        }
+        let run = Spoken::start(command);
+        let said = run.hear();
+        assert_eq!(run.hear(), "ok");
         run.hear();
         run.end();
+        said
+    };
+    let is_there = Path::new("/etc/ssl/certs/ca-certificates.crt").exists();
+    if is_there {
+        assert_eq!(
+            said(again(&args)),
+            "127.0.0.1's certificate isn't from an authority this machine trusts"
+        );
+    }
+    if !is_there || !has_namespaces() {
+        println!("fetch_authorities: skipped, with no bundle to put one in place of");
+        return;
+    }
+    for (bundle, expected) in [
+        (AUTHORITY, "ok"),
+        (
+            "/dev/null",
+            "this machine's file of certificate authorities has none in it",
+        ),
+    ] {
+        let mut command = Command::new("unshare");
+        command
+            .args(["-rm", "sh", "-c", WITH_BUNDLE])
+            .arg(std::env::current_exe().unwrap())
+            .arg(bundle)
+            .args(args);
+        assert_eq!(said(command), expected);
     }
 }
 

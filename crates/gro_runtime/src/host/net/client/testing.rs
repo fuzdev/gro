@@ -3,6 +3,7 @@
 
 pub mod cases;
 pub mod site;
+pub mod tls_server;
 
 #[cfg(feature = "testing")]
 mod next_run;

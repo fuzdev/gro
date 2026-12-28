@@ -29,6 +29,9 @@ deno_web = "0.292.0"
 deno_webidl = "0.261.0"
 # V8's entropy source, the operating system's random source
 getrandom = "0.4.3"
+# the cryptography of `net.fetch`'s TLS, in Rust and assembly with no C to
+# build, for rustls to use and to ask whether the CPU has what it takes
+graviola = "0.4.6"
 # the kernel box `fgro eval` confines its process to (Linux): Landlock's
 # filesystem, network, and scope rules, and seccomp-bpf filters (a tripwire
 # list of calls that kill the process, and an allowlist failing every other
@@ -37,6 +40,10 @@ getrandom = "0.4.3"
 # calls of gro_sys
 landlock = "0.4.7"
 libc = "0.2.190"
+# `net.fetch`'s TLS. Without default features, which bring a C library's
+# cryptography and logging; `tls12` for servers with no TLS 1.3
+rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12"] }
+rustls-graviola = "0.4.6"
 seccompiler = "0.5.0"
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a recorded f64 parses back to the same bits
@@ -135,6 +142,16 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# TLS for size: what it costs is the network's time, not its own
+[profile.release.package.graviola]
+opt-level = "s"
+[profile.release.package.rustls]
+opt-level = "s"
+[profile.release.package.rustls-graviola]
+opt-level = "s"
+[profile.release.package.rustls-webpki]
+opt-level = "s"
 
 # For profiling by hand (`perf record`, `perf report`, `perf annotate`):
 # `release` plus what a profiler needs, symbols and line tables. Line tables

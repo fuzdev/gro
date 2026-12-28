@@ -16,9 +16,10 @@
 //!
 //! The server's end has to be said here, since a unix stream's close looks the
 //! same whether the server finished or was cut off: a stream that ends with
-//! nothing said was cut.
+//! nothing said was cut. How it was cut is the helper's word too, since a run
+//! relayed `https:`'s plaintext can't tell one TLS end from another.
 //!
-//! What the run sends is hostile. A request is a slot, a kind, a port, and a
+//! What the run sends is hostile. A request is a slot, a scheme, a port, and a
 //! host, nothing in it is allocated by a length it declares, and bytes that
 //! aren't one are no request, for which the helper ends. A host needn't be
 //! spelled as `url` would: the bytes checked against the grant are the bytes
@@ -27,13 +28,15 @@
 //! What the helper sends is read as strictly, since a server it reads from
 //! could have taken it over.
 
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use url::Host;
 
 use super::addresses::AddressRefusal;
-use super::connect::{ConnectFailure, NAME_LIMIT};
+use super::connect::{ConnectFailure, NAME_LIMIT, Scheme, errno};
 use super::hosts::Endpoint;
+use super::tls::{HandshakeFault, StreamFault};
 
 /// The most connections a run has through its helper at a time, those being made
 /// among them.
@@ -62,11 +65,9 @@ impl Slot {
     }
 }
 
-/// What a request asks for: a connection's plaintext, `http:`'s.
-///
-/// TLS is a kind of its own, whose certificate the helper checks against the
-/// request's host.
-const PLAIN: u8 = 0;
+/// The schemes of a request. The run says which, and no port does.
+const HTTP: u8 = 0;
+const HTTPS: u8 = 1;
 
 /// The kinds of host in a message.
 const NAME: u8 = 0;
@@ -77,6 +78,7 @@ const V6: u8 = 6;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub slot: Slot,
+    pub scheme: Scheme,
     pub endpoint: Endpoint,
 }
 
@@ -84,7 +86,11 @@ impl Request {
     /// Its bytes, or `None` for a name longer than [`NAME_LIMIT`], which has no
     /// request.
     pub fn encode(&self) -> Option<Vec<u8>> {
-        let mut bytes = vec![self.slot.0, PLAIN];
+        let scheme = match self.scheme {
+            Scheme::Http => HTTP,
+            Scheme::Https => HTTPS,
+        };
+        let mut bytes = vec![self.slot.0, scheme];
         bytes.extend(self.endpoint.port.to_le_bytes());
         match &self.endpoint.host {
             Host::Domain(name) if name.len() > NAME_LIMIT => return None,
@@ -100,8 +106,13 @@ impl Request {
 
     /// The request `bytes` are, if they're one.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let [slot, PLAIN, port @ ..] = bytes else {
+        let [slot, scheme, port @ ..] = bytes else {
             return None;
+        };
+        let scheme = match *scheme {
+            HTTP => Scheme::Http,
+            HTTPS => Scheme::Https,
+            _ => return None,
         };
         let (port, host) = port.split_first_chunk()?;
         let host = match host {
@@ -121,6 +132,7 @@ impl Request {
         };
         Some(Self {
             slot: Slot(*slot),
+            scheme,
             endpoint: Endpoint {
                 host,
                 port: u16::from_le_bytes(*port),
@@ -129,9 +141,40 @@ impl Request {
     }
 }
 
-/// How the server's side of a connection ended: as it should, or by the error
-/// of this number.
-pub type ServerEnd = Result<(), i32>;
+/// How the server's side of a connection ended: as it should, or cut.
+pub type ServerEnd = Result<(), Cut>;
+
+/// What cut a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cut {
+    /// The error of this number.
+    System(i32),
+    Tls(StreamFault),
+}
+
+impl From<StreamFault> for Cut {
+    fn from(fault: StreamFault) -> Self {
+        Self::Tls(fault)
+    }
+}
+
+impl From<&io::Error> for Cut {
+    fn from(error: &io::Error) -> Self {
+        error
+            .get_ref()
+            .and_then(|error| error.downcast_ref())
+            .map_or_else(|| Self::System(errno(error)), |fault| Self::Tls(*fault))
+    }
+}
+
+impl From<Cut> for io::Error {
+    fn from(cut: Cut) -> Self {
+        match cut {
+            Cut::System(errno) => Self::from_raw_os_error(errno),
+            Cut::Tls(fault) => fault.into(),
+        }
+    }
+}
 
 /// What the helper says of one connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +205,23 @@ mod tag {
     pub const NAME_TOO_LONG: u8 = 11;
     pub const NO_ADDRESS: u8 = 12;
     pub const UNMADE: u8 = 13;
+    pub const TLS_UNCLOSED: u8 = 14;
+    pub const TLS_ALERTED: u8 = 15;
+    pub const TLS_GARBAGE: u8 = 16;
+    pub const AUTHORITIES: u8 = 17;
+    pub const NO_AUTHORITIES: u8 = 18;
+    pub const NO_TLS_CPU: u8 = 19;
+    pub const HANDSHAKE_ALERT: u8 = 20;
+    pub const EXPIRED: u8 = 21;
+    pub const NOT_YET_VALID: u8 = 22;
+    pub const OTHER_NAME: u8 = 23;
+    pub const UNTRUSTED: u8 = 24;
+    pub const BAD_CERTIFICATE: u8 = 25;
+    pub const NOTHING_SHARED: u8 = 26;
+    pub const HANDSHAKE_CLOSED: u8 = 27;
+    pub const HANDSHAKE_GARBAGE: u8 = 28;
+    pub const UNNAMEABLE: u8 = 29;
+    pub const HANDSHAKE_FAILED: u8 = 30;
 }
 
 impl Reply {
@@ -174,10 +234,15 @@ impl Reply {
                 push_socket_address(&mut bytes, *address);
             }
             Self::ServerEnded(Ok(())) => bytes.push(tag::SERVER_ENDED),
-            Self::ServerEnded(Err(errno)) => {
-                bytes.push(tag::SERVER_CUT);
-                bytes.extend(errno.to_le_bytes());
-            }
+            Self::ServerEnded(Err(cut)) => match cut {
+                Cut::System(errno) => {
+                    bytes.push(tag::SERVER_CUT);
+                    bytes.extend(errno.to_le_bytes());
+                }
+                Cut::Tls(StreamFault::Unclosed) => bytes.push(tag::TLS_UNCLOSED),
+                Cut::Tls(StreamFault::Alert(number)) => bytes.extend([tag::TLS_ALERTED, *number]),
+                Cut::Tls(StreamFault::Garbage) => bytes.push(tag::TLS_GARBAGE),
+            },
             Self::Closed => bytes.push(tag::CLOSED),
             Self::Refused(failure) => match failure {
                 ConnectFailure::NotGranted => bytes.push(tag::NOT_GRANTED),
@@ -204,6 +269,25 @@ impl Reply {
                 ConnectFailure::NoAddress => bytes.push(tag::NO_ADDRESS),
                 ConnectFailure::LookupTime => bytes.push(tag::LOOKUP_TIME),
                 ConnectFailure::ConnectTime => bytes.push(tag::CONNECT_TIME),
+                ConnectFailure::Authorities(errno) => {
+                    bytes.push(tag::AUTHORITIES);
+                    bytes.extend(errno.to_le_bytes());
+                }
+                ConnectFailure::NoAuthorities => bytes.push(tag::NO_AUTHORITIES),
+                ConnectFailure::NoTlsCpu => bytes.push(tag::NO_TLS_CPU),
+                ConnectFailure::Handshake(fault) => match fault {
+                    HandshakeFault::Alert(number) => bytes.extend([tag::HANDSHAKE_ALERT, *number]),
+                    HandshakeFault::Expired => bytes.push(tag::EXPIRED),
+                    HandshakeFault::NotYetValid => bytes.push(tag::NOT_YET_VALID),
+                    HandshakeFault::OtherName => bytes.push(tag::OTHER_NAME),
+                    HandshakeFault::Untrusted => bytes.push(tag::UNTRUSTED),
+                    HandshakeFault::BadCertificate => bytes.push(tag::BAD_CERTIFICATE),
+                    HandshakeFault::NothingShared => bytes.push(tag::NOTHING_SHARED),
+                    HandshakeFault::Closed => bytes.push(tag::HANDSHAKE_CLOSED),
+                    HandshakeFault::Garbage => bytes.push(tag::HANDSHAKE_GARBAGE),
+                    HandshakeFault::Unnameable => bytes.push(tag::UNNAMEABLE),
+                    HandshakeFault::Other => bytes.push(tag::HANDSHAKE_FAILED),
+                },
             },
         }
         bytes
@@ -222,8 +306,16 @@ impl Reply {
             tag::SERVER_ENDED => (Self::ServerEnded(Ok(())), rest),
             tag::SERVER_CUT => {
                 let (errno, rest) = rest.split_first_chunk()?;
-                (Self::ServerEnded(Err(i32::from_le_bytes(*errno))), rest)
+                let errno = i32::from_le_bytes(*errno);
+                (Self::ServerEnded(Err(Cut::System(errno))), rest)
             }
+            tag::TLS_UNCLOSED => (Self::ServerEnded(Err(StreamFault::Unclosed.into())), rest),
+            tag::TLS_ALERTED => {
+                let (number, rest) = rest.split_first()?;
+                let fault = StreamFault::Alert(*number);
+                (Self::ServerEnded(Err(fault.into())), rest)
+            }
+            tag::TLS_GARBAGE => (Self::ServerEnded(Err(StreamFault::Garbage.into())), rest),
             tag::CLOSED => (Self::Closed, rest),
             tag => {
                 let (failure, rest) = take_failure(tag, rest)?;
@@ -263,7 +355,34 @@ fn take_failure(tag: u8, bytes: &[u8]) -> Option<(ConnectFailure, &[u8])> {
         tag::NO_ADDRESS => (ConnectFailure::NoAddress, bytes),
         tag::LOOKUP_TIME => (ConnectFailure::LookupTime, bytes),
         tag::CONNECT_TIME => (ConnectFailure::ConnectTime, bytes),
-        _ => return None,
+        tag::AUTHORITIES => {
+            let (errno, rest) = bytes.split_first_chunk()?;
+            let errno = i32::from_le_bytes(*errno);
+            (ConnectFailure::Authorities(errno), rest)
+        }
+        tag::NO_AUTHORITIES => (ConnectFailure::NoAuthorities, bytes),
+        tag::NO_TLS_CPU => (ConnectFailure::NoTlsCpu, bytes),
+        tag::HANDSHAKE_ALERT => {
+            let (number, rest) = bytes.split_first()?;
+            let fault = HandshakeFault::Alert(*number);
+            (ConnectFailure::Handshake(fault), rest)
+        }
+        tag => {
+            let fault = match tag {
+                tag::EXPIRED => HandshakeFault::Expired,
+                tag::NOT_YET_VALID => HandshakeFault::NotYetValid,
+                tag::OTHER_NAME => HandshakeFault::OtherName,
+                tag::UNTRUSTED => HandshakeFault::Untrusted,
+                tag::BAD_CERTIFICATE => HandshakeFault::BadCertificate,
+                tag::NOTHING_SHARED => HandshakeFault::NothingShared,
+                tag::HANDSHAKE_CLOSED => HandshakeFault::Closed,
+                tag::HANDSHAKE_GARBAGE => HandshakeFault::Garbage,
+                tag::UNNAMEABLE => HandshakeFault::Unnameable,
+                tag::HANDSHAKE_FAILED => HandshakeFault::Other,
+                _ => return None,
+            };
+            (ConnectFailure::Handshake(fault), bytes)
+        }
     })
 }
 

@@ -12,11 +12,12 @@ use crate::host::later::testing::{
 };
 use crate::host::net::client::Reached;
 use crate::host::net::client::testing::site::Site;
+use crate::host::net::client::testing::tls_server::{Certificate, Serving, accept};
 use crate::host::net::client::testing::{cases, install};
 use crate::host::net::connect::{Connector, TIME_LIMITS, TimeLimits};
 use crate::host::net::dial::Dialer;
 use crate::host::net::hosts::Hosts;
-use crate::host::net::testing::{block_on, full_listener};
+use crate::host::net::testing::{block_on, full_listener, trusting_ours};
 
 /// The JS these tests define beside the shared cases: `note`, which records how a
 /// promise settled.
@@ -41,6 +42,7 @@ fn in_process(hosts: Hosts) -> Reached {
     Reached {
         dialer: Arc::new(Dialer::InProcess(Connector::new(
             hosts.clone(),
+            trusting_ours(),
             TIME_LIMITS,
         ))),
         hosts,
@@ -109,7 +111,13 @@ fn under_way(runtime: &mut JsRuntime) -> usize {
 /// `net_fetch_differences.json` says, and leaves nothing behind.
 #[test]
 fn each_case_is_as_the_node_module_has_it() {
-    let (got, left) = on_net("cases", |runtime, event_loop| {
+    for is_tls in [false, true] {
+        each_case_is_as_expected(is_tls);
+    }
+}
+
+fn each_case_is_as_expected(is_tls: bool) {
+    let (got, left) = on_net("cases", move |runtime, event_loop| {
         run(
             runtime,
             &format!("globalThis.cases = {}", cases::SOURCE.trim_end()),
@@ -117,13 +125,13 @@ fn each_case_is_as_the_node_module_has_it() {
         let mut got = serde_json::Map::new();
         let mut left = Vec::new();
         for case in cases::expected().keys() {
-            let [a, b] = sites(runtime);
+            let sites = cases::Sites::start(is_tls).unwrap();
             let value = recorded(
                 runtime,
                 event_loop,
-                &format!("note('got', cases.{case}({{ net, a, b }}))"),
+                &format!("note('got', cases.{case}({{ net, {} }}))", sites.members()),
             );
-            let value = cases::named(&value["got"].to_string(), [(&a, "A"), (&b, "B")]);
+            let value = sites.named(&value["got"].to_string());
             got.insert(case.clone(), serde_json::from_str(&value).unwrap());
             left.push(under_way(runtime));
         }
@@ -138,7 +146,7 @@ fn each_case_is_as_the_node_module_has_it() {
     }
     assert!(left.iter().all(|left| *left == 0), "{left:?}");
     for (case, expected) in cases::expected() {
-        assert_eq!(got[&case], expected, "{case}");
+        assert_eq!(got[&case], expected, "{case}, by TLS: {is_tls}");
     }
 }
 
@@ -739,24 +747,44 @@ note('got', net.fetch(url).then(() => net.fetch(url, {{ method: 'POST', body: 't
 #[test]
 fn only_a_system_error_s_cause_has_a_code() {
     let reached = || {
-        let hosts = Hosts::granted(["*", "127.0.0.1"]).unwrap();
+        let hosts = Hosts::granted(["*", "127.0.0.1", "localhost"]).unwrap();
         let limits = TimeLimits {
-            connect: Duration::from_millis(50),
+            connect: Duration::from_secs(2),
             ..TIME_LIMITS
         };
-        let connector = Connector::listed(hosts.clone(), limits, vec![], Duration::ZERO);
+        let connector = Connector::listed(
+            hosts.clone(),
+            trusting_ours(),
+            limits,
+            vec![],
+            Duration::ZERO,
+        );
         Reached {
             dialer: Arc::new(Dialer::InProcess(connector)),
             hosts,
         }
     };
     let (_listener, _held, full) = block_on(full_listener());
+    let resetting = TcpListener::bind("127.0.0.1:0").unwrap();
+    let resets = resetting.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut stream, _) = resetting.accept().unwrap();
+        // what's unread makes the close a reset
+        stream.read_exact(&mut [0; 5]).unwrap();
+    });
     on_net_from(
         Start::Source,
         "codes",
         reached,
         move |runtime, event_loop| {
             let _sites = sites(runtime);
+            let expired = Site::start_tls(Serving {
+                certificate: Certificate::Expired,
+                ..Serving::default()
+            })
+            .unwrap()
+            .origin
+            .replace("127.0.0.1", "localhost");
             let got = recorded(
             runtime,
             event_loop,
@@ -767,7 +795,8 @@ go('refused', 'http://127.0.0.1:2/');
 go('looked_up', 'http://slow.test/');
 go('connected', 'http://127.0.0.1:{full}/');
 go('blocked', 'http://127.0.0.1:25/');
-go('tls', 'https://a.test/');
+go('tls', '{expired}');
+go('tls_reset', 'https://127.0.0.1:{resets}/');
 go('dropped', `${{a}}/drop`);
 go('short', `${{a}}/short`, text);"
             ),
@@ -785,7 +814,11 @@ go('short', `${{a}}/short`, text);"
                         [["code", "ETIMEDOUT"]],
                     ],
                     "blocked": ["the port is one net.fetch never reaches", []],
-                    "tls": ["https: isn't supported yet", []],
+                    "tls": ["localhost's certificate has expired", []],
+                    "tls_reset": [
+                        format!("failed to connect to 127.0.0.1:{resets}: Connection reset by peer (os error 104)"),
+                        [["code", "ECONNRESET"]],
+                    ],
                     "dropped": ["the connection closed with no response", []],
                     "short": [null, null],
                 })
@@ -919,7 +952,13 @@ fn each_failure_says_why() {
             ("none.test", vec![]),
         ];
         let hosts = Hosts::granted(["*", "127.0.0.1"]).unwrap();
-        let connector = Connector::listed(hosts.clone(), TIME_LIMITS, names, Duration::ZERO);
+        let connector = Connector::listed(
+            hosts.clone(),
+            trusting_ours(),
+            TIME_LIMITS,
+            names,
+            Duration::ZERO,
+        );
         Reached {
             dialer: Arc::new(Dialer::InProcess(connector)),
             hosts,
@@ -930,26 +969,26 @@ fn each_failure_says_why() {
         let got = recorded(
             runtime,
             event_loop,
-            "for (const url of ['https://a.test/secret', 'http://private.test/secret', 'http://none.test/',
+            "for (const url of ['https://none.test/secret', 'http://private.test/secret', 'http://none.test/',
     'http://127.0.0.1:25/', 'http://10.0.0.5/', `${a}/drop`, `${a}/to/302?http%3A%2F%2Fprivate.test%2F`,
-    `${a}/to/302?https%3A%2F%2Fa.test%2F`]) {
+    `${a}/to/302?https%3A%2F%2Fnone.test%2F`]) {
     note(url.replace(a, 'a'), net.fetch(url));
 }
 note('error', net.fetch(`${a}/to/302?x`, { redirect: 'error' }));
 note('short', net.fetch(`${a}/short`).then(text));
-note('own', net.fetch('https://a.test/').catch((error) => Object.keys(error).length));",
+note('own', net.fetch('https://none.test/').catch((error) => Object.keys(error).length));",
         );
         assert_eq!(
             got,
             json!({
-                "https://a.test/secret": "TypeError: fetch failed < https: isn't supported yet",
+                "https://none.test/secret": "TypeError: fetch failed < none.test has no address",
                 "http://private.test/secret": "NetError: not_granted: private.test:80 < private.test resolved to 127.0.0.1, a loopback address",
                 "http://none.test/": "TypeError: fetch failed < none.test has no address",
                 "http://127.0.0.1:25/": "TypeError: fetch failed < the port is one net.fetch never reaches",
                 "http://10.0.0.5/": "NetError: not_granted: 10.0.0.5:80 < 10.0.0.5 is a private address",
                 "a/drop": "TypeError: fetch failed < the connection closed with no response",
                 "a/to/302?http%3A%2F%2Fprivate.test%2F": "NetError: not_granted: private.test:80 < a redirect leads to private.test, which resolved to 127.0.0.1, a loopback address",
-                "a/to/302?https%3A%2F%2Fa.test%2F": "TypeError: fetch failed < https: isn't supported yet",
+                "a/to/302?https%3A%2F%2Fnone.test%2F": "TypeError: fetch failed < none.test has no address",
                 "error": "TypeError: fetch failed < unexpected redirect",
                 "own": 0,
                 "short": "TypeError: the response's body can't be read: the connection closed before the body's end",
@@ -1136,6 +1175,134 @@ note('child_off', child.fetch('http://a.test/'));",
                 "child_off": "NetError: not_granted: a.test:80 < a.test:80 isn't on the loopback the \
                               program listens on",
             })
+        );
+    });
+}
+
+/// A redirect from `https:` to `http:` is a failure that says so, whichever the
+/// host, and neither asks the server it leads to anything nor counts as refused.
+#[test]
+fn no_redirect_leaves_https() {
+    on_net("downgrade", |runtime, event_loop| {
+        let [_, plain] = sites(runtime);
+        let from = Site::start_tls(Serving::default()).unwrap();
+        let got = recorded(
+            runtime,
+            event_loop,
+            &format!(
+                "globalThis.from = '{}';
+note('other', net.fetch(`${{from}}/to/302?${{encodeURIComponent(b)}}`));
+note('own', net.fetch(`${{from}}/to/307?${{encodeURIComponent(from.replace('https', 'http'))}}`));
+const only = net.narrow({{ hosts: [from.slice(8)] }});
+note('not_held', only.fetch(`${{from}}/to/302?${{encodeURIComponent(b)}}`));",
+                from.origin
+            ),
+        );
+        let why = "TypeError: fetch failed < a redirect leads from https: to http:";
+        assert_eq!(got["other"], why);
+        assert_eq!(got["own"], why);
+        let not_held = format!("NetError: not_granted: {}", plain.host);
+        assert!(got["not_held"].as_str().unwrap().starts_with(&not_held));
+        let seen = recorded(
+            runtime,
+            event_loop,
+            "note('seen', net.fetch(`${b}/seen`).then(text));",
+        );
+        assert_eq!(seen["seen"], "[]");
+        let refused = read_run(runtime, |run| run.refusals.take());
+        assert_eq!(refused.messages(), Vec::<String>::new());
+    });
+}
+
+/// A body that ends with its connection is whole only where TLS says it ended,
+/// and one of a declared length needs no such word, whatever else follows it.
+#[test]
+fn a_body_ends_where_tls_says() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let config = Serving::default().config();
+        for stream in listener.incoming() {
+            let mut socket = accept(&config, stream.unwrap());
+            let mut asked = [0; 5];
+            socket.read_exact(&mut asked).unwrap();
+            let head = match asked[4] {
+                b'/' => "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc",
+                _ => "HTTP/1.1 200 OK\r\n\r\nabc",
+            };
+            socket.write_all(head.as_bytes()).unwrap();
+            socket.sock.shutdown(std::net::Shutdown::Write).unwrap();
+            let _ = std::io::copy(&mut socket.sock, &mut std::io::sink());
+        }
+    });
+    on_net("tls_ends", move |runtime, event_loop| {
+        let got = recorded(
+            runtime,
+            event_loop,
+            &format!(
+                "const url = 'https://127.0.0.1:{port}/';
+note('counted', net.fetch(url).then(text));
+note('open', net.fetch(url, {{ method: 'HEADS' }}).then(text));"
+            ),
+        );
+        assert_eq!(got["counted"], "abc");
+        assert_eq!(
+            got["open"],
+            "TypeError: reading the response failed: the connection closed before the server ended it, so what came may be cut short"
+        );
+    });
+}
+
+/// A `Referer` cut for a request less safe than where it's from, which loopback
+/// isn't: `http:` to another machine's name.
+#[test]
+fn a_referrer_by_https_isn_t_said_over_http() {
+    let reached = || {
+        let hosts = Hosts::unconfined();
+        let names = vec![("a.test", vec![IpAddr::V4(Ipv4Addr::LOCALHOST)])];
+        let connector = Connector::listed(
+            hosts.clone(),
+            trusting_ours(),
+            TIME_LIMITS,
+            names,
+            Duration::ZERO,
+        );
+        Reached {
+            dialer: Arc::new(Dialer::InProcess(connector)),
+            hosts,
+        }
+    };
+    on_net_from(Start::Source, "referers", reached, |runtime, event_loop| {
+        let plain = Site::start().unwrap();
+        let secure = Site::start_tls(Serving::default()).unwrap();
+        let by_name = |site: &Site| site.origin.replace("127.0.0.1", "a.test");
+        let got = recorded(
+            runtime,
+            event_loop,
+            &format!(
+                "const go = async (name, url, referrerPolicy) => {{
+    await net.fetch(`${{url}}/ok`, {{ referrer: 'https://from.test/x?q', referrerPolicy }}).then(text);
+    const [{{ headers }}] = JSON.parse(await (await net.fetch(`${{url}}/seen`)).text());
+    return headers.referer ?? null;
+}};
+note('got', (async () => {{
+    const got = [];
+    for (const policy of ['', 'no-referrer-when-downgrade', 'strict-origin', 'origin', 'unsafe-url']) {{
+        for (const url of ['{}', '{}']) got.push(await go(policy, url, policy));
+    }}
+    return got;
+}})());",
+                by_name(&plain),
+                by_name(&secure)
+            ),
+        );
+        let (whole, origin) = ("https://from.test/x?q", "https://from.test/");
+        assert_eq!(
+            got["got"],
+            json!([
+                null, origin, // the default, strict-origin-when-cross-origin
+                null, whole, null, origin, origin, origin, whole, whole
+            ])
         );
     });
 }

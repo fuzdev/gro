@@ -15,11 +15,11 @@ use super::super::helper::ReadyHelper;
 use super::super::helper::tests::serving;
 use super::super::hosts::Hosts;
 use super::super::link::WAIT_LIMIT;
-use super::super::testing::block_on;
+use super::super::testing::{block_on, trusting_ours};
 use super::*;
 
 fn in_process(hosts: Hosts) -> Dialer {
-    Dialer::InProcess(Connector::new(hosts, TIME_LIMITS))
+    Dialer::InProcess(Connector::new(hosts, trusting_ours(), TIME_LIMITS))
 }
 
 /// A connection of a run in no box to a server of the test's, and the server's
@@ -31,7 +31,7 @@ async fn connected() -> (Connection, StdTcpStream) {
         port: listener.local_addr().unwrap().port(),
     };
     let dialer = in_process(Hosts::unconfined());
-    let connection = dialer.connect(&endpoint).await.unwrap();
+    let connection = dialer.connect(&endpoint, Scheme::Http).await.unwrap();
     (connection, listener.accept().unwrap().0)
 }
 
@@ -142,11 +142,11 @@ fn either_dialer_says_the_same() {
     let closed_port = closed.local_addr().unwrap().port();
     let said = async |dialer: Dialer| {
         let other = endpoint(Ipv4Addr::new(192, 0, 2, 1), port);
-        let refused = dialer.connect(&other).await.unwrap_err();
+        let refused = dialer.connect(&other, Scheme::Http).await.unwrap_err();
         let failed = endpoint(Ipv4Addr::LOCALHOST, closed_port);
-        let failed = dialer.connect(&failed).await.unwrap_err();
+        let failed = dialer.connect(&failed, Scheme::Http).await.unwrap_err();
         let made = endpoint(Ipv4Addr::LOCALHOST, port);
-        let mut made = dialer.connect(&made).await.unwrap();
+        let mut made = dialer.connect(&made, Scheme::Http).await.unwrap();
         let (mut server, _) = answers.accept().unwrap();
         server.write_all(b"answer").unwrap();
         drop(server);

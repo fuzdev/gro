@@ -2913,6 +2913,348 @@
 		},
 		"invalid_request": "TypeError"
 	},
+	"schemes": {
+		"up": [
+			{
+				"status": 200,
+				"url": "<https>/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				[
+					"/to/302?<https>%2Fnext",
+					{
+						"accept": "*/*",
+						"authorization": "secret",
+						"referer": "<http>/from",
+						"x-kept": "yes"
+					}
+				],
+				[
+					"/next",
+					{
+						"accept": "*/*",
+						"referer": "<http>/",
+						"x-kept": "yes"
+					}
+				]
+			]
+		],
+		"down": [
+			{
+				"status": 200,
+				"url": "<http>/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				[
+					"/next",
+					{
+						"accept": "*/*",
+						"referer": "<https>/",
+						"x-kept": "yes"
+					}
+				],
+				[
+					"/to/302?<http>%2Fnext",
+					{
+						"accept": "*/*",
+						"authorization": "secret",
+						"referer": "<https>/from",
+						"x-kept": "yes"
+					}
+				]
+			]
+		],
+		"down, manual": [
+			{
+				"status": 302,
+				"url": "<https>/to/302?<http>%2Fnext",
+				"redirected": false,
+				"text": ""
+			},
+			[
+				[
+					"/to/302?<http>%2Fnext",
+					{
+						"accept": "*/*"
+					}
+				]
+			]
+		],
+		"up ": [
+			{
+				"status": 200,
+				"url": "<https>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<http>/"
+					}
+				]
+			]
+		],
+		"down ": [
+			{
+				"status": 200,
+				"url": "<http>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<https>/"
+					}
+				]
+			]
+		],
+		"up no-referrer-when-downgrade": [
+			{
+				"status": 200,
+				"url": "<https>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<http>/from?q"
+					}
+				]
+			]
+		],
+		"down no-referrer-when-downgrade": [
+			{
+				"status": 200,
+				"url": "<http>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<https>/from?q"
+					}
+				]
+			]
+		],
+		"up same-origin": [
+			{
+				"status": 200,
+				"url": "<https>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*"
+					}
+				]
+			]
+		],
+		"down same-origin": [
+			{
+				"status": 200,
+				"url": "<http>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*"
+					}
+				]
+			]
+		],
+		"up origin": [
+			{
+				"status": 200,
+				"url": "<https>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<http>/"
+					}
+				]
+			]
+		],
+		"down origin": [
+			{
+				"status": 200,
+				"url": "<http>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<https>/"
+					}
+				]
+			]
+		],
+		"up strict-origin": [
+			{
+				"status": 200,
+				"url": "<https>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<http>/"
+					}
+				]
+			]
+		],
+		"down strict-origin": [
+			{
+				"status": 200,
+				"url": "<http>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<https>/"
+					}
+				]
+			]
+		],
+		"up origin-when-cross-origin": [
+			{
+				"status": 200,
+				"url": "<https>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<http>/"
+					}
+				]
+			]
+		],
+		"down origin-when-cross-origin": [
+			{
+				"status": 200,
+				"url": "<http>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<https>/"
+					}
+				]
+			]
+		],
+		"up strict-origin-when-cross-origin": [
+			{
+				"status": 200,
+				"url": "<https>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<http>/"
+					}
+				]
+			]
+		],
+		"down strict-origin-when-cross-origin": [
+			{
+				"status": 200,
+				"url": "<http>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<https>/"
+					}
+				]
+			]
+		],
+		"up unsafe-url": [
+			{
+				"status": 200,
+				"url": "<https>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<http>/from?q"
+					}
+				]
+			]
+		],
+		"down unsafe-url": [
+			{
+				"status": 200,
+				"url": "<http>/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			[
+				[
+					"/ok",
+					{
+						"accept": "*/*",
+						"referer": "<https>/from?q"
+					}
+				]
+			]
+		]
+	},
 	"cache_at_each_hop": {
 		"a": [
 			{

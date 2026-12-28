@@ -28,6 +28,11 @@ fn a_request_comes_back_as_it_was_sent() {
         let parsed = Url::parse(url).unwrap();
         let request = Request {
             slot: Slot(255),
+            scheme: if url == longest {
+                Scheme::Https
+            } else {
+                Scheme::Http
+            },
             endpoint: Endpoint {
                 host: parsed.host().unwrap().to_owned(),
                 port: parsed.port_or_known_default().unwrap(),
@@ -38,6 +43,7 @@ fn a_request_comes_back_as_it_was_sent() {
     }
     let too_long = Request {
         slot: Slot(0),
+        scheme: Scheme::Http,
         endpoint: Endpoint {
             host: Host::Domain("a".repeat(NAME_LIMIT + 1)),
             port: 80,
@@ -52,8 +58,8 @@ fn bytes_that_are_no_request_are_refused() {
     for bytes in [
         vec![],
         vec![0],
-        // a kind there's none of
-        vec![0, 1, 80, 0, NAME, b'a'],
+        // a scheme there's none of
+        vec![0, 2, 80, 0, NAME, b'a'],
         // cut in the port, before the host, in an address, and past one
         vec![0, 0, 80],
         vec![0, 0, 80, 0],
@@ -98,13 +104,30 @@ fn replies() -> Vec<Reply> {
         ConnectFailure::NoAddress,
         ConnectFailure::LookupTime,
         ConnectFailure::ConnectTime,
+        ConnectFailure::Authorities(libc::EACCES),
+        ConnectFailure::NoAuthorities,
+        ConnectFailure::NoTlsCpu,
+        ConnectFailure::Handshake(HandshakeFault::Expired),
+        ConnectFailure::Handshake(HandshakeFault::NotYetValid),
+        ConnectFailure::Handshake(HandshakeFault::OtherName),
+        ConnectFailure::Handshake(HandshakeFault::Untrusted),
+        ConnectFailure::Handshake(HandshakeFault::BadCertificate),
+        ConnectFailure::Handshake(HandshakeFault::NothingShared),
+        ConnectFailure::Handshake(HandshakeFault::Alert(40)),
+        ConnectFailure::Handshake(HandshakeFault::Closed),
+        ConnectFailure::Handshake(HandshakeFault::Garbage),
+        ConnectFailure::Handshake(HandshakeFault::Unnameable),
+        ConnectFailure::Handshake(HandshakeFault::Other),
     ]
     .map(Reply::Refused)
     .into_iter()
     .chain([
         Reply::Connected(SocketAddr::new(v4, 80)),
         Reply::ServerEnded(Ok(())),
-        Reply::ServerEnded(Err(libc::ECONNRESET)),
+        Reply::ServerEnded(Err(Cut::System(libc::ECONNRESET))),
+        Reply::ServerEnded(Err(StreamFault::Unclosed.into())),
+        Reply::ServerEnded(Err(StreamFault::Alert(116).into())),
+        Reply::ServerEnded(Err(StreamFault::Garbage.into())),
         Reply::Closed,
     ])
     .collect()
@@ -136,13 +159,29 @@ fn bytes_that_are_no_reply_are_refused() {
     for bytes in [
         &[][..],
         &[0],
-        &[0, 14],
+        &[0, 31],
         &[0, 255],
         &[0, tag::LOOKUP, 0, 0, 0],
         &[0, tag::LOOKUP, 0, 0, 0, 0, 0xff],
     ] {
         assert_eq!(Reply::decode(bytes), None, "{bytes:?}");
     }
+}
+
+/// What cut a connection is the same error on the run's side as where it was met.
+#[test]
+fn a_cut_comes_back_as_it_was() {
+    for cut in [
+        Cut::System(libc::ECONNRESET),
+        StreamFault::Unclosed.into(),
+        StreamFault::Alert(0).into(),
+        StreamFault::Garbage.into(),
+    ] {
+        assert_eq!(Cut::from(&io::Error::from(cut)), cut);
+    }
+    // an error of no system call's and not TLS's
+    let other = io::Error::other("other");
+    assert_eq!(Cut::from(&other), Cut::System(libc::EIO));
 }
 
 /// A text too long for a message is cut at a character's start.

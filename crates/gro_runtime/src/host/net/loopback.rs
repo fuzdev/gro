@@ -19,6 +19,7 @@ use super::client::Reached;
 use super::connect::{Connector, TIME_LIMITS};
 use super::dial::Dialer;
 use super::hosts::{Hosts, LoopbackGrant};
+use super::tls::Tls;
 use crate::Authority;
 use crate::confine::Confinement;
 use crate::confine::run::RunNetwork;
@@ -64,7 +65,8 @@ impl ProgramLoopback {
         });
         let dialer = match self {
             Self::Reached | Self::Granted => {
-                Dialer::InProcess(Connector::new(hosts.clone(), TIME_LIMITS))
+                // unread: a program's own `net` is http only
+                Dialer::InProcess(Connector::new(hosts.clone(), Tls::system(), TIME_LIMITS))
             }
             Self::Refused => Dialer::NoSockets,
         };

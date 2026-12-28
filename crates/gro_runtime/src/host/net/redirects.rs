@@ -13,7 +13,8 @@
 //!
 //! The rules are the Node module's (`src/lib/net.ts`), in its order, so the
 //! refusal a caller sees is the one it would, and the Fetch standard's
-//! HTTP-redirect fetch where that module leaves them to it. They have none
+//! HTTP-redirect fetch where that module leaves them to it, but for one from
+//! https to http, which that module follows and this refuses. They have none
 //! for a `mode` of `same-origin`, which gro's `Request` refuses. A `Location`
 //! with no fragment takes the last URL's, as Fetch has it.
 
@@ -27,9 +28,6 @@ use super::refusal::{NamedBy, NetRefusal};
 
 /// How many redirects one fetch follows.
 pub const MAX_REDIRECTS: u32 = 20;
-
-/// What `https:` redirecting to `http:` does.
-const DOWNGRADE: Downgrade = Downgrade::Follow;
 
 /// Removed as a hop changes origin.
 const CROSS_ORIGIN_HEADERS: &[&str] = &["authorization", "cookie", "proxy-authorization"];
@@ -194,7 +192,9 @@ impl Hop {
         {
             return Err(RedirectRefusal::Credentials);
         }
-        check_downgrade(DOWNGRADE, from, &url)?;
+        if from.scheme() == "https" && url.scheme() == "http" {
+            return Err(RedirectRefusal::Downgrade);
+        }
         let mut head = self.head.clone();
         if head.body == Body::Stream && status != 303 {
             return Err(RedirectRefusal::StreamBody { status });
@@ -226,23 +226,6 @@ impl Hop {
             followed: self.followed + 1,
         }))
     }
-}
-
-/// What a redirect from `https:` to `http:` does. The origin changes with
-/// the scheme, so the credentials in the headers are dropped either way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Downgrade {
-    /// It's followed, since a host is held whatever the scheme.
-    Follow,
-    Refuse,
-}
-
-/// Refuses a redirect from `from` to `to` that `rule` does.
-fn check_downgrade(rule: Downgrade, from: &Url, to: &Url) -> Result<(), RedirectRefusal> {
-    if rule == Downgrade::Refuse && from.scheme() == "https" && to.scheme() == "http" {
-        return Err(RedirectRefusal::Downgrade);
-    }
-    Ok(())
 }
 
 /// Removes each of `removed`, which are lowercase, from `names`, whatever its
@@ -278,7 +261,7 @@ pub enum RedirectRefusal {
     TooMany,
     /// The `Location` holds a username or a password.
     Credentials,
-    /// It leaves https for http, where [`DOWNGRADE`] refuses that.
+    /// It leaves https for http, whose request anyone on the way could read.
     Downgrade,
     /// The body is a stream, which `status` asks to have sent again.
     StreamBody { status: u16 },

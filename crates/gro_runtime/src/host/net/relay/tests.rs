@@ -3,12 +3,12 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::task::Waker;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
 use tokio::task::{JoinHandle, LocalSet, spawn_local};
 
+use super::super::dial::DirectStream;
 use super::super::testing::block_on;
 use super::*;
 
@@ -41,9 +41,14 @@ fn relayed(drain_limit: Duration, case: impl AsyncFnOnce(Relayed)) {
             let said = Rc::clone(&said);
             async move {
                 let run = RunStream::new(ours.into()).unwrap();
-                relay(accepted, run, drain_limit, async |ended| {
-                    assert_eq!(said.replace(Some(ended)), None);
-                })
+                relay(
+                    DirectStream::new(accepted),
+                    run,
+                    drain_limit,
+                    async |ended| {
+                        assert_eq!(said.replace(Some(ended)), None);
+                    },
+                )
                 .await;
             }
         });
@@ -135,83 +140,12 @@ fn a_reset_is_no_end() {
         relayed.run.read_exact(&mut bytes).await.unwrap();
         reset(relayed.server);
         assert_eq!(relayed.run.read(&mut bytes).await.unwrap(), 0);
-        assert_eq!(*relayed.said.borrow(), Some(Err(libc::ECONNRESET)));
+        assert_eq!(
+            *relayed.said.borrow(),
+            Some(Err(Cut::System(libc::ECONNRESET)))
+        );
         relayed.relay.await.unwrap();
     });
-}
-
-/// A server whose first write fails with the error of this number, and whose
-/// reads see an end from there, as a socket's do once a write has met a reset.
-struct FailsAsWritten {
-    errno: i32,
-    has_failed: bool,
-    reader: Option<Waker>,
-}
-
-impl AsyncRead for FailsAsWritten {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        _: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        if self.has_failed {
-            return Poll::Ready(Ok(()));
-        }
-        self.reader = Some(cx.waker().clone());
-        Poll::Pending
-    }
-}
-
-impl AsyncWrite for FailsAsWritten {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        _: &mut Context<'_>,
-        _: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        self.has_failed = true;
-        if let Some(reader) = self.reader.take() {
-            reader.wake();
-        }
-        Poll::Ready(Err(io::Error::from_raw_os_error(self.errno)))
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-}
-
-/// A reset a write met first leaves the read after it an end, and is said all
-/// the same, unless it's the one that follows the server's own end.
-#[test]
-fn an_end_after_a_failed_write_is_told_from_a_reset() {
-    for (errno, expected) in [
-        (libc::ECONNRESET, Err(libc::ECONNRESET)),
-        (libc::EPIPE, Ok(())),
-    ] {
-        block_on(async {
-            let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-            theirs.set_nonblocking(true).unwrap();
-            let mut run = UnixStream::from_std(theirs).unwrap();
-            run.write_all(b"ask").await.unwrap();
-            let server = FailsAsWritten {
-                errno,
-                has_failed: false,
-                reader: None,
-            };
-            let said = RefCell::new(None);
-            let ours = RunStream::new(ours.into()).unwrap();
-            let relayed = relay(server, ours, DRAIN_LIMIT, async |ended| {
-                said.replace(Some(ended));
-            });
-            let ((), bytes) = tokio::join!(relayed, read_all(&mut run));
-            assert_eq!(bytes, b"");
-            assert_eq!(said.into_inner(), Some(expected));
-        });
-    }
 }
 
 /// A reset while the run is sending is said, and the run's own writes fail from
@@ -230,7 +164,10 @@ fn a_reset_as_the_run_sends_is_no_end() {
         };
         tokio::join!(writes, resets);
         relayed.relay.await.unwrap();
-        assert_eq!(*relayed.said.borrow(), Some(Err(libc::ECONNRESET)));
+        assert_eq!(
+            *relayed.said.borrow(),
+            Some(Err(Cut::System(libc::ECONNRESET)))
+        );
     });
 }
 

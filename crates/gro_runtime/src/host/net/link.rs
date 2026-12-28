@@ -27,7 +27,7 @@ use tokio::net::UnixStream;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 
-use super::connect::{ConnectError, ConnectFailure, errno};
+use super::connect::{ConnectError, ConnectFailure, Scheme, errno};
 use super::helper::ReadyHelper;
 use super::hosts::Endpoint;
 use super::wire::{CONNECTION_LIMIT, MESSAGE_LIMIT, Reply, Request, ServerEnd, Slot};
@@ -287,8 +287,12 @@ impl Link {
         })))
     }
 
-    /// Asks the helper for a connection to `endpoint`.
-    pub async fn connect(&self, endpoint: &Endpoint) -> Result<LinkStream, LinkError> {
+    /// Asks the helper for a connection to `endpoint` for `scheme`.
+    pub async fn connect(
+        &self,
+        endpoint: &Endpoint,
+        scheme: Scheme,
+    ) -> Result<LinkStream, LinkError> {
         let failed = |failure| {
             LinkError::Connect(ConnectError {
                 endpoint: endpoint.clone(),
@@ -298,6 +302,7 @@ impl Link {
         let mut entry = self.enter().await?;
         let request = Request {
             slot: entry.slot,
+            scheme,
             endpoint: endpoint.clone(),
         };
         let request = request
@@ -465,7 +470,7 @@ impl AsyncRead for LinkStream {
         }
         Poll::Ready(match ready!(entry.poll(cx, |place| place.server_end)) {
             Some(Ok(())) => Ok(()),
-            Some(Err(errno)) => Err(io::Error::from_raw_os_error(errno)),
+            Some(Err(cut)) => Err(cut.into()),
             None => Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 LinkError::Ended,

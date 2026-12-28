@@ -1,11 +1,15 @@
-//! A server on loopback with the routes of `tests/net_fetch_cases.js`.
+//! A server on loopback with the routes of `tests/net_fetch_cases.js`, by `http:`
+//! or `https:`.
 
-use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{self, BufRead as _, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use rustls::ServerConfig;
 use serde_json::{Value, json};
+
+use super::tls_server::{Serving, TlsSocket, accept, close_notify, reset_on_close};
 
 /// What a client sends of its own, which the cases leave out.
 const UNRECORDED: [&str; 4] = ["connection", "content-length", "host", "transfer-encoding"];
@@ -15,6 +19,65 @@ const UNRECORDED: [&str; 4] = ["connection", "content-length", "host", "transfer
 pub struct Site {
     /// Its `host:port`.
     pub host: String,
+    /// Its scheme and the same.
+    pub origin: String,
+}
+
+/// A connection, whose drop ends it as the server's own end does.
+enum Socket {
+    Plain(TcpStream),
+    Tls {
+        socket: Box<TlsSocket>,
+        is_reset: bool,
+    },
+}
+
+impl Socket {
+    /// Has its close be a reset, as a plain one's is by what a request leaves
+    /// unread, which TLS may have read.
+    fn reset(&mut self) {
+        if let Self::Tls { socket, is_reset } = self {
+            reset_on_close(&socket.sock);
+            *is_reset = true;
+        }
+    }
+}
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        if let Self::Tls {
+            socket,
+            is_reset: false,
+        } = self
+        {
+            close_notify(socket);
+        }
+    }
+}
+
+impl Read for Socket {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(socket) => socket.read(buffer),
+            Self::Tls { socket, .. } => socket.read(buffer),
+        }
+    }
+}
+
+impl Write for Socket {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(socket) => socket.write(bytes),
+            Self::Tls { socket, .. } => socket.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Plain(socket) => socket.flush(),
+            Self::Tls { socket, .. } => socket.flush(),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -24,23 +87,48 @@ struct State {
 }
 
 impl Site {
-    /// Starts one on a port of its own.
+    /// Starts one by `http:` on a port of its own.
     ///
     /// # Errors
     ///
     /// Returns why it couldn't listen.
     pub fn start() -> io::Result<Self> {
+        Self::listen(None)
+    }
+
+    /// Starts one by `https:`, made of `serving`.
+    ///
+    /// # Errors
+    ///
+    /// Returns why it couldn't listen.
+    pub fn start_tls(serving: Serving) -> io::Result<Self> {
+        Self::listen(Some(serving.config()))
+    }
+
+    fn listen(tls: Option<Arc<ServerConfig>>) -> io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let host = listener.local_addr()?.to_string();
+        let scheme = if tls.is_some() { "https" } else { "http" };
+        let origin = format!("{scheme}://{host}");
         let state = Arc::default();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let state = Arc::clone(&state);
-                // a client may leave at any moment
-                std::thread::spawn(move || answer(stream, &state).ok());
+                let tls = tls.clone();
+                std::thread::spawn(move || {
+                    let socket = match tls {
+                        None => Socket::Plain(stream),
+                        Some(config) => Socket::Tls {
+                            socket: Box::new(accept(&config, stream)),
+                            is_reset: false,
+                        },
+                    };
+                    // a client may leave at any moment
+                    answer(socket, &state).ok();
+                });
             }
         });
-        Ok(Self { host })
+        Ok(Self { host, origin })
     }
 }
 
@@ -49,12 +137,12 @@ struct Asked {
     method: String,
     path: String,
     fields: Vec<(String, String)>,
-    reader: BufReader<TcpStream>,
+    reader: BufReader<Socket>,
 }
 
 impl Asked {
-    fn read(stream: TcpStream) -> io::Result<Self> {
-        let mut reader = BufReader::new(stream);
+    fn read(socket: Socket) -> io::Result<Self> {
+        let mut reader = BufReader::new(socket);
         let line = line(&mut reader)?;
         let mut words = line.split(' ').map(str::to_owned);
         let (method, path) = (words.next(), words.next());
@@ -73,6 +161,10 @@ impl Asked {
             fields,
             reader,
         })
+    }
+
+    fn say(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.reader.get_mut().write_all(bytes)
     }
 
     fn field(&self, name: &str) -> Option<&str> {
@@ -125,7 +217,7 @@ impl Asked {
 }
 
 /// A line less its end, each byte a character.
-fn line(reader: &mut BufReader<TcpStream>) -> io::Result<String> {
+fn line(reader: &mut BufReader<Socket>) -> io::Result<String> {
     let mut line = Vec::new();
     reader.read_until(b'\n', &mut line)?;
     if line.is_empty() {
@@ -147,8 +239,8 @@ fn decoded(text: &str) -> Vec<u8> {
     bytes
 }
 
-fn answer(mut stream: TcpStream, state: &Mutex<State>) -> io::Result<()> {
-    let mut asked = Asked::read(stream.try_clone()?)?;
+fn answer(socket: Socket, state: &Mutex<State>) -> io::Result<()> {
+    let mut asked = Asked::read(socket)?;
     let state = || state.lock().unwrap_or_else(PoisonError::into_inner);
     let (path, query) = match asked.path.split_once('?') {
         Some((path, query)) => (path.to_owned(), Some(query.to_owned())),
@@ -163,10 +255,10 @@ fn answer(mut stream: TcpStream, state: &Mutex<State>) -> io::Result<()> {
         let record = asked.recorded(b"");
         state().seen.push(record);
         if route == "early" {
-            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\nearly")?;
+            asked.say(b"HTTP/1.1 200 OK\r\n\r\nearly")?;
             asked.body()?;
         } else if route == "early_unread" {
-            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\nearly")?;
+            asked.say(b"HTTP/1.1 200 OK\r\n\r\nearly")?;
             // open and unread to the test's end, so no request past what the
             // kernel's buffers have room for is ever sent whole
             loop {
@@ -181,11 +273,12 @@ fn answer(mut stream: TcpStream, state: &Mutex<State>) -> io::Result<()> {
     }
     if matches!(route, "reset" | "half_reset") {
         if route == "half_reset" {
-            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")?;
+            asked.say(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc")?;
         }
         // far past what the client takes to read what came. What's unread then
         // makes the close a reset
         std::thread::sleep(Duration::from_millis(200));
+        asked.reader.get_mut().reset();
         return Ok(());
     }
     let body = asked.body()?;
@@ -253,12 +346,12 @@ fn answer(mut stream: TcpStream, state: &Mutex<State>) -> io::Result<()> {
         "short" => b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc".to_vec(),
         "open" => b"HTTP/1.1 200 OK\r\n\r\nabc".to_vec(),
         "half" => {
-            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\nabc")?;
+            asked.say(b"HTTP/1.1 200 OK\r\n\r\nabc")?;
             io::copy(&mut asked.reader, &mut io::sink()).ok();
             state().left += 1;
             return Ok(());
         }
         _ => whole("ok"),
     };
-    stream.write_all(&said)
+    asked.say(&said)
 }

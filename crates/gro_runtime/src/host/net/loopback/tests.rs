@@ -1,6 +1,7 @@
 use gro_sys::namespace::Refusal;
 use url::Url;
 
+use super::super::connect::Scheme;
 use super::super::refusal::{NamedBy, NetRefusal};
 use super::*;
 use crate::confine::{BoxRoots, EvalConfined, Jit};
@@ -100,7 +101,8 @@ fn a_box_with_no_sockets_has_nothing_that_connects() {
     assert!(matches!(*dialer, Dialer::NoSockets));
     let url = Url::parse("http://localhost:3000/").unwrap();
     let endpoint = hosts.check(&url, NamedBy::Program).unwrap();
-    let error = super::super::testing::block_on(dialer.connect(&endpoint)).unwrap_err();
+    let error =
+        super::super::testing::block_on(dialer.connect(&endpoint, Scheme::Http)).unwrap_err();
     assert_eq!(
         error.to_string(),
         "the box refuses every internet socket here, so no program the run starts can listen"

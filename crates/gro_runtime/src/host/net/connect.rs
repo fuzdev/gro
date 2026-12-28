@@ -11,7 +11,8 @@
 //!
 //! No cap on how many it makes is here. A boxed run's is its helper's.
 //!
-//! TLS goes over the stream this gives, in the same process.
+//! `https:`'s TLS goes over that connection here too ([`tls`](super::tls)), for the
+//! host the grant was asked for.
 
 use std::fmt;
 use std::io;
@@ -27,8 +28,10 @@ use gro_sys::lookup_error_text;
 
 use super::addresses::{AddressRefusal, Allowed, reachable};
 use super::code::{self, LOOKUPS};
+use super::dial::DirectStream;
 use super::hosts::{Endpoint, Hosts};
 use super::lookup::{Lookups, Unanswered};
+use super::tls::{HandshakeFault, Tls, TlsStream};
 
 /// The longest name DNS has, its trailing dot included.
 pub const NAME_LIMIT: usize = 254;
@@ -36,8 +39,8 @@ pub const NAME_LIMIT: usize = 254;
 /// How long connecting may take.
 #[derive(Debug, Clone, Copy)]
 pub struct TimeLimits {
-    /// The lookup and the connection together, a wait for a thread to look the
-    /// name up on included.
+    /// The lookup, the connection, and its TLS together, a wait for a thread to
+    /// look the name up on included.
     pub connect: Duration,
     /// How long an address has before the next is tried beside it.
     pub next_address: Duration,
@@ -49,6 +52,21 @@ pub const TIME_LIMITS: TimeLimits = TimeLimits {
     // what RFC 8305 recommends
     next_address: Duration::from_millis(250),
 };
+
+/// What a connection is to carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scheme {
+    Http,
+    /// HTTP over TLS, the server known by its certificate.
+    Https,
+}
+
+/// A connection made, plaintext to whoever has it.
+#[derive(Debug)]
+pub enum Server {
+    Plain(DirectStream),
+    Tls(Box<TlsStream>),
+}
 
 /// Why there's no connection. It has no text of its own, which
 /// [`ConnectError`]'s names the endpoint in.
@@ -73,6 +91,14 @@ pub enum ConnectFailure {
     Connect { address: IpAddr, errno: i32 },
     /// The limit came after the lookup.
     ConnectTime,
+    /// The connection was made, and its TLS wasn't.
+    Handshake(HandshakeFault),
+    /// The system's certificate authorities can't be read: the error's number.
+    Authorities(i32),
+    /// The file of them has none in it that can be read.
+    NoAuthorities,
+    /// The CPU lacks instructions the TLS here is made of.
+    NoTlsCpu,
     /// Nothing was tried, since a process had no room for the connection, or for
     /// a thread to look its name up on: the error's number.
     Unmade(i32),
@@ -110,6 +136,16 @@ impl fmt::Display for ConnectError {
             ConnectFailure::Connect { errno, .. } | ConnectFailure::Unmade(errno) => {
                 write!(f, "failed to connect to {endpoint}: {}", error(errno))
             }
+            ConnectFailure::Handshake(fault) => fault.fmt_for(&host, f),
+            ConnectFailure::Authorities(errno) => write!(
+                f,
+                "failed to read this machine's certificate authorities: {}",
+                error(errno)
+            ),
+            ConnectFailure::NoAuthorities => {
+                f.write_str("this machine's file of certificate authorities has none in it")
+            }
+            ConnectFailure::NoTlsCpu => f.write_str("https: needs a CPU with AVX2, ADX and AES-NI"),
         }
     }
 }
@@ -124,10 +160,15 @@ impl ConnectFailure {
             | Self::BlockedPort
             | Self::Address(_)
             | Self::NameTooLong
-            | Self::NoAddress => None,
+            | Self::NoAddress
+            | Self::Handshake(_)
+            | Self::NoAuthorities
+            | Self::NoTlsCpu => None,
             Self::Lookup { number, .. } => code::of_lookup(*number),
             Self::LookupTime | Self::ConnectTime => Some(code::TIMED_OUT),
-            Self::Connect { errno, .. } | Self::Unmade(errno) => code::of_errno(*errno),
+            Self::Connect { errno, .. } | Self::Unmade(errno) | Self::Authorities(errno) => {
+                code::of_errno(*errno)
+            }
         }
     }
 }
@@ -174,14 +215,16 @@ impl Names {
 pub struct Connector {
     hosts: Hosts,
     names: Names,
+    tls: Tls,
     limits: TimeLimits,
 }
 
 impl Connector {
-    pub fn new(hosts: Hosts, limits: TimeLimits) -> Self {
+    pub fn new(hosts: Hosts, tls: Tls, limits: TimeLimits) -> Self {
         Self {
             hosts,
             names: Names::System(Lookups::new()),
+            tls,
             limits,
         }
     }
@@ -190,6 +233,7 @@ impl Connector {
     #[cfg(test)]
     pub const fn listed(
         hosts: Hosts,
+        tls: Tls,
         limits: TimeLimits,
         names: Vec<(&'static str, Vec<IpAddr>)>,
         delay: Duration,
@@ -197,8 +241,14 @@ impl Connector {
         Self {
             hosts,
             names: Names::Listed { names, delay },
+            tls,
             limits,
         }
+    }
+
+    #[cfg(test)]
+    pub const fn tls(&self) -> &Tls {
+        &self.tls
     }
 
     /// Makes a thread to look names up on, where one can be, so that a later
@@ -212,14 +262,19 @@ impl Connector {
         }
     }
 
-    /// Connects to `endpoint`, giving the address that took the connection.
+    /// Connects to `endpoint` for `scheme`, giving the address that took the
+    /// connection.
+    ///
+    /// The certificate is asked for once the connection is made, and a server
+    /// whose isn't good is the end of it: no other address is tried.
     ///
     /// A lookup that has begun can't be cancelled, so one that's given up on, by
     /// its limit or by dropping this, goes on, on a thread nothing waits for.
     pub async fn connect(
         &self,
         endpoint: &Endpoint,
-    ) -> Result<(TcpStream, SocketAddr), ConnectFailure> {
+        scheme: Scheme,
+    ) -> Result<(Server, SocketAddr), ConnectFailure> {
         let reach = self
             .hosts
             .reach(endpoint)
@@ -227,6 +282,10 @@ impl Connector {
         if endpoint.has_bad_port() {
             return Err(ConnectFailure::BlockedPort);
         }
+        let tls = match scheme {
+            Scheme::Http => None,
+            Scheme::Https => Some(self.tls.to(&endpoint.granted_host())?),
+        };
         let deadline = Instant::now() + self.limits.connect;
         let resolved = match endpoint.own_addresses() {
             Some(mut addresses) => {
@@ -241,9 +300,17 @@ impl Connector {
                 .unwrap_or(Err(ConnectFailure::LookupTime))?,
         };
         let allowed = reachable(resolved, reach).map_err(ConnectFailure::Address)?;
-        timeout_at(deadline, self.connect_first(&allowed, endpoint.port))
-            .await
-            .unwrap_or(Err(ConnectFailure::ConnectTime))
+        timeout_at(deadline, async {
+            let (stream, address) = self.connect_first(&allowed, endpoint.port).await?;
+            let stream = DirectStream::new(stream);
+            let server = match tls {
+                None => Server::Plain(stream),
+                Some(tls) => Server::Tls(Box::new(tls.handshake(stream, address.ip()).await?)),
+            };
+            Ok((server, address))
+        })
+        .await
+        .unwrap_or(Err(ConnectFailure::ConnectTime))
     }
 
     /// The addresses `name` has, of either family, in the order they're to be

@@ -13,6 +13,7 @@
 //! the bytes along ([`relay`]). A run in no box connects in its own process
 //! ([`dial`] is either), and so does every run for the servers its own programs
 //! are, where they listen on a loopback it may reach ([`loopback`]). Names are looked up on threads kept for it ([`lookup`]).
+//! `https:` goes over TLS where the connection is made ([`tls`]).
 //! What the system refuses has its name for a program to tell it by ([`code`]).
 //!
 //! Over them all is `net.fetch` itself: a fetch's requests, one after another
@@ -46,4 +47,5 @@ pub mod relay;
 pub mod sending;
 #[cfg(test)]
 pub mod testing;
+pub mod tls;
 pub mod wire;
