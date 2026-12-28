@@ -709,11 +709,12 @@ fn a_body_that_only_inherits_is_a_string_or_refused() {
 }
 
 /// The console prints the fields of a `Request` and a `Response` and never
-/// the body, and hides the query and the fragment of either's URL and each
-/// header the word rule names behind `<redacted>`, however it's printed:
-/// alone, nested, in a request or a response, as a subclass's, behind a
-/// proxy, and as `console.table`'s rows. A program that calls the hook the
-/// console calls is handed the same, and `get` returns the value.
+/// the body, and hides the query and the fragment of either's URL, those of a
+/// `location` header and of no other, and each header the word rule names
+/// behind `<redacted>`, however it's printed: alone, nested, in a request or a
+/// response, as a subclass's, behind a proxy, and as `console.table`'s rows. A
+/// program that calls the hook the console calls is handed the same, and `get`
+/// returns the value.
 #[test]
 fn the_console_hides_a_credential_header() {
     let run = run("fetch_console.js");

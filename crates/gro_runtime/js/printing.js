@@ -2,8 +2,8 @@
 // the rule for the name of a `FormData`'s or a `URLSearchParams`' entry, how a
 // `URL` and a `URLSearchParams` print, and what the fetch classes' and the
 // form's printing share. It holds nothing and reaches nothing. One script,
-// loaded at a run's first print of one of them (`bootstrap.js`, and those two
-// scripts), so a run that prints none pays for none of it.
+// loaded at a run's first print that needs it (`bootstrap.js`, and those two
+// scripts), so a run with no such print pays for none of it.
 //
 // A guardrail against a credential left in a log by accident, never a boundary:
 // only what's printed changes, and the program still reads every value. Any
@@ -263,21 +263,29 @@
 	};
 
 	/**
-	 * Hides what follows the first `?` or `#` of `printed`'s `url`, its query and
-	 * its fragment, since either can hold a credential. What stands for them can't
-	 * be read as one: a serialized URL has no `<` in either.
+	 * What's printed for `url`, any string: what follows its first `?` or `#`, its
+	 * query and its fragment, is hidden, since either can hold a credential. A URL
+	 * with neither, or with nothing after the first, is left as it is.
+	 * @param {string} url
+	 * @returns {string}
+	 */
+	const printed_url = (url) => {
+		const query = StringPrototypeIndexOf(url, '?') + 1;
+		const fragment = StringPrototypeIndexOf(url, '#') + 1;
+		// a `?` after the `#` is the fragment's own
+		const end = query === 0 || (fragment !== 0 && fragment < query) ? fragment : query;
+		if (end === 0 || end === url.length) return url;
+		return `${StringPrototypeSlice(url, 0, end)}${REDACTED_TEXT}`;
+	};
+
+	/**
+	 * Hides the query and the fragment of `printed`'s `url`.
 	 * @param {any} printed
 	 */
 	const hide_url_end = (printed) => {
 		const { url } = printed;
 		// a subclass's own can be anything
-		if (typeof url !== 'string') return;
-		const query = StringPrototypeIndexOf(url, '?') + 1;
-		const fragment = StringPrototypeIndexOf(url, '#') + 1;
-		// a `?` after the `#` is the fragment's own
-		const end = query === 0 || (fragment !== 0 && fragment < query) ? fragment : query;
-		if (end === 0 || end === url.length) return;
-		replace(printed, 'url', `${StringPrototypeSlice(url, 0, end)}${REDACTED_TEXT}`);
+		if (typeof url === 'string') replace(printed, 'url', printed_url(url));
 	};
 
 	/**
@@ -328,6 +336,7 @@
 		print_pairs,
 		print_params,
 		print_url,
+		printed_url,
 		printed_value,
 		table_of
 	};

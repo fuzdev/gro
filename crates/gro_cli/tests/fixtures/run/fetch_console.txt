@@ -91,6 +91,13 @@ Response {
     headers: Headers {}
   }
 ]
+Odd {
+  status: 200,
+  statusText: "",
+  url: Symbol(url),
+  bodyUsed: false,
+  headers: Headers {}
+}
 Request {
   method: "PUT",
   url: "https://x.test/a?<redacted>",
@@ -169,8 +176,51 @@ Request {
   bodyUsed: false,
   headers: Headers {}
 } true
+Headers { location: "https://user@x.test/cb?<redacted>" } true
+Headers { location: "https://x.test/cb#<redacted>" } true
+Headers { location: "/cb?<redacted>" } true
+Headers { location: "?<redacted>" } true
+Headers { location: "#<redacted>" } true
+Headers { location: "https://x.test/cb" } true
+Headers { location: "/cb?" } true
+Headers { location: "/cb#" } true
+Headers { location: "" } true
+Headers { location: "/a, /b?<redacted>" }
+Response {
+  status: 302,
+  statusText: "",
+  url: "",
+  bodyUsed: false,
+  headers: Headers { location: "https://x.test/cb?<redacted>" }
+}
+Request {
+  method: "GET",
+  url: "https://x.test/",
+  bodyUsed: false,
+  headers: Headers { location: "/a, /b?<redacted>" }
+}
+Headers {
+  "content-location": "/a?b#c",
+  link: "</a?b#c>",
+  location: "/cb#<redacted>",
+  referer: "/a?b#c",
+  refresh: "0;url=/a?b#c",
+  "x-location": "/a?b#c"
+}
+┌────────────┬────────────────────┬──────────────────┐
+│ (iter idx) │ 0                  │ 1                │
+├────────────┼────────────────────┼──────────────────┤
+│          0 │ "content-location" │ "/a?b#c"         │
+│          1 │ "link"             │ "</a?b#c>"       │
+│          2 │ "location"         │ "/cb#<redacted>" │
+│          3 │ "referer"          │ "/a?b#c"         │
+│          4 │ "refresh"          │ "0;url=/a?b#c"   │
+│          5 │ "x-location"       │ "/a?b#c"         │
+└────────────┴────────────────────┴──────────────────┘
 [ "accept", "authorization" ] a object
 [] true
 [ "status", "statusText", "url", "bodyUsed", "headers" ] [ "method", "url", "bodyUsed", "headers" ]
 true https://x.test/a?<redacted>
+/cb#<redacted> /a?b#c
+true true
 true

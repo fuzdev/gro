@@ -806,8 +806,22 @@
 		}
 	};
 
-	/** What the printing of these classes and others share, loaded at a run's first print. */
+	/** What the printing of these classes and others share, loaded at the first print that needs it. */
 	const load_printing = () => core.loadExtScript('ext:gro/printing.js');
+
+	/**
+	 * What's printed for the value of the header `name`, lowercased: a hidden
+	 * one's stand-in, `location`'s with its query and its fragment hidden, since a
+	 * redirect often carries a code or a token there, and any other as it is, a
+	 * URL among it.
+	 * @param {string} name
+	 * @param {string} value
+	 * @returns {unknown}
+	 */
+	const printed_header = (name, value) => {
+		if (is_hidden(name)) return load_printing().REDACTED;
+		return name === 'location' ? load_printing().printed_url(value) : value;
+	};
 
 	/**
 	 * What `console.table` reads in place of `data` when it's a `Headers`, and
@@ -817,12 +831,7 @@
 	 */
 	const table_data = (data) => {
 		if (list_of(data) === undefined) return undefined;
-		const { REDACTED, table_of } = load_printing();
-		return table_of(
-			pairs_of(/** @type {Headers} */ (data)),
-			(/** @type {string} */ name, /** @type {string} */ value) =>
-				is_hidden(name) ? REDACTED : value
-		);
+		return load_printing().table_of(pairs_of(/** @type {Headers} */ (data)), printed_header);
 	};
 
 	/**
@@ -1024,7 +1033,6 @@
 		[INSPECT](inspect, options) {
 			const printed = {};
 			if (list_of(this) !== undefined) {
-				const { REDACTED } = load_printing();
 				const pairs = pairs_of(this);
 				for (let i = 0; i < pairs.length; i += 2) {
 					const name = /** @type {string} */ (pairs[i]);
@@ -1035,7 +1043,7 @@
 						/** @type {PropertyDescriptor} */ (
 							/** @type {object} */ ({
 								__proto__: null,
-								value: is_hidden(name) ? REDACTED : pairs[i + 1],
+								value: printed_header(name, /** @type {string} */ (pairs[i + 1])),
 								writable: true,
 								enumerable: true,
 								configurable: true

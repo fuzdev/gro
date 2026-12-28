@@ -751,7 +751,8 @@ any other failed write, like one to a full disk, throws an `Error` naming the st
 The console prints a `Request`'s method, URL, `bodyUsed`, and headers, and a `Response`'s status, status text, URL, `bodyUsed`, and headers, never the body of either.
 It prints `<redacted>` for the value of each header whose name can mean a credential, in a `Headers`, a `Request`, or a `Response` however deep it's nested:
 a name with `authorization`, `cookie`, `token`, or `secret` among its dash-separated words, as `x-daemon-token` has, or one that ends in `api-key`.
-No option prints the value; `headers.get()` returns it.
+In the value of a `location` header it prints `<redacted>` in place of the query and the fragment, as in `/callback?<redacted>`.
+No option prints what's hidden; `headers.get()` returns the whole value.
 It prints the entries of a `FormData` and of a `URLSearchParams`, with `<redacted>` for each string whose name has `password`, `passwd`, `passphrase`, `secret`, `token`, `authorization`, `cookie`, `credential`, `api-key`, `api_key`, `apikey`, `accesskey`, `accountkey`, `privatekey`, `sessionid`, `sessid`, `code_verifier`, `codeverifier`, `client_assertion`, `clientassertion`, or `samlresponse` anywhere in it,
 or `pass`, `pwd`, `key`, `sig`, `signature`, `jwt`, `bearer`, `otp`, `session`, or `sid` as a word, in any case: `user[pass]`, `db_pwd`, and `X-Amz-Signature` are hidden, and `compass`, `keyword`, and `design` aren't.
 A harmless value under such a name is hidden too, as one named `sort_key` or `publicKey` is.
@@ -761,7 +762,7 @@ It prints the URL of a `Request` and of a `Response` with `<redacted>` in place 
 It prints a `URL` with `<redacted>` for its password, in its `href` too, as in `https://user:<redacted>@example.com/`, and its user name and its query as they are; `url.href` and `url.password` are whole.
 This is a [guardrail](glossary.md#guardrail) against a credential left in a log:
 a credential under any other name prints, as does a value read out of the object that holds it, by `get()`, by iterating it, by printing what a `URLSearchParams`' `entries()` or `values()` returns, or by a column `console.table` is asked for,
-and one in a URL's path, in a `URL`'s query or fragment, or in a URL that is a header's value, as `location`'s is.
+and one in a URL's path or user name, in a `URL`'s query or fragment, in a `location` header's user name or password, or anywhere in a URL that is another header's value, as `referer`'s is.
 A `URL` or a `URLSearchParams` made a string prints whole, by `String(url)`, `url.href`, `JSON.stringify(url)`, the console's `%s`, its `%j` of a `URL`, or a label given to `console.count`, as does one printed by `console.dir` with `customInspect: false`.
 
 Whether a stream is colored is decided once per process, in order:

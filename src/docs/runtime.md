@@ -158,7 +158,7 @@ and intrinsics left mutable until lockdown freezes them for confined runs (desig
 The defaults are safe against overreach, and the user decides when to widen them.
 Gro's own APIs take the safer behavior by default and make the other explicit:
 a write refuses a final symlink unless `follow: true`, and an open never waits on a FIFO or opens a device ([fs](fs.md#links-times-and-modes)),
-and the console prints `<redacted>` for the value of a header whose name can mean a credential, which `headers.get()` returns, for a string in a `FormData` or a `URLSearchParams` whose name can, for the query and the fragment of a `Request`'s or a `Response`'s URL, and for a `URL`'s password, each of which the object still has ([run](run.md#the-console)).
+and the console prints `<redacted>` for the value of a header whose name can mean a credential, which `headers.get()` returns, for a string in a `FormData` or a `URLSearchParams` whose name can, for the query and the fragment of a `Request`'s or a `Response`'s URL and of a `location` header's value, and for a `URL`'s password, each of which the object still has ([run](run.md#the-console)).
 
 The runtime is a Rust binary embedding V8 through [rusty_v8](https://github.com/denoland/rusty_v8).
 It's bootstrapped on [deno_core](https://crates.io/crates/deno_core)
