@@ -31,8 +31,10 @@
 //   ignoring them would skip, each a `TypeError` (`check_unsupported`), and
 //   for `cache`, `referrer`, and `referrerPolicy`, which are kept, unseen, for
 //   a fetch to send the headers of.
-// - An async iterable is no body of a `Request`, where Node reads it: a
-//   `TypeError`, since as WebIDL's string it would be sent as its `toString()`.
+// - An async iterable is a body, a stream of its chunks, as on Node. The spec
+//   has no such body: it would be WebIDL's string, its `toString()`.
+// - A `Request` refuses a body that only inherits from a stream, with a
+//   `TypeError`, where the spec sends WebIDL's string of it.
 // - A read of a body already in memory settles before it's returned, where
 //   the spec queues a task.
 //
@@ -169,16 +171,21 @@
 		);
 	};
 
-	/** @param {object} value */
-	const is_stream = (value) => {
+	/**
+	 * Whether `value` inherits from a stream, as each stream does.
+	 * @param {object} value
+	 */
+	const inherits_stream = (value) => {
 		streams_script ??= core.loadedExtScript(STREAMS);
-		// `isReadableStream` alone also passes a writable or a transform stream
 		return (
 			streams_script !== undefined &&
-			ObjectPrototypeIsPrototypeOf(streams_script.ReadableStreamPrototype, value) &&
-			streams_script.isReadableStream(value) === true
+			ObjectPrototypeIsPrototypeOf(streams_script.ReadableStreamPrototype, value)
 		);
 	};
+	/** @param {object} value */
+	const is_stream = (value) =>
+		// `isReadableStream` alone also passes a writable or a transform stream
+		inherits_stream(value) && streams_script.isReadableStream(value) === true;
 	/** @param {unknown} value */
 	const is_blob = (value) => (file_script ??= core.loadedExtScript(FILE))?.isBlob(value) === true;
 
@@ -1174,6 +1181,15 @@
 	const PARAMS = 4;
 	/** An `Arriving`: a body the host fetched, read as it comes. */
 	const NATIVE = 5;
+	/** An `Iterated`: a program's async iterable, read as it comes. */
+	const ITERABLE = 6;
+
+	/**
+	 * Whether a body of `kind` is read once, as it comes, so only by its stream or
+	 * the host.
+	 * @param {number} kind
+	 */
+	const is_read_once = (kind) => kind === STREAM || kind === NATIVE || kind === ITERABLE;
 
 	/** A body, which only this script holds. */
 	class Body {
@@ -1304,7 +1320,7 @@
 
 	/**
 	 * What kind of body `value` is, by WebIDL's union: anything it doesn't
-	 * name is a string.
+	 * name is a string, or what `to_iterated_or_text` makes of it.
 	 * @param {unknown} value
 	 * @param {string} prefix
 	 * @param {string} context
@@ -1329,14 +1345,32 @@
 	};
 
 	/**
-	 * The body of `value`, a `kind`, a string by now if it's `TEXT`.
+	 * What `value`, a body `kind_of` takes for text, is read from: an `Iterated`
+	 * when it's an async iterable, none of which runs yet, and otherwise the string
+	 * WebIDL makes of it. What only inherits from a stream inherits its iteration
+	 * too, whose code fails an assertion on it while the stream is open, so here
+	 * it's a string, which a `Response` keeps and a `Request` refuses first.
+	 * @param {any} value
+	 * @returns {Iterated | string}
+	 */
+	const to_iterated_or_text = (value) => {
+		if (is_object(value) && !inherits_stream(value)) {
+			const method = value[SymbolAsyncIterator];
+			if (typeof method === 'function') return new Iterated(value, method);
+		}
+		return webidl.converters.DOMString(value);
+	};
+
+	/**
+	 * The body of `value`, a `kind`, a string by now if it's `TEXT` and an
+	 * `Iterated` if it's `ITERABLE`.
 	 * @param {number} kind
 	 * @param {any} value
 	 * @param {string} prefix
 	 * @returns {Body}
 	 */
 	const extract = (kind, value, prefix) => {
-		if (kind === TEXT) return new Body(TEXT, value);
+		if (kind === TEXT || kind === ITERABLE) return new Body(kind, value);
 		if (kind === BYTES) return copy_bytes(value);
 		if (kind === PARAMS) return new Body(TEXT, ReflectApply(search_params_to_string, value, []));
 		if (kind === BLOB) return new Body(BLOB, value);
@@ -1614,15 +1648,177 @@
 	};
 
 	/**
+	 * The bytes of `chunk`, one an async iterable gave, in a buffer nothing else
+	 * holds: a string's as UTF-8, and a copy of a `Uint8Array`'s, since the stream
+	 * takes the buffer it's given and the program can go on using its own.
+	 * @param {unknown} chunk
+	 * @returns {Uint8Array}
+	 */
+	const chunk_bytes = (chunk) => {
+		if (typeof chunk === 'string') return core.encode(chunk);
+		if (TypedArrayPrototypeGetSymbolToStringTag(chunk) !== 'Uint8Array') {
+			throw new TypeError('Received non-Uint8Array chunk');
+		}
+		const bytes = /** @type {Uint8Array} */ (chunk);
+		// a detached one has none, and can't be copied
+		return TypedArrayPrototypeGetByteLength(bytes) === 0 ? NO_BYTES : copy(bytes);
+	};
+
+	/**
+	 * What an `ITERABLE` body is read from: a program's async iterable, whose
+	 * iterator is opened at the first read, or at a cancel before one, so that what
+	 * holds something open always hears it's let go of. The iterable's own code is
+	 * called as `for await` calls it, and is handed nothing but why it's ended.
+	 */
+	class Iterated {
+		/**
+		 * @param {object} iterable
+		 * @param {Function} method - its `[Symbol.asyncIterator]`, read once
+		 */
+		constructor(iterable, method) {
+			/** Until the iterator is opened. @type {object | undefined} */
+			this.iterable = iterable;
+			/** @type {Function | undefined} */
+			this.method = method;
+			/** From then until it ends. @type {any} */
+			this.iterator = undefined;
+			/** @type {any} */
+			this.next = undefined;
+			/** Whether it was cancelled. */
+			this.over = false;
+			/** Why, for an iterator still being opened. @type {unknown} */
+			this.reason = undefined;
+		}
+
+		/** Opens the iterator, unless it was opened already. */
+		open() {
+			const { iterable, method } = this;
+			if (method === undefined) return;
+			this.iterable = this.method = undefined;
+			const iterator = ReflectApply(method, iterable, []);
+			if (!is_object(iterator)) {
+				throw new TypeError('Result of the Symbol.asyncIterator method is not an object');
+			}
+			this.iterator = iterator;
+			this.next = iterator.next;
+		}
+
+		/** Lets go of the iterator, which is done with. */
+		let_go() {
+			this.iterator = this.next = undefined;
+		}
+
+		/**
+		 * Hands `controller` the next chunk that has bytes, or closes `stream`, its
+		 * own, at the end. A chunk goes through no promise made here, whose `then` a
+		 * program's `Object.prototype.then` would supply. Rejects, which errors the
+		 * stream, with whatever the iterable throws, or for a chunk that isn't one,
+		 * which ends the iterator too.
+		 * @param {any} stream
+		 * @param {any} controller
+		 * @returns {Promise<void>}
+		 */
+		async pull(stream, controller) {
+			try {
+				this.open();
+				// opening it can cancel it, before there's an iterator to end
+				if (this.over) {
+					void this.drop(this.reason);
+					return;
+				}
+				const { iterator, next } = this;
+				for (;;) {
+					const result = await ReflectApply(next, iterator, []);
+					if (this.over) return;
+					if (!is_object(result)) throw new TypeError('Iterator result is not an object');
+					if (result.done) {
+						close_byte_stream(stream, controller);
+						break;
+					}
+					const { value } = result;
+					try {
+						const bytes = chunk_bytes(value);
+						// a byte stream takes no empty chunk
+						if (TypedArrayPrototypeGetByteLength(bytes) === 0) continue;
+						load_streams().readableByteStreamControllerEnqueue(controller, bytes);
+						return;
+					} catch (error) {
+						void this.drop(error);
+						throw error;
+					}
+				}
+			} catch (error) {
+				this.let_go();
+				throw error;
+			}
+			this.let_go();
+		}
+
+		/**
+		 * Ends the iterator early by its `return`, when it has one, handed `reason`.
+		 * @param {unknown} reason
+		 * @returns {Promise<void>}
+		 */
+		async cancel(reason) {
+			this.over = true;
+			this.reason = reason;
+			this.open();
+			const { iterator } = this;
+			this.let_go();
+			// opening it failed
+			if (iterator === undefined) return;
+			const method = iterator.return;
+			if (method === undefined || method === null) return;
+			const result = await ReflectApply(method, iterator, [reason]);
+			if (!is_object(result)) throw new TypeError('Iterator result is not an object');
+		}
+
+		/**
+		 * Cancels with no one to hear how it went.
+		 * @param {unknown} reason
+		 */
+		async drop(reason) {
+			try {
+				await this.cancel(reason);
+			} catch {
+				// the body fails with `reason`
+			}
+		}
+	}
+	ObjectSetPrototypeOf(Iterated.prototype, null);
+
+	/**
+	 * The stream of `iterated`, a byte stream too, which asks for a chunk only
+	 * when a reader wants one.
+	 * @param {Iterated} iterated
+	 */
+	const make_iterated_stream = (iterated) => {
+		/** @type {any} */
+		let controller;
+		/** @type {any} */
+		const stream = load_streams().createReadableByteStream(
+			(/** @type {any} */ started) => {
+				controller = started;
+			},
+			() => iterated.pull(stream, controller),
+			(/** @type {unknown} */ reason) => iterated.cancel(reason)
+		);
+		return stream;
+	};
+
+	/**
 	 * `body`'s stream, made at its first read. One of a body used already is
-	 * spent as it's made and reads nothing, so it's no `NATIVE` one's own, whose
-	 * source may be another body's by now.
+	 * spent as it's made and reads nothing, so it's made of no source that's read
+	 * once, which may be another body's by now.
 	 * @param {Body} body
 	 */
 	const stream_of = (body) => {
 		if (body.stream === undefined) {
-			const is_arriving = body.kind === NATIVE && !body.used;
-			const stream = is_arriving ? make_native_stream(body.source) : make_stream(body);
+			const { kind, source, used } = body;
+			let stream;
+			if (used || !is_read_once(kind)) stream = make_stream(body);
+			else if (kind === NATIVE) stream = make_native_stream(source);
+			else stream = make_iterated_stream(source);
 			streamed.set(stream, body);
 			if (body.used) spend(stream);
 			body.stream = stream;
@@ -2001,7 +2197,7 @@
 	 */
 	const fork = (body) => {
 		check_usable(body);
-		if (body.stream === undefined && body.kind !== NATIVE) {
+		if (body.stream === undefined && !is_read_once(body.kind)) {
 			const copied = new Body(body.kind, body.source);
 			copied.shared = body.shared = true;
 			return [body, copied];
@@ -2059,7 +2255,7 @@
 		try {
 			if (body === null) return PromiseResolve(convert(new Body(TEXT, ''), holder));
 			check_usable(body);
-			if (body.kind === STREAM || body.kind === NATIVE) {
+			if (is_read_once(body.kind)) {
 				return new Promise((resolve, reject) => {
 					/** @param {Body} read */
 					const done = (read) => {
@@ -2070,7 +2266,7 @@
 						}
 					};
 					if (body.kind === NATIVE) read_native(body, done, reject);
-					else new WholeRead(body.stream, done, reject).read();
+					else new WholeRead(stream_of(body), done, reject).read();
 				});
 			}
 			use_up(body);
@@ -2286,9 +2482,12 @@
 				return;
 			}
 			// WebIDL converts both arguments before the body's bytes are copied
-			const kind = kind_of(body, prefix, 'Argument 1');
-			const value =
-				kind === TEXT && typeof body !== 'string' ? webidl.converters.DOMString(body) : body;
+			let kind = kind_of(body, prefix, 'Argument 1');
+			let value = body;
+			if (kind === TEXT && typeof body !== 'string') {
+				value = to_iterated_or_text(body);
+				if (typeof value !== 'string') kind = ITERABLE;
+			}
 			const read = read_response_init(init, prefix);
 			initialize(this, read, extract(kind, value, prefix), type_of(kind, value), prefix);
 		}
@@ -2740,8 +2939,13 @@
 		if (value !== undefined && value !== null) {
 			kind = kind_of(value, prefix, "'body' of 'RequestInit' (Argument 2)");
 			if (kind === TEXT && typeof value !== 'string') {
-				check_not_async_iterable(value, prefix);
-				value = converters.DOMString(value);
+				if (is_object(value) && inherits_stream(value)) {
+					throw new TypeError(
+						`${prefix}: a body that only inherits from a ReadableStream isn't one: it would be sent as text`
+					);
+				}
+				value = to_iterated_or_text(value);
+				if (typeof value !== 'string') kind = ITERABLE;
 			}
 		}
 		let { cache } = init;
@@ -2830,22 +3034,6 @@
 				signal === undefined &&
 				window === undefined
 		};
-	};
-
-	/**
-	 * Throws when `value`, a body WebIDL makes a string of, is an async iterable,
-	 * which none of is run.
-	 * @param {any} value
-	 * @param {string} prefix
-	 */
-	const check_not_async_iterable = (value, prefix) => {
-		if (!is_object(value)) return;
-		const method = value[SymbolAsyncIterator];
-		if (method !== undefined && method !== null) {
-			throw new TypeError(
-				`${prefix}: a body that is an async iterable isn't supported: it would be sent as text`
-			);
-		}
 	};
 
 	/**
@@ -3135,7 +3323,7 @@
 			if (read !== undefined && kind !== NO_BODY) {
 				body = extract(kind, read.value, prefix);
 				type = type_of(kind, read.value);
-				if (kind === STREAM && read.duplex === undefined) {
+				if ((kind === STREAM || kind === ITERABLE) && read.duplex === undefined) {
 					throw new TypeError(`${prefix}: a body that is a stream needs 'duplex' to be 'half'`);
 				}
 			} else if (taken !== null) {
@@ -3365,7 +3553,7 @@
 	 * @param {boolean} is_taken - as an `Upload` has it
 	 */
 	const to_sent = (body, id, is_taken) => {
-		if (body.kind === STREAM || body.kind === NATIVE) {
+		if (is_read_once(body.kind)) {
 			return new Upload(stream_of(body), id, is_taken);
 		}
 		const bytes = to_bytes(body);

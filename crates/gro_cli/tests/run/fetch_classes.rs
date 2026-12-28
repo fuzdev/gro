@@ -495,7 +495,7 @@ fn a_body_s_read_takes_no_bytes_from_a_program_s_then() {
     assert_eq!(
         run.stdout,
         format!(
-            r#"{{"own":["\"swap\"",1],"reads":{{"stream":{real},"stream_clone":{real},"memory":{real},"memory_stream":{real},"request_of_a_stream":{real}}},"swaps":0}}{}"#,
+            r#"{{"own":["\"swap\"",1],"reads":{{"stream":{real},"stream_clone":{real},"iterable":{real},"iterable_clone":{real},"memory":{real},"memory_stream":{real},"request_of_a_stream":{real}}},"swaps":0}}{}"#,
             "\n"
         )
     );
@@ -563,7 +563,8 @@ fn a_body_past_what_memory_holds_is_a_range_error() {
 
 /// A response that's kept holds none of its body once its stream has been
 /// read or cancelled, by it or by a second response of that stream, and a
-/// request none once another is made of it: under a 1 GiB data cap, each way
+/// request none once another is made of it, nor either the iterator its body was
+/// read from: under a 1 GiB data cap, each way
 /// takes 1.5 GiB of bodies whose requests and responses all stay.
 #[test]
 fn a_kept_response_lets_go_of_a_body_its_stream_gave() {
@@ -571,7 +572,8 @@ fn a_kept_response_lets_go_of_a_body_its_stream_gave() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.stdout,
-        "read\ncancelled\ndrained\ndrained_with_a_clone\nread_by_another\ntaken_by_a_request\n"
+        "read\ncancelled\ndrained\ndrained_with_a_clone\nread_by_another\ntaken_by_a_request\n\
+         iterated\niterated_and_cancelled\n"
     );
 }
 
@@ -590,9 +592,9 @@ fn a_patch_during_a_read_neither_gets_the_bytes_nor_changes_them() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.stdout,
-        "stream=streamed 0\nblob=forblob 0\nblob_stream=forblob 0\ncompile=[object WebAssembly.Module] 0\n\
+        "stream=streamed 0\niterable=iterated 0\niterable_bytes=it 0\nblob=forblob 0\nblob_stream=forblob 0\ncompile=[object WebAssembly.Module] 0\n\
          instantiate=module,instance 0\ncompile_stream=[object WebAssembly.Module] 0\n\
-         kept_by_a_whole_read=forblob []\nkept_by_a_text_read=forblob []\n\
+         kept_by_a_whole_read=forblob []\nkept_by_an_iterable_s_read=a []\nkept_by_a_text_read=forblob []\n\
          kept_for_a_blob=7 []\nblob_index=0\nfrom_blob=ab 0\n"
     );
 }
@@ -635,16 +637,20 @@ fn headers_iterate_in_order_after_any_change() {
 
 /// A body that only inherits from a stream, a blob, or a `URLSearchParams`
 /// is a string, as `WebIDL` has it for what isn't one, where Node reads the
-/// stream or the blob it inherits from. So is a writable or a transform
-/// stream, as in Node, and a blob given a stream's prototype. A real one is
-/// itself however it was made, and so is a proxy of a blob or of a
-/// `URLSearchParams`.
+/// stream or the blob it inherits from, though what inherits from a stream
+/// inherits its async iteration too. So is a writable or a transform
+/// stream, as in Node, and a blob given a stream's prototype. A `Request`
+/// refuses what only inherits from a stream, that blob too, rather than send
+/// its string. A real one is itself however it was made, and so is a proxy of
+/// a blob or of a `URLSearchParams`.
 #[test]
 fn a_body_that_is_no_stream_or_blob_of_its_own_is_a_string() {
+    const REFUSED: &str = "TypeError: Failed to construct 'Request': a body that only \
+                           inherits from a ReadableStream isn't one: it would be sent as text";
     let run = run("fetch_lookalike.js");
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
-        run.stdout,
+        run.stdout.replace(REFUSED, "refused"),
         "blob_first=x/y b\n\
          bare=text/plain;charset=UTF-8 [object Object]\n\
          stream_child=text/plain;charset=UTF-8 [object ReadableStream]\n\
@@ -674,7 +680,20 @@ fn a_body_that_is_no_stream_or_blob_of_its_own_is_a_string() {
          params_subclass=application/x-www-form-urlencoded;charset=UTF-8 p=1\n\
          params_of_a_url=application/x-www-form-urlencoded;charset=UTF-8 u=1\n\
          blob_proxy=x/y b\n\
-         params_proxy=application/x-www-form-urlencoded;charset=UTF-8 p=1\n"
+         params_proxy=application/x-www-form-urlencoded;charset=UTF-8 p=1\n\
+         request_stream_child=refused\n\
+         request_open_stream_child=refused\n\
+         request_stream_grandchild=refused\n\
+         request_stream_prototype_set=refused\n\
+         request_blob_as_a_stream=refused\n\
+         request_bytes_as_a_stream=null b\n\
+         request_blob_child=null [object Blob]\n\
+         request_params_child=null p=1\n\
+         request_transform_stream=null [object TransformStream]\n\
+         request_stream=null a\n\
+         request_stream_subclass=null a\n\
+         request_blob=null b\n\
+         request_params=null p=1\n"
     );
 }
 

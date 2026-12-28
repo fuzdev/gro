@@ -426,40 +426,64 @@
 			await (await net.fetch(new Request(request).clone())).text();
 			return { a: await seen(net, a), b: await seen(net, b) };
 		},
-		async bodies_that_are_no_text({ net, a }) {
+		async async_iterable_bodies({ net, a, b }) {
 			const ran = [];
 			class Lines {
 				async *[Symbol.asyncIterator]() {
-					ran.push('iterated');
-					yield new Uint8Array([97]);
+					try {
+						yield new Uint8Array([97]);
+						yield 'b';
+					} finally {
+						ran.push('ended');
+					}
 				}
 				toString() {
 					ran.push('stringified');
 					return 'text';
 				}
 			}
+			const failing = async function* () {
+				yield 'a';
+				throw new RangeError('mine');
+			};
 			const got = {};
 			for (const [name, make] of Object.entries({
-				generator: async function* () {
-					ran.push('generated');
-					yield new Uint8Array([97]);
-				},
+				generator: () => new Lines()[Symbol.asyncIterator](),
 				instance: () => new Lines(),
 				function: () =>
 					Object.assign(() => {}, {
 						[Symbol.asyncIterator]: Lines.prototype[Symbol.asyncIterator]
 					}),
-				no_method: () => ({ [Symbol.asyncIterator]: undefined }),
+				in_a_request: () => new Lines(),
+				method_undefined: () => ({ [Symbol.asyncIterator]: undefined }),
 				stream: () => stream_of('a'),
 				string_object: () => new String('text'),
 				array: () => ['a', 'b']
 			})) {
-				const init = () => ({ method: 'POST', body: make(), duplex: 'half' });
+				const init = { method: 'POST', body: make(), duplex: 'half' };
+				const url = `${a}/ok`;
 				got[name] = [
-					await settled(net.fetch(`${a}/ok`, init())),
-					thrown(() => new Request(`${a}/ok`, init())),
-					(await seen(net, a)).map(({ body }) => body)
+					await settled(
+						name === 'in_a_request' ? net.fetch(new Request(url, init)) : net.fetch(url, init)
+					),
+					(await seen(net, a)).map(({ body, headers, framing }) => [
+						body,
+						headers['content-type'] ?? null,
+						framing
+					])
 				];
+			}
+			got.failing = await settled(
+				net.fetch(`${a}/ok`, { method: 'POST', body: failing(), duplex: 'half' })
+			);
+			for (const status of [303, 307]) {
+				got[status] = await settled(
+					net.fetch(a + to(status, `${b}/ok`), {
+						method: 'POST',
+						body: new Lines(),
+						duplex: 'half'
+					})
+				);
 			}
 			return { got, ran };
 		},

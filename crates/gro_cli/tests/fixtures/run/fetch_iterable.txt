@@ -1,0 +1,102 @@
+response_generator=[null,"ab"]
+response_instance=[null,"iterated"]
+response_function=[null,"iterated"]
+response_frozen=[null,"iterated"]
+response_sync_generator=["text/plain;charset=UTF-8","[object Generator]"]
+response_array=["text/plain;charset=UTF-8","a,b"]
+response_string_object=["text/plain;charset=UTF-8","text"]
+response_null_method=["text/plain;charset=UTF-8","[object Object]"]
+response_undefined_method=["text/plain;charset=UTF-8","[object Object]"]
+response_no_method=rejected TypeError: action is not a function
+response_stream=[null,"stream"]
+response_blob=["x/y","blob"]
+response_bytes=[null,"bytes"]
+response_params=["application/x-www-form-urlencoded;charset=UTF-8","a=b"]
+response_typed=[["content-type","c/d"]]
+response_reads=[{"a":1},[97,98],2,3]
+response_text_stream="é"
+response_body=[true,true,true,[["Buffer",97],["Buffer",98]]]
+request_generator=[null,"ab"]
+request_instance=[null,"iterated"]
+request_function=[null,"iterated"]
+request_frozen=[null,"iterated"]
+request_sync_generator=["text/plain;charset=UTF-8","[object Generator]"]
+request_array=["text/plain;charset=UTF-8","a,b"]
+request_string_object=["text/plain;charset=UTF-8","text"]
+request_null_method=["text/plain;charset=UTF-8","[object Object]"]
+request_undefined_method=["text/plain;charset=UTF-8","[object Object]"]
+request_no_method=rejected TypeError: action is not a function
+request_stream=[null,"stream"]
+request_blob=["x/y","blob"]
+request_bytes=[null,"bytes"]
+request_params=["application/x-www-form-urlencoded;charset=UTF-8","a=b"]
+request_typed=[["content-type","c/d"]]
+request_reads=[{"a":1},[97,98],2,3]
+request_text_stream="é"
+request_body=[true,true,true,[["Buffer",97],["Buffer",98]]]
+request_without_duplex=threw TypeError: RequestInit: duplex option is required when sending a body.
+request_with_get=threw TypeError: Request with GET/HEAD method cannot have body.
+response_with_204=threw TypeError: Response constructor: Invalid response status code 204
+method_reads=["a","a",6]
+runs_when_made=["open","next 0"]
+runs_when_body=["open","next 0"]
+runs_when_locked=["open","next 0"]
+runs_when_cloned=["open","next 0","next 0"]
+runs_when_rewrapped=["open","next 0"]
+runs_when_request_of_a_request=["open","next 0","next 0"]
+runs_when_one_read=["open","next 0","next 0"]
+refused_get=threw TypeError: Request with GET/HEAD method cannot have body.
+runs_when_refused=[]
+runs_to_its_end=["ab",["open","next 0","next 0","next 0"]]
+chunk_empty=["<>",5,"next"]
+chunk_no_bytes=["<>",5,"next"]
+chunk_subclass=["<a>",5,"next"]
+chunk_subarray=["<ab>",5,"next"]
+chunk_shared=["<\u0000>",5,"next"]
+chunk_detached=["<>",5,"next"]
+chunk_array_buffer=["<a>",5,"next"]
+chunk_data_view=["<>",5,"next"]
+chunk_uint16=["<a>",5,"next"]
+chunk_string_object=["<a>",5,"next"]
+chunk_array=["<a>",5,"next"]
+chunk_number=["TypeError: The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received type number (1)",4,"return"]
+chunk_null=["TypeError: The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received null",4,"return"]
+chunk_undefined=["TypeError: The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received undefined",4,"return"]
+chunk_object=["TypeError: The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received an instance of Object",4,"return"]
+chunk_lone_surrogates=[239,191,189,239,191,189]
+chunk_byte_order_mark=4
+chunk_is_the_program_s=[1,98,true]
+chunk_is_as_given=[97,98,99]
+chunk_of_a_byob_reader=rejected TypeError: The argument 'stream' must be a byte stream. Received ReadableStream { locked: false, state: 'readable', supportsBYOB: false }
+failed_rejects=[true,true,"next 0"]
+failed_throws=[true,true,"next 0"]
+failed_generator=[true,true,null]
+failed_with_undefined=["undefined"]
+failed_stream_read=true
+no_iterator=threw TypeError: Invalid state: The iterator method must return an object
+no_result=rejected TypeError: Invalid state: The promise returned by the iterator.next() method must fulfill with an object
+a_result_at_once="a"
+the_last_result_s_value_is_unread="a"
+open_throws=threw RangeError: mine
+cancelled=[null,["open","next 0","return why"]]
+cancelled_unread=["open","next 0"]
+cancelled_during_a_read=[{"done":true},["next 0","return why"]]
+cancelled_by_its_method=[{"done":false,"value":{"type":"Buffer","data":[97]}},["next","next"]]
+cancelled_by_its_next_getter=[{"done":false,"value":{"type":"Buffer","data":[97]}},["next","next"]]
+cancelled_by_its_next=[{"done":true},["next","next","return why"]]
+cancelled_by_its_done=[{"done":true},["next","next","return why"]]
+cancelled_by_its_value=[{"done":true},["next","next","return why"]]
+cancelled_generator=["finally"]
+cancelled_with_no_return=null
+cancelled_with_a_null_return=null
+cancelled_return_rejects=null
+cancelled_return_gives_nothing=null
+bad_chunk_return_rejects=rejected TypeError: The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received type number (1)
+used=[false,true,true,"refused"]
+clones=["ab","ab","ab",4]
+clone_of_a_request=["ab","ab"]
+taken_by_a_request=[true,false,"ab",true]
+taken_with_its_stream=[true,true,"ab","c"]
+rewrapped=["ab",true]
+one_generator_twice=["a",""]
+piped=[97,98]

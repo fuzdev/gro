@@ -2,7 +2,7 @@
 // `URLSearchParams`, or is another of the streams' objects: its `Content-Type` and its text, or the
 // error of either. Then of the real ones, a subclass's among them, and of a proxy of a blob and of a
 // `URLSearchParams`. Node reads a child of a stream or of a blob as the real one, and throws for a
-// child of a `URLSearchParams`, so this isn't held to it.
+// child of a `URLSearchParams`, so this isn't held to it. Then the same of a `Request`.
 /** @param {string} name @param {() => any} make */
 const show = async (name, make) => {
 	let shown;
@@ -64,3 +64,27 @@ await show('params_subclass', () => params(class extends URLSearchParams {}));
 await show('params_of_a_url', () => new URL('https://x.test/?u=1').searchParams);
 await show('blob_proxy', () => new Proxy(blob(), {}));
 await show('params_proxy', () => new Proxy(params(), {}));
+// a `Request` refuses what only inherits from a stream, and takes the rest as a `Response` does
+/** @param {string} name @param {() => any} make */
+const show_request = (name, make) =>
+	show(`request_${name}`, () => {
+		const init = { method: 'POST', body: make(), duplex: 'half' };
+		return new Request('https://x.test/', init).body;
+	});
+await show_request('stream_child', () => Object.create(stream()));
+await show_request('open_stream_child', () => Object.create(new ReadableStream()));
+await show_request('stream_grandchild', () => Object.create(Object.create(stream())));
+await show_request('stream_prototype_set', () => Object.setPrototypeOf({ own: 1 }, stream()));
+await show_request('blob_as_a_stream', () =>
+	Object.setPrototypeOf(blob(), ReadableStream.prototype)
+);
+await show_request('bytes_as_a_stream', () =>
+	Object.setPrototypeOf(new Uint8Array([98]), ReadableStream.prototype)
+);
+await show_request('blob_child', () => Object.create(blob()));
+await show_request('params_child', () => Object.create(params()));
+await show_request('transform_stream', () => new TransformStream());
+await show_request('stream', stream);
+await show_request('stream_subclass', () => stream(class extends ReadableStream {}));
+await show_request('blob', blob);
+await show_request('params', params);

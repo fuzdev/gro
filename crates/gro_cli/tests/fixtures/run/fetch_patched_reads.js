@@ -13,7 +13,7 @@ const holds = (value) => {
 	const held =
 		typeof value === 'object' &&
 		value !== null &&
-		[value, value.bytes, value.source, value.body?.source].some(ArrayBuffer.isView);
+		[value, value.bytes, value.source, value.value, value.body?.source].some(ArrayBuffer.isView);
 	if (held) found++;
 	return held;
 };
@@ -113,10 +113,25 @@ const source = (/** @type {Uint8Array} */ bytes) =>
 			controller.close();
 		}
 	});
+/** An async iterable of `chunk`, whose own code calls nothing a program can replace. */
+const iterable = (/** @type {unknown} */ chunk) => {
+	const steps = { done: false };
+	return /** @type {any} */ ({
+		[Symbol.asyncIterator]: () => ({
+			next() {
+				const { done } = steps;
+				steps.done = true;
+				return { __proto__: null, done, value: done ? undefined : chunk };
+			}
+		})
+	});
+};
 /** @param {Blob} blob */
 const blob_text = (blob) => blob.text();
 const bytes = encoder.encode('forblob');
 await check('stream', () => new Response(source(encoder.encode('streamed'))).text(), String);
+await check('iterable', () => new Response(iterable('iterated')).text(), String);
+await check('iterable_bytes', () => new Response(iterable(encoder.encode('it'))).text(), String);
 await check('blob', () => new Response(bytes).blob(), blob_text, patches);
 await check('blob_stream', () => new Response(source(bytes)).blob(), blob_text, patches);
 await check('compile', () => WebAssembly.compileStreaming(new Response(wasm, { headers })), String);
@@ -140,7 +155,7 @@ await check(
 const check_kept = async (name, read) => {
 	const kept = ['kind', 'source', 'stream', 'used', 'shared', 'body', 'next', 'first', 'last'];
 	kept.push('length', 'done', 'fail', 'reader', 'reading', 'again', 'value');
-	kept.push('controller', 'decoder', 'pulled', 'over');
+	kept.push('controller', 'decoder', 'pulled', 'over', 'iterable', 'method', 'iterator');
 	/** @type {Set<string>} */
 	const called = new Set();
 	for (const key of kept) {
@@ -164,6 +179,7 @@ const check_kept = async (name, read) => {
 	console.log(`${name}=${given} [${[...called]}]`);
 };
 await check_kept('kept_by_a_whole_read', () => new Response(source(bytes)).text());
+await check_kept('kept_by_an_iterable_s_read', () => new Response(iterable('a')).text());
 await check_kept('kept_by_a_text_read', async () => {
 	const stream = /** @type {any} */ (new Response(source(bytes))).textStream();
 	return (await stream.getReader().read()).value;

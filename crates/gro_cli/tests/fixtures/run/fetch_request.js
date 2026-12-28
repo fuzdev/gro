@@ -342,31 +342,6 @@ for (const method of ['GET', 'HEAD', 'get', undefined]) {
 await refusal('body_symbol', () => post(Symbol('s')));
 await refusal('body_shared', () => post(new SharedArrayBuffer(1)));
 await refusal('body_shared_view', () => post(new Uint8Array(new SharedArrayBuffer(1))));
-{
-	/** @type {Array<string>} */
-	const ran = [];
-	class Lines {
-		async *[Symbol.asyncIterator]() {
-			ran.push('iterated');
-			yield Uint8Array.of(97);
-		}
-		toString() {
-			ran.push('stringified');
-			return 'text';
-		}
-	}
-	for (const [name, body] of Object.entries({
-		generator: new Lines()[Symbol.asyncIterator](),
-		instance: new Lines(),
-		of_a_string: new String('text'),
-		of_an_array: ['a', 'b'],
-		with_no_method: { [Symbol.asyncIterator]: null }
-	})) {
-		await refusal(`body_${name}`, () => post(body, { duplex: 'half' }).text());
-	}
-	check('body_iterables_ran', ran);
-	check('response_of_an_iterable', await new Response(new Lines()).text());
-}
 const locked = new ReadableStream();
 locked.getReader();
 await refusal('body_locked_stream', () => post(locked, { duplex: 'half' }));

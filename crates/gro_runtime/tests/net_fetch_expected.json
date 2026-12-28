@@ -3285,8 +3285,18 @@
 			}
 		]
 	},
-	"bodies_that_are_no_text": {
+	"async_iterable_bodies": {
 		"got": {
+			"303": {
+				"status": 200,
+				"url": "http://B/ok",
+				"redirected": true,
+				"text": "ok"
+			},
+			"307": {
+				"name": "TypeError",
+				"message": "a stream body can't replay on a 307 redirect"
+			},
 			"generator": [
 				{
 					"status": 200,
@@ -3294,11 +3304,12 @@
 					"redirected": false,
 					"text": "ok"
 				},
-				{
-					"returned": "object"
-				},
 				[
-					"a"
+					[
+						"ab",
+						null,
+						"chunked"
+					]
 				]
 			],
 			"instance": [
@@ -3308,11 +3319,12 @@
 					"redirected": false,
 					"text": "ok"
 				},
-				{
-					"returned": "object"
-				},
 				[
-					"a"
+					[
+						"ab",
+						null,
+						"chunked"
+					]
 				]
 			],
 			"function": [
@@ -3322,25 +3334,42 @@
 					"redirected": false,
 					"text": "ok"
 				},
-				{
-					"returned": "object"
-				},
 				[
-					"a"
+					[
+						"ab",
+						null,
+						"chunked"
+					]
 				]
 			],
-			"no_method": [
+			"in_a_request": [
 				{
 					"status": 200,
 					"url": "http://A/ok",
 					"redirected": false,
 					"text": "ok"
 				},
+				[
+					[
+						"ab",
+						null,
+						"chunked"
+					]
+				]
+			],
+			"method_undefined": [
 				{
-					"returned": "object"
+					"status": 200,
+					"url": "http://A/ok",
+					"redirected": false,
+					"text": "ok"
 				},
 				[
-					"[object Object]"
+					[
+						"[object Object]",
+						"text/plain;charset=UTF-8",
+						"15"
+					]
 				]
 			],
 			"stream": [
@@ -3350,11 +3379,12 @@
 					"redirected": false,
 					"text": "ok"
 				},
-				{
-					"returned": "object"
-				},
 				[
-					"a"
+					[
+						"a",
+						null,
+						"chunked"
+					]
 				]
 			],
 			"string_object": [
@@ -3364,11 +3394,12 @@
 					"redirected": false,
 					"text": "ok"
 				},
-				{
-					"returned": "object"
-				},
 				[
-					"text"
+					[
+						"text",
+						"text/plain;charset=UTF-8",
+						"4"
+					]
 				]
 			],
 			"array": [
@@ -3378,21 +3409,27 @@
 					"redirected": false,
 					"text": "ok"
 				},
-				{
-					"returned": "object"
-				},
 				[
-					"a,b"
+					[
+						"a,b",
+						"text/plain;charset=UTF-8",
+						"3"
+					]
 				]
-			]
+			],
+			"failing": {
+				"name": "TypeError",
+				"message": "fetch failed",
+				"has_cause": true
+			}
 		},
 		"ran": [
-			"generated",
-			"generated",
-			"iterated",
-			"iterated",
-			"iterated",
-			"iterated"
+			"ended",
+			"ended",
+			"ended",
+			"ended",
+			"ended",
+			"ended"
 		]
 	},
 	"a_request_as_input": {

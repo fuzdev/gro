@@ -1,6 +1,16 @@
 // Requests and responses kept after their bodies are done with, each way in turn, whose bodies add
 // up to more than the test lets the process have.
 const SIZE = 16 << 20;
+/** An async iterable of one byte whose iterator holds a body's worth, until it's let go of. */
+const iterable = () => {
+	const held = new Uint8Array(SIZE).fill(1);
+	return /** @type {any} */ ({
+		[Symbol.asyncIterator]() {
+			let done = true;
+			return { next: () => ({ done: (done = !done), value: held.subarray(0, 1) }) };
+		}
+	});
+};
 /** @type {Record<string, (response: Response) => unknown>} */
 const ways = {
 	async read(response) {
@@ -28,6 +38,18 @@ const ways = {
 		void next.body;
 		kept.push(request, next);
 		return new Request(next).bytes();
+	},
+	async iterated(response) {
+		await response.body?.cancel();
+		const iterated = new Response(iterable());
+		kept.push(iterated);
+		await iterated.bytes();
+	},
+	async iterated_and_cancelled(response) {
+		await response.body?.cancel();
+		const iterated = new Response(iterable());
+		kept.push(iterated);
+		await iterated.body?.cancel();
 	}
 };
 /** @type {Array<Request | Response>} */

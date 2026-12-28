@@ -310,6 +310,56 @@ note('pulls', new Promise((resolve) => setTimeout(() => resolve(held.pulls), 350
     });
 }
 
+/// An async iterable sent as a request's body is ended by its iterator's
+/// `return` once nothing more of it is wanted, an abort's reason handed to it: one
+/// between chunks, one whose `next` never settles, and one never asked for a
+/// chunk. A chunk that isn't one ends it too.
+#[test]
+fn an_iterable_is_ended_as_its_upload_is() {
+    on_net("iterable_uploads", |runtime, event_loop| {
+        let _sites = sites(runtime);
+        let got = recorded(
+            runtime,
+            event_loop,
+            "const logs = { sending: [], stuck: [], unconnected: [], wrong: [] };
+const post = (name, url, next, signal) => note(name, net.fetch(url, { method: 'POST', duplex: 'half', signal, body: {
+    [Symbol.asyncIterator]() {
+        const log = logs[name];
+        log.push('open');
+        return {
+            next() { if (log.at(-1) !== 'next') log.push('next'); return next(); },
+            return(reason) { log.push(['return', reason === undefined ? 'nothing' : String(reason)]); return {}; },
+        };
+    },
+} }));
+const controller = new AbortController();
+const chunk = new Uint8Array(1 << 20);
+post('sending', `${a}/half`, async () => ({ value: chunk }), controller.signal);
+post('stuck', `${a}/half`, () => new Promise(() => {}), controller.signal);
+post('unconnected', 'http://127.0.0.1:2/', async () => ({ value: 'a' }));
+post('wrong', `${a}/ok`, async () => ({ value: 1 }));
+setTimeout(() => controller.abort('why'), 200);
+note('logs', new Promise((resolve) => setTimeout(() => resolve(logs), 500)));",
+        );
+        assert_eq!(got["sending"], json!(["why"]));
+        assert_eq!(got["stuck"], json!(["why"]));
+        assert_eq!(
+            got["wrong"],
+            "TypeError: fetch failed < Received non-Uint8Array chunk"
+        );
+        assert_eq!(
+            got["logs"],
+            json!({
+                "sending": ["open", "next", ["return", "why"]],
+                "stuck": ["open", "next", ["return", "why"]],
+                "unconnected": ["open", ["return", "nothing"]],
+                "wrong": ["open", "next", ["return", "TypeError: Received non-Uint8Array chunk"]],
+            })
+        );
+        assert_eq!(under_way(runtime), 0);
+    });
+}
+
 /// The rest of a request answered before its end is sent while its response is
 /// held, read or not, holds the run open until it is, and ends with an abort,
 /// whose reason nobody has to hear.

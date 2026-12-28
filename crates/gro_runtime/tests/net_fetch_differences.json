@@ -70,58 +70,6 @@
 			]
 		}
 	],
-	"bodies_that_are_no_text": [
-		{
-			"at": "/got/generator",
-			"why": "an async iterable isn't read, and says so where it would be sent as text",
-			"got": [
-				{
-					"name": "TypeError",
-					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
-				},
-				{
-					"name": "TypeError",
-					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
-				},
-				[]
-			]
-		},
-		{
-			"at": "/got/instance",
-			"why": "an async iterable isn't read, and says so where it would be sent as text",
-			"got": [
-				{
-					"name": "TypeError",
-					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
-				},
-				{
-					"name": "TypeError",
-					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
-				},
-				[]
-			]
-		},
-		{
-			"at": "/got/function",
-			"why": "an async iterable isn't read, and says so where it would be sent as text",
-			"got": [
-				{
-					"name": "TypeError",
-					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
-				},
-				{
-					"name": "TypeError",
-					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
-				},
-				[]
-			]
-		},
-		{
-			"at": "/ran",
-			"why": "the same: none of it runs",
-			"got": []
-		}
-	],
 	"schemes": [
 		{
 			"at": "/down",

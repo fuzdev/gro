@@ -61,12 +61,23 @@ const source = () =>
 		}
 	});
 const [one, two] = [source(), source()];
+const iterable = {
+	[Symbol.asyncIterator]() {
+		let done = true;
+		return { next: () => ({ done: (done = !done), value: bytes }) };
+	}
+};
 const init = { method: 'post', headers: { b: '2', A: '1' }, signal };
 recording = true;
 const from_params = new Request(url, { ...init, body: params });
 const from_bytes = new Request(url, { ...init, body: bytes });
 const from_blob = new Request(from_params, { body: blob, redirect: 'manual' });
 const from_stream = new Request(url, /** @type {any} */ ({ ...init, body: one, duplex: 'half' }));
+const from_iterable = new Request(
+	url,
+	/** @type {any} */ ({ ...init, body: iterable, duplex: 'half' })
+);
+const taken_iterable = new Request(from_iterable);
 const taken = new Request(from_bytes);
 const through = new Request(from_stream);
 const copy = from_params.clone();
@@ -75,6 +86,7 @@ const same_signal = copy.signal === from_params.signal;
 const a = copy.headers.get('a');
 const type = from_blob.headers.get('content-type');
 const texts = [from_params.text(), taken.text(), copy.text(), from_blob.text(), through.text()];
+texts[5] = taken_iterable.text();
 const stream = /** @type {any} */ (
 	new Request(url, /** @type {any} */ ({ ...init, body: two, duplex: 'half' }))
 ).textStream();

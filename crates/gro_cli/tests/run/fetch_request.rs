@@ -22,7 +22,6 @@ use crate::run;
 ///   own among them
 /// - a method the spec doesn't normalize keeps its case, `query` too, which
 ///   Node puts in upper case
-/// - an async iterable is no body, and none of it runs
 /// - a body can't be a `SharedArrayBuffer` or a view on one, which another
 ///   thread could change while it's copied
 /// - a body that's locked, and unread, says so, and one that can't be read
@@ -203,10 +202,6 @@ const DIFFERS: &[(&str, &str)] = &[
         "body_shared_view",
         "threw TypeError TypeError undefined: Failed to construct 'Request': 'body' of 'RequestInit' (Argument 2) is a view on a SharedArrayBuffer, which is not allowed",
     ),
-    ("body_generator", ASYNC_ITERABLE),
-    ("body_instance", ASYNC_ITERABLE),
-    ("body_iterables_ran", "[]"),
-    ("response_of_an_iterable", "text"),
     (
         "body_locked_stream",
         "threw TypeError TypeError undefined: Failed to construct 'Request': the stream is locked",
@@ -278,7 +273,6 @@ const HAS_CREDENTIALS: &str = "threw TypeError TypeError undefined: Failed to co
 const BODY_WITH_GET: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': a request with method GET can't have a body";
 const SAME_ORIGIN: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': mode 'same-origin' isn't supported: the request's origin would go unchecked";
 const BAD_REFERRER: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': 'referrer' is not an absolute URL";
-const ASYNC_ITERABLE: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text";
 const NOT_A_SIGNAL: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': 'signal' of 'RequestInit' (Argument 2) is not of type AbortSignal";
 const IS_A_SYMBOL: &str =
     "threw TypeError TypeError undefined: Cannot convert a Symbol value to a string";
@@ -310,9 +304,153 @@ fn a_patch_before_the_first_use_reaches_no_request() {
         concat!(
             r#"{"called":[],"method":"POST","same_signal":false,"a":"1","#,
             r#""type":"application/x-www-form-urlencoded;charset=UTF-8","#,
-            r#""texts":["a=b+c","a","a=b+c","a","a"],"text_stream":"a","#,
+            r#""texts":["a=b+c","a","a=b+c","a","a","a"],"text_stream":"a","#,
             r#""reasons":["why","why","why","why","why"]}"#,
             "\n"
         )
     );
+}
+
+/// The lines of `fetch_iterable.txt`, what Node prints for
+/// `fetch_iterable.js`, that gro prints otherwise, by design, with gro's:
+///
+/// - a method that isn't one makes no iterable: the body is a string
+/// - nothing of an iterable runs until its body is read or cancelled, where
+///   Node opens it at once and asks for a chunk ahead of each read
+/// - a request made of another takes its unread iterable, and reads none of it
+/// - a chunk is a `Uint8Array` or a string alone, and the stream is of
+///   `Uint8Array`s, the program's own chunk copied, which a BYOB reader reads
+/// - an iterable cancelled unread is opened to be ended, and a cancel fails as
+///   the iterator's `return` does
+/// - one its own code cancels as it's opened is ended too, and never asked for
+///   a chunk
+/// - a refusal is in gro's words
+const ITERABLE_DIFFERS: &[(&str, &str)] = &[
+    (
+        "response_no_method",
+        r#"["text/plain;charset=UTF-8","[object Object]"]"#,
+    ),
+    (
+        "response_body",
+        r#"[true,true,true,[["Uint8Array",97],["Uint8Array",98]]]"#,
+    ),
+    (
+        "request_no_method",
+        r#"["text/plain;charset=UTF-8","[object Object]"]"#,
+    ),
+    (
+        "request_body",
+        r#"[true,true,true,[["Uint8Array",97],["Uint8Array",98]]]"#,
+    ),
+    (
+        "request_without_duplex",
+        "threw TypeError: Failed to construct 'Request': a body that is a stream needs 'duplex' to be 'half'",
+    ),
+    (
+        "request_with_get",
+        "threw TypeError: Failed to construct 'Request': a request with method GET can't have a body",
+    ),
+    (
+        "response_with_204",
+        "threw TypeError: Failed to construct 'Response': a response with status 204 can't have a body",
+    ),
+    ("method_reads", r#"["a","a",2]"#),
+    ("runs_when_made", "[]"),
+    ("runs_when_body", "[]"),
+    ("runs_when_locked", "[]"),
+    ("runs_when_cloned", "[]"),
+    ("runs_when_rewrapped", "[]"),
+    ("runs_when_request_of_a_request", "[]"),
+    ("runs_when_one_read", r#"["open","next 0"]"#),
+    (
+        "refused_get",
+        "threw TypeError: Failed to construct 'Request': a request with method GET can't have a body",
+    ),
+    (
+        "chunk_array_buffer",
+        r#"["TypeError: Received non-Uint8Array chunk",4,"return"]"#,
+    ),
+    (
+        "chunk_data_view",
+        r#"["TypeError: Received non-Uint8Array chunk",4,"return"]"#,
+    ),
+    (
+        "chunk_uint16",
+        r#"["TypeError: Received non-Uint8Array chunk",4,"return"]"#,
+    ),
+    (
+        "chunk_string_object",
+        r#"["TypeError: Received non-Uint8Array chunk",4,"return"]"#,
+    ),
+    (
+        "chunk_array",
+        r#"["TypeError: Received non-Uint8Array chunk",4,"return"]"#,
+    ),
+    (
+        "chunk_number",
+        r#"["TypeError: Received non-Uint8Array chunk",4,"return"]"#,
+    ),
+    (
+        "chunk_null",
+        r#"["TypeError: Received non-Uint8Array chunk",4,"return"]"#,
+    ),
+    (
+        "chunk_undefined",
+        r#"["TypeError: Received non-Uint8Array chunk",4,"return"]"#,
+    ),
+    (
+        "chunk_object",
+        r#"["TypeError: Received non-Uint8Array chunk",4,"return"]"#,
+    ),
+    ("chunk_is_the_program_s", "[1,97,false]"),
+    ("chunk_of_a_byob_reader", "[[97,98],[99],[100]]"),
+    (
+        "no_iterator",
+        "rejected TypeError: Result of the Symbol.asyncIterator method is not an object",
+    ),
+    (
+        "no_result",
+        "rejected TypeError: Iterator result is not an object",
+    ),
+    ("open_throws", "rejected RangeError: mine"),
+    ("cancelled_unread", r#"["open","return why"]"#),
+    (
+        "cancelled_by_its_method",
+        r#"[{"done":true},["return why"]]"#,
+    ),
+    (
+        "cancelled_by_its_next_getter",
+        r#"[{"done":true},["return why"]]"#,
+    ),
+    (
+        "cancelled_by_its_next",
+        r#"[{"done":true},["next","return why"]]"#,
+    ),
+    (
+        "cancelled_by_its_done",
+        r#"[{"done":true},["next","return why"]]"#,
+    ),
+    (
+        "cancelled_by_its_value",
+        r#"[{"done":true},["next","return why"]]"#,
+    ),
+    ("cancelled_return_rejects", "rejected RangeError: mine"),
+    (
+        "cancelled_return_gives_nothing",
+        "rejected TypeError: Iterator result is not an object",
+    ),
+    (
+        "bad_chunk_return_rejects",
+        "rejected TypeError: Received non-Uint8Array chunk",
+    ),
+];
+
+/// An async iterable is a stream as the body of a request or a response, as
+/// in Node but for [`ITERABLE_DIFFERS`]: what's one is told by its method
+/// alone, before any `toString`, and what `WebIDL` names, a stream, a blob,
+/// bytes, or a `URLSearchParams`, is itself whatever it iterates as. A
+/// failure is the program's own error, and an early end calls `return`.
+#[test]
+fn an_async_iterable_body_is_nodes_but_where_it_says() {
+    assert_is_nodes_but("fetch_iterable", ITERABLE_DIFFERS);
 }
