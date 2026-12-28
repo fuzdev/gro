@@ -94,6 +94,7 @@ bootstrap_functions! {
     Kept digest = crate::web_crypto::digest;
     Refused random_fill = crate::web_crypto::random_fill;
     Refused blob_bytes = crate::blob::blob_bytes;
+    Refused parse_form = crate::form_data::parse_form;
     Kept structured_clone = crate::structured_clone::structured_clone;
     Kept load_script = crate::web_script::load_script;
     Kept namespace = crate::host::namespace;

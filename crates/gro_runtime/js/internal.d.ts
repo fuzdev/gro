@@ -159,7 +159,7 @@ declare const __bootstrap: {
 
 /**
  * What the host hands the bootstrap as each runtime starts (`src/bootstrap/functions.rs`). In an
- * eval, `random_fill` and `blob_bytes` throw.
+ * eval, `random_fill`, `blob_bytes`, and `parse_form` throw.
  */
 interface BootstrapHost {
 	/** Whether every level of the console goes to stderr. */
@@ -181,6 +181,12 @@ interface BootstrapHost {
 	readonly load_script: (specifier: string, bootstrap: object) => any;
 	/** The namespace of the builtin whose backing script calls it. */
 	readonly namespace: (error?: ErrorConstructor) => object;
+	/**
+	 * The entries of the form `body` is, flat: a name and a text, or a file's name, where its bytes
+	 * start and end in `body`, its filename, and its type. Parsed as `multipart/form-data` by
+	 * `boundary`, or as `application/x-www-form-urlencoded` when that's `undefined`.
+	 */
+	readonly parse_form: (body: Uint8Array, boundary: string | undefined) => Array<string | number>;
 	/** Writes a console message to stdout, or to stderr when `stderr` is true or the run sends every level there. */
 	readonly print: (message: string, stderr: boolean) => void;
 	/** Fills `data`'s bytes from the operating system's random source. */

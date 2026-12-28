@@ -19,7 +19,6 @@ pub fn assert_is_nodes_but(name: &str, differs: &[(&str, &str)]) {
 /// The lines of `web_fetch_classes.txt`, what Node prints for
 /// `web_fetch_classes.js`, that gro prints otherwise, by design, with gro's:
 ///
-/// - `formData` is absent
 /// - an error names the call that failed and what's wrong, in webidl's words
 ///   where webidl makes it, and prints no header's value, nor a name that
 ///   isn't one but for its first bad character and that one's place, since
@@ -36,10 +35,6 @@ pub fn assert_is_nodes_but(name: &str, differs: &[(&str, &str)]) {
 /// - a body or a stream that can't be read again was read or cancelled, and
 ///   the error says so; Node's says it was read
 const DIFFERS: &[(&str, &str)] = &[
-    (
-        "Response_members",
-        r#"["arrayBuffer:0:::true","blob:0:::true","body::get::true","bodyUsed::get::true","bytes:0:::true","clone:0:::true","constructor:0:::false","headers::get::true","json:0:::true","ok::get::true","redirected::get::true","status::get::true","statusText::get::true","text:0:::true","textStream:0:::true","type::get::true","url::get::true"]"#,
-    ),
     (
         "empty_name",
         "threw TypeError TypeError undefined: Failed to construct 'Headers': Invalid header name: it is empty",

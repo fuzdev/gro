@@ -842,6 +842,7 @@ dependencies = [
  "gro_v8",
  "landlock",
  "libc",
+ "memchr",
  "rustls",
  "rustls-graviola",
  "seccompiler",

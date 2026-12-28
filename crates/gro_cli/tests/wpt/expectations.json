@@ -18,15 +18,7 @@
 	},
 	"fetch/api/request/request-consume-empty.any.js": {
 		"cases": {
-			"Consume request's body as formData with correct multipart type (error case)": "needs `formData()`, which gro doesn't have",
-			"Consume request's body as formData with correct urlencoded type": "needs `formData()`, which gro doesn't have",
-			"Consume request's body as formData without correct type (error case)": "needs `formData()`, which gro doesn't have",
 			"Consume empty FormData request body as text": "expects no text of an empty form, where HTML's encoding of one is its closing boundary"
-		}
-	},
-	"fetch/api/request/request-consume.any.js": {
-		"cases": {
-			"Consume FormData request's body as FormData": "needs `formData()`, which gro doesn't have"
 		}
 	},
 	"fetch/api/request/request-disturbed.any.js": {
@@ -91,7 +83,6 @@
 	},
 	"fetch/api/request/request-structure.any.js": {
 		"cases": {
-			"Request has formData method": "needs `formData()`, which gro doesn't have",
 			"Check method attribute": "assigns to an accessor with no setter, which throws in a module",
 			"Check url attribute": "assigns to an accessor with no setter, which throws in a module",
 			"Check headers attribute": "assigns to an accessor with no setter, which throws in a module",
@@ -131,10 +122,7 @@
 	},
 	"fetch/api/response/response-consume-empty.any.js": {
 		"cases": {
-			"Consume empty FormData response body as text": "expects no text of an empty form, where HTML's encoding of one is its closing boundary",
-			"Consume response's body as formData with correct multipart type (error case)": "needs `formData()`, which gro doesn't have",
-			"Consume response's body as formData with correct urlencoded type": "needs `formData()`, which gro doesn't have",
-			"Consume response's body as formData without correct type (error case)": "needs `formData()`, which gro doesn't have"
+			"Consume empty FormData response body as text": "expects no text of an empty form, where HTML's encoding of one is its closing boundary"
 		}
 	},
 	"fetch/api/response/response-consume-stream.any.js": {
@@ -142,19 +130,8 @@
 			"Getting a redirect Response stream": "redirects to `/`, which has no base URL to resolve against in gro"
 		}
 	},
-	"fetch/api/response/response-error-from-stream.any.js": {
-		"cases": {
-			"ReadableStream start() Error propagates to Response.formData() Promise": "needs `formData()`, which gro doesn't have",
-			"ReadableStream pull() Error propagates to Response.formData() Promise": "needs `formData()`, which gro doesn't have"
-		}
-	},
 	"fetch/api/response/response-headers-guard.any.js": {
 		"every_case": "needs `fetch`, which gro has no global for"
-	},
-	"fetch/api/response/response-stream-bad-chunk.any.js": {
-		"cases": {
-			"ReadableStream with non-Uint8Array chunk passed to Response.formData() causes TypeError": "needs `formData()`, which gro doesn't have"
-		}
 	},
 	"fetch/api/response/response-stream-disturbed-1.any.js": {
 		"cases": {

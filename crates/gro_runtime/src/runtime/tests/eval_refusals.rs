@@ -74,7 +74,7 @@ for (const [name, call] of Object.entries({{
 /// that the clock reads and the web calls ran in `gro run`'s.
 fn assert_eval_refused(results: &Value, runtimes: &str) {
     let refusal = format!("Error: {}", bootstrap::REFUSED);
-    assert_eq!(refused_functions().count(), 2);
+    assert_eq!(refused_functions().count(), 3);
     let refused = bootstrap::REFUSED_OPS
         .into_iter()
         .chain(refused_functions());

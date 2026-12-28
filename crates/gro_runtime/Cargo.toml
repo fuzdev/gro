@@ -27,6 +27,8 @@ landlock.workspace = true
 # the kernel's constants: the box's, `fs`'s error numbers, and `ELOOP` and
 # `O_NONBLOCK` for the resolver's reads
 libc.workspace = true
+# a form's boundary found in its body (`form_data/multipart.rs`)
+memchr.workspace = true
 rustls.workspace = true
 rustls-graviola.workspace = true
 seccompiler.workspace = true

@@ -431,7 +431,7 @@ fn each_engine_hands_each_lazily_loaded_script_its_own_cache() {
 fn a_response_loads_only_what_its_body_needs() {
     const FETCH_CLASSES: &str = "ext:gro/fetch_classes.js";
     const FORM_DATA: &str = "ext:gro/form_data.js";
-    let cases: [(&str, &str, &[&str]); 7] = [
+    let cases: [(&str, &str, &[&str]); 9] = [
         ("none.js", "console.log(typeof fetch);", &[]),
         (
             "glue.js",
@@ -473,8 +473,29 @@ fn a_response_loads_only_what_its_body_needs() {
              await new Response(form).clone().text();\n",
             &["ext:deno_web/09_file.js", FETCH_CLASSES, FORM_DATA],
         ),
+        // a file that was read is made when it's asked for
+        (
+            "read_form.js",
+            "import { form } from './form_read.js';\n\
+             form.has('f') && form.get('a');\n",
+            &[FETCH_CLASSES, FORM_DATA],
+        ),
+        (
+            "read_form_file.js",
+            "import { form } from './form_read.js';\n\
+             form.get('f');\n",
+            &["ext:deno_web/09_file.js", FETCH_CLASSES, FORM_DATA],
+        ),
     ];
-    let files: Vec<(&str, &str)> = cases.iter().map(|(file, code, _)| (*file, *code)).collect();
+    let mut files: Vec<(&str, &str)> = cases.iter().map(|(file, code, _)| (*file, *code)).collect();
+    files.push((
+        "form_read.js",
+        "const part = '--B\\r\\nContent-Disposition: form-data; name=';\n\
+         export const form = await new Response(\n\
+         \t`${part}a\\r\\n\\r\\n1\\r\\n${part}f; filename=f\\r\\n\\r\\n2\\r\\n--B--`,\n\
+         \t{ headers: { 'content-type': 'multipart/form-data; boundary=B' } }\n\
+         ).formData();\n",
+    ));
     let project = project_with("response_scripts", &files);
     for (file, _, scripts) in cases {
         let (code, output, reported) = run_reporting(&project.0, &["run", file]);

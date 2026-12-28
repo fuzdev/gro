@@ -1,13 +1,17 @@
 // `FormData`, gro's own, written from the XHR and HTML specs. It holds data
 // and reaches nothing. One script, loaded at a run's first use of the name
 // (`bootstrap.js`'s lazy groups), which loads the fetch classes' for what
-// they share; that one never loads this one, so a run that uses only a
-// `Response` pays for none of it. A form given as a body is written out once,
-// by `write`, as the body is made.
+// they share; that one loads this one only to read a body as a form, so a run
+// that uses only a `Response` pays for none of it. A form given as a body is
+// written out once, by `write`, as the body is made, and one read from a body is
+// made by `read`.
 //
 // A form's list is a private field, an array with no prototype, so no accessor
 // or method a program puts on a prototype is read or called while a form is
-// written, nor does one see an entry kept.
+// read or written, nor does one see an entry kept. Making a file is the one
+// exception: `File`'s constructor iterates an array, empty here, by an iterator
+// a program can replace. A form that's read makes none until an entry is asked
+// for, by the program, the console, or `write`.
 //
 // Where gro differs from the spec, on purpose:
 //
@@ -35,16 +39,21 @@
 		StringPrototypeToLowerCase,
 		SymbolIterator,
 		TypeError,
+		TypedArrayPrototypeGetBuffer,
+		TypedArrayPrototypeGetByteOffset,
 		Uint8Array
 	} = primordials;
 
 	const webidl = core.loadExtScript('ext:deno_webidl/00_webidl.js');
 	const {
 		INSPECT,
+		Only,
 		REDACTED,
 		configure_interface,
 		configure_iterator,
 		is_blob,
+		is_form_type_mixed,
+		last_mime_type,
 		load_file,
 		printed_name,
 		table_of,
@@ -52,8 +61,8 @@
 	} = core.loadExtScript('ext:gro/fetch_classes.js');
 
 	/**
-	 * A form's entries, flat: each one's name, then its value, a string or a
-	 * `File`. Every string is well-formed.
+	 * A form's entries, flat: each one's name, then its value, a string, a `File`,
+	 * or an `UnmadeFile`, which `value_of` makes one. Every string is well-formed.
 	 * @typedef {Array<any>} EntryList
 	 */
 
@@ -103,6 +112,77 @@
 		}
 		return file;
 	};
+
+	/**
+	 * An entry's value as a program has it, the same `File` each time.
+	 * @type {(value: any) => string | object}
+	 */
+	let value_of;
+
+	/**
+	 * A file of a form that was read, where it is in the body, until something
+	 * asks for it. So a form no one takes the files of makes none, but the whole
+	 * body is held until each of its files is made or gone. A file made holds a
+	 * copy of its own bytes alone.
+	 */
+	class UnmadeFile {
+		/** The body, until the file is made. @type {Uint8Array | undefined} */
+		#body;
+		#start;
+		#end;
+		#name;
+		#type;
+		#last_modified;
+		/** @type {object | undefined} */
+		#file = undefined;
+
+		static {
+			value_of = (value) =>
+				typeof value === 'string' || !(#file in value) ? value : (value.#file ?? value.#make());
+		}
+
+		/**
+		 * @param {Uint8Array} body - which nothing writes to
+		 * @param {number} start
+		 * @param {number} end
+		 * @param {string} name
+		 * @param {string} type
+		 * @param {number} last_modified
+		 */
+		constructor(body, start, end, name, type, last_modified) {
+			this.#body = body;
+			this.#start = start;
+			this.#end = end;
+			this.#name = name;
+			this.#type = type;
+			this.#last_modified = last_modified;
+		}
+
+		/** @returns {object} */
+		#make() {
+			const body = /** @type {Uint8Array} */ (this.#body);
+			const { Blob } = load_file();
+			// a copy, which nothing else holds: `Blob` keeps what it's given in a plain
+			// array on the way, where a setter a program puts on `Array.prototype` is
+			// handed it, and the body's buffer can hold other bodies too
+			const bytes = new Uint8Array(
+				new Uint8Array(
+					TypedArrayPrototypeGetBuffer(body),
+					TypedArrayPrototypeGetByteOffset(body) + this.#start,
+					this.#end - this.#start
+				)
+			);
+			const blob = new Blob(new Only(bytes), {
+				__proto__: null,
+				type: this.#type,
+				endings: 'transparent'
+			});
+			const file = named_file(blob, this.#name, this.#last_modified);
+			// making it can run the program's code, which can have made it by now
+			this.#body = undefined;
+			return (this.#file ??= file);
+		}
+	}
 
 	/**
 	 * The value of a new entry, HTML's "create an entry": a string, or a `File`,
@@ -201,7 +281,7 @@
 	 * @param {unknown} value
 	 */
 	const printed_value = (name, value) =>
-		typeof value === 'string' && is_hidden(name) ? REDACTED : value;
+		typeof value === 'string' && is_hidden(name) ? REDACTED : value_of(value);
 
 	/**
 	 * What `console.table` reads in place of `data` when it's a `FormData`, and
@@ -271,7 +351,7 @@
 			const list = own_list(this);
 			const prefix = "Failed to execute 'get' on 'FormData'";
 			const key = name_argument(name, arguments.length, prefix);
-			for (let i = 0; i < list.length; i += 2) if (list[i] === key) return list[i + 1];
+			for (let i = 0; i < list.length; i += 2) if (list[i] === key) return value_of(list[i + 1]);
 			return null;
 		}
 
@@ -283,7 +363,7 @@
 			/** @type {Array<unknown>} */
 			const values = [];
 			for (let i = 0; i < list.length; i += 2) {
-				if (list[i] === key) ArrayPrototypePush(values, list[i + 1]);
+				if (list[i] === key) ArrayPrototypePush(values, value_of(list[i + 1]));
 			}
 			return values;
 		}
@@ -332,7 +412,8 @@
 			}
 			// the callback can change the list
 			for (let i = 0; i < list.length; i += 2) {
-				ReflectApply(callback, this_arg, [list[i + 1], list[i], this]);
+				const name = list[i];
+				ReflectApply(callback, this_arg, [value_of(list[i + 1]), name, this]);
 			}
 		}
 
@@ -418,8 +499,8 @@
 					kind === KEYS
 						? list[index]
 						: kind === VALUES
-							? list[index + 1]
-							: [list[index], list[index + 1]],
+							? value_of(list[index + 1])
+							: [list[index], value_of(list[index + 1])],
 				done: false
 			};
 		}
@@ -492,8 +573,8 @@
 	 * What `form`, a `FormData`, is as a body, now: its `Content-Type`, and its text, or, when it
 	 * has a file, an array with no prototype of text and the files between, whose
 	 * bytes aren't copied. Every form gets a boundary of its own each time. Nothing
-	 * of a program's runs: a file's name and type are its own, whatever it or a
-	 * prototype has over them.
+	 * of a program's runs, but as a file that was only read is made: a file's name
+	 * and type are its own, whatever it or a prototype has over them.
 	 * @param {FormData} form
 	 * @returns {{type: string, source: string | Array<string | object>}}
 	 */
@@ -505,7 +586,7 @@
 		let text = '';
 		for (let i = 0; i < list.length; i += 2) {
 			const name = to_quoted(to_crlf(list[i]));
-			const value = list[i + 1];
+			const value = value_of(list[i + 1]);
 			text += `--${boundary}\r\nContent-Disposition: form-data; name="${name}"`;
 			if (typeof value === 'string') {
 				text += `\r\n\r\n${to_crlf(value)}\r\n`;
@@ -525,8 +606,83 @@
 		return { type: `multipart/form-data; boundary=${boundary}`, source: parts ?? text };
 	};
 
+	/**
+	 * A MIME type parameter's value, from `value`, how a serialized type has it.
+	 * @param {string} value
+	 */
+	const unquote = (value) => {
+		if (StringPrototypeCharCodeAt(value, 0) !== 34) return value;
+		const end = value.length - 1;
+		let text = '';
+		let from = 1;
+		for (let at = 1; at < end; at++) {
+			if (StringPrototypeCharCodeAt(value, at) !== 92) continue;
+			text += StringPrototypeSlice(value, from, at);
+			from = ++at;
+		}
+		return `${text}${StringPrototypeSlice(value, from, end)}`;
+	};
+
+	/**
+	 * A new form of the entries `body` has, by `type`, the `Content-Type` of what
+	 * holds it. Throws for a body that's no form of that type. No code of the
+	 * program's runs, and no error quotes the body or the type.
+	 * @param {Uint8Array} body - which nothing writes to, and the form keeps while it
+	 * has a file in it to make
+	 * @param {string | null} type
+	 * @returns {FormData}
+	 */
+	const read = (body, type) => {
+		const parsed_type = type === null ? undefined : last_mime_type(type);
+		/** @type {string | undefined} */
+		let boundary;
+		if (parsed_type?.essence === 'multipart/form-data') {
+			boundary = unquote(parsed_type.boundary);
+		} else if (parsed_type?.essence !== 'application/x-www-form-urlencoded') {
+			throw new TypeError(
+				`Failed to read the body as form data: ${
+					type === null
+						? 'it has no Content-Type'
+						: "its Content-Type is neither 'multipart/form-data' nor 'application/x-www-form-urlencoded'"
+				}`
+			);
+		}
+		// a program in front that takes the other reads another form
+		const has_two_boundaries = !!boundary && parsed_type.has_two_boundaries;
+		if (has_two_boundaries || is_form_type_mixed(/** @type {string} */ (type))) {
+			throw new TypeError(
+				`Failed to read the body as form data: its Content-Type gives two ${has_two_boundaries ? 'boundaries' : 'types'}`
+			);
+		}
+		const parsed = host.parse_form(body, boundary);
+		const form = new FormData();
+		const list = /** @type {EntryList} */ (list_of(form));
+		// the time every file of it has, whenever it's made
+		const now = DateNow();
+		for (let i = 0; i < parsed.length;) {
+			const at = list.length;
+			list[at] = parsed[i];
+			const value = /** @type {string | number} */ (parsed[i + 1]);
+			if (typeof value === 'string') {
+				list[at + 1] = value;
+				i += 2;
+				continue;
+			}
+			list[at + 1] = new UnmadeFile(
+				body,
+				value,
+				/** @type {number} */ (parsed[i + 2]),
+				/** @type {string} */ (parsed[i + 3]),
+				/** @type {string} */ (parsed[i + 4]),
+				now
+			);
+			i += 5;
+		}
+		return form;
+	};
+
 	/** @param {unknown} value */
 	const is_form = (value) => list_of(value) !== undefined;
 
-	return { FormData, is_form, is_uncloneable: is_form, table_data, write };
+	return { FormData, is_form, is_uncloneable: is_form, read, table_data, write };
 })();

@@ -40,6 +40,16 @@ console.log(Object.create(FormData.prototype), FormData.prototype);
 console.table(some);
 console.table(new URLSearchParams({ a: '1' }));
 console.error(some);
+const received = await new Response(
+	[
+		`--B\r\nContent-Disposition: form-data; name="password"\r\n\r\n${SECRET}\r\n`,
+		'--B\r\nContent-Disposition: form-data; name="f"; filename="f.txt"\r\n\r\nabc\r\n',
+		'--B--\r\n'
+	].join(''),
+	{ headers: { 'content-type': 'multipart/form-data; boundary=B' } }
+).formData();
+console.log(received);
+console.table(received);
 const short = new FormData();
 short.append('secret', SECRET);
 console.log(short, new Response(short).bodyUsed);

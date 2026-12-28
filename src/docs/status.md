@@ -65,8 +65,7 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | JSON modules | built | [run](run.md#what-loads) |
 | `.wasm` imports | designed | [run](run.md#designed) |
 | the web globals `gro run` has, with no authority global among them | built | [run](run.md#the-global-scope) |
-| `FormData`, `Headers`, `Request`, and `Response` as pure globals, without `formData()` | built | [run](run.md#the-global-scope) |
-| `formData()` on `Request` and `Response` | designed | [run](run.md#designed) |
+| `FormData`, `Headers`, `Request`, and `Response` as pure globals | built | [run](run.md#the-global-scope) |
 | Web Crypto past `digest` | later | [run](run.md#designed) |
 | the WinterTC minimum common API, less `fetch`, which is an import | planned | [runtime](runtime.md#design) |
 | the seal on the global object | designed | [authority](authority.md#by-construction-or-by-default) |

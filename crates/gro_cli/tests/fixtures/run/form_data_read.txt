@@ -1,0 +1,160 @@
+method_Response=[0,"formData",{"writable":true,"enumerable":true,"configurable":true}]
+receiver_Response=true
+method_Request=[0,"formData",{"writable":true,"enumerable":true,"configurable":true}]
+receiver_Request=true
+text_response=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+text_request=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+bytes_response=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+bytes_request=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+view_response=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+view_request=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+buffer_response=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+buffer_request=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+blob_response=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+blob_request=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+stream_response=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+stream_request=returned [["a","1\r\n2\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+no_entries_response=returned []
+no_entries_request=returned []
+preamble_and_epilogue_response=returned [["a","1"]]
+preamble_and_epilogue_request=returned [["a","1"]]
+byte_order_mark_response=returned [["a","﻿1"]]
+byte_order_mark_request=returned [["a","﻿1"]]
+not_utf8_response=returned [["a","1\r\n2\n"],["a","��😀"],["f\"\r\n","File","��\".txt","text/x; a=b",3,"��\u0000"],["g","File","h","text/plain",0,""]]
+not_utf8_request=returned [["a","1\r\n2\n"],["a","��😀"],["f\"\r\n","File","��\".txt","text/x; a=b",3,"��\u0000"],["g","File","h","text/plain",0,""]]
+bad_type_response=returned [["a","File","f","",1,"1"]]
+bad_type_request=returned [["a","File","f","",1,"1"]]
+empty_filename_response=returned [["a","File","","text/plain",1,"1"]]
+empty_filename_request=returned [["a","File","","text/plain",1,"1"]]
+empty_name_response=returned [["","1"]]
+empty_name_request=returned [["","1"]]
+path_in_filename_response=returned [["a","File","../x/y","text/plain",1,"1"]]
+path_in_filename_request=returned [["a","File","../x/y","text/plain",1,"1"]]
+extended_filename_response=returned [["a","File","€","text/plain",1,"1"]]
+extended_filename_request=returned [["a","File","€","text/plain",1,"1"]]
+proto_name_response=returned [["__proto__","1"]]
+proto_name_request=returned [["__proto__","1"]]
+urlencoded_response=returned [["a","1"],["a","b c"],["é","😀"],["d",""],["","e"],["f","%zz�"],["g","h=i;j"]]
+urlencoded_request=returned [["a","1"],["a","b c"],["é","😀"],["d",""],["","e"],["f","%zz�"],["g","h=i;j"]]
+urlencoded_empty_response=returned []
+urlencoded_empty_request=returned []
+urlencoded_byte_order_mark_response=returned [["﻿a","﻿"]]
+urlencoded_byte_order_mark_request=returned [["﻿a","﻿"]]
+params_response=returned [["a b","é&="]]
+params_request=returned [["a b","é&="]]
+form_response=returned [["a\"\r\n","b\r\nc"],["f","File","n\"\r","a/b",3,"x\ny"]]
+form_request=returned [["a\"\r\n","b\r\nc"],["f","File","n\"\r","a/b",3,"x\ny"]]
+type_upper_response=returned [["a","1"]]
+type_upper_request=returned [["a","1"]]
+type_quoted_response=returned [["a","1"]]
+type_quoted_request=returned [["a","1"]]
+type_escaped_response=returned [["a","1"]]
+type_escaped_request=returned [["a","1"]]
+type_another_first_response=returned [["a","1"]]
+type_another_first_request=returned [["a","1"]]
+type_another_after_response=returned [["a","1"]]
+type_another_after_request=returned [["a","1"]]
+type_two_boundaries_response=returned [["a","1"]]
+type_two_boundaries_request=returned [["a","1"]]
+type_no_boundary_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_no_boundary_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_empty_boundary_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_empty_boundary_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_empty_quoted_boundary_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_empty_quoted_boundary_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_other_boundary_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_other_boundary_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_latin_boundary_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_latin_boundary_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+type_extended_boundary_response=returned [["a","1"]]
+type_extended_boundary_request=returned [["a","1"]]
+type_two_types_response=returned [["a","1"]]
+type_two_types_request=returned [["a","1"]]
+type_two_forms_response=returned [["a","1"]]
+type_two_forms_request=returned [["a","1"]]
+type_form_and_params_response=returned [["--B\r\nContent-Disposition: form-data; name","\"a\"\r\n\r\n1\r\n--B--\r\n"]]
+type_form_and_params_request=returned [["--B\r\nContent-Disposition: form-data; name","\"a\"\r\n\r\n1\r\n--B--\r\n"]]
+type_mixed_response=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+type_mixed_request=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+type_json_response=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+type_json_request=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+type_no_type_response=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+type_no_type_request=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+type_escaped_quote_response=returned [["a","1"]]
+type_escaped_quote_request=returned [["a","1"]]
+type_params_response=returned [["a","1"]]
+type_params_request=returned [["a","1"]]
+type_params_twice_response=returned [["a","1"]]
+type_params_twice_request=returned [["a","1"]]
+type_none_response=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+type_none_request=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+null_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+null_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+null_no_type_response=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+null_no_type_request=threw TypeError TypeError undefined: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+null_urlencoded_response=returned []
+null_urlencoded_request=returned []
+empty_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+empty_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+text_before_response=returned [["a","1"]]
+text_before_request=returned [["a","1"]]
+line_feeds_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+line_feeds_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+after_the_end_response=returned [["a","1"]]
+after_the_end_request=returned [["a","1"]]
+no_end_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+no_end_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+boundary_and_more_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+boundary_and_more_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+blank_after_boundary_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+blank_after_boundary_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+names_response=returned [["b","1"]]
+names_request=returned [["b","1"]]
+filenames_response=returned [["a","File","g","text/plain",1,"1"]]
+filenames_request=returned [["a","File","g","text/plain",1,"1"]]
+dispositions_response=returned [["b","1"]]
+dispositions_request=returned [["b","1"]]
+types_response=returned [["a","File","f","c/d",1,"1"]]
+types_request=returned [["a","File","f","c/d",1,"1"]]
+extended_name_response=returned [["b","1"]]
+extended_name_request=returned [["b","1"]]
+continued_name_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+continued_name_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+folded_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+folded_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+encoded_response=returned [["a","1"]]
+encoded_request=returned [["a","1"]]
+nameless_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+nameless_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+no_disposition_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+no_disposition_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+attachment_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+attachment_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+not_a_header_response=threw TypeError TypeError undefined: Failed to parse body as FormData.
+not_a_header_request=threw TypeError TypeError undefined: Failed to parse body as FormData.
+nul_response=returned [["a\u0000","1"]]
+nul_request=returned [["a\u0000","1"]]
+used_response=[true,[["a","1"]]]
+used_twice_response=true
+used_text_response=true
+used_refused_response=[true,true]
+used_null_response=["returned {}",false]
+locked_response=true
+cloned_response=[4,4]
+failing_response=threw RangeError RangeError undefined: own
+used_request=[true,[["a","1"]]]
+used_twice_request=true
+used_text_request=true
+used_refused_request=[true,true]
+used_null_request=["returned {}",false]
+locked_request=true
+cloned_request=[4,4]
+failing_request=threw RangeError RangeError undefined: own
+is_a_form=[true,true]
+same_file=[true,true,true,true]
+for_each=[["a",false],["a",false],["f\"\r\n",true],["g",true]]
+last_modified=[true,true]
+written_over=[["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]
+changed=[["a","3"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["h","File","é\".txt","text/x; a=b",3,"é\u0000"]]
+sent_on=[["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["h","File","é\".txt","text/x; a=b",3,"é\u0000"]]
+sent_on_unread=[["a","1\r\n2\r\n"],["a","é😀"],["f\"\r\n","File","é\".txt","text/x; a=b",3,"é\u0000"],["g","File","h","text/plain",0,""]]

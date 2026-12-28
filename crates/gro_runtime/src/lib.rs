@@ -64,6 +64,7 @@
 //!   modules the runtime implements, each a synthetic module over a script
 //!   made from its row, which no snapshot holds, run when a run first imports
 //!   it), and removes `Deno` and `__bootstrap` from the global object
+//! - `form_data`: `formData()`'s native half, a body's bytes parsed as a form
 //! - `web_crypto`: `crypto`'s native half, the SHA-1 and SHA-2 digests of
 //!   the bytes a run hands `subtle.digest`, and the operating system's
 //!   random bytes `getRandomValues` and `randomUUID` draw
@@ -181,6 +182,7 @@ pub mod engine;
 pub mod error_chain;
 pub mod eval;
 pub mod file_id;
+mod form_data;
 mod free_global;
 mod host;
 #[cfg(feature = "testing")]

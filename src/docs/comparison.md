@@ -278,7 +278,7 @@ Gro's cells for a feature start with one of these words:
 
 |                                            | Node                    | Deno                        | Bun                     | Gro                                             |
 | ------------------------------------------ | ----------------------- | --------------------------- | ----------------------- | ----------------------------------------------- |
-| `fetch`, `Headers`, `Request`, `Response`  | yes                     | yes                         | yes                     | designed for gro, built on the Node gro: `fetch` as the `net.fetch` import; `Headers`, `Request`, and `Response` built on both as pure globals, on gro without `formData()` and a `Request`'s browser fields; `FormData` built on gro too |
+| `fetch`, `Headers`, `Request`, `Response`  | yes                     | yes                         | yes                     | designed for gro, built on the Node gro: `fetch` as the `net.fetch` import; `Headers`, `Request`, and `Response` built on both as pure globals, on gro without a `Request`'s browser fields; `FormData` built on gro too |
 | `WebSocket`                                | yes                     | yes                         | yes                     | later, as the `net.WebSocket` import            |
 | streams, `URL`, encoding, timers, `AbortController`, `structuredClone`, `Blob` | yes | yes                 | yes                     | built                                           |
 | `crypto.subtle`                            | yes                     | yes                         | yes                     | built: `digest` alone, SHA-1 and SHA-2; the rest later |

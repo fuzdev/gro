@@ -45,6 +45,9 @@ graviola = "0.4.6"
 # calls of gro_sys
 landlock = "0.4.7"
 libc = "0.2.190"
+# the search for a form's boundary in its body (`formData()`), which `regex`
+# links already
+memchr = "2.8.3"
 # `net.fetch`'s TLS. Without default features, which bring a C library's
 # cryptography and logging; `tls12` for servers with no TLS 1.3
 rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12"] }

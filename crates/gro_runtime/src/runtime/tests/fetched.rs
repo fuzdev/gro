@@ -175,10 +175,11 @@ fn every_reader_gives_the_whole_body_or_its_failure() {
     });
 }
 
-/// `json()` parses the whole, and `blob()` takes its type from the headers.
+/// `json()` parses the whole, and `blob()` and `formData()` go by the type in
+/// the headers.
 #[test]
-fn json_and_blob_read_the_whole() {
-    on_fetches("json_and_blob", |runtime, event_loop| {
+fn json_blob_and_form_data_read_the_whole() {
+    on_fetches("json_blob_and_form_data", |runtime, event_loop| {
         let got = recorded(
             runtime,
             event_loop,
@@ -186,7 +187,12 @@ fn json_and_blob_read_the_whole() {
 note('no_json', of('').json().catch((error) => error.name));
 note('failed', of('+{ !cut').json());
 note('blob', answer({ headers: [['Content-Type', 'Text/HTML']], body: '+ab +cd' }).blob()
-	.then((blob) => [blob.type, blob.size]));"#,
+	.then((blob) => [blob.type, blob.size]));
+const headers = [['Content-Type', 'application/x-www-form-urlencoded']];
+note('form', answer({ headers, body: '+a=b+%C3 ~%A9&c' }).formData().then((form) => [...form]));
+note('failed_form', answer({ headers, body: '+a=b !cut' }).formData());
+headers[0][1] = 'multipart/form-data; boundary=B';
+note('no_form', answer({ headers, body: '+a=b' }).formData());"#,
         );
         assert_eq!(
             got,
@@ -195,6 +201,9 @@ note('blob', answer({ headers: [['Content-Type', 'Text/HTML']], body: '+ab +cd' 
                 "no_json": "SyntaxError",
                 "failed": "TypeError: cut",
                 "blob": ["text/html", 4],
+                "form": [["a", "b \u{e9}"], ["c", ""]],
+                "no_form": "TypeError: Failed to read the body as form data: the boundary isn't in it",
+                "failed_form": "TypeError: cut",
             })
         );
     });

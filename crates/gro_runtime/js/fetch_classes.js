@@ -24,7 +24,9 @@
 //   thread could change while it's copied: a `TypeError`.
 // - There's no base URL, so a relative URL is a `TypeError`, in a `Request` as
 //   in `Response.redirect`.
-// - `formData()` is absent.
+// - `formData()` refuses a multipart body written as no browser writes one,
+//   since runtimes read many of those differently (`src/form_data/multipart.rs`),
+//   and one of too many entries.
 // - A `Request` has none of the fields that say how a browser fetches (`mode`,
 //   `credentials`, `cache`, and the rest). One set in its `init` is ignored
 //   once its type is checked, but for the three values that ask for a check
@@ -124,7 +126,7 @@
 	// script has loaded, so asking whether it's one loads none.
 	const STREAMS = 'ext:deno_web/06_streams.js';
 	const FILE = 'ext:deno_web/09_file.js';
-	// `FormData`'s, which loads this one, and which this one never loads
+	// `FormData`'s, which loads this one
 	const FORM_DATA = 'ext:gro/form_data.js';
 	/** @type {any} */
 	let streams_script;
@@ -136,6 +138,8 @@
 	const load_streams = () => (streams_script ??= core.loadExtScript(STREAMS));
 	/** The blobs' script's exports, the script loaded if it isn't. */
 	const load_file = () => (file_script ??= core.loadExtScript(FILE));
+	/** The form's script's exports, the script loaded if it isn't. */
+	const load_form_data = () => (form_data_script ??= core.loadExtScript(FORM_DATA));
 	/**
 	 * Makes `Class`'s members enumerable and tags its prototype, as WebIDL has
 	 * them. `webidl.configureInterface` does it by reading `value` of each
@@ -1935,6 +1939,16 @@
 	};
 
 	/**
+	 * The `FormData` `body` is, by `type`, the `Content-Type` of what holds it.
+	 * @param {Body} body
+	 * @param {string | null} type
+	 * @returns {object}
+	 */
+	const to_form = (body, type) =>
+		// a shared source needs no copy, since nothing writes to one, nor does the form
+		load_form_data().read(body.kind === BYTES ? body.source : to_bytes(body), type);
+
+	/**
 	 * The bytes of a `BLOB`'s source, read at once, so no promise carries them.
 	 * @param {object} source
 	 * @returns {Uint8Array}
@@ -2340,6 +2354,12 @@
 	 */
 	const to_response_blob = (body, response) => to_blob(body, content_type_of(response));
 
+	/**
+	 * @param {Body} body
+	 * @param {Response} response
+	 */
+	const to_response_form = (body, response) => to_form(body, content_type_of(response));
+
 	/** @param {number} status */
 	const is_null_body_status = (status) =>
 		status === 101 || status === 103 || status === 204 || status === 205 || status === 304;
@@ -2670,6 +2690,10 @@
 			return is_response(this) ? consume(this, this.#body, to_bytes) : refuse(this);
 		}
 
+		formData() {
+			return is_response(this) ? consume(this, this.#body, to_response_form) : refuse(this);
+		}
+
 		json() {
 			return is_response(this) ? consume(this, this.#body, to_json) : refuse(this);
 		}
@@ -2720,10 +2744,13 @@
 	const refuse = (receiver) =>
 		PromiseReject(wrong_receiver(receiver, ResponsePrototype, 'Response'));
 
-	// A blob's type: what Fetch's "extract a MIME type" makes of a response's
-	// `Content-Type`, serialized. The header, each character of which fits a
-	// byte, is read where it stands, from one index to another, and the type
-	// written as it's read.
+	/** The type of a form's body that can hold files. */
+	const MULTIPART = 'multipart/form-data';
+
+	// A body's type: what Fetch's "extract a MIME type" makes of its
+	// `Content-Type`, which a blob has serialized. The header, each character of
+	// which fits a byte, is read where it stands, from one index to another, and
+	// the type written as it's read.
 
 	/**
 	 * The index of the first `code` in `text` from `at` on, or `end` for none.
@@ -2813,13 +2840,20 @@
 	};
 
 	/**
-	 * The MIME type in `text` from `at` to `end`: its essence, its parameters
-	 * serialized, and its `charset`'s value as it is among them, `''` for
-	 * none; or `undefined` when there's no type there.
+	 * A MIME type: its essence, its parameters serialized, the values of its
+	 * `charset` and its `boundary` as they are among them, `''` for none, and
+	 * whether it gives a boundary again, or in the pieces or the encoding of RFC
+	 * 2231 (`boundary*`), where parsers differ on which counts.
+	 * @typedef {{essence: string, parameters: string, charset: string, boundary: string, has_two_boundaries: boolean}} MimeType
+	 */
+
+	/**
+	 * The MIME type in `text` from `at` to `end`, or `undefined` when there's no
+	 * type there.
 	 * @param {string} text
 	 * @param {number} at
 	 * @param {number} end
-	 * @returns {{essence: string, parameters: string, charset: string} | undefined}
+	 * @returns {MimeType | undefined}
 	 */
 	const parse_mime_type = (text, at, end) => {
 		at = skip_whitespace(text, at, end);
@@ -2835,6 +2869,8 @@
 		if (at < end && StringPrototypeCharCodeAt(text, at) !== 59) return undefined;
 		let parameters = '';
 		let charset = '';
+		let boundary = '';
+		let has_two_boundaries = false;
 		// the parameters' names, the first of them apart, since most types have
 		// one at most
 		/** @type {string | undefined} */
@@ -2872,30 +2908,34 @@
 			if (!is_name) continue;
 			const name = StringPrototypeToLowerCase(StringPrototypeSlice(text, name_start, name_end));
 			// of two with one name, the first counts
-			if (name === first || (others !== undefined && others.has(name))) continue;
+			if (name === first || (others !== undefined && others.has(name))) {
+				if (name === 'boundary') has_two_boundaries = true;
+				continue;
+			}
+			if (StringPrototypeSlice(name, 0, 9) === 'boundary*') has_two_boundaries = true;
 			const value = serialize_value(text, value_start, value_stop, is_quoted);
 			if (value === undefined) continue;
 			if (first === undefined) first = name;
 			else (others ??= new SafeSet()).add(name);
 			parameters += `;${name}=${value}`;
 			if (name === 'charset') charset = value;
+			else if (name === 'boundary') boundary = value;
 		}
-		return { essence, parameters, charset };
+		return { essence, parameters, charset, boundary, has_two_boundaries };
 	};
 
 	/**
-	 * The type `text`, a body's `Content-Type`, names, serialized, `''` for
-	 * none: the last that is one, and when it gives no `charset`, the one that
-	 * the first of the types of its essence just before it gave.
-	 * @param {string | null} text
-	 * @returns {string}
+	 * The type `text`, a body's `Content-Type`, names, or `undefined` for none:
+	 * the last that is one, and when it gives no `charset`, with the one that the
+	 * first of the types of its essence just before it gave.
+	 * @param {string} text
+	 * @returns {MimeType | undefined}
 	 */
-	const mime_type = (text) => {
-		if (text === null) return '';
+	const last_mime_type = (text) => {
 		// most hold one value, and this finds it sooner than a scan for its end
 		const is_one = StringPrototypeIndexOf(text, ',') === -1;
-		let type = '';
-		let essence = '';
+		/** @type {MimeType | undefined} */
+		let last;
 		let charset = '';
 		for (let at = 0; at < text.length; at++) {
 			const end = is_one ? text.length : value_end(text, at);
@@ -2903,13 +2943,43 @@
 			at = end;
 			// `*/*` is a type that names none, so the ones before it stand
 			if (parsed === undefined || parsed.essence === '*/*') continue;
-			type = `${parsed.essence}${parsed.parameters}`;
-			if (parsed.essence !== essence) {
-				essence = parsed.essence;
-				charset = parsed.charset;
-			} else if (parsed.charset === '' && charset !== '') type += `;charset=${charset}`;
+			if (parsed.essence !== last?.essence) charset = parsed.charset;
+			else if (parsed.charset === '' && charset !== '') parsed.parameters += `;charset=${charset}`;
+			last = parsed;
 		}
-		return type;
+		return last;
+	};
+
+	/**
+	 * Whether `text`, a `Content-Type`, names a form's type beside another type, or
+	 * twice, as two of the header joined do, where parsers differ on which counts.
+	 * @param {string} text
+	 */
+	const is_form_type_mixed = (text) => {
+		if (StringPrototypeIndexOf(text, ',') === -1) return false;
+		/** @type {string | undefined} */
+		let essence;
+		for (let at = 0; at < text.length; at++) {
+			const end = value_end(text, at);
+			const parsed = parse_mime_type(text, at, end);
+			at = end;
+			if (parsed === undefined) continue;
+			// one of these twice is one type, with no parameter that counts
+			if (essence !== undefined && (parsed.essence !== essence || essence === MULTIPART))
+				return true;
+			({ essence } = parsed);
+		}
+		return false;
+	};
+
+	/**
+	 * The type `text`, a body's `Content-Type`, names, serialized, `''` for none.
+	 * @param {string | null} text
+	 * @returns {string}
+	 */
+	const mime_type = (text) => {
+		const type = text === null ? undefined : last_mime_type(text);
+		return type === undefined ? '' : `${type.essence}${type.parameters}`;
 	};
 
 	// Requests.
@@ -3253,6 +3323,12 @@
 	 */
 	const to_request_blob = (body, request) => to_blob(body, request_type_of(request));
 
+	/**
+	 * @param {Body} body
+	 * @param {Request} request
+	 */
+	const to_request_form = (body, request) => to_form(body, request_type_of(request));
+
 	class Request {
 		#method = 'GET';
 		#url = '';
@@ -3465,6 +3541,10 @@
 
 		bytes() {
 			return is_request(this) ? consume(this, this.#body, to_bytes) : refuse_request(this);
+		}
+
+		formData() {
+			return is_request(this) ? consume(this, this.#body, to_request_form) : refuse_request(this);
 		}
 
 		json() {
@@ -3703,10 +3783,13 @@
 		read_wasm,
 		// what `FormData`'s script shares
 		INSPECT,
+		Only,
 		REDACTED,
 		configure_interface,
 		configure_iterator,
 		is_blob,
+		is_form_type_mixed,
+		last_mime_type,
 		load_file,
 		printed_name,
 		table_of,

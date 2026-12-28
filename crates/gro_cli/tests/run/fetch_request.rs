@@ -7,9 +7,9 @@ use crate::run;
 /// The lines of `fetch_request.txt`, what Node prints for
 /// `fetch_request.js`, that gro prints otherwise, by design, with gro's:
 ///
-/// - none of the fields that tell a browser how to fetch exist, nor does
-///   `formData()`, and one set in an `init` is ignored once its type is
-///   checked, so `no-cors` allows any method and `keepalive` a stream
+/// - none of the fields that tell a browser how to fetch exist, and one set in
+///   an `init` is ignored once its type is checked, so `no-cors` allows any
+///   method and `keepalive` a stream
 /// - the values that ask for a check gro doesn't make are refused: a non-empty
 ///   `integrity`, a `mode` of `same-origin`, and a `cache` of
 ///   `only-if-cached`, in any mode
@@ -43,7 +43,6 @@ const DIFFERS: &[(&str, &str)] = &[
     ("has_mode", "false"),
     ("has_referrer", "false"),
     ("has_referrerPolicy", "false"),
-    ("has_formData", "false"),
     ("url_refused_empty", NOT_ABSOLUTE),
     ("url_refused_relative", NOT_ABSOLUTE),
     (
