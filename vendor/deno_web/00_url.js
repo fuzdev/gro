@@ -110,10 +110,8 @@ function getSerialization(status, href, maybeBase) {
   } else if (status === 1) {
     return op_url_get_serialization();
   } else {
-    throw new TypeError(
-      `Invalid URL: '${href}'` +
-        (maybeBase ? ` with base '${maybeBase}'` : ""),
-    );
+    // gro patch: neither the text nor the base is in the message, since either can hold a credential
+    throw new TypeError("Invalid URL");
   }
 }
 

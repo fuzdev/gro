@@ -1,3 +1,20 @@
+diff --git a/00_url.js b/00_url.js
+index fa792a4..d25eb7f 100644
+--- a/00_url.js
++++ b/00_url.js
+@@ -110,10 +110,8 @@ function getSerialization(status, href, maybeBase) {
+   } else if (status === 1) {
+     return op_url_get_serialization();
+   } else {
+-    throw new TypeError(
+-      `Invalid URL: '${href}'` +
+-        (maybeBase ? ` with base '${maybeBase}'` : ""),
+-    );
++    // gro patch: neither the text nor the base is in the message, since either can hold a credential
++    throw new TypeError("Invalid URL");
+   }
+ }
+ 
 diff --git a/01_console.js b/01_console.js
 index 13d7478..fdfe54a 100644
 --- a/01_console.js

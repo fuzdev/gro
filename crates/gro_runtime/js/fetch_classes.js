@@ -2668,8 +2668,8 @@
 		}
 
 		/**
-		 * What the console prints: never the body, the URL without its query, and
-		 * the headers as `Headers` prints them.
+		 * What the console prints: never the body, the URL without its query and
+		 * its fragment, and the headers as `Headers` prints them.
 		 * @param {(value: unknown, options: unknown) => string} inspect
 		 * @param {unknown} options
 		 */
@@ -2680,7 +2680,7 @@
 				evaluate,
 				keys: ['status', 'statusText', 'url', 'bodyUsed', 'headers']
 			});
-			if (evaluate) load_printing().hide_query(printed);
+			if (evaluate) load_printing().hide_url_end(printed);
 			return inspect(printed, options);
 		}
 	}
@@ -3516,8 +3516,8 @@
 		}
 
 		/**
-		 * What the console prints: never the body, the URL without its query, and
-		 * the headers as `Headers` prints them.
+		 * What the console prints: never the body, the URL without its query and
+		 * its fragment, and the headers as `Headers` prints them.
 		 * @param {(value: unknown, options: unknown) => string} inspect
 		 * @param {unknown} options
 		 */
@@ -3528,7 +3528,7 @@
 				evaluate,
 				keys: ['method', 'url', 'bodyUsed', 'headers']
 			});
-			if (evaluate) load_printing().hide_query(printed);
+			if (evaluate) load_printing().hide_url_end(printed);
 			return inspect(printed, options);
 		}
 	}

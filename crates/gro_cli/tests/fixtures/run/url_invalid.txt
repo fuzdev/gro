@@ -1,0 +1,9 @@
+new=TypeError ["code","input","message","stack"] Invalid URL
+new_relative=TypeError ["code","input","message","stack"] Invalid URL
+new_with_base=TypeError ["base","code","input","message","stack"] Invalid URL
+new_with_bad_base=TypeError ["base","code","input","message","stack"] Invalid URL
+set_href=TypeError ["code","input","message","stack"] Invalid URL
+parse=returned null
+parse_with_bad_base=returned null
+can_parse=returned false
+set_host=returned https://x.test/

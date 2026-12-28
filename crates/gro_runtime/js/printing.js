@@ -40,7 +40,10 @@
 
 	// The names whose values are hidden.
 
-	/** What a hidden entry's name has anywhere in it, each in lower case. */
+	/**
+	 * What a hidden entry's name has anywhere in it, each in lower case. Some are
+	 * words run together, which `has_hidden_word` can't split.
+	 */
 	const HIDDEN = [
 		'password',
 		'passwd',
@@ -51,7 +54,32 @@
 		'cookie',
 		'api-key',
 		'api_key',
-		'apikey'
+		'apikey',
+		'accesskey',
+		'accountkey',
+		'privatekey',
+		'credential',
+		'sessionid',
+		'sessid',
+		'code_verifier',
+		'codeverifier',
+		'client_assertion',
+		'clientassertion',
+		'samlresponse'
+	];
+
+	/** What a hidden entry's name has as a word, each in lower case. */
+	const HIDDEN_WORDS = [
+		'pass',
+		'pwd',
+		'key',
+		'sig',
+		'signature',
+		'jwt',
+		'bearer',
+		'otp',
+		'session',
+		'sid'
 	];
 
 	const NO_LETTER = 0;
@@ -71,10 +99,10 @@
 	};
 
 	/**
-	 * Whether one of `name`'s words is `pass` or `pwd`, in any case. A word is a
-	 * run of letters, which an upper case letter ends as camel case has it:
-	 * `user[pass]`, `DB_PWD`, `pass2`, and `userPass` have one, and `compass`,
-	 * `BYPASS`, and `passenger` don't.
+	 * Whether one of `name`'s words is one of `HIDDEN_WORDS`, in any case. A word
+	 * is a run of letters, which an upper case letter ends as camel case has it:
+	 * `user[pass]`, `DB_PWD`, `key2`, and `publicKey` have one, and `compass`,
+	 * `BYPASS`, and `keyboard` don't.
 	 * @param {string} name
 	 */
 	const has_hidden_word = (name) => {
@@ -87,10 +115,9 @@
 					? here === UPPER && letter_at(name, i + 1) === LOWER
 					: before !== UPPER || here !== LOWER;
 			if (!is_end && i < name.length) continue;
-			const length = i - start;
-			if (length === 3 || length === 4) {
-				const word = StringPrototypeToLowerCase(StringPrototypeSlice(name, start, i));
-				if (word === 'pwd' || word === 'pass') return true;
+			const word = StringPrototypeToLowerCase(StringPrototypeSlice(name, start, i));
+			for (let j = 0; j < HIDDEN_WORDS.length; j++) {
+				if (word === HIDDEN_WORDS[j]) return true;
 			}
 			start = i;
 		}
@@ -98,20 +125,32 @@
 	};
 
 	/**
+	 * Whether `lower` has one of `texts` anywhere in it.
+	 * @param {string} lower
+	 * @param {Array<string>} texts
+	 */
+	const has_one_of = (lower, texts) => {
+		for (let i = 0; i < texts.length; i++) {
+			if (StringPrototypeIndexOf(lower, /** @type {string} */ (texts[i])) !== -1) return true;
+		}
+		return false;
+	};
+
+	/**
 	 * Whether the console hides the string value of a `FormData`'s or a
 	 * `URLSearchParams`' entry named `name`: when the name has one of `HIDDEN`
-	 * anywhere in it, in any case, or `pass` or `pwd` as a word. That is every name
-	 * `Headers` hides and more, since these names come in any style, and they're
-	 * where passwords are. A credential under another name prints, and a harmless
-	 * value under one of these is hidden.
+	 * anywhere in it, in any case, or one of `HIDDEN_WORDS` as a word. That is every
+	 * name `Headers` hides and more, since these names come in any style, and
+	 * they're where passwords, signatures, and keys are. A credential under another
+	 * name prints, and a harmless value under one of these is hidden, as a
+	 * `sort_key` is.
 	 * @param {string} name
 	 */
 	const is_hidden = (name) => {
 		const lower = StringPrototypeToLowerCase(name);
-		for (let i = 0; i < HIDDEN.length; i++) {
-			if (StringPrototypeIndexOf(lower, /** @type {string} */ (HIDDEN[i])) !== -1) return true;
-		}
-		return has_hidden_word(name);
+		if (has_one_of(lower, HIDDEN)) return true;
+		// splitting a name costs more than all of these searches, and few names need it
+		return has_one_of(lower, HIDDEN_WORDS) && has_hidden_word(name);
 	};
 
 	/**
@@ -224,18 +263,21 @@
 	};
 
 	/**
-	 * Hides the query of `printed`'s `url`, which can hold a credential, and what
-	 * follows it. What stands for it can't be read as a query: a serialized URL
-	 * has no `<` in one.
+	 * Hides what follows the first `?` or `#` of `printed`'s `url`, its query and
+	 * its fragment, since either can hold a credential. What stands for them can't
+	 * be read as one: a serialized URL has no `<` in either.
 	 * @param {any} printed
 	 */
-	const hide_query = (printed) => {
+	const hide_url_end = (printed) => {
 		const { url } = printed;
 		// a subclass's own can be anything
 		if (typeof url !== 'string') return;
 		const query = StringPrototypeIndexOf(url, '?') + 1;
-		if (query === 0 || query === url.length) return;
-		replace(printed, 'url', `${StringPrototypeSlice(url, 0, query)}${REDACTED_TEXT}`);
+		const fragment = StringPrototypeIndexOf(url, '#') + 1;
+		// a `?` after the `#` is the fragment's own
+		const end = query === 0 || (fragment !== 0 && fragment < query) ? fragment : query;
+		if (end === 0 || end === url.length) return;
+		replace(printed, 'url', `${StringPrototypeSlice(url, 0, end)}${REDACTED_TEXT}`);
 	};
 
 	/**
@@ -281,7 +323,7 @@
 
 	return {
 		REDACTED,
-		hide_query,
+		hide_url_end,
 		params_table,
 		print_pairs,
 		print_params,

@@ -57,7 +57,12 @@ class Fetched extends Response {
 		return `https://x.test/a?token=${SECRET}`;
 	}
 }
-console.log([new Fetched()]);
+class Fragment extends Response {
+	get url() {
+		return `https://x.test/a#${SECRET}`;
+	}
+}
+console.log([new Fetched(), new Fragment()]);
 const request = new Request(`https://x.test/a?token=${SECRET}#${SECRET}`, {
 	method: 'PUT',
 	body: 'BODY',
@@ -66,6 +71,12 @@ const request = new Request(`https://x.test/a?token=${SECRET}#${SECRET}`, {
 console.log(request, [request.clone()]);
 console.table([request]);
 console.log(new Request('https://x.test/'), new Request('https://x.test/?'), Request.prototype);
+// a fragment is hidden with no query too, and a `?` after the `#` is its own
+for (const end of [`#${SECRET}`, `#${SECRET}?a`, `#?${SECRET}`, `?#${SECRET}`, '#', '?#']) {
+	const url = `https://x.test/a${end}`;
+	const request = new Request(url);
+	console.log(request, request.url === url);
+}
 
 // the hook is any program's to call, and hands it what's printed, not the values
 /** @type {Array<unknown>} */

@@ -709,11 +709,11 @@ fn a_body_that_only_inherits_is_a_string_or_refused() {
 }
 
 /// The console prints the fields of a `Request` and a `Response` and never
-/// the body, and hides the query of either's URL and each header the word rule
-/// names behind `<redacted>`, however it's printed: alone, nested, in a request
-/// or a response, as a subclass's, behind a proxy, and as `console.table`'s
-/// rows. A program that calls the hook the console calls is handed the same,
-/// and `get` returns the value.
+/// the body, and hides the query and the fragment of either's URL and each
+/// header the word rule names behind `<redacted>`, however it's printed:
+/// alone, nested, in a request or a response, as a subclass's, behind a
+/// proxy, and as `console.table`'s rows. A program that calls the hook the
+/// console calls is handed the same, and `get` returns the value.
 #[test]
 fn the_console_hides_a_credential_header() {
     let run = run("fetch_console.js");
@@ -745,6 +745,40 @@ fn the_console_hides_a_credential_in_a_url() {
         assert!(printed.contains("<redacted>"), "{printed}");
         assert!(!printed.contains("LEAKED"), "{printed}");
     }
+}
+
+/// The lines of `url_invalid.txt`, what Node prints for `url_invalid.js`, that
+/// gro prints otherwise, by design: an error has no `code`, nor an `input` or a
+/// `base` holding what it was given, which can hold a credential.
+const INVALID_DIFFERS: &[(&str, &str)] = &[
+    ("new", INVALID_URL),
+    ("new_relative", INVALID_URL),
+    ("new_with_base", INVALID_URL),
+    ("new_with_bad_base", INVALID_URL),
+    ("set_href", INVALID_URL),
+];
+const INVALID_URL: &str = r#"TypeError ["message","stack"] Invalid URL"#;
+
+/// The error for a URL that isn't one says so and holds none of it, nor of its
+/// base, in its message, its `stack`, or a property, however the URL is given.
+#[test]
+fn an_invalid_url_s_error_prints_none_of_it() {
+    assert_is_nodes_but("url_invalid", INVALID_DIFFERS);
+}
+
+/// The report of a `new URL` nothing catches prints none of the text it was
+/// given.
+#[test]
+fn an_uncaught_invalid_url_is_not_printed() {
+    let run = run("url_invalid_uncaught.js");
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    let first = run.stderr.lines().next();
+    assert_eq!(
+        first,
+        Some("error: Uncaught (in promise) TypeError: Invalid URL")
+    );
+    assert!(!run.stderr.contains("LEAKED"), "{}", run.stderr);
 }
 
 /// The report of an error nothing catches prints nothing of the `URL` and the

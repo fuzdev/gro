@@ -82,6 +82,13 @@ Response {
     url: "https://x.test/a?<redacted>",
     bodyUsed: false,
     headers: Headers {}
+  },
+  Fragment {
+    status: 200,
+    statusText: "",
+    url: "https://x.test/a#<redacted>",
+    bodyUsed: false,
+    headers: Headers {}
   }
 ]
 Request {
@@ -126,6 +133,42 @@ Request {
   bodyUsed: [Getter],
   headers: [Getter]
 }
+Request {
+  method: "GET",
+  url: "https://x.test/a#<redacted>",
+  bodyUsed: false,
+  headers: Headers {}
+} true
+Request {
+  method: "GET",
+  url: "https://x.test/a#<redacted>",
+  bodyUsed: false,
+  headers: Headers {}
+} true
+Request {
+  method: "GET",
+  url: "https://x.test/a#<redacted>",
+  bodyUsed: false,
+  headers: Headers {}
+} true
+Request {
+  method: "GET",
+  url: "https://x.test/a?<redacted>",
+  bodyUsed: false,
+  headers: Headers {}
+} true
+Request {
+  method: "GET",
+  url: "https://x.test/a#",
+  bodyUsed: false,
+  headers: Headers {}
+} true
+Request {
+  method: "GET",
+  url: "https://x.test/a?<redacted>",
+  bodyUsed: false,
+  headers: Headers {}
+} true
 [ "accept", "authorization" ] a object
 [] true
 [ "status", "statusText", "url", "bodyUsed", "headers" ] [ "method", "url", "bodyUsed", "headers" ]

@@ -670,6 +670,20 @@ program's when there was one.
 
 Reportable upstream: no, gro's.
 
+### An invalid URL's error, without the URL
+
+`new URL(text, base)` and the `href` setter put the text and the base in the
+message of the `TypeError` they throw for a URL that isn't one. Either can hold
+a credential, in its user info or its query, and an error is what a program
+logs.
+
+- `00_url.js`, `getSerialization`: the message is `Invalid URL`
+
+`gro_cli`'s `an_invalid_url_s_error_prints_none_of_it` holds it.
+
+Reportable upstream: yes, as a credential printed by an error. Node's message
+is the same, though its error keeps both as properties.
+
 ### The streams' read request, exported
 
 A reader's `read()` resolves a promise with a plain `{value, done}`, whose

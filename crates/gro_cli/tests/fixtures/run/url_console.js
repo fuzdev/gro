@@ -38,7 +38,10 @@ const params = new URLSearchParams([
 	['user[pass]', SECRET],
 	['db_pwd', SECRET],
 	['access_token', SECRET],
+	['X-Amz-Signature', SECRET],
+	['sort_key', SECRET],
 	['compass', 'shown'],
+	['keyword', 'shown'],
 	['password_', '']
 ]);
 console.log(params);
