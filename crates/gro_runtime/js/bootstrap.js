@@ -205,6 +205,37 @@ captured_core.url_username = /** @type {PropertyDescriptor} */ (
 	ObjectGetOwnPropertyDescriptor(url_ns.URLPrototype, 'username')
 ).get;
 captured_core.search_params_to_string = url_ns.URLSearchParamsPrototype.toString;
+captured_core.search_params_for_each = url_ns.URLSearchParamsPrototype.forEach;
+
+/** The script of what the console hides, loaded at a run's first print of what can hold it. */
+const PRINTING = 'ext:gro/printing.js';
+
+// gro's own printing over deno_web's, before a snapshot is made or a program
+// runs: a `URL` prints with its password hidden, and a `URLSearchParams` with
+// the values whose names can mean a credential. Each property keeps its
+// attributes. Node's own hook for a class's printing, which both have, calls it
+// too.
+{
+	const INSPECT = Symbol.for('Deno.privateCustomInspect');
+	captured_core.print_url = url_ns.URLPrototype[INSPECT];
+	Object.defineProperty(url_ns.URLPrototype, INSPECT, {
+		value: {
+			/** @this {unknown} @param {unknown} inspect @param {unknown} options */
+			[INSPECT](inspect, options) {
+				return load(PRINTING).print_url(this, inspect, options);
+			}
+		}[INSPECT]
+	});
+	Object.defineProperty(url_ns.URLSearchParamsPrototype, INSPECT, {
+		value: {
+			/** @this {unknown} @param {unknown} inspect @param {unknown} options */
+			[INSPECT](inspect, options) {
+				return load(PRINTING).print_params(this, inspect, options);
+			}
+		}[INSPECT]
+	});
+}
+
 const dom_exception_ns = load('ext:deno_web/01_dom_exception.js');
 const event_ns = load('ext:deno_web/02_event.js');
 const timers_ns = load('ext:deno_web/02_timers.js');
@@ -1305,13 +1336,16 @@ const globals = {
 };
 
 // `console.table` makes its rows of what a value iterates, never of the value's
-// own printing, so a `Headers` or a `FormData` gives it rows with the values the
-// console hides hidden. None is one until its script has loaded.
+// own printing, so a `Headers`, a `FormData`, or a `URLSearchParams` gives it
+// rows with the values the console hides hidden. None is one of the first two
+// until its script has loaded.
 {
 	const printer = /** @type {any} */ (globals.console);
 	const print_table = printer.table;
 	const table = (/** @type {unknown} */ data = undefined, properties = undefined) => {
-		const rows = loaded[FETCH_CLASSES]?.table_data(data) ?? loaded[FORM_DATA]?.table_data(data);
+		const rows = ObjectPrototypeIsPrototypeOf(url_ns.URLSearchParamsPrototype, data)
+			? load(PRINTING).params_table(data)
+			: (loaded[FETCH_CLASSES]?.table_data(data) ?? loaded[FORM_DATA]?.table_data(data));
 		print_table(rows ?? data, properties);
 	};
 	printer.table = table;

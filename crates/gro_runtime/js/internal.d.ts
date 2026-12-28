@@ -136,6 +136,10 @@ declare const __bootstrap: {
 		file_last_modified: () => number;
 		/** The getter of `File.prototype.name`, as gro installed it, once the blobs' script has loaded. */
 		file_name: () => string;
+		/** deno_web's own printing of a `URL`, its password whole. */
+		print_url: (inspect: (value: any, options: unknown) => string, options: unknown) => string;
+		/** `URLSearchParams.prototype.forEach`, as gro installed it. */
+		search_params_for_each: (each: (value: string, name: string) => void) => void;
 		/** `URLSearchParams.prototype.toString`, as gro installed it. */
 		search_params_to_string: () => string;
 		/** The getter of `AbortSignal.prototype.reason`, as gro installed it. */

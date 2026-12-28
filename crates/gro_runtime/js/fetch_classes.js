@@ -35,8 +35,8 @@
 //   a fetch to send the headers of.
 // - An async iterable is a body, a stream of its chunks, as on Node. The spec
 //   has no such body: it would be WebIDL's string, its `toString()`.
-// - A `Request` refuses a body that only inherits from a stream, with a
-//   `TypeError`, where the spec sends WebIDL's string of it.
+// - A body that only inherits from a stream is a `TypeError`, where the spec
+//   makes WebIDL's string of it.
 // - A read of a body already in memory settles before it's returned, where
 //   the spec queues a task.
 //
@@ -806,58 +806,8 @@
 		}
 	};
 
-	/** What's printed in place of what's hidden. */
-	const REDACTED_TEXT = '<redacted>';
-	/** What stands for a hidden value in what's printed, printed without quotes. */
-	const REDACTED = ObjectFreeze({ __proto__: null, [INSPECT]: () => REDACTED_TEXT });
-
-	/**
-	 * Hides the query of `printed`'s `url`, which can hold a credential, and what
-	 * follows it. What stands for it can't be read as a query: a serialized URL
-	 * has no `<` in one.
-	 * @param {any} printed
-	 */
-	const hide_query = (printed) => {
-		const { url } = printed;
-		// a subclass's own can be anything
-		if (typeof url !== 'string') return;
-		const query = StringPrototypeIndexOf(url, '?') + 1;
-		if (query === 0 || query === url.length) return;
-		ObjectDefineProperty(
-			printed,
-			'url',
-			/** @type {any} */ ({
-				__proto__: null,
-				value: `${StringPrototypeSlice(url, 0, query)}${REDACTED_TEXT}`
-			})
-		);
-	};
-
-	/**
-	 * What `console.table` reads for `pairs`, flat, each value as `shown` has it:
-	 * a table is made of what a value iterates, never of the value's own
-	 * printing, so what's hidden is hidden here.
-	 * @template T
-	 * @param {Array<T>} pairs
-	 * @param {(name: T, value: T) => unknown} shown
-	 * @returns {object}
-	 */
-	const table_of = (pairs, shown) => ({
-		__proto__: null,
-		[SymbolIterator]: () => {
-			let i = 0;
-			return {
-				__proto__: null,
-				next: () => {
-					if (i >= pairs.length) return { value: undefined, done: true };
-					const name = /** @type {T} */ (pairs[i]);
-					const value = shown(name, /** @type {T} */ (pairs[i + 1]));
-					i += 2;
-					return { value: [name, value], done: false };
-				}
-			};
-		}
-	});
+	/** What the printing of these classes and others share, loaded at a run's first print. */
+	const load_printing = () => core.loadExtScript('ext:gro/printing.js');
 
 	/**
 	 * What `console.table` reads in place of `data` when it's a `Headers`, and
@@ -865,12 +815,15 @@
 	 * @param {unknown} data
 	 * @returns {object | undefined}
 	 */
-	const table_data = (data) =>
-		list_of(data) === undefined
-			? undefined
-			: table_of(pairs_of(/** @type {Headers} */ (data)), (name, value) =>
-					is_hidden(name) ? REDACTED : value
-				);
+	const table_data = (data) => {
+		if (list_of(data) === undefined) return undefined;
+		const { REDACTED, table_of } = load_printing();
+		return table_of(
+			pairs_of(/** @type {Headers} */ (data)),
+			(/** @type {string} */ name, /** @type {string} */ value) =>
+				is_hidden(name) ? REDACTED : value
+		);
+	};
 
 	/**
 	 * The name a value of the class `name` prints under, a subclass's its own.
@@ -1071,6 +1024,7 @@
 		[INSPECT](inspect, options) {
 			const printed = {};
 			if (list_of(this) !== undefined) {
+				const { REDACTED } = load_printing();
 				const pairs = pairs_of(this);
 				for (let i = 0; i < pairs.length; i += 2) {
 					const name = /** @type {string} */ (pairs[i]);
@@ -1378,7 +1332,7 @@
 			return BYTES;
 		}
 		// a stream, a blob, and a `URLSearchParams` each hold webidl's brand as
-		// their own, and what only inherits from one is a string
+		// their own, and what only inherits from one is `TEXT`
 		if (!ObjectHasOwn(value, webidl.brand)) return is_form(value) ? FORM : TEXT;
 		if (is_stream(value)) return STREAM;
 		if (is_blob(value)) return BLOB;
@@ -1389,14 +1343,20 @@
 	/**
 	 * What `value`, a body `kind_of` takes for text, is read from: an `Iterated`
 	 * when it's an async iterable, none of which runs yet, and otherwise the string
-	 * WebIDL makes of it. What only inherits from a stream inherits its iteration
-	 * too, whose code fails an assertion on it while the stream is open, so here
-	 * it's a string, which a `Response` keeps and a `Request` refuses first.
+	 * WebIDL makes of it. What only inherits from a stream is refused: a string of
+	 * it is never what the program meant, and the iteration it inherits fails an
+	 * assertion on it while the stream is open.
 	 * @param {any} value
+	 * @param {string} prefix
 	 * @returns {Iterated | string}
 	 */
-	const to_iterated_or_text = (value) => {
-		if (is_object(value) && !inherits_stream(value)) {
+	const to_iterated_or_text = (value, prefix) => {
+		if (is_object(value)) {
+			if (inherits_stream(value)) {
+				throw new TypeError(
+					`${prefix}: a body that only inherits from a ReadableStream isn't one: it would be sent as text`
+				);
+			}
 			const method = value[SymbolAsyncIterator];
 			if (typeof method === 'function') return new Iterated(value, method);
 		}
@@ -2558,7 +2518,7 @@
 			let kind = kind_of(body, prefix, 'Argument 1');
 			let value = body;
 			if (kind === TEXT && typeof body !== 'string') {
-				value = to_iterated_or_text(body);
+				value = to_iterated_or_text(body, prefix);
 				if (typeof value !== 'string') kind = ITERABLE;
 			}
 			const read = read_response_init(init, prefix);
@@ -2720,7 +2680,7 @@
 				evaluate,
 				keys: ['status', 'statusText', 'url', 'bodyUsed', 'headers']
 			});
-			if (evaluate) hide_query(printed);
+			if (evaluate) load_printing().hide_query(printed);
 			return inspect(printed, options);
 		}
 	}
@@ -3064,12 +3024,7 @@
 		if (value !== undefined && value !== null) {
 			kind = kind_of(value, prefix, "'body' of 'RequestInit' (Argument 2)");
 			if (kind === TEXT && typeof value !== 'string') {
-				if (is_object(value) && inherits_stream(value)) {
-					throw new TypeError(
-						`${prefix}: a body that only inherits from a ReadableStream isn't one: it would be sent as text`
-					);
-				}
-				value = to_iterated_or_text(value);
+				value = to_iterated_or_text(value, prefix);
 				if (typeof value !== 'string') kind = ITERABLE;
 			}
 		}
@@ -3561,20 +3516,20 @@
 		}
 
 		/**
-		 * What the console prints: never the body, and the headers as `Headers`
-		 * prints them.
+		 * What the console prints: never the body, the URL without its query, and
+		 * the headers as `Headers` prints them.
 		 * @param {(value: unknown, options: unknown) => string} inspect
 		 * @param {unknown} options
 		 */
 		[INSPECT](inspect, options) {
-			return inspect(
-				createFilteredInspectProxy({
-					object: this,
-					evaluate: is_request(this),
-					keys: ['method', 'url', 'bodyUsed', 'headers']
-				}),
-				options
-			);
+			const evaluate = is_request(this);
+			const printed = createFilteredInspectProxy({
+				object: this,
+				evaluate,
+				keys: ['method', 'url', 'bodyUsed', 'headers']
+			});
+			if (evaluate) load_printing().hide_query(printed);
+			return inspect(printed, options);
 		}
 	}
 	const RequestPrototype = Request.prototype;
@@ -3784,7 +3739,6 @@
 		// what `FormData`'s script shares
 		INSPECT,
 		Only,
-		REDACTED,
 		configure_interface,
 		configure_iterator,
 		is_blob,
@@ -3792,7 +3746,6 @@
 		last_mime_type,
 		load_file,
 		printed_name,
-		table_of,
 		wrong_receiver
 	};
 })();

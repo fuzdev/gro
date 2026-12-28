@@ -17,9 +17,40 @@ const hidden = [
 	'cookie',
 	'x-api-key',
 	'api_key',
-	'apiKey'
+	'apiKey',
+	'pass',
+	'pwd',
+	'PASS',
+	'user[pass]',
+	'db_pwd',
+	'DB_PASS',
+	'userPass',
+	'userPwdHash',
+	'passKey',
+	'SMTPPass',
+	'pass2',
+	'a pass'
 ];
-const shown = ['pass', 'pin', 'card', 'key', 'city', ''];
+// `pass` and `pwd` are whole words, and the rest is found anywhere
+const shown = [
+	'passenger',
+	'Passenger',
+	'compass',
+	'bypass',
+	'BYPASS',
+	'DBPASS',
+	'userPassenger',
+	'passport',
+	'pwdx',
+	'p-ass',
+	'\u00e9pass',
+	'pass\u00e9',
+	'pin',
+	'card',
+	'key',
+	'city',
+	''
+];
 const form = new FormData();
 for (const name of hidden) form.append(name, SECRET);
 for (const name of shown) form.append(name, 'shown');

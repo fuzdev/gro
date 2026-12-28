@@ -960,8 +960,8 @@ return [show(r), show(r.clone()), show(r.clone().clone()), refused(r), refused(r
 
 /// What the console prints of a response has its URL without the query, and
 /// shows that it had one, a clone's and a subclass's own among them, and so
-/// has what a program that calls the printing is handed. `url` is whole, and a
-/// request's prints whole.
+/// has what a program that calls the printing is handed. A request's prints the
+/// same, and `url` is whole.
 #[test]
 fn the_console_prints_no_query_of_a_response_s_url() {
     on_fetches("printed", |runtime, _| {
@@ -1002,7 +1002,7 @@ return {
                 "own": "",
                 "prototype": "printed",
                 "whole": "https://a.test/p?q=s3cret",
-                "request": "https://a.test/p?q=s3cret",
+                "request": hidden,
             })
         );
     });

@@ -36,7 +36,6 @@
 		StringPrototypeCharCodeAt,
 		StringPrototypeIndexOf,
 		StringPrototypeSlice,
-		StringPrototypeToLowerCase,
 		SymbolIterator,
 		TypeError,
 		TypedArrayPrototypeGetBuffer,
@@ -48,7 +47,6 @@
 	const {
 		INSPECT,
 		Only,
-		REDACTED,
 		configure_interface,
 		configure_iterator,
 		is_blob,
@@ -56,9 +54,10 @@
 		last_mime_type,
 		load_file,
 		printed_name,
-		table_of,
 		wrong_receiver
 	} = core.loadExtScript('ext:gro/fetch_classes.js');
+	// loaded at a run's first print
+	const load_printing = () => core.loadExtScript('ext:gro/printing.js');
 
 	/**
 	 * A form's entries, flat: each one's name, then its value, a string, a `File`,
@@ -243,45 +242,15 @@
 
 	// Printing.
 
-	/** What a hidden entry's name has in it, each in lower case. */
-	const HIDDEN = [
-		'password',
-		'passwd',
-		'passphrase',
-		'secret',
-		'token',
-		'authorization',
-		'cookie',
-		'api-key',
-		'api_key',
-		'apikey'
-	];
-
 	/**
-	 * Whether the console hides the string value of an entry named `name`: when
-	 * the name has one of `HIDDEN` anywhere in it, in any case. That is every name
-	 * `Headers` hides and more, since a form's names come in any style, and it's
-	 * where passwords are. A guardrail against a credential left in a log by
-	 * accident: `get` returns the value, a credential under another name prints,
-	 * and a harmless value under one of these is hidden.
-	 * @param {string} name
+	 * `list` as it's printed, each of its files made.
+	 * @param {EntryList} list
 	 */
-	const is_hidden = (name) => {
-		const lower = StringPrototypeToLowerCase(name);
-		for (let i = 0; i < HIDDEN.length; i++) {
-			if (StringPrototypeIndexOf(lower, /** @type {string} */ (HIDDEN[i])) !== -1) return true;
-		}
-		return false;
+	const printed_list = (list) => {
+		const printed = empty_list();
+		for (let i = 0; i < list.length; i++) printed[i] = value_of(list[i]);
+		return printed;
 	};
-
-	/**
-	 * What's printed for an entry's value: a file as it is, whose own printing
-	 * shows its name, size, and type, and a hidden string's stand-in.
-	 * @param {string} name
-	 * @param {unknown} value
-	 */
-	const printed_value = (name, value) =>
-		typeof value === 'string' && is_hidden(name) ? REDACTED : value_of(value);
 
 	/**
 	 * What `console.table` reads in place of `data` when it's a `FormData`, and
@@ -291,7 +260,9 @@
 	 */
 	const table_data = (data) => {
 		const list = list_of(data);
-		return list === undefined ? undefined : table_of(list, printed_value);
+		if (list === undefined) return undefined;
+		const { printed_value, table_of } = load_printing();
+		return table_of(printed_list(list), printed_value);
 	};
 
 	// The class.
@@ -436,17 +407,8 @@
 			const name = printed_name(this, 'FormData');
 			if (options?.depth < 0) return `[${name}]`;
 			const list = list_of(this);
-			if (list === undefined || list.length === 0) return `${name} {}`;
-			let inlined = '';
-			let broken = '';
-			for (let i = 0; i < list.length; i += 2) {
-				const key = inspect(list[i], options);
-				const pair = `${key} => ${inspect(printed_value(list[i], list[i + 1]), options)}`;
-				inlined += i === 0 ? pair : `, ${pair}`;
-				broken += i === 0 ? pair : `,\n  ${pair}`;
-			}
-			const one_line = `${name} { ${inlined} }`;
-			return one_line.length > options?.breakLength ? `${name} {\n  ${broken}\n}` : one_line;
+			if (list === undefined) return `${name} {}`;
+			return load_printing().print_pairs(name, printed_list(list), '\n}', inspect, options);
 		}
 	}
 	const FormDataPrototype = FormData.prototype;

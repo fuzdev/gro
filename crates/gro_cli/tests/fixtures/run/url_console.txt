@@ -1,0 +1,220 @@
+URL {
+  href: "https://user:<redacted>@x.test:8/a?token=shown#b",
+  origin: "https://x.test:8",
+  protocol: "https:",
+  username: "user",
+  password: <redacted>,
+  host: "x.test:8",
+  hostname: "x.test",
+  port: "8",
+  pathname: "/a",
+  hash: "#b",
+  search: "?token=shown"
+}
+true {
+  href: "https://:<redacted>@x.test/",
+  password: <redacted>,
+  search: ""
+}
+true {
+  href: "https://leaked:<redacted>@x.test/",
+  password: <redacted>,
+  search: ""
+}
+true {
+  href: "https://us%20er:<redacted>@x.test/",
+  password: <redacted>,
+  search: ""
+}
+true {
+  href: "other://user:<redacted>@x.test/a",
+  password: <redacted>,
+  search: ""
+}
+true { href: "https://user@x.test/", password: "", search: "" }
+false { href: "https://user@x.test/", password: "", search: "" }
+true { href: "https://x.test/a:b@c", password: "", search: "" }
+true { href: "data:,//a:b@c", password: "", search: "" }
+URLSearchParams {
+  "a" => "1",
+  "a" => "2",
+  "Password" => <redacted>,
+  "user[pass]" => <redacted>,
+  "db_pwd" => <redacted>,
+  "access_token" => <redacted>,
+  "compass" => "shown",
+  "password_" => <redacted> }
+URLSearchParams { "token" => <redacted>, "b" => "1" } URLSearchParams {} URLSearchParams { "pass" => <redacted> }
+{
+  url: URL {
+    href: "https://user:<redacted>@x.test:8/a?token=shown#b",
+    origin: "https://x.test:8",
+    protocol: "https:",
+    username: "user",
+    password: <redacted>,
+    host: "x.test:8",
+    hostname: "x.test",
+    port: "8",
+    pathname: "/a",
+    hash: "#b",
+    search: "?token=shown"
+  },
+  short: URLSearchParams { "token" => <redacted>, "b" => "1" }
+} [ URLSearchParams { "token" => <redacted>, "b" => "1" } ] Map(1) {
+  URLSearchParams { "token" => <redacted>, "b" => "1" } => URLSearchParams { "token" => <redacted>, "b" => "1" }
+} Set(1) { URLSearchParams { "token" => <redacted>, "b" => "1" } }
+{
+  a: {
+    b: { c: { d: { e: [Object] } } }
+  }
+}
+URL {
+  href: "https://user:<redacted>@x.test:8/a?token=shown#b",
+  origin: "https://x.test:8",
+  protocol: "https:",
+  username: "user",
+  password: <redacted>,
+  host: "x.test:8",
+  hostname: "x.test",
+  port: "8",
+  pathname: "/a",
+  hash: "#b",
+  search: "?token=shown"
+} URL {
+  href: "https://user:<redacted>@x.test:8/a?token=shown#b",
+  origin: "https://x.test:8",
+  protocol: "https:",
+  username: "user",
+  password: <redacted>,
+  host: "x.test:8",
+  hostname: "x.test",
+  port: "8",
+  pathname: "/a",
+  hash: "#b",
+  search: "?token=shown"
+}
+URLSearchParams { "token" => <redacted>, "b" => "1" } URLSearchParams { "token" => <redacted>, "b" => "1" }
+URL {
+  href: "https://user:<redacted>@x.test:8/a?token=shown#b",
+  origin: "https://x.test:8",
+  protocol: "https:",
+  username: "user",
+  password: <redacted>,
+  host: "x.test:8",
+  hostname: "x.test",
+  port: "8",
+  pathname: "/a",
+  hash: "#b",
+  search: "?token=shown"
+}
+URLSearchParams { "token" => <redacted>, "b" => "1" }
+URLSearchParams { "token" => <redacted>, "b" => "1" } URLSearchParams { "token" => <redacted>, "b" => "1" }
+URLSearchParams { "token" => <redacted>, "b" => "1" }
+URL {
+  href: "x://u:<redacted>@h",
+  origin: "null",
+  protocol: "x:",
+  username: "u",
+  password: <redacted>,
+  host: "h",
+  hostname: "h",
+  port: "",
+  pathname: "",
+  hash: "",
+  search: ""
+}
+Mine {
+  href: "mine x://u:<redacted>@h",
+  origin: "null",
+  protocol: "x:",
+  username: "u",
+  password: <redacted>,
+  host: "h",
+  hostname: "h",
+  port: "",
+  pathname: "",
+  hash: "",
+  search: ""
+} URLSearchParams { "token" => <redacted>, "b" => "1" }
+Odd {
+  href: 1,
+  origin: "null",
+  protocol: "x:",
+  username: "u",
+  password: undefined,
+  host: "h",
+  hostname: "h",
+  port: "",
+  pathname: "",
+  hash: "",
+  search: ""
+} URL {
+  href: [Getter/Setter],
+  origin: [Getter],
+  protocol: [Getter/Setter],
+  username: [Getter/Setter],
+  password: [Getter/Setter],
+  host: [Getter/Setter],
+  hostname: [Getter/Setter],
+  port: [Getter/Setter],
+  pathname: [Getter/Setter],
+  hash: [Getter/Setter],
+  search: [Getter/Setter]
+}
+{ href: "x://u:<redacted>@h", password: "", search: "" } { href: undefined, password: <redacted>, search: "" }
+[Object]
+{ writable: true, enumerable: false, configurable: true } [Deno.privateCustomInspect] 2
+{ writable: true, enumerable: false, configurable: true } [Deno.privateCustomInspect] 2
+[Error: failed] {
+  short: URLSearchParams { "token" => <redacted>, "b" => "1" },
+  [cause]: URL {
+    href: "https://user:<redacted>@x.test:8/a?token=shown#b",
+    origin: "https://x.test:8",
+    protocol: "https:",
+    username: "user",
+    password: <redacted>,
+    host: "x.test:8",
+    hostname: "x.test",
+    port: "8",
+    pathname: "/a",
+    hash: "#b",
+    search: "?token=shown"
+  }
+}
+[AggregateError: many] {
+  [errors]: [ URLSearchParams { "token" => <redacted>, "b" => "1" } ]
+}
+┌────────────┬─────────┬────────────┐
+│ (iter idx) │ 0       │ 1          │
+├────────────┼─────────┼────────────┤
+│          0 │ "token" │ <redacted> │
+│          1 │ "b"     │ "1"        │
+└────────────┴─────────┴────────────┘
+┌────────────┬────────────────┬────────────┐
+│ (iter idx) │ 0              │ 1          │
+├────────────┼────────────────┼────────────┤
+│          0 │ "a"            │ "1"        │
+│          1 │ "a"            │ "2"        │
+│          2 │ "Password"     │ <redacted> │
+│          3 │ "user[pass]"   │ <redacted> │
+│          4 │ "db_pwd"       │ <redacted> │
+│          5 │ "access_token" │ <redacted> │
+│          6 │ "compass"      │ "shown"    │
+│          7 │ "password_"    │ <redacted> │
+└────────────┴────────────────┴────────────┘
+┌───────┬───────────────────────────────────────────────────────┐
+│ (idx) │ short                                                 │
+├───────┼───────────────────────────────────────────────────────┤
+│     0 │ URLSearchParams { "token" => <redacted>, "b" => "1" } │
+└───────┴───────────────────────────────────────────────────────┘
+┌────────────┬─────────┬────────────┐
+│ (iter idx) │ 0       │ 1          │
+├────────────┼─────────┼────────────┤
+│          0 │ "token" │ <redacted> │
+│          1 │ "b"     │ "1"        │
+└────────────┴─────────┴────────────┘
+URLSearchParams { "token" => <redacted>, "b" => "1" }
+false
+false
+true true true true true true true true
+true other true

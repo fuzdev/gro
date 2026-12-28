@@ -630,32 +630,48 @@ fn headers_iterate_in_order_after_any_change() {
     assert_eq!(run.stdout, "true []\n");
 }
 
-/// A body that only inherits from a stream, a blob, or a `URLSearchParams`
-/// is a string, as `WebIDL` has it for what isn't one, where Node reads the
-/// stream or the blob it inherits from, though what inherits from a stream
-/// inherits its async iteration too. So is a writable or a transform
-/// stream, as in Node, and a blob given a stream's prototype. A `Request`
-/// refuses what only inherits from a stream, that blob too, rather than send
-/// its string. A real one is itself however it was made, and so is a proxy of
-/// a blob or of a `URLSearchParams`.
+/// A body that only inherits from a blob or a `URLSearchParams` is a string, as
+/// `WebIDL` has it for what isn't one, where Node reads the blob it inherits
+/// from. So is a writable or a transform stream, as in Node. What only inherits
+/// from a stream, a blob given a stream's prototype among it, is refused with a
+/// `TypeError`, where Node reads the stream. A `Response` and a `Request` do the
+/// same. A real one is itself however it was made, and so is a proxy of a blob
+/// or of a `URLSearchParams`.
 #[test]
-fn a_body_that_is_no_stream_or_blob_of_its_own_is_a_string() {
-    const REFUSED: &str = "TypeError: Failed to construct 'Request': a body that only \
-                           inherits from a ReadableStream isn't one: it would be sent as text";
+fn a_body_that_only_inherits_is_a_string_or_refused() {
+    let refused = |class: &str| {
+        format!(
+            "TypeError: Failed to construct '{class}': a body that only inherits from a \
+             ReadableStream isn't one: it would be sent as text"
+        )
+    };
     let run = run("fetch_lookalike.js");
     assert_eq!(run.code, 0, "{}", run.stderr);
+    // each in its own class's name
+    let printed: String = run
+        .stdout
+        .split_inclusive('\n')
+        .map(|line| {
+            let class = if line.starts_with("request_") {
+                "Request"
+            } else {
+                "Response"
+            };
+            line.replace(&refused(class), "refused")
+        })
+        .collect();
     assert_eq!(
-        run.stdout.replace(REFUSED, "refused"),
+        printed,
         "blob_first=x/y b\n\
          bare=text/plain;charset=UTF-8 [object Object]\n\
-         stream_child=text/plain;charset=UTF-8 [object ReadableStream]\n\
-         open_stream_child=text/plain;charset=UTF-8 [object ReadableStream]\n\
-         stream_grandchild=text/plain;charset=UTF-8 [object ReadableStream]\n\
-         stream_prototype_set=text/plain;charset=UTF-8 [object ReadableStream]\n\
+         stream_child=refused\n\
+         open_stream_child=refused\n\
+         stream_grandchild=refused\n\
+         stream_prototype_set=refused\n\
          blob_child=text/plain;charset=UTF-8 [object Blob]\n\
          file_child=text/plain;charset=UTF-8 [object File]\n\
          params_child=text/plain;charset=UTF-8 p=1\n\
-         blob_as_a_stream=text/plain;charset=UTF-8 [object ReadableStream]\n\
+         blob_as_a_stream=refused\n\
          writable_stream=text/plain;charset=UTF-8 [object WritableStream]\n\
          transform_stream=text/plain;charset=UTF-8 [object TransformStream]\n\
          stream_reader=text/plain;charset=UTF-8 [object ReadableStreamDefaultReader]\n\
@@ -693,12 +709,11 @@ fn a_body_that_is_no_stream_or_blob_of_its_own_is_a_string() {
 }
 
 /// The console prints the fields of a `Request` and a `Response` and never
-/// the body, and hides a response's query and each header the word rule names
-/// behind `<redacted>`,
-/// however it's printed: alone, nested, in a request or a response, as a
-/// subclass's, behind a proxy, and as `console.table`'s rows. A program that
-/// calls the hook the console calls is handed the same, and `get` returns the
-/// value.
+/// the body, and hides the query of either's URL and each header the word rule
+/// names behind `<redacted>`, however it's printed: alone, nested, in a request
+/// or a response, as a subclass's, behind a proxy, and as `console.table`'s
+/// rows. A program that calls the hook the console calls is handed the same,
+/// and `get` returns the value.
 #[test]
 fn the_console_hides_a_credential_header() {
     let run = run("fetch_console.js");
@@ -712,6 +727,57 @@ fn the_console_hides_a_credential_header() {
     for hidden in ["LEAKED", "BODY"] {
         assert!(!run.stdout.contains(hidden), "{hidden}: {}", run.stdout);
     }
+}
+
+/// The console prints a `URL` with its password behind `<redacted>`, in its
+/// `href` and alone, and a `URLSearchParams` with each value whose name can mean
+/// a credential the same, however it's printed: alone, nested, on an error, as
+/// a subclass's, behind a proxy, and as `console.table`'s rows. An empty password
+/// is left as it is, and only what's printed changes: the program reads every
+/// value, and one printed by Node's own hook is hidden too.
+#[test]
+fn the_console_hides_a_credential_in_a_url() {
+    let run = run("url_console.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let expected = std::fs::read_to_string(fixtures().join("url_console.txt")).unwrap();
+    assert_eq!(run.stdout, expected);
+    for printed in [&run.stdout, &run.stderr] {
+        assert!(printed.contains("<redacted>"), "{printed}");
+        assert!(!printed.contains("LEAKED"), "{printed}");
+    }
+}
+
+/// The report of an error nothing catches prints nothing of the `URL` and the
+/// `URLSearchParams` it carries.
+#[test]
+fn an_uncaught_error_s_urls_are_not_printed() {
+    let run = run("url_uncaught.js");
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error: Uncaught (in promise) Error: failed\n    at {}/url_uncaught.js:2:21\n\
+             Caused by: [object URL]\n",
+            fixtures_frame_url()
+        )
+    );
+}
+
+/// No member of a prototype, and no accessor on `Object.prototype` or
+/// `Array.prototype`, that a program replaced runs while the script that hides
+/// what a `URL` and a `URLSearchParams` hold loads and prints them, so none sees
+/// a hidden value.
+#[test]
+fn nothing_of_the_program_s_runs_while_a_url_is_printed() {
+    let run = run("url_print_patched.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    assert_eq!(
+        run.stdout,
+        "{\"printed\":\"URLSearchParams { a => 1, token => ? }\",\"by_params\":0,\"called\":[],\
+         \"href\":\"https://user:<redacted>@x.test/?a=b\",\"count\":5}\n"
+    );
 }
 
 /// The report of an error nothing catches prints no header of the

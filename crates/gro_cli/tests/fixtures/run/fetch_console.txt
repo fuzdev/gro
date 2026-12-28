@@ -86,7 +86,7 @@ Response {
 ]
 Request {
   method: "PUT",
-  url: "https://x.test/?a=b",
+  url: "https://x.test/a?<redacted>",
   bodyUsed: false,
   headers: Headers {
     accept: "a",
@@ -96,7 +96,7 @@ Request {
 } [
   Request {
     method: "PUT",
-    url: "https://x.test/?a=b",
+    url: "https://x.test/a?<redacted>",
     bodyUsed: false,
     headers: Headers {
       accept: "a",
@@ -115,8 +115,19 @@ Request {
   url: "https://x.test/",
   bodyUsed: false,
   headers: Headers {}
+} Request {
+  method: "GET",
+  url: "https://x.test/?",
+  bodyUsed: false,
+  headers: Headers {}
+} Request {
+  method: [Getter],
+  url: [Getter],
+  bodyUsed: [Getter],
+  headers: [Getter]
 }
 [ "accept", "authorization" ] a object
 [] true
 [ "status", "statusText", "url", "bodyUsed", "headers" ] [ "method", "url", "bodyUsed", "headers" ]
+true https://x.test/a?<redacted>
 true

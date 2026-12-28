@@ -64,7 +64,7 @@ await show('params_subclass', () => params(class extends URLSearchParams {}));
 await show('params_of_a_url', () => new URL('https://x.test/?u=1').searchParams);
 await show('blob_proxy', () => new Proxy(blob(), {}));
 await show('params_proxy', () => new Proxy(params(), {}));
-// a `Request` refuses what only inherits from a stream, and takes the rest as a `Response` does
+// a `Request` takes and refuses each as a `Response` does
 /** @param {string} name @param {() => any} make */
 const show_request = (name, make) =>
 	show(`request_${name}`, () => {

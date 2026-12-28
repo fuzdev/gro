@@ -119,7 +119,9 @@
 //! `URLPattern`, the streams, `Blob` and `File`, the compression streams,
 //! and two of gro's own ([`CLASS_SCRIPTS`]), that of `Headers`, `Request`, and
 //! `Response` (`js/fetch_classes.js`) and that of `FormData`
-//! (`js/form_data.js`): each group's globals are accessors until a run
+//! (`js/form_data.js`), nor a third, which no global names, that hides the
+//! credentials in what the console prints (`js/printing.js`), loaded at the
+//! first print that needs it. Each group's globals are accessors until a run
 //! first gets or sets one, which loads the group's script
 //! (`crate::web_script`) and makes each global of the group the data property
 //! an eager global is (`js/bootstrap.js` has the rules).
@@ -194,10 +196,11 @@ const BOOTSTRAP_ESM: &[ExtensionFileSource] = &[ExtensionFileSource::new(
 pub const FETCH_CLASSES_SPECIFIER: &str = "ext:gro/fetch_classes.js";
 
 /// gro's own scripts of web classes, by specifier, embedded: that of `Headers`,
-/// `Request`, and `Response`, and that of `FormData`. Each is loaded lazily, at
-/// a run's first use of a class of its, and no snapshot holds it
-/// ([`residual_scripts`]).
-pub const CLASS_SCRIPTS: [(&str, FastStaticString); 2] = [
+/// `Request`, and `Response`, that of `FormData`, and that of what the console
+/// hides in those, a `URL`, and a `URLSearchParams`. Each is loaded lazily, at
+/// a run's first use of a class of its, or first print of one, and no snapshot
+/// holds it ([`residual_scripts`]).
+pub const CLASS_SCRIPTS: [(&str, FastStaticString); 3] = [
     (
         FETCH_CLASSES_SPECIFIER,
         ascii_str_include!("../js/fetch_classes.js"),
@@ -205,6 +208,10 @@ pub const CLASS_SCRIPTS: [(&str, FastStaticString); 2] = [
     (
         "ext:gro/form_data.js",
         ascii_str_include!("../js/form_data.js"),
+    ),
+    (
+        "ext:gro/printing.js",
+        ascii_str_include!("../js/printing.js"),
     ),
 ];
 

@@ -58,10 +58,14 @@ class Fetched extends Response {
 	}
 }
 console.log([new Fetched()]);
-const request = new Request('https://x.test/?a=b', { method: 'PUT', body: 'BODY', headers: some });
+const request = new Request(`https://x.test/a?token=${SECRET}#${SECRET}`, {
+	method: 'PUT',
+	body: 'BODY',
+	headers: some
+});
 console.log(request, [request.clone()]);
 console.table([request]);
-console.log(new Request('https://x.test/'));
+console.log(new Request('https://x.test/'), new Request('https://x.test/?'), Request.prototype);
 
 // the hook is any program's to call, and hands it what's printed, not the values
 /** @type {Array<unknown>} */
@@ -79,4 +83,5 @@ const [printed, printed_response, printed_request] = /** @type {Array<any>} */ (
 console.log(Object.keys(printed), printed.accept, typeof printed.authorization);
 console.log(Object.keys(printed.authorization), Object.isFrozen(printed.authorization));
 console.log(Object.keys(printed_response), Object.keys(printed_request));
-console.log(some.get('authorization') === SECRET);
+console.log(some.get('authorization') === SECRET, printed_request.url);
+console.log(request.url === `https://x.test/a?token=${SECRET}#${SECRET}`);

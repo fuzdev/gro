@@ -277,7 +277,11 @@ mod embedded {
 #[cfg(feature = "snapshot")]
 fn each_engine_s_script_cache_holds_every_residual_web_script() {
     use gro_runtime::code_cache::scripts::{ScriptCache, ScriptEngine, is_cached};
-    const CLASSES: [&str; 2] = ["ext:gro/fetch_classes.js", "ext:gro/form_data.js"];
+    const CLASSES: [&str; 3] = [
+        "ext:gro/fetch_classes.js",
+        "ext:gro/form_data.js",
+        "ext:gro/printing.js",
+    ];
     let is_backing = |specifier: &str| specifier.starts_with("ext:gro/builtin/");
     let is_own = |specifier: &str| is_backing(specifier) || CLASSES.contains(&specifier);
     let scripts = embedded::RESIDUAL_LAZY_JS;
@@ -422,7 +426,8 @@ fn each_engine_hands_each_lazily_loaded_script_its_own_cache() {
 /// A response with a body in memory loads the fetch classes' script alone,
 /// however it's made and read, and a run that names neither class loads
 /// nothing: the streams' script comes with `body`, the blobs' with
-/// `blob()`, and a form's with a use of `FormData`.
+/// `blob()`, a form's with a use of `FormData`, and the printing's with the
+/// console's first print of one, of a `URL`, or of a `URLSearchParams`.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -431,8 +436,31 @@ fn each_engine_hands_each_lazily_loaded_script_its_own_cache() {
 fn a_response_loads_only_what_its_body_needs() {
     const FETCH_CLASSES: &str = "ext:gro/fetch_classes.js";
     const FORM_DATA: &str = "ext:gro/form_data.js";
-    let cases: [(&str, &str, &[&str]); 9] = [
+    const PRINTING: &str = "ext:gro/printing.js";
+    let cases: [(&str, &str, &[&str]); 13] = [
         ("none.js", "console.log(typeof fetch);", &[]),
+        (
+            "url.js",
+            "const url = new URL('https://a:b@x.test/?c=d');\n\
+             url.searchParams.set('pass', 'e');\n\
+             console.log(String(url), JSON.stringify([url, [...url.searchParams]]));\n",
+            &[],
+        ),
+        (
+            "print_url.js",
+            "console.log(new URL('https://a:b@x.test/'));",
+            &[PRINTING],
+        ),
+        (
+            "print_params.js",
+            "console.table(new URLSearchParams('a=b'));",
+            &[PRINTING],
+        ),
+        (
+            "print_response.js",
+            "console.log(new Response('a'));",
+            &[FETCH_CLASSES, PRINTING],
+        ),
         (
             "glue.js",
             "typeof Response === 'function';",
