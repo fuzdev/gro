@@ -36,7 +36,6 @@
 	},
 	"fetch/api/request/request-error.any.js": {
 		"cases": {
-			"RequestInit's referrer is invalid": "gro's `Request` ignores `referrer`",
 			"RequestInit's mode is no-cors and method is not simple": "gro's `Request` ignores `no-cors`, whose limits are a browser's on a page",
 			"Request with cache mode: only-if-cached and fetch mode: same-origin": "gro's `Request` refuses both values, on purpose: each asks for a check gro doesn't make"
 		}

@@ -7,6 +7,7 @@ mod eval_refusals;
 mod fetched;
 mod functions;
 mod native_members;
+mod net_fetch;
 mod ops;
 mod spawn_scopes;
 mod starts;
@@ -251,7 +252,7 @@ fn script_json(runtime: &mut JsRuntime, source: impl Into<String>) -> Value {
 type Probe = fn(Start) -> Value;
 
 /// What the child modules' tests ask of a runtime from either start, by name.
-const PROBES: [(&str, Probe); 10] = [
+const PROBES: [(&str, Probe); 11] = [
     ("op_functions", ops::op_functions),
     ("unregistered_reads", ops::unregistered_reads),
     ("op_errors", ops::op_errors),
@@ -261,6 +262,7 @@ const PROBES: [(&str, Probe); 10] = [
     ("error_classes", error_classes::error_classes),
     ("fetched_reads", fetched::fetched_reads),
     ("native_members", native_members::native_members),
+    ("net_fetches", net_fetch::net_fetches),
     ("web_script_reads", starts::web_script_reads),
 ];
 

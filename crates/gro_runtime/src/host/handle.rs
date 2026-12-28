@@ -231,6 +231,14 @@ pub const SPAWN_OUTPUT_ITERATOR: HandleKind = HandleKind {
     fields: &[],
 };
 
+/// The net host module's handles, its `Net`: the run's root, made from its grant,
+/// and each narrowed from one, holding the `fetch` that acts as it.
+pub const NET: HandleKind = HandleKind {
+    brand: "@fuzdev/gro/net.ts#Net",
+    parent: None,
+    fields: &[Field::data("fetch")],
+};
+
 /// The stdout host module's handle, its `ProcessOutput`, holding whether
 /// the stream is a terminal as its `is_terminal`, and whether output to it
 /// is colored as its `colors`.
@@ -392,7 +400,7 @@ struct NativeEntry<T> {
     /// Its handle, weakly: dropped with the entry, which cancels the
     /// finalizer, and the finalizer drops the entry once the handle is
     /// collected.
-    _handle: v8::Weak<v8::Object>,
+    handle: v8::Weak<v8::Object>,
 }
 
 impl<T: 'static> NativeTable<T> {
@@ -431,7 +439,7 @@ impl<T: 'static> NativeTable<T> {
             NativeEntry {
                 value: Box::new(value),
                 counted,
-                _handle: weak,
+                handle: weak,
             },
         );
         scope.adjust_amount_of_external_allocated_memory(counted);
@@ -445,6 +453,20 @@ impl<T: 'static> NativeTable<T> {
     pub fn with<R>(&self, id: u64, step: impl FnOnce(&mut T) -> R) -> Option<R> {
         let mut table = self.table.try_borrow_mut().ok()?;
         table.get_mut(&id).map(|entry| step(&mut entry.value))
+    }
+
+    /// The handle of the value `id` names, unless it was collected.
+    pub fn handle<'s>(
+        &self,
+        scope: &v8::PinScope<'s, '_>,
+        id: u64,
+    ) -> Option<v8::Local<'s, v8::Object>> {
+        self.table
+            .try_borrow()
+            .ok()?
+            .get(&id)?
+            .handle
+            .to_local(scope)
     }
 
     /// Counts `bytes` more of native state to the value `id` names, when

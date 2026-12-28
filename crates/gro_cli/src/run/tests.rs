@@ -1166,7 +1166,7 @@ fn the_run_env_hint_names_a_namespace_s_glob_quoted() {
 /// needed none, its message escaped.
 #[test]
 fn a_listed_refusal_names_what_refused_it_and_an_fs_one_its_need() {
-    use gro_runtime::{FsNeed, Refusal, RefusedBy};
+    use gro_runtime::{AddressRefusal, FsNeed, Refusal, RefusedBy};
 
     use super::refusals::refusal_line;
 
@@ -1200,6 +1200,17 @@ fn a_listed_refusal_names_what_refused_it_and_an_fs_one_its_need() {
     assert_eq!(
         line(RefusedBy::Env, "not_granted: HOME\n"),
         "error: env refused: not_granted: HOME\\u{a}"
+    );
+    assert_eq!(
+        line(RefusedBy::Net(None), "not_granted: b.test:443"),
+        "error: net refused: not_granted: b.test:443"
+    );
+    assert_eq!(
+        line(
+            RefusedBy::Net(Some(AddressRefusal::of([10, 0, 0, 5].into()))),
+            "not_granted: 10.0.0.5:80"
+        ),
+        "error: net refused 10.0.0.5, a private address: not_granted: 10.0.0.5:80"
     );
     assert_eq!(
         line(RefusedBy::Import, "cannot resolve 'ext:x'"),

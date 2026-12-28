@@ -46,8 +46,8 @@ pub enum Reach {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddressRefusal {
     pub address: IpAddr,
-    /// The range it's in, or `None` for a public one, which [`Reach::Loopback`]
-    /// and [`Reach::Address`] refuse.
+    /// The range it's in, or `None` for a public one, which `Reach::Loopback`
+    /// and `Reach::Address` refuse.
     pub range: Option<SpecialRange>,
 }
 

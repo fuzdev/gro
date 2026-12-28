@@ -155,6 +155,12 @@ impl LaterState {
         taken
     }
 
+    /// The queue of what's to be run on the isolate's thread, for work that asks
+    /// a program for something before it's done.
+    pub fn spawner(&self) -> V8CrossThreadTaskSpawner {
+        self.spawner.clone()
+    }
+
     /// Whether settlement `id` is pending.
     pub fn holds(&self, id: LaterId) -> bool {
         self.pending.borrow().contains_key(&id)

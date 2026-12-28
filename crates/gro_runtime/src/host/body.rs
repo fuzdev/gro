@@ -47,7 +47,10 @@ use std::rc::Rc;
 use super::copied::Unallocated;
 use super::handle::{self, HandleKind, NativeTable};
 use super::later::{self, Deferred, LaterId};
-use super::{chunk_result, throw_range_error, throw_type_error, throw_unallocated};
+use super::{
+    chunk_result, system_error, throw_range_error, throw_type_error, throw_type_error_for,
+    throw_unallocated,
+};
 use crate::runtime_state::{RunState, state_of};
 
 /// What anything but a body is refused with.
@@ -66,9 +69,33 @@ const BODY: HandleKind = HandleKind {
     fields: &[],
 };
 
+/// The private symbol a body's handle holds what it's blamed on under
+/// ([`BodiesState::blame`]).
+const BLAMED: &str = "gro_runtime/host/body.rs#blamed";
+
 /// What a source's pull gives: its next chunk, never an empty one, `None` at
-/// its end, or the message of the `TypeError` its read rejects with.
-pub type Pulled = Result<Option<Vec<u8>>, String>;
+/// its end, or why it failed.
+pub type Pulled = Result<Option<Vec<u8>>, SourceFault>;
+
+/// The `TypeError` a read rejects with where its source failed.
+#[derive(Debug)]
+pub struct SourceFault {
+    /// Its message.
+    pub message: String,
+    /// Its `cause`.
+    pub cause: FaultCause,
+}
+
+/// What a [`SourceFault`] came from.
+#[derive(Debug)]
+pub enum FaultCause {
+    /// Nothing the message doesn't say.
+    None,
+    /// The system's error: its message, and its name.
+    System(String, &'static str),
+    /// What the body was blamed on ([`BodiesState::blame`]), if anything.
+    Blamed,
+}
 
 /// Where a body's chunks come from. Object-safe.
 pub trait BodySource: Send {
@@ -124,8 +151,8 @@ type Got = Result<(Option<Vec<u8>>, Rest), Fault>;
 
 /// Why a read gives nothing.
 enum Fault {
-    /// The source failed, with this message.
-    Source(String),
+    /// The source failed.
+    Source(SourceFault),
     /// The body is longer than the whole read's limit, in bytes.
     TooLong(usize),
     /// A whole read's memory can't be had.
@@ -133,10 +160,17 @@ enum Fault {
 }
 
 impl Fault {
-    /// Throws it through `scope`.
-    fn throw(&self, scope: &v8::PinScope<'_, '_>) {
+    /// Throws it through `scope`, `blamed` what its body was blamed on.
+    fn throw(&self, scope: &v8::PinScope<'_, '_>, blamed: Option<v8::Local<'_, v8::Value>>) {
         match self {
-            Self::Source(message) => throw_type_error(scope, message),
+            Self::Source(SourceFault { message, cause }) => {
+                let cause = match cause {
+                    FaultCause::None => None,
+                    FaultCause::System(message, code) => system_error(scope, message, Some(code)),
+                    FaultCause::Blamed => blamed.map(|error| v8::Local::new(scope, error)),
+                };
+                throw_type_error_for(scope, message, cause);
+            }
             Self::TooLong(limit) => {
                 throw_range_error(scope, &format!("the body is longer than {limit} bytes"));
             }
@@ -159,11 +193,55 @@ impl BodiesState {
         }
     }
 
+    /// Has body `id`, whose source is to fail for `error`, fail with it as its
+    /// `cause`, where its fault says so ([`FaultCause::Blamed`]). Nothing for one
+    /// with no source left.
+    ///
+    /// The body's handle holds it until then, and nothing else does: an error's
+    /// stack can hold the functions it was made in, and so the response, which
+    /// is collected with it.
+    pub fn blame(
+        &self,
+        scope: &v8::PinScope<'_, '_>,
+        id: u64,
+        error: &v8::Global<v8::Value>,
+    ) -> Option<()> {
+        let table = self.table.get()?;
+        let has_source = table.with(id, |body| {
+            !matches!(body.state, State::Idle(Rest::End | Rest::Lost))
+        })?;
+        if has_source {
+            let error = v8::Local::new(scope, error);
+            let blamed = v8::Private::for_api(scope, Some(v8::String::new(scope, BLAMED)?));
+            table.handle(scope, id)?.set_private(scope, blamed, error)?;
+        }
+        Some(())
+    }
+
+    /// What body `id` was blamed on.
+    fn take_blamed<'s>(
+        &self,
+        scope: &v8::PinScope<'s, '_>,
+        id: u64,
+    ) -> Option<v8::Local<'s, v8::Value>> {
+        let handle = self.table.get()?.handle(scope, id)?;
+        let blamed = v8::Private::for_api(scope, Some(v8::String::new(scope, BLAMED)?));
+        if !handle.has_private(scope, blamed)? {
+            return None;
+        }
+        let error = handle.get_private(scope, blamed);
+        handle.delete_private(scope, blamed);
+        error
+    }
+
     /// Leaves body `id` idle with `rest`, returning what it was doing, its
     /// source no longer counted unless `rest` has it. `None`, `rest` dropped,
     /// when the body was collected.
-    fn leave(&self, isolate: &mut v8::Isolate, id: u64, rest: Rest) -> Option<State> {
+    fn leave(&self, scope: &mut v8::PinScope<'_, '_>, id: u64, rest: Rest) -> Option<State> {
         let table = self.table.get()?;
+        if !matches!(rest, Rest::More(_)) {
+            self.take_blamed(scope, id);
+        }
         let (was, let_go) = table.with(id, |body| {
             let let_go = match rest {
                 Rest::More(_) => 0,
@@ -174,7 +252,7 @@ impl BodiesState {
                 let_go,
             )
         })?;
-        table.shrink(isolate, id, let_go);
+        table.shrink(scope, id, let_go);
         Some(was)
     }
 }
@@ -197,6 +275,11 @@ pub fn make<'s>(
     let id = handle::read_number(scope, &BODY, made.into())?;
     table.grow(scope, id, held);
     Some(made)
+}
+
+/// The number `body`, one [`make`] made, has in the run's table.
+pub fn number_of(scope: &v8::PinScope<'_, '_>, body: v8::Local<'_, v8::Object>) -> Option<u64> {
+    handle::read_number(scope, &BODY, body.into())
 }
 
 /// Reads the next chunk of `body`: `{ done: false, value }`, a `Uint8Array`
@@ -343,17 +426,19 @@ fn finish<'s>(
     arrived: Arrived,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let Arrived { body, got } = arrived;
+    let state = state_of(scope);
+    let run = state.as_deref().and_then(|state| state.run.as_ref());
     let (record, rest) = match got {
         Ok((chunk, rest)) => (chunk_result(scope, chunk), rest),
         Err(fault) => {
-            fault.throw(scope);
+            let blamed = run.and_then(|run| run.bodies.take_blamed(scope, body));
+            fault.throw(scope, blamed);
             (None, Rest::Lost)
         }
     };
     // a chunk with no value is a gap
     let rest = if record.is_some() { rest } else { Rest::Lost };
-    let state = state_of(scope);
-    if let Some(run) = state.as_deref().and_then(|state| state.run.as_ref()) {
+    if let Some(run) = run {
         run.bodies.leave(scope, body, rest);
     }
     record

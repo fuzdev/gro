@@ -95,7 +95,7 @@ const fn is_text(byte: u8) -> bool {
 }
 
 /// Whether `byte` is the whitespace HTTP allows around a value.
-const fn is_blank(byte: u8) -> bool {
+pub const fn is_blank(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t')
 }
 

@@ -22,6 +22,7 @@ use crate::run;
 ///   own among them
 /// - a method the spec doesn't normalize keeps its case, `query` too, which
 ///   Node puts in upper case
+/// - an async iterable is no body, and none of it runs
 /// - a body can't be a `SharedArrayBuffer` or a view on one, which another
 ///   thread could change while it's copied
 /// - a body that's locked, and unread, says so, and one that can't be read
@@ -147,6 +148,8 @@ const DIFFERS: &[(&str, &str)] = &[
         "referrerPolicy_never",
         "threw TypeError TypeError undefined: Failed to construct 'Request': 'referrerPolicy' of 'RequestInit' (Argument 2) is not a valid ReferrerPolicy",
     ),
+    ("referrer_/SECRET", BAD_REFERRER),
+    ("referrer_http://[SECRET", BAD_REFERRER),
     (
         "integrity_sha256-abc",
         "threw TypeError TypeError undefined: Failed to construct 'Request': 'integrity' isn't supported: the response would go unchecked",
@@ -200,6 +203,10 @@ const DIFFERS: &[(&str, &str)] = &[
         "body_shared_view",
         "threw TypeError TypeError undefined: Failed to construct 'Request': 'body' of 'RequestInit' (Argument 2) is a view on a SharedArrayBuffer, which is not allowed",
     ),
+    ("body_generator", ASYNC_ITERABLE),
+    ("body_instance", ASYNC_ITERABLE),
+    ("body_iterables_ran", "[]"),
+    ("response_of_an_iterable", "text"),
     (
         "body_locked_stream",
         "threw TypeError TypeError undefined: Failed to construct 'Request': the stream is locked",
@@ -270,6 +277,8 @@ const NOT_ABSOLUTE: &str = "threw TypeError TypeError undefined: Failed to const
 const HAS_CREDENTIALS: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': the URL has a username or a password, which isn't allowed";
 const BODY_WITH_GET: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': a request with method GET can't have a body";
 const SAME_ORIGIN: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': mode 'same-origin' isn't supported: the request's origin would go unchecked";
+const BAD_REFERRER: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': 'referrer' is not an absolute URL";
+const ASYNC_ITERABLE: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text";
 const NOT_A_SIGNAL: &str = "threw TypeError TypeError undefined: Failed to construct 'Request': 'signal' of 'RequestInit' (Argument 2) is not of type AbortSignal";
 const IS_A_SYMBOL: &str =
     "threw TypeError TypeError undefined: Cannot convert a Symbol value to a string";

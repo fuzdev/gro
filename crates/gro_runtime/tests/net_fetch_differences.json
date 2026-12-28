@@ -1,0 +1,125 @@
+{
+	"locations": [
+		{
+			"at": "/got/~1~1~1b.test~1next",
+			"why": "`Response` and `net` read a relative `Location` as the URL standard does, which finds no host in this one, and Node reads the host it wasn't meant to name",
+			"got": {
+				"name": "TypeError",
+				"message": "a redirect has an invalid `Location`"
+			}
+		}
+	],
+	"framing": [
+		{
+			"at": "/no_chunk/0/framing",
+			"why": "a stream that ends at once is sent as every stream is, in chunks, since nothing waits for its first before the head is sent",
+			"got": "chunked"
+		}
+	],
+	"handles": [
+		{
+			"at": "/fetch/0",
+			"why": "a native member has its name, and the Node module's is an arrow function that has none",
+			"got": "fetch"
+		}
+	],
+	"referrers": [
+		{
+			"at": "/same same-origin/a/0/1",
+			"why": "Node compares the referrer's origin with one the request doesn't have, so it takes every server for another origin's",
+			"got": "http://A/from?q"
+		},
+		{
+			"at": "/same origin-when-cross-origin/a/0/1",
+			"why": "Node compares the referrer's origin with one the request doesn't have, so it takes every server for another origin's",
+			"got": "http://A/from?q"
+		},
+		{
+			"at": "/of mailto:secret@b.test/a/0/1",
+			"why": "a URL with no host has no origin to cut it to, and Node sends it whole",
+			"got": null
+		},
+		{
+			"at": "/there and back/a/1/1",
+			"why": "what a hop cuts stays cut, as in the Fetch standard, and the Node module starts each hop from what its caller gave",
+			"got": "http://A/"
+		},
+		{
+			"at": "/policy no-referrer/b/0/1",
+			"why": "the Node module leaves a redirect's `Referrer-Policy` unread",
+			"got": null
+		},
+		{
+			"at": "/policy no-referrer, unsafe-url, later/b/0/1",
+			"why": "the Node module leaves a redirect's `Referrer-Policy` unread",
+			"got": "http://A/from?q"
+		},
+		{
+			"at": "/policy origin|no-referrer/b/0/1",
+			"why": "the Node module leaves a redirect's `Referrer-Policy` unread",
+			"got": null
+		}
+	],
+	"aborted_before": [
+		{
+			"at": "/refused_streams/1",
+			"why": "nothing was read of the stream, so it's its program's again, as where the host is what's refused",
+			"got": [
+				false,
+				"kept"
+			]
+		}
+	],
+	"bodies_that_are_no_text": [
+		{
+			"at": "/got/generator",
+			"why": "an async iterable isn't read, and says so where it would be sent as text",
+			"got": [
+				{
+					"name": "TypeError",
+					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
+				},
+				{
+					"name": "TypeError",
+					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
+				},
+				[]
+			]
+		},
+		{
+			"at": "/got/instance",
+			"why": "an async iterable isn't read, and says so where it would be sent as text",
+			"got": [
+				{
+					"name": "TypeError",
+					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
+				},
+				{
+					"name": "TypeError",
+					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
+				},
+				[]
+			]
+		},
+		{
+			"at": "/got/function",
+			"why": "an async iterable isn't read, and says so where it would be sent as text",
+			"got": [
+				{
+					"name": "TypeError",
+					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
+				},
+				{
+					"name": "TypeError",
+					"message": "Failed to construct 'Request': a body that is an async iterable isn't supported: it would be sent as text"
+				},
+				[]
+			]
+		},
+		{
+			"at": "/ran",
+			"why": "the same: none of it runs",
+			"got": []
+		}
+	]
+}

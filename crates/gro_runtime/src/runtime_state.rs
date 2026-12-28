@@ -36,6 +36,7 @@ use crate::host::fetched::FetchedState;
 use crate::host::fs::FsState;
 use crate::host::later::LaterState;
 use crate::host::native::NativeNamespaces;
+use crate::host::net::client::NetState;
 use crate::host::tsv::TsvState;
 use crate::loader::RefusalLog;
 use crate::web_script::WebScriptSources;
@@ -77,6 +78,8 @@ pub struct RunState {
     pub fetched: FetchedState,
     /// The fs module's roots and open files.
     pub fs: FsState,
+    /// The net module's handles and the fetches under way.
+    pub net: NetState,
     /// The tsv module's ignore stacks.
     pub tsv: TsvState,
     /// The pending settlements.
@@ -139,6 +142,7 @@ impl RunState {
             bodies: BodiesState::default(),
             fetched: FetchedState::default(),
             fs: FsState::default(),
+            net: NetState::default(),
             tsv: TsvState::default(),
             later: LaterState::new(
                 state.borrow::<V8CrossThreadTaskSpawner>().clone(),
@@ -158,6 +162,7 @@ impl RunState {
         self.blake3.clear();
         self.bodies.clear();
         self.fs.close_files();
+        self.net.clear();
         self.tsv.clear();
         if let Some(spawn) = &self.data.spawn {
             spawn.release_children();

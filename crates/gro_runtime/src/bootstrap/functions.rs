@@ -13,7 +13,8 @@
 //! or a function on it: it's on `__bootstrap`, which the start deletes.
 //! What reads a body the host fetched isn't on it, since only a run that
 //! fetches has a use for that: it's a table of its own, [`FETCHED_FUNCTIONS`],
-//! which `crate::host::fetched` hands to the fetch classes' script.
+//! which `crate::host::fetched` hands to the fetch classes' script, as
+//! `crate::host::net::client` does [`FETCH_FUNCTIONS`].
 //!
 //! [`FUNCTIONS`] is the object's table: each function's name, its callback, and
 //! what eval's runtime gets under the name, the function or
@@ -106,6 +107,16 @@ bootstrap_functions! {
     Refused read_next = crate::host::fetched::read_next;
     Refused read_rest = crate::host::fetched::read_rest;
     Refused cancel = crate::host::fetched::cancel;
+}
+
+bootstrap_functions! {
+    /// Every function the fetch classes' script is handed with a run's first
+    /// `net.fetch`, in the order its `open_fetch` takes them: what a fetch's
+    /// signal and its body's stream call.
+    FETCH_FUNCTIONS:
+    Refused end_fetch = crate::host::net::client::end_fetch;
+    Refused give_chunk = crate::host::net::client::give_chunk;
+    Refused fail_upload = crate::host::net::client::fail_upload;
 }
 
 impl BootstrapFunction {

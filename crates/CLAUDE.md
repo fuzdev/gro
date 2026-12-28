@@ -112,6 +112,13 @@ break without noticing, each with the file that owns it.
   - `src/test/builtin_types.test.ts` holds the members to each row's Node
     module, and `gro_cli/tests/host/differential.rs` their values to what that
     module printed (`node oracle.js --write` in `tests/fixtures/host`)
+  - `gro_runtime/tests/net_fetch_cases.js` holds the cases of `net.fetch` both
+    runtimes run. `src/test/net.parity.test.ts` writes what the Node module gives
+    (`GRO_UPDATE_NET_FETCH=1`), and `net_fetch_differences.json` says where the
+    binary gives a case something else, and why. A case shows no header each
+    runtime sends of its own, and of a failed fetch's `cause` its `code` alone, where
+    the system named the error. No program can import the module yet: the tests give a
+    run its handle by `host/net/client/testing.rs`, which no release build has
   - `gro_cli/tests/host/patched.rs` exercises every function in a realm of
     trapped intrinsics, and fails on one `patched/use.js` has no entry for
 

@@ -1,12 +1,14 @@
 // `Headers`, `Request`, and `Response`, gro's own, written from the Fetch and
 // WebIDL specs. They hold data and reach nothing: `fetch` isn't here, nor any
-// other authority. The one thing they read from outside is the body of a
-// response the host fetched, by functions it hands over with the first
-// (`open_fetched`). One script, loaded at a run's first use of one of the names
-// (`bootstrap.js`'s lazy groups), so its top level runs after the program's
-// code may have changed an intrinsic: it calls the captured primordials, and
-// the members of the other web classes it needs as `bootstrap.js` captured
-// them. The header lists are plain arrays, so an accessor a program puts at
+// other authority. What they have of it is what only they can do with a private
+// field: read the body of a response the host fetched, by functions it hands
+// over with the first (`open_fetched`), and give the host what a fetch asks for
+// (`open_fetch`), which decides alone whether it's sent. One script, loaded at
+// a run's first use of one of the names (`bootstrap.js`'s lazy groups), so its
+// top level runs after the program's code may have changed an intrinsic: it
+// calls the captured primordials, and the members of the other web classes it
+// needs as `bootstrap.js` captured them. The header lists are plain arrays, so
+// an accessor a program puts at
 // an index on `Array.prototype` or `Object.prototype` is called for an entry
 // added there, which is lost.
 //
@@ -26,7 +28,11 @@
 // - A `Request` has none of the fields that say how a browser fetches (`mode`,
 //   `credentials`, `cache`, and the rest). One set in its `init` is ignored
 //   once its type is checked, but for the three values that ask for a check
-//   ignoring them would skip, each a `TypeError` (`check_unsupported`).
+//   ignoring them would skip, each a `TypeError` (`check_unsupported`), and
+//   for `cache`, `referrer`, and `referrerPolicy`, which are kept, unseen, for
+//   a fetch to send the headers of.
+// - An async iterable is no body of a `Request`, where Node reads it: a
+//   `TypeError`, since as WebIDL's string it would be sent as its `toString()`.
 // - A read of a body already in memory settles before it's returned, where
 //   the spec queues a task.
 //
@@ -87,6 +93,7 @@
 		StringPrototypeToLowerCase,
 		StringPrototypeToUpperCase,
 		StringPrototypeToWellFormed,
+		SymbolAsyncIterator,
 		SymbolFor,
 		SymbolIterator,
 		SymbolToStringTag,
@@ -2639,7 +2646,8 @@
 	/**
 	 * A `RequestInit`, converted as WebIDL converts it, before anything in it
 	 * is checked; `undefined` for a member left out. Those that change nothing
-	 * once they're converted are left out of it.
+	 * once they're converted are left out of it, and `is_empty` is whether no
+	 * member was given, one of those included.
 	 * @typedef {{
 	 *   kind: number,
 	 *   value: any,
@@ -2650,8 +2658,11 @@
 	 *   method: string | undefined,
 	 *   mode: string | undefined,
 	 *   redirect: string | undefined,
+	 *   referrer: string | undefined,
+	 *   referrer_policy: string | undefined,
 	 *   signal: object | null | undefined,
-	 *   window: unknown
+	 *   window: unknown,
+	 *   is_empty: boolean
 	 * }} RequestInit
 	 */
 
@@ -2671,7 +2682,10 @@
 		let value = init.body;
 		if (value !== undefined && value !== null) {
 			kind = kind_of(value, prefix, "'body' of 'RequestInit' (Argument 2)");
-			if (kind === TEXT && typeof value !== 'string') value = converters.DOMString(value);
+			if (kind === TEXT && typeof value !== 'string') {
+				check_not_async_iterable(value, prefix);
+				value = converters.DOMString(value);
+			}
 		}
 		let { cache } = init;
 		if (cache !== undefined) cache = read_enum(cache, 'cache', 'RequestCache', CACHES, prefix);
@@ -2692,7 +2706,7 @@
 		let { integrity } = init;
 		if (integrity !== undefined) integrity = converters.DOMString(integrity);
 		// any value converts to a boolean, so it's only read
-		void init.keepalive;
+		const { keepalive } = init;
 		let { method } = init;
 		if (method !== undefined) {
 			method = converters.ByteString(method, prefix, "'method' of 'RequestInit' (Argument 2)");
@@ -2706,11 +2720,17 @@
 		if (redirect !== undefined) {
 			redirect = read_enum(redirect, 'redirect', 'RequestRedirect', REDIRECTS, prefix);
 		}
-		const { referrer } = init;
-		if (referrer !== undefined) converters.DOMString(referrer);
-		const { referrerPolicy } = init;
-		if (referrerPolicy !== undefined) {
-			read_enum(referrerPolicy, 'referrerPolicy', 'ReferrerPolicy', REFERRER_POLICIES, prefix);
+		let { referrer } = init;
+		if (referrer !== undefined) referrer = converters.DOMString(referrer);
+		let { referrerPolicy: referrer_policy } = init;
+		if (referrer_policy !== undefined) {
+			referrer_policy = read_enum(
+				referrer_policy,
+				'referrerPolicy',
+				'ReferrerPolicy',
+				REFERRER_POLICIES,
+				prefix
+			);
 		}
 		const { signal } = init;
 		if (signal !== undefined && signal !== null && !is_signal(signal)) {
@@ -2732,9 +2752,43 @@
 			method,
 			mode,
 			redirect,
+			referrer,
+			referrer_policy,
 			signal,
-			window
+			window,
+			is_empty:
+				value === undefined &&
+				cache === undefined &&
+				credentials === undefined &&
+				duplex === undefined &&
+				headers === undefined &&
+				integrity === undefined &&
+				keepalive === undefined &&
+				method === undefined &&
+				mode === undefined &&
+				priority === undefined &&
+				redirect === undefined &&
+				referrer === undefined &&
+				referrer_policy === undefined &&
+				signal === undefined &&
+				window === undefined
 		};
+	};
+
+	/**
+	 * Throws when `value`, a body WebIDL makes a string of, is an async iterable,
+	 * which none of is run.
+	 * @param {any} value
+	 * @param {string} prefix
+	 */
+	const check_not_async_iterable = (value, prefix) => {
+		if (!is_object(value)) return;
+		const method = value[SymbolAsyncIterator];
+		if (method !== undefined && method !== null) {
+			throw new TypeError(
+				`${prefix}: a body that is an async iterable isn't supported: it would be sent as text`
+			);
+		}
 	};
 
 	/**
@@ -2809,19 +2863,32 @@
 	};
 
 	/**
-	 * `url`, absolute, serialized. The errors print none of it, since its query,
-	 * its path, and its credentials can each hold a secret.
+	 * `url` parsed, or `undefined` when it isn't an absolute URL.
 	 * @param {string} url
-	 * @param {string} prefix
-	 * @returns {string}
+	 * @returns {any}
 	 */
-	const read_url = (url, prefix) => {
-		let parsed;
+	const parse_url = (url) => {
 		try {
-			parsed = new URL(url);
+			return new URL(url);
 		} catch (error) {
 			// no stack left to parse it with
 			if (!ObjectPrototypeIsPrototypeOf(TypeErrorPrototype, error)) throw error;
+			return undefined;
+		}
+	};
+
+	/**
+	 * `url`, absolute, serialized. The errors print none of it, since its query,
+	 * its path, and its credentials can each hold a secret.
+	 * @param {string} url
+	 * @param {string | undefined} prefix - `undefined` for a fetch's own URL,
+	 * whose errors are its own
+	 * @returns {string}
+	 */
+	const read_url = (url, prefix) => {
+		const parsed = parse_url(url);
+		if (parsed === undefined) {
+			if (prefix === undefined) throw new TypeError('a request has an invalid URL');
 			let is_relative = true;
 			try {
 				new URL(url, 'http://base.invalid/');
@@ -2839,7 +2906,11 @@
 			(ReflectApply(url_username, parsed, []) !== '' ||
 				ReflectApply(url_password, parsed, []) !== '')
 		) {
-			throw new TypeError(`${prefix}: the URL has a username or a password, which isn't allowed`);
+			throw new TypeError(
+				prefix === undefined
+					? "a request's URL holds credentials"
+					: `${prefix}: the URL has a username or a password, which isn't allowed`
+			);
 		}
 		return href;
 	};
@@ -2854,13 +2925,17 @@
 	 */
 	const follow = (signal) => createDependentAbortSignal(new Only(signal), undefined);
 
-	/** What makes a request with nothing in it, for `clone` to fill. */
+	/** What makes a request with nothing in it, to be filled. */
 	const BLANK = ObjectFreeze({ __proto__: null });
+
+	const REQUEST_PREFIX = "Failed to construct 'Request'";
 
 	/** @type {(value: unknown) => boolean} */
 	let is_request;
 	/** @type {(request: Request) => string | null} */
 	let request_type_of;
+	/** @type {(input: unknown, init: unknown, id: number) => Asked} */
+	let ask;
 
 	/**
 	 * @param {Body} body
@@ -2872,6 +2947,12 @@
 		#method = 'GET';
 		#url = '';
 		#redirect = 'follow';
+		/** What a fetch of it sends for the caches on its way. */
+		#cache = 'default';
+		/** The URL it's made from, whole, or `''` for none, for a fetch alone too. */
+		#referrer = '';
+		/** How much of that a fetch sends where, or `''` for the default. */
+		#referrer_policy = '';
 		/**
 		 * The headers, as a `Response` holds its own.
 		 * @type {Headers | string | null}
@@ -2889,6 +2970,26 @@
 		static {
 			is_request = (value) => typeof value === 'object' && value !== null && #body in value;
 			request_type_of = (request) => type_in(request.#headers);
+			ask = (input, init, id) => {
+				const request = new Request(BLANK);
+				const is_taken = request.#fill(input, init, true);
+				const headers = request.#headers;
+				const body = request.#body;
+				const signal = request.#signal;
+				return [
+					request.#method,
+					request.#url,
+					request.#redirect,
+					request.#cache,
+					request.#referrer,
+					request.#referrer_policy,
+					list_of(
+						headers === null || typeof headers === 'string' ? make_type_header(headers) : headers
+					),
+					body === null ? null : to_sent(body, id, is_taken),
+					signal ?? null
+				];
+			};
 		}
 
 		/**
@@ -2897,16 +2998,33 @@
 		 */
 		constructor(input, init = undefined) {
 			if (input === BLANK) return;
-			const prefix = "Failed to construct 'Request'";
-			webidl.requiredArguments(arguments.length, 1, prefix);
+			webidl.requiredArguments(arguments.length, 1, REQUEST_PREFIX);
+			this.#fill(input, init, false);
+		}
+
+		/**
+		 * Makes this blank request the one of `input` and `init`.
+		 * @param {unknown} input
+		 * @param {unknown} init
+		 * @param {boolean} is_fetch - whether it's a fetch's own, which refuses a
+		 * URL and a `referrer` in its own words
+		 * @returns {boolean} whether its body is one taken from the `Request` `input` is
+		 */
+		#fill(input, init, is_fetch) {
+			const prefix = REQUEST_PREFIX;
 			// WebIDL converts both arguments before anything in either is checked
 			const from = is_request(input) ? /** @type {Request} */ (input) : undefined;
 			const url = from === undefined ? webidl.converters.USVString(input) : from.#url;
 			const read = read_request_init(init, prefix);
-			this.#url = from === undefined ? read_url(url, prefix) : url;
+			this.#url = from === undefined ? read_url(url, is_fetch ? undefined : prefix) : url;
 			if (from !== undefined) {
 				this.#method = from.#method;
 				this.#redirect = from.#redirect;
+				this.#cache = from.#cache;
+				if (read === undefined || read.is_empty) {
+					this.#referrer = from.#referrer;
+					this.#referrer_policy = from.#referrer_policy;
+				}
 			}
 			let signal = from === undefined ? undefined : from.#signal;
 			/** @type {HeaderList | undefined} */
@@ -2916,7 +3034,21 @@
 			/** @type {Body | null} */
 			let body = null;
 			if (read !== undefined) {
+				const { referrer, referrer_policy } = read;
+				if (referrer !== undefined && referrer !== '') {
+					const parsed = parse_url(referrer);
+					if (parsed === undefined) {
+						throw new TypeError(
+							is_fetch
+								? "a request's referrer is an invalid URL"
+								: `${prefix}: 'referrer' is not an absolute URL`
+						);
+					}
+					this.#referrer = ReflectApply(url_href, parsed, []);
+				}
+				if (referrer_policy !== undefined) this.#referrer_policy = referrer_policy;
 				check_unsupported(read, prefix);
+				if (read.cache !== undefined) this.#cache = read.cache;
 				if (read.method !== undefined) this.#method = read_method(read.method, prefix);
 				if (read.redirect !== undefined) this.#redirect = read.redirect;
 				if (read.signal !== undefined) signal = read.signal ?? undefined;
@@ -2950,6 +3082,7 @@
 			}
 			this.#headers = headers === undefined ? (held ?? type) : make_typed_headers(headers, type);
 			if (signal !== undefined) this.#signal = follow(signal);
+			return taken !== null && kind === NO_BODY;
 		}
 
 		get method() {
@@ -3003,6 +3136,9 @@
 			request.#method = this.#method;
 			request.#url = this.#url;
 			request.#redirect = this.#redirect;
+			request.#cache = this.#cache;
+			request.#referrer = this.#referrer;
+			request.#referrer_policy = this.#referrer_policy;
 			request.#headers = copy_headers(this.#headers);
 			if (this.#signal !== undefined) request.#signal = follow(this.#signal);
 			return request;
@@ -3070,6 +3206,158 @@
 	const refuse_request = (receiver) =>
 		PromiseReject(wrong_receiver(receiver, RequestPrototype, 'Request'));
 
+	// What a fetch asks for, and how the host reads it.
+
+	/** @type {(id: number, reason: unknown) => void} */
+	let end_fetch;
+	/** @type {(id: number, chunk: Uint8Array | undefined) => void} */
+	let give_chunk;
+	/** @type {(id: number, error: unknown) => void} */
+	let fail_upload;
+
+	/**
+	 * The body of fetch `id` that is a stream, read a chunk at a time as the host
+	 * asks, each handed to it as it comes, and the stream's end or its error.
+	 */
+	class Upload extends Read {
+		/**
+		 * @param {any} stream
+		 * @param {number} id
+		 * @param {boolean} is_taken - whether the stream was a `Request`'s, so no
+		 * program holds it
+		 */
+		constructor(stream, id, is_taken) {
+			super(stream);
+			this.id = id;
+			this.is_taken = is_taken;
+			/** Whether the stream has ended, failed, or been cancelled. */
+			this.over = false;
+		}
+
+		/**
+		 * Cancels the stream, which the host wants no more of, for `reason`, and
+		 * unlocks it when that settles, heard by no one.
+		 * @param {unknown} reason
+		 */
+		stop(reason) {
+			if (this.over) return;
+			this.over = true;
+			const streams = load_streams();
+			const release = () => streams.readableStreamReaderGenericRelease(this.reader);
+			PromisePrototypeThen(
+				streams.readableStreamReaderGenericCancel(this.reader, reason),
+				release,
+				release
+			);
+		}
+
+		/**
+		 * Unlocks the stream, of which nothing was read, for its program to use, or
+		 * cancels one no program can use.
+		 */
+		release() {
+			if (this.is_taken) {
+				this.stop(undefined);
+				return;
+			}
+			this.over = true;
+			load_streams().readableStreamReaderGenericRelease(this.reader);
+		}
+
+		/** @param {unknown} chunk */
+		chunkSteps(chunk) {
+			try {
+				if (TypedArrayPrototypeGetSymbolToStringTag(chunk) !== 'Uint8Array') {
+					throw new TypeError('Received non-Uint8Array chunk');
+				}
+				give_chunk(this.id, /** @type {Uint8Array} */ (chunk));
+			} catch (error) {
+				// the chunk isn't bytes, or doesn't fit in memory
+				fail_upload(this.id, error);
+				this.stop(error);
+			}
+		}
+
+		closeSteps() {
+			this.over = true;
+			give_chunk(this.id, undefined);
+		}
+
+		/** @param {unknown} error */
+		errorSteps(error) {
+			this.over = true;
+			fail_upload(this.id, error);
+		}
+	}
+
+	/**
+	 * What the host sends of `body`, fetch `id`'s own: its bytes, which it copies
+	 * and can send again, or what reads them where they come from a stream.
+	 * @param {Body} body
+	 * @param {number} id
+	 * @param {boolean} is_taken - as an `Upload` has it
+	 */
+	const to_sent = (body, id, is_taken) => {
+		if (body.kind === STREAM || body.kind === NATIVE) {
+			return new Upload(stream_of(body), id, is_taken);
+		}
+		const bytes = to_bytes(body);
+		use_up(body);
+		return bytes;
+	};
+
+	/**
+	 * What a fetch asks for: the method, the URL, the `redirect` mode, the `cache`
+	 * mode, the referrer and its policy, the headers as a flat list of each one's
+	 * name in lower case, name as given, and value, what `to_sent` gives of the
+	 * body, and the signal, a follower of the caller's that no one else holds.
+	 * @typedef {[
+	 *   string, string, string, string, string, string, HeaderList | undefined,
+	 *   Uint8Array | Upload | null, object | null
+	 * ]} Asked
+	 */
+
+	/**
+	 * Has fetch `id` ended when `signal` aborts, with its reason, or returns the
+	 * reason when it has, which is never `undefined`.
+	 * @param {any} signal
+	 * @param {number} id
+	 */
+	const heed = (signal, id) => {
+		const reason = ReflectApply(signal_reason, signal, []);
+		if (reason === undefined) {
+			signal[ADD_ABORT_STEPS](() => end_fetch(id, ReflectApply(signal_reason, signal, [])));
+		}
+		return reason;
+	};
+
+	/** @param {Upload} upload */
+	const pull_upload = (upload) => upload.read();
+
+	/**
+	 * @param {Upload} upload
+	 * @param {unknown} reason
+	 */
+	const stop_upload = (upload, reason) => upload.stop(reason);
+
+	/** @param {Upload} upload */
+	const release_upload = (upload) => upload.release();
+
+	/**
+	 * Takes what a fetch's signal and its body's stream call, and returns what the
+	 * host calls: it's called once, before the run's first fetch
+	 * (`host/net/client.rs`), and no program's code is handed any of it.
+	 * @param {typeof end_fetch} end
+	 * @param {typeof give_chunk} give
+	 * @param {typeof fail_upload} fail
+	 */
+	const open_fetch = (end, give, fail) => {
+		end_fetch = end;
+		give_chunk = give;
+		fail_upload = fail;
+		return [ask, heed, pull_upload, stop_upload, release_upload];
+	};
+
 	/**
 	 * Whether `value` is of one of the three classes, none of which has a
 	 * structured clone, and not only an object with a prototype of theirs.
@@ -3093,5 +3381,14 @@
 		return make_fetched;
 	};
 
-	return { Headers, Request, Response, is_uncloneable, open_fetched, table_data, read_wasm };
+	return {
+		Headers,
+		Request,
+		Response,
+		is_uncloneable,
+		open_fetch,
+		open_fetched,
+		table_data,
+		read_wasm
+	};
 })();

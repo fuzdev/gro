@@ -9,3 +9,6 @@ namespace kept
 fetched.read_next refused
 fetched.read_rest refused
 fetched.cancel refused
+fetch.end_fetch refused
+fetch.give_chunk refused
+fetch.fail_upload refused

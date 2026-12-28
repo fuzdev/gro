@@ -10,7 +10,7 @@ use tokio::net::{TcpListener, TcpSocket, TcpStream};
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Runs `case` to its end on a runtime of its own.
-pub(super) fn block_on<R>(case: impl Future<Output = R>) -> R {
+pub fn block_on<R>(case: impl Future<Output = R>) -> R {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -21,7 +21,7 @@ pub(super) fn block_on<R>(case: impl Future<Output = R>) -> R {
 }
 
 /// A listener on loopback that takes no connection more, with those it has, and its port.
-pub(super) async fn full_listener() -> (TcpListener, Vec<TcpStream>, u16) {
+pub async fn full_listener() -> (TcpListener, Vec<TcpStream>, u16) {
     let socket = TcpSocket::new_v4().unwrap();
     socket
         .bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))

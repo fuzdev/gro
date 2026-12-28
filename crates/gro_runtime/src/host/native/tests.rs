@@ -12,6 +12,7 @@ fn pinned_line(member: &NativeMember) -> String {
         (Place::Export, _) => "export".to_owned(),
         (Place::Method(kind), Member::Function { .. }) => format!("method of {}", kind.brand),
         (Place::Method(kind), Member::Value { .. }) => format!("data of {}", kind.brand),
+        (Place::Own(kind), _) => format!("own of {}", kind.brand),
     };
     let family = member.family.map_or("", |family| family.name);
     let made = match member.member {
@@ -121,6 +122,7 @@ fn a_bound_member_is_made_for_its_holder() {
     for member in NATIVE_MEMBERS.iter().filter(|member| member.bound) {
         let made_for_one = match member.place {
             Place::Export => true,
+            Place::Own(_) => false,
             Place::Method(kind) => !NATIVE_MEMBERS.iter().any(|other| {
                 other.module == member.module
                     && other.place == Place::Method(kind)
@@ -157,7 +159,7 @@ fn the_native_members_are_their_rows() {
             "{} of {}",
             member.name, member.module
         );
-        if let Place::Method(kind) = member.place {
+        if let Place::Method(kind) | Place::Own(kind) = member.place {
             assert!(
                 kind.brand.starts_with(&format!("{}#", member.module)),
                 "{} of {}: {}",
@@ -474,6 +476,8 @@ fn no_family_is_declared_outside_the_form() {
     let form = src.join("host/native.rs");
     let own = src.join("host/error_class.rs");
     let invoking = src.join("host/mod.rs");
+    // `net`'s, in no table a program's import reaches while no run is granted it
+    let unlisted = src.join("host/net/client.rs");
     let code_lines = |code: &str, holds: &dyn Fn(&str) -> bool| -> Vec<String> {
         code.lines()
             .map(str::trim)
@@ -503,6 +507,14 @@ fn no_family_is_declared_outside_the_form() {
             assert_eq!(
                 code_lines(&source, &reaches_form),
                 ["use native::native_members;", "native_members! {"]
+            );
+        } else if file == unlisted {
+            assert_eq!(
+                code_lines(&source, &reaches_form),
+                [
+                    "use crate::host::native::{self, native_members};",
+                    "native_members! {"
+                ]
             );
         } else if (made > 0 || !code_lines(&source, &reaches_form).is_empty()) && !is_tests(&file) {
             found.push(file.display().to_string());

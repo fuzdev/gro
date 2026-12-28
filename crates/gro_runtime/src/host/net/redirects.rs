@@ -26,7 +26,7 @@ use super::hosts::{Endpoint, Hosts};
 use super::refusal::{NamedBy, NetRefusal};
 
 /// How many redirects one fetch follows.
-const MAX_REDIRECTS: u32 = 20;
+pub const MAX_REDIRECTS: u32 = 20;
 
 /// What `https:` redirecting to `http:` does.
 const DOWNGRADE: Downgrade = Downgrade::Follow;

@@ -1,0 +1,3429 @@
+{
+	"status_and_method": {
+		"300 GET": [
+			300,
+			false,
+			[
+				{
+					"method": "GET",
+					"path": "/to/300?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"300 HEAD": [
+			300,
+			false,
+			[
+				{
+					"method": "HEAD",
+					"path": "/to/300?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"300 POST": [
+			300,
+			false,
+			[
+				{
+					"method": "POST",
+					"path": "/to/300?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"300 PUT": [
+			300,
+			false,
+			[
+				{
+					"method": "PUT",
+					"path": "/to/300?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"300 DELETE": [
+			300,
+			false,
+			[
+				{
+					"method": "DELETE",
+					"path": "/to/300?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"300 PATCH": [
+			300,
+			false,
+			[
+				{
+					"method": "PATCH",
+					"path": "/to/300?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"301 GET": [
+			200,
+			true,
+			[
+				{
+					"method": "GET",
+					"path": "/to/301?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"301 HEAD": [
+			200,
+			true,
+			[
+				{
+					"method": "HEAD",
+					"path": "/to/301?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "HEAD",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"301 POST": [
+			200,
+			true,
+			[
+				{
+					"method": "POST",
+					"path": "/to/301?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"301 PUT": [
+			200,
+			true,
+			[
+				{
+					"method": "PUT",
+					"path": "/to/301?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "PUT",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"301 DELETE": [
+			200,
+			true,
+			[
+				{
+					"method": "DELETE",
+					"path": "/to/301?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "DELETE",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"301 PATCH": [
+			200,
+			true,
+			[
+				{
+					"method": "PATCH",
+					"path": "/to/301?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "PATCH",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"302 GET": [
+			200,
+			true,
+			[
+				{
+					"method": "GET",
+					"path": "/to/302?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"302 HEAD": [
+			200,
+			true,
+			[
+				{
+					"method": "HEAD",
+					"path": "/to/302?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "HEAD",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"302 POST": [
+			200,
+			true,
+			[
+				{
+					"method": "POST",
+					"path": "/to/302?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"302 PUT": [
+			200,
+			true,
+			[
+				{
+					"method": "PUT",
+					"path": "/to/302?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "PUT",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"302 DELETE": [
+			200,
+			true,
+			[
+				{
+					"method": "DELETE",
+					"path": "/to/302?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "DELETE",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"302 PATCH": [
+			200,
+			true,
+			[
+				{
+					"method": "PATCH",
+					"path": "/to/302?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "PATCH",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"303 GET": [
+			200,
+			true,
+			[
+				{
+					"method": "GET",
+					"path": "/to/303?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"303 HEAD": [
+			200,
+			true,
+			[
+				{
+					"method": "HEAD",
+					"path": "/to/303?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "HEAD",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"303 POST": [
+			200,
+			true,
+			[
+				{
+					"method": "POST",
+					"path": "/to/303?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"303 PUT": [
+			200,
+			true,
+			[
+				{
+					"method": "PUT",
+					"path": "/to/303?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"303 DELETE": [
+			200,
+			true,
+			[
+				{
+					"method": "DELETE",
+					"path": "/to/303?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"303 PATCH": [
+			200,
+			true,
+			[
+				{
+					"method": "PATCH",
+					"path": "/to/303?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"304 GET": [
+			304,
+			false,
+			[
+				{
+					"method": "GET",
+					"path": "/to/304?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"304 HEAD": [
+			304,
+			false,
+			[
+				{
+					"method": "HEAD",
+					"path": "/to/304?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"304 POST": [
+			304,
+			false,
+			[
+				{
+					"method": "POST",
+					"path": "/to/304?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"304 PUT": [
+			304,
+			false,
+			[
+				{
+					"method": "PUT",
+					"path": "/to/304?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"304 DELETE": [
+			304,
+			false,
+			[
+				{
+					"method": "DELETE",
+					"path": "/to/304?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"304 PATCH": [
+			304,
+			false,
+			[
+				{
+					"method": "PATCH",
+					"path": "/to/304?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"307 GET": [
+			200,
+			true,
+			[
+				{
+					"method": "GET",
+					"path": "/to/307?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"307 HEAD": [
+			200,
+			true,
+			[
+				{
+					"method": "HEAD",
+					"path": "/to/307?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "HEAD",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"307 POST": [
+			200,
+			true,
+			[
+				{
+					"method": "POST",
+					"path": "/to/307?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "POST",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"307 PUT": [
+			200,
+			true,
+			[
+				{
+					"method": "PUT",
+					"path": "/to/307?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "PUT",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"307 DELETE": [
+			200,
+			true,
+			[
+				{
+					"method": "DELETE",
+					"path": "/to/307?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "DELETE",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"307 PATCH": [
+			200,
+			true,
+			[
+				{
+					"method": "PATCH",
+					"path": "/to/307?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "PATCH",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"308 GET": [
+			200,
+			true,
+			[
+				{
+					"method": "GET",
+					"path": "/to/308?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"308 HEAD": [
+			200,
+			true,
+			[
+				{
+					"method": "HEAD",
+					"path": "/to/308?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "HEAD",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"308 POST": [
+			200,
+			true,
+			[
+				{
+					"method": "POST",
+					"path": "/to/308?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "POST",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"308 PUT": [
+			200,
+			true,
+			[
+				{
+					"method": "PUT",
+					"path": "/to/308?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "PUT",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"308 DELETE": [
+			200,
+			true,
+			[
+				{
+					"method": "DELETE",
+					"path": "/to/308?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "DELETE",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		],
+		"308 PATCH": [
+			200,
+			true,
+			[
+				{
+					"method": "PATCH",
+					"path": "/to/308?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				},
+				{
+					"method": "PATCH",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-language": "en",
+						"content-type": "text/plain;charset=UTF-8",
+						"x-kept": "yes"
+					},
+					"framing": "4",
+					"body": "sent"
+				}
+			]
+		]
+	},
+	"credentials_leave_with_the_origin": {
+		"same": {
+			"a": [
+				{
+					"method": "GET",
+					"path": "/to/307?%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"authorization": "secret",
+						"cookie": "secret",
+						"proxy-authorization": "secret",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"authorization": "secret",
+						"cookie": "secret",
+						"proxy-authorization": "secret",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			],
+			"b": []
+		},
+		"across": {
+			"a": [
+				{
+					"method": "GET",
+					"path": "/to/307?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"authorization": "secret",
+						"cookie": "secret",
+						"proxy-authorization": "secret",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			],
+			"b": [
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "B",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		},
+		"there_and_back": {
+			"a": [
+				{
+					"method": "GET",
+					"path": "/to/307?http%3A%2F%2FB%2Fto%2F307%3Fhttp%253A%252F%252FA%252Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"authorization": "secret",
+						"cookie": "secret",
+						"proxy-authorization": "secret",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				},
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			],
+			"b": [
+				{
+					"method": "GET",
+					"path": "/to/307?http%3A%2F%2FA%2Fnext",
+					"host": "B",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "yes"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		}
+	},
+	"a_redirect_out_of_the_hosts": {
+		"got": [
+			{
+				"name": "NetError",
+				"message": "not_granted: B",
+				"kind": "not_granted",
+				"target": "B",
+				"cause": "a redirect leads to B, which isn't in this net's hosts"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: b.test:80",
+				"kind": "not_granted",
+				"target": "b.test:80",
+				"cause": "a redirect leads to b.test:80, which isn't in this net's hosts"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: ftp:",
+				"kind": "not_granted",
+				"target": "ftp:",
+				"cause": "a redirect leads to ftp:, which isn't http or https"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: data:",
+				"kind": "not_granted",
+				"target": "data:",
+				"cause": "a redirect leads to data:, which isn't http or https"
+			}
+		],
+		"a": [
+			[
+				"GET",
+				"/to/302?http%3A%2F%2FB%2Fnext",
+				""
+			],
+			[
+				"GET",
+				"/to/302?http%3A%2F%2Fb.test%2Fx%3Fsecret",
+				""
+			],
+			[
+				"GET",
+				"/to/302?ftp%3A%2F%2Fb.test%2F",
+				""
+			],
+			[
+				"GET",
+				"/to/302?data%3A%2Cx",
+				""
+			]
+		],
+		"b": []
+	},
+	"a_url_out_of_the_hosts": {
+		"got": [
+			{
+				"name": "NetError",
+				"message": "not_granted: B",
+				"kind": "not_granted",
+				"target": "B",
+				"cause": "B isn't in this net's hosts"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: b.test:80",
+				"kind": "not_granted",
+				"target": "b.test:80",
+				"cause": "b.test:80 isn't in this net's hosts"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: b.test:8443",
+				"kind": "not_granted",
+				"target": "b.test:8443",
+				"cause": "b.test:8443 isn't in this net's hosts"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: [::1]:81",
+				"kind": "not_granted",
+				"target": "[::1]:81",
+				"cause": "[::1]:81 isn't in this net's hosts"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: data:",
+				"kind": "not_granted",
+				"target": "data:",
+				"cause": "data: isn't http or https"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: file:",
+				"kind": "not_granted",
+				"target": "file:",
+				"cause": "file: isn't http or https"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: blob:",
+				"kind": "not_granted",
+				"target": "blob:",
+				"cause": "blob: isn't http or https"
+			},
+			{
+				"name": "NetError",
+				"message": "not_granted: ws:",
+				"kind": "not_granted",
+				"target": "ws:",
+				"cause": "ws: isn't http or https"
+			}
+		],
+		"b": []
+	},
+	"a_url_at_fault": {
+		"got": [
+			{
+				"name": "TypeError",
+				"message": "a request has an invalid URL"
+			},
+			{
+				"name": "TypeError",
+				"message": "a request has an invalid URL"
+			},
+			{
+				"name": "TypeError",
+				"message": "a request's URL holds credentials"
+			},
+			{
+				"name": "TypeError",
+				"message": "a request's URL holds credentials"
+			},
+			{
+				"name": "TypeError",
+				"message": "a request's referrer is an invalid URL"
+			},
+			{
+				"status": 200,
+				"url": "http://A/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			{
+				"status": 200,
+				"url": "http://A/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			{
+				"status": 200,
+				"url": "http://A/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			{
+				"name": "TypeError",
+				"message": "a request has an invalid URL"
+			},
+			{
+				"name": "TypeError",
+				"message": "a request's URL holds credentials"
+			},
+			{
+				"name": "TypeError",
+				"message": "a request's referrer is an invalid URL"
+			}
+		],
+		"a": [
+			[
+				"GET",
+				"/ok",
+				""
+			],
+			[
+				"GET",
+				"/ok",
+				""
+			],
+			[
+				"GET",
+				"/ok",
+				""
+			]
+		]
+	},
+	"locations": {
+		"got": {
+			"next": {
+				"status": 200,
+				"url": "http://A/to/next",
+				"redirected": true,
+				"text": ""
+			},
+			"../next": {
+				"status": 200,
+				"url": "http://A/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			"?query": {
+				"status": 200,
+				"url": "http://A/to/query",
+				"redirected": true,
+				"text": ""
+			},
+			"/next#theirs": {
+				"status": 200,
+				"url": "http://A/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			"//B/next": {
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			"  /spaced ": {
+				"status": 200,
+				"url": "http://A/spaced",
+				"redirected": true,
+				"text": "ok"
+			},
+			"/café": {
+				"status": 200,
+				"url": "http://A/caf%C3%A9",
+				"redirected": true,
+				"text": "ok"
+			},
+			"http://A/next#theirs": {
+				"status": 200,
+				"url": "http://A/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			"http://[bad": {
+				"name": "TypeError",
+				"message": "a redirect has an invalid `Location`"
+			},
+			"http://user:secret@B/next": {
+				"name": "TypeError",
+				"message": "a redirect's `Location` holds credentials"
+			},
+			"http://user@B/next": {
+				"name": "TypeError",
+				"message": "a redirect's `Location` holds credentials"
+			},
+			"http://@B/next": {
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			"///b.test/next": {
+				"name": "TypeError",
+				"message": "fetch failed",
+				"has_cause": true,
+				"code": "ENOTFOUND"
+			},
+			"none": {
+				"status": 302,
+				"url": "http://A/to/302",
+				"redirected": false,
+				"text": ""
+			},
+			"twice": {
+				"status": 200,
+				"url": "http://A/next,%20/next",
+				"redirected": true,
+				"text": "ok"
+			}
+		},
+		"a": [
+			"/to/302?next",
+			"/to/next",
+			"/to/302?..%2Fnext",
+			"/next",
+			"/to/302?%3Fquery",
+			"/to/302?query",
+			"/to/query",
+			"/to/302?%2Fnext%23theirs",
+			"/next",
+			"/to/302?%2F%2FB%2Fnext",
+			"/to/302?%20%20%2Fspaced%20",
+			"/spaced",
+			"/to/302?%2Fcaf%C3%A9",
+			"/caf%C3%A9",
+			"/to/302?http%3A%2F%2FA%2Fnext%23theirs",
+			"/next",
+			"/to/302?http%3A%2F%2F%5Bbad",
+			"/to/302?http%3A%2F%2Fuser%3Asecret%40B%2Fnext",
+			"/to/302?http%3A%2F%2Fuser%40B%2Fnext",
+			"/to/302?http%3A%2F%2F%40B%2Fnext",
+			"/to/302?%2F%2F%2Fb.test%2Fnext",
+			"/to/302",
+			"/twice?%2Fnext",
+			"/next,%20/next"
+		],
+		"b": [
+			[
+				"GET",
+				"/next",
+				""
+			],
+			[
+				"GET",
+				"/next",
+				""
+			]
+		]
+	},
+	"too_many": [
+		{
+			"status": 200,
+			"url": "http://A/count/0",
+			"redirected": true,
+			"text": "counted"
+		},
+		21,
+		{
+			"name": "TypeError",
+			"message": "too many redirects, more than 20"
+		},
+		21
+	],
+	"redirect_modes": {
+		"manual": [
+			302,
+			"basic",
+			false,
+			"http://B/next"
+		],
+		"unread": [
+			302,
+			"http://B/next"
+		],
+		"error": {
+			"name": "TypeError",
+			"message": "fetch failed",
+			"has_cause": true
+		},
+		"error_with_none": {
+			"status": 200,
+			"url": "http://A/ok",
+			"redirected": false,
+			"text": "ok"
+		},
+		"b": []
+	},
+	"bodies_sent_again": {
+		"string": [
+			{
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				{
+					"method": "POST",
+					"path": "/to/307?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "text/plain;charset=UTF-8"
+					},
+					"framing": "7",
+					"body": "text é"
+				}
+			],
+			[
+				{
+					"method": "POST",
+					"path": "/next",
+					"host": "B",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "text/plain;charset=UTF-8"
+					},
+					"framing": "7",
+					"body": "text é"
+				}
+			]
+		],
+		"bytes": [
+			{
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				{
+					"method": "POST",
+					"path": "/to/307?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": "2",
+					"body": "ab"
+				}
+			],
+			[
+				{
+					"method": "POST",
+					"path": "/next",
+					"host": "B",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": "2",
+					"body": "ab"
+				}
+			]
+		],
+		"buffer": [
+			{
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				{
+					"method": "POST",
+					"path": "/to/307?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": "2",
+					"body": "ab"
+				}
+			],
+			[
+				{
+					"method": "POST",
+					"path": "/next",
+					"host": "B",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": "2",
+					"body": "ab"
+				}
+			]
+		],
+		"blob": [
+			{
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				{
+					"method": "POST",
+					"path": "/to/307?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "text/x"
+					},
+					"framing": "2",
+					"body": "ab"
+				}
+			],
+			[
+				{
+					"method": "POST",
+					"path": "/next",
+					"host": "B",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "text/x"
+					},
+					"framing": "2",
+					"body": "ab"
+				}
+			]
+		],
+		"params": [
+			{
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				{
+					"method": "POST",
+					"path": "/to/307?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "application/x-www-form-urlencoded;charset=UTF-8"
+					},
+					"framing": "5",
+					"body": "a=b+c"
+				}
+			],
+			[
+				{
+					"method": "POST",
+					"path": "/next",
+					"host": "B",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "application/x-www-form-urlencoded;charset=UTF-8"
+					},
+					"framing": "5",
+					"body": "a=b+c"
+				}
+			]
+		],
+		"empty": [
+			{
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				{
+					"method": "POST",
+					"path": "/to/307?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "text/plain;charset=UTF-8"
+					},
+					"framing": "0",
+					"body": ""
+				}
+			],
+			[
+				{
+					"method": "POST",
+					"path": "/next",
+					"host": "B",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "text/plain;charset=UTF-8"
+					},
+					"framing": "0",
+					"body": ""
+				}
+			]
+		],
+		"stream": [
+			{
+				"name": "TypeError",
+				"message": "a stream body can't replay on a 307 redirect"
+			},
+			[
+				{
+					"method": "POST",
+					"path": "/to/307?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": "chunked",
+					"body": "ab"
+				}
+			],
+			[]
+		],
+		"stream_308": [
+			{
+				"name": "TypeError",
+				"message": "a stream body can't replay on a 308 redirect"
+			},
+			[
+				{
+					"method": "POST",
+					"path": "/to/308?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": "chunked",
+					"body": "ab"
+				}
+			],
+			[]
+		],
+		"stream_303": [
+			{
+				"status": 200,
+				"url": "http://B/next",
+				"redirected": true,
+				"text": "ok"
+			},
+			[
+				{
+					"method": "POST",
+					"path": "/to/303?http%3A%2F%2FB%2Fnext",
+					"host": "A",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": "chunked",
+					"body": "ab"
+				}
+			],
+			[
+				{
+					"method": "GET",
+					"path": "/next",
+					"host": "B",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		]
+	},
+	"framing": {
+		"none": [
+			{
+				"method": "POST",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*"
+				},
+				"framing": "0",
+				"body": ""
+			}
+		],
+		"empty": [
+			{
+				"method": "POST",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*",
+					"content-type": "text/plain;charset=UTF-8"
+				},
+				"framing": "0",
+				"body": ""
+			}
+		],
+		"text": [
+			{
+				"method": "POST",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*",
+					"content-type": "text/plain;charset=UTF-8"
+				},
+				"framing": "4",
+				"body": "text"
+			}
+		],
+		"stream": [
+			{
+				"method": "POST",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*"
+				},
+				"framing": "chunked",
+				"body": "abc"
+			}
+		],
+		"no_chunk": [
+			{
+				"method": "POST",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*"
+				},
+				"framing": "0",
+				"body": ""
+			}
+		],
+		"delete": [
+			{
+				"method": "DELETE",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*"
+				},
+				"framing": null,
+				"body": ""
+			}
+		],
+		"patch": [
+			{
+				"method": "PATCH",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*"
+				},
+				"framing": "0",
+				"body": ""
+			}
+		],
+		"lower": [
+			{
+				"method": "PUT",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*",
+					"content-type": "text/plain;charset=UTF-8"
+				},
+				"framing": "1",
+				"body": "x"
+			}
+		],
+		"own": [
+			{
+				"method": "PURGE",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*"
+				},
+				"framing": null,
+				"body": ""
+			}
+		]
+	},
+	"headers_sent": {
+		"joined": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cookie": "a=1; b=2",
+						"x-many": "1, 2"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"ours": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"x-kept": "1"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"transfer-encoding": [
+			"failed",
+			[]
+		],
+		"transfer-encoding, text": [
+			"failed",
+			[]
+		],
+		"keep-alive": [
+			"failed",
+			[]
+		],
+		"keep-alive, text": [
+			"failed",
+			[]
+		],
+		"upgrade": [
+			"failed",
+			[]
+		],
+		"upgrade, text": [
+			"failed",
+			[]
+		],
+		"expect": [
+			"failed",
+			[]
+		],
+		"expect, text": [
+			"failed",
+			[]
+		],
+		"length 3": [
+			200,
+			[
+				{
+					"method": "POST",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "text/plain;charset=UTF-8"
+					},
+					"framing": "3",
+					"body": "abc"
+				}
+			]
+		],
+		"length 03": [
+			200,
+			[
+				{
+					"method": "POST",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "text/plain;charset=UTF-8"
+					},
+					"framing": "3",
+					"body": "abc"
+				}
+			]
+		],
+		"length 4": [
+			"failed",
+			[]
+		],
+		"length x": [
+			"failed",
+			[]
+		],
+		"length 3, 3": [
+			"failed",
+			[]
+		],
+		"length ": [
+			"failed",
+			[]
+		],
+		"length of none": [
+			200,
+			[
+				{
+					"method": "POST",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": "0",
+					"body": ""
+				}
+			]
+		],
+		"length x of none": [
+			"failed",
+			[]
+		],
+		"length of a stream": [
+			200,
+			[
+				{
+					"method": "POST",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": "3",
+					"body": "abc"
+				}
+			]
+		],
+		"length x of a stream": [
+			"failed",
+			[]
+		],
+		"wrong lengths of a stream": [
+			{
+				"name": "TypeError",
+				"message": "fetch failed",
+				"has_cause": true
+			},
+			{
+				"name": "TypeError",
+				"message": "fetch failed",
+				"has_cause": true
+			}
+		],
+		"length on a 303": [
+			{
+				"method": "POST",
+				"path": "/to/303?%2Fnext",
+				"host": "A",
+				"headers": {
+					"accept": "*/*",
+					"content-type": "text/plain;charset=UTF-8"
+				},
+				"framing": "3",
+				"body": "abc"
+			},
+			{
+				"method": "GET",
+				"path": "/next",
+				"host": "A",
+				"headers": {
+					"accept": "*/*"
+				},
+				"framing": null,
+				"body": ""
+			}
+		],
+		"length on a 307": [
+			{
+				"method": "POST",
+				"path": "/to/307?%2Fnext",
+				"host": "A",
+				"headers": {
+					"accept": "*/*",
+					"content-type": "text/plain;charset=UTF-8"
+				},
+				"framing": "3",
+				"body": "abc"
+			},
+			{
+				"method": "POST",
+				"path": "/next",
+				"host": "A",
+				"headers": {
+					"accept": "*/*",
+					"content-type": "text/plain;charset=UTF-8"
+				},
+				"framing": "3",
+				"body": "abc"
+			}
+		],
+		"joined with none": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cookie": "a=1;",
+						"x-many": "1,"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"accept": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "text/x"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"latin": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"x-latin": "é"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"typed": [
+			200,
+			[
+				{
+					"method": "POST",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"content-type": "text/x"
+					},
+					"framing": "1",
+					"body": "x"
+				}
+			]
+		],
+		"default": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"no-store": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "no-cache",
+						"pragma": "no-cache"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"reload": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "no-cache",
+						"pragma": "no-cache"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"no-cache": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "max-age=0"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"force-cache": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"no-store, own": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "mine",
+						"pragma": "mine"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"no-cache, own": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "mine"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"force-cache, if-match": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"if-match": "\"x\""
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"if-modified-since": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "no-cache",
+						"if-modified-since": "\"x\"",
+						"pragma": "no-cache"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"if-none-match": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "no-cache",
+						"if-none-match": "\"x\"",
+						"pragma": "no-cache"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"if-unmodified-since": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "no-cache",
+						"if-unmodified-since": "\"x\"",
+						"pragma": "no-cache"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"if-match": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "no-cache",
+						"if-match": "\"x\"",
+						"pragma": "no-cache"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		],
+		"if-range": [
+			200,
+			[
+				{
+					"method": "GET",
+					"path": "/ok",
+					"host": "A",
+					"headers": {
+						"accept": "*/*",
+						"cache-control": "no-cache",
+						"if-range": "\"x\"",
+						"pragma": "no-cache"
+					},
+					"framing": null,
+					"body": ""
+				}
+			]
+		]
+	},
+	"referrers": {
+		"same ": {
+			"a": [
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			],
+			"b": []
+		},
+		"across ": {
+			"a": [],
+			"b": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			]
+		},
+		"same no-referrer": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"across no-referrer": {
+			"a": [],
+			"b": [
+				[
+					"/ok",
+					null
+				]
+			]
+		},
+		"same no-referrer-when-downgrade": {
+			"a": [
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			],
+			"b": []
+		},
+		"across no-referrer-when-downgrade": {
+			"a": [],
+			"b": [
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			]
+		},
+		"same same-origin": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"across same-origin": {
+			"a": [],
+			"b": [
+				[
+					"/ok",
+					null
+				]
+			]
+		},
+		"same origin": {
+			"a": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			],
+			"b": []
+		},
+		"across origin": {
+			"a": [],
+			"b": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			]
+		},
+		"same strict-origin": {
+			"a": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			],
+			"b": []
+		},
+		"across strict-origin": {
+			"a": [],
+			"b": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			]
+		},
+		"same origin-when-cross-origin": {
+			"a": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			],
+			"b": []
+		},
+		"across origin-when-cross-origin": {
+			"a": [],
+			"b": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			]
+		},
+		"same strict-origin-when-cross-origin": {
+			"a": [
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			],
+			"b": []
+		},
+		"across strict-origin-when-cross-origin": {
+			"a": [],
+			"b": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			]
+		},
+		"same unsafe-url": {
+			"a": [
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			],
+			"b": []
+		},
+		"across unsafe-url": {
+			"a": [],
+			"b": [
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			]
+		},
+		"of ": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"of about:client": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"of data:,secret": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"of mailto:secret@b.test": {
+			"a": [
+				[
+					"/ok",
+					"mailto:secret@b.test"
+				]
+			],
+			"b": []
+		},
+		"of another": {
+			"a": [
+				[
+					"/ok",
+					"http://b.test/"
+				]
+			],
+			"b": []
+		},
+		"length 4096": true,
+		"length 4097": false,
+		"there and back": {
+			"a": [
+				[
+					"/to/302",
+					"http://A/from?q"
+				],
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			],
+			"b": [
+				[
+					"/to/302",
+					"http://A/"
+				]
+			]
+		},
+		"policy no-referrer": {
+			"a": [
+				[
+					"/policy/no-referrer",
+					"http://A/from?q"
+				]
+			],
+			"b": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			]
+		},
+		"policy no-referrer, unsafe-url, later": {
+			"a": [
+				[
+					"/policy/no-referrer%2C%20unsafe-url%2C%20later",
+					"http://A/from?q"
+				]
+			],
+			"b": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			]
+		},
+		"policy origin|no-referrer": {
+			"a": [
+				[
+					"/policy/origin%7Cno-referrer",
+					"http://A/from?q"
+				]
+			],
+			"b": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			]
+		},
+		"beside a header": {
+			"a": [
+				[
+					"/to/302",
+					"mine, http://A/from?q"
+				]
+			],
+			"b": [
+				[
+					"/ok",
+					"mine, http://A/"
+				]
+			]
+		},
+		"a header alone": {
+			"a": [
+				[
+					"/to/302",
+					"mine"
+				]
+			],
+			"b": [
+				[
+					"/ok",
+					"mine"
+				]
+			]
+		},
+		"a header, no-referrer": {
+			"a": [
+				[
+					"/ok",
+					"mine"
+				]
+			],
+			"b": []
+		},
+		"request": {
+			"a": [
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			],
+			"b": []
+		},
+		"clone": {
+			"a": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			],
+			"b": []
+		},
+		"of a request": {
+			"a": [
+				[
+					"/ok",
+					"http://A/"
+				]
+			],
+			"b": []
+		},
+		"empty init": {
+			"a": [
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			],
+			"b": []
+		},
+		"undefined init": {
+			"a": [
+				[
+					"/ok",
+					"http://A/from?q"
+				]
+			],
+			"b": []
+		},
+		"init of headers": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"init of keepalive": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"init of window": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"init of body": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"init of priority": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"init of credentials": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"init of referrerPolicy": {
+			"a": [
+				[
+					"/ok",
+					null
+				]
+			],
+			"b": []
+		},
+		"invalid": {
+			"name": "TypeError",
+			"message": "a request's referrer is an invalid URL"
+		},
+		"invalid_request": "TypeError"
+	},
+	"cache_at_each_hop": {
+		"a": [
+			{
+				"method": "GET",
+				"path": "/to/302?http%3A%2F%2FB%2Fnext",
+				"host": "A",
+				"headers": {
+					"accept": "*/*",
+					"cache-control": "no-cache",
+					"pragma": "no-cache"
+				},
+				"framing": null,
+				"body": ""
+			}
+		],
+		"b": [
+			{
+				"method": "GET",
+				"path": "/next",
+				"host": "B",
+				"headers": {
+					"accept": "*/*",
+					"cache-control": "no-cache",
+					"pragma": "no-cache"
+				},
+				"framing": null,
+				"body": ""
+			}
+		]
+	},
+	"bodies_that_are_no_text": {
+		"got": {
+			"generator": [
+				{
+					"status": 200,
+					"url": "http://A/ok",
+					"redirected": false,
+					"text": "ok"
+				},
+				{
+					"returned": "object"
+				},
+				[
+					"a"
+				]
+			],
+			"instance": [
+				{
+					"status": 200,
+					"url": "http://A/ok",
+					"redirected": false,
+					"text": "ok"
+				},
+				{
+					"returned": "object"
+				},
+				[
+					"a"
+				]
+			],
+			"function": [
+				{
+					"status": 200,
+					"url": "http://A/ok",
+					"redirected": false,
+					"text": "ok"
+				},
+				{
+					"returned": "object"
+				},
+				[
+					"a"
+				]
+			],
+			"no_method": [
+				{
+					"status": 200,
+					"url": "http://A/ok",
+					"redirected": false,
+					"text": "ok"
+				},
+				{
+					"returned": "object"
+				},
+				[
+					"[object Object]"
+				]
+			],
+			"stream": [
+				{
+					"status": 200,
+					"url": "http://A/ok",
+					"redirected": false,
+					"text": "ok"
+				},
+				{
+					"returned": "object"
+				},
+				[
+					"a"
+				]
+			],
+			"string_object": [
+				{
+					"status": 200,
+					"url": "http://A/ok",
+					"redirected": false,
+					"text": "ok"
+				},
+				{
+					"returned": "object"
+				},
+				[
+					"text"
+				]
+			],
+			"array": [
+				{
+					"status": 200,
+					"url": "http://A/ok",
+					"redirected": false,
+					"text": "ok"
+				},
+				{
+					"returned": "object"
+				},
+				[
+					"a,b"
+				]
+			]
+		},
+		"ran": [
+			"generated",
+			"generated",
+			"iterated",
+			"iterated",
+			"iterated",
+			"iterated"
+		]
+	},
+	"a_request_as_input": {
+		"first": {
+			"status": 200,
+			"url": "http://A/ok",
+			"redirected": false,
+			"text": "ok"
+		},
+		"used": true,
+		"again": "TypeError",
+		"changed": {
+			"status": 200,
+			"url": "http://A/ok",
+			"redirected": false,
+			"text": "ok"
+		},
+		"url": {
+			"status": 200,
+			"url": "http://A/a_url",
+			"redirected": false,
+			"text": "ok"
+		},
+		"sent": [
+			{
+				"method": "POST",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*",
+					"content-type": "text/plain;charset=UTF-8",
+					"x-from": "request"
+				},
+				"framing": "6",
+				"body": "theirs"
+			},
+			{
+				"method": "PUT",
+				"path": "/ok",
+				"host": "A",
+				"headers": {
+					"accept": "*/*",
+					"content-type": "text/plain;charset=UTF-8",
+					"x-from": "init"
+				},
+				"framing": "4",
+				"body": "ours"
+			},
+			{
+				"method": "GET",
+				"path": "/a_url",
+				"host": "A",
+				"headers": {
+					"accept": "*/*"
+				},
+				"framing": null,
+				"body": ""
+			}
+		]
+	},
+	"responses": {
+		"200": [
+			true,
+			"Said",
+			false,
+			"ok"
+		],
+		"201": [
+			true,
+			"Said",
+			false,
+			"ok"
+		],
+		"204": [
+			true,
+			"Said",
+			true,
+			""
+		],
+		"205": [
+			true,
+			"Said",
+			true,
+			""
+		],
+		"304": [
+			false,
+			"Said",
+			true,
+			""
+		],
+		"404": [
+			false,
+			"Said",
+			false,
+			"ok"
+		],
+		"500": [
+			false,
+			"Said",
+			false,
+			"ok"
+		],
+		"599": [
+			false,
+			"Said",
+			false,
+			"ok"
+		],
+		"headers": [
+			"1, 2",
+			"é",
+			[
+				"a=1",
+				"b=2"
+			]
+		],
+		"immutable": "TypeError",
+		"head": [
+			200,
+			true
+		],
+		"open": {
+			"status": 200,
+			"url": "http://A/open",
+			"redirected": false,
+			"text": "abc"
+		}
+	},
+	"failures": {
+		"drop": {
+			"name": "TypeError",
+			"message": "fetch failed",
+			"has_cause": true
+		},
+		"closed": {
+			"name": "TypeError",
+			"message": "fetch failed",
+			"has_cause": true,
+			"code": "ECONNREFUSED"
+		},
+		"blocked": {
+			"name": "TypeError",
+			"message": "fetch failed",
+			"has_cause": true
+		},
+		"blocked_hop": {
+			"name": "TypeError",
+			"message": "fetch failed",
+			"has_cause": true
+		},
+		"reset": {
+			"name": "TypeError",
+			"message": "fetch failed",
+			"has_cause": true,
+			"code": "ECONNRESET"
+		},
+		"reset_as_it_s_sent": {
+			"name": "TypeError",
+			"message": "fetch failed",
+			"has_cause": true,
+			"code": "ECONNRESET"
+		},
+		"half_reset": [
+			"TypeError",
+			"ECONNRESET"
+		],
+		"short": "TypeError"
+	},
+	"a_stream_that_fails": [
+		{
+			"name": "TypeError",
+			"message": "fetch failed",
+			"has_cause": true
+		},
+		true,
+		[
+			"TypeError",
+			true
+		]
+	],
+	"aborted_before": {
+		"fetch": {
+			"thrown": {
+				"mine": true
+			}
+		},
+		"is_same": true,
+		"request": {
+			"thrown": {
+				"mine": true
+			}
+		},
+		"of_nothing": "AbortError",
+		"not_granted": {
+			"name": "NetError",
+			"message": "not_granted: B",
+			"kind": "not_granted",
+			"target": "B",
+			"cause": "B isn't in this net's hosts"
+		},
+		"bad_url": {
+			"name": "TypeError",
+			"message": "a request has an invalid URL"
+		},
+		"stream": {
+			"thrown": {
+				"mine": true
+			}
+		},
+		"cancelled": [
+			{
+				"mine": true
+			}
+		],
+		"refused_streams": [
+			[
+				false,
+				"kept"
+			],
+			[
+				true,
+				null
+			]
+		],
+		"sent": []
+	},
+	"aborted_during": {
+		"head": {
+			"thrown": "why"
+		},
+		"body": "later",
+		"unread": "unread",
+		"timed": "TimeoutError",
+		"read": "ok"
+	},
+	"aborted_with_a_stream": {
+		"thrown": "why"
+	},
+	"an_early_answer": [
+		200,
+		"early"
+	],
+	"handles": {
+		"detached": {
+			"status": 200,
+			"url": "http://A/ok",
+			"redirected": false,
+			"text": "ok"
+		},
+		"is_frozen": [
+			true,
+			true,
+			true
+		],
+		"keys": [
+			"fetch"
+		],
+		"descriptor": [
+			false,
+			true,
+			false
+		],
+		"fetch": [
+			"",
+			2,
+			"undefined"
+		],
+		"own": true,
+		"narrow": [
+			"narrow",
+			1
+		],
+		"within": "function",
+		"nothing": {
+			"name": "NetError",
+			"message": "not_granted: A",
+			"kind": "not_granted",
+			"target": "A",
+			"cause": "A isn't in this net's hosts"
+		},
+		"wider": {
+			"name": "NetError",
+			"message": "not_granted: B",
+			"kind": "not_granted",
+			"target": "B",
+			"cause": "B isn't in this net's hosts, and narrow only shrinks"
+		},
+		"any_port": {
+			"name": "NetError",
+			"message": "not_granted: 127.0.0.1",
+			"kind": "not_granted",
+			"target": "127.0.0.1",
+			"cause": "127.0.0.1 isn't in this net's hosts, and narrow only shrinks"
+		},
+		"copied": "NetError",
+		"spelled": "object",
+		"given": [
+			{
+				"name": "TypeError",
+				"message": "net.narrow takes `{hosts: [...]}`"
+			},
+			{
+				"name": "TypeError",
+				"message": "net.narrow takes `{hosts: [...]}`"
+			},
+			{
+				"name": "TypeError",
+				"message": "net.narrow takes `{hosts: [...]}`"
+			},
+			{
+				"name": "TypeError",
+				"message": "net.narrow takes `{hosts: [...]}`"
+			},
+			{
+				"name": "TypeError",
+				"message": "net.narrow takes `{hosts: [...]}`"
+			},
+			{
+				"name": "TypeError",
+				"message": "net.narrow takes `{hosts: [...]}`"
+			},
+			{
+				"name": "TypeError",
+				"message": "net.narrow takes `{hosts: [...]}`"
+			},
+			{
+				"name": "TypeError",
+				"message": "a host must be a string"
+			},
+			{
+				"name": "TypeError",
+				"message": "a host is exact, never a glob: *"
+			},
+			{
+				"name": "TypeError",
+				"message": "a host is exact, never a glob: *.b.test"
+			},
+			{
+				"name": "TypeError",
+				"message": "a host is `hostname` or `hostname:port`"
+			},
+			{
+				"name": "TypeError",
+				"message": "a host is `hostname` or `hostname:port`"
+			},
+			{
+				"name": "TypeError",
+				"message": "a host is `hostname` or `hostname:port`"
+			},
+			{
+				"name": "TypeError",
+				"message": "a host is `hostname` or `hostname:port`"
+			},
+			{
+				"name": "TypeError",
+				"message": "a host is `hostname` or `hostname:port`"
+			}
+		]
+	},
+	"inherited_init": [
+		{
+			"status": 200,
+			"url": "http://A/ok",
+			"redirected": false,
+			"text": "ok"
+		},
+		"not_granted: B",
+		[]
+	],
+	"many_at_once": [
+		"ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted ok counted counted",
+		70,
+		70
+	]
+}

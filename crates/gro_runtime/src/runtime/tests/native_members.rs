@@ -245,7 +245,7 @@ pub(super) fn native_members(start: Start) -> Value {
                     Some(kind.brand),
                     match member.place {
                         Place::Export => None,
-                        Place::Method(on) => Some(on.brand),
+                        Place::Method(on) | Place::Own(on) => Some(on.brand),
                     },
                 ]),
                 _ => None,
@@ -513,7 +513,9 @@ fn every_native_member_refuses_without_its_grant() {
         for member in functions {
             let label = match member.place {
                 Place::Export => format!("{} of {}", member.name, member.module),
-                Place::Method(kind) => format!("{} of {}", member.name, kind.brand),
+                Place::Method(kind) | Place::Own(kind) => {
+                    format!("{} of {}", member.name, kind.brand)
+                }
             };
             assert_eq!(
                 refused[&label],

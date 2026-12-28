@@ -166,6 +166,7 @@ fn an_import_s_refusal_and_an_op_s_share_the_record_apart() {
 fn a_refusal_s_error_is_its_family_s_class() {
     assert_eq!(RefusedBy::Import.error(), "TypeError");
     assert_eq!(RefusedBy::Env.error(), "EnvError");
+    assert_eq!(RefusedBy::Net(None).error(), "NetError");
     for need in [
         None,
         Some(FsNeed::Read),

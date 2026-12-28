@@ -30,7 +30,7 @@ native_members! {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_bytes()))
             .collect();
-        super::make(state, scope, Fetched {
+        let fetched = Fetched {
             status: given.status,
             status_text: given.reason.as_bytes(),
             headers: &headers,
@@ -41,7 +41,8 @@ native_members! {
             signal: v8::Local::<v8::Object>::try_from(signal).ok(),
             url: given.url.parse().unwrap(),
             redirected: given.redirected,
-        })
+        };
+        super::make(state, scope, fetched).map(|made| made.response)
     }
 
     /// `is_handle(value)`: whether it's a body's handle.

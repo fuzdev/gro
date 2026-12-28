@@ -17,6 +17,8 @@
 //! - Names looked up from inside the box, by the hosts file and by DNS over UDP
 //!   and TCP, in a network with nothing in it but this test's own name server
 //!   (`names.rs`), where `unshare` can make one. No lookup leaves the machine.
+//! - A program's `net.fetch` from inside the box (`fetches.rs`): the cases both
+//!   runtimes run, through the helper alone, and what a refused one is listed as.
 //!
 //! The binary runs without libtest's harness, whose threads would refuse the
 //! box, and of libtest's flags takes `--exact <case>`.
@@ -32,6 +34,7 @@
 mod support;
 
 mod attacks;
+mod fetches;
 mod names;
 
 use std::io::{BufRead as _, Read as _, Write as _};
@@ -51,7 +54,7 @@ use gro_sys::helper::{control_pair, receive_message, send, send_with_fd};
 use support::{DEADLINE, KillOnDrop, Scratch, say, wait_bounded};
 
 /// The cases, by name.
-const CASES: [(&str, fn()); 11] = [
+const CASES: [(&str, fn()); 14] = [
     ("box", attacks::case),
     ("run_namespace", || run_reaches_its_grant("namespace")),
     ("run_host_network", || run_reaches_its_grant("host")),
@@ -63,6 +66,9 @@ const CASES: [(&str, fn()); 11] = [
     ("inherited", inherited),
     ("helper_killed", helper_killed),
     ("names", names::case),
+    ("fetches", fetches::case),
+    ("fetch_refusals", fetches::refusals),
+    ("fetch_let_go", fetches::let_go),
 ];
 
 fn main() -> ExitCode {
@@ -90,6 +96,8 @@ fn main() -> ExitCode {
         ),
         ["run", network, project, hosts] => run(network, project, hosts),
         ["stray", project] => stray(project),
+        ["snapshot", dir] => fetches::make_snapshot(Path::new(dir)),
+        ["fetches", snapshot, project, hosts] => fetches::run(Path::new(snapshot), project, hosts),
         ["leak", project] => leak(project),
         ["stall", project] => stall(project),
         ["wait"] => wait_for_helper(),

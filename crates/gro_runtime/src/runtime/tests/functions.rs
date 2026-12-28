@@ -3,10 +3,10 @@
 //! started.
 
 use super::*;
-use crate::bootstrap::functions::{FETCHED_FUNCTIONS, FUNCTIONS, InEval};
+use crate::bootstrap::functions::{FETCH_FUNCTIONS, FETCHED_FUNCTIONS, FUNCTIONS, InEval};
 
 /// The functions the bootstrap is handed, and then those the fetch classes'
-/// script is (`fetched.`), each with what eval gets, pinned in
+/// script is (`fetched.`, `fetch.`), each with what eval gets, pinned in
 /// `tests/bootstrap_functions.txt` in each table's order, so one added,
 /// or one eval comes to keep, fails here and gets a look: one that reads
 /// the clock, randomness, or a blob is refused, and one that carries
@@ -20,7 +20,11 @@ fn the_functions_the_bootstrap_is_handed_are_pinned() {
     ))
     .unwrap();
     let mut listed = String::new();
-    for (prefix, table) in [("", FUNCTIONS), ("fetched.", FETCHED_FUNCTIONS)] {
+    for (prefix, table) in [
+        ("", FUNCTIONS),
+        ("fetched.", FETCHED_FUNCTIONS),
+        ("fetch.", FETCH_FUNCTIONS),
+    ] {
         for function in table {
             let in_eval = match function.in_eval {
                 InEval::Kept => "kept",

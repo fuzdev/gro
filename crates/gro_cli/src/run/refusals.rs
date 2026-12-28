@@ -52,7 +52,8 @@ pub(super) fn report_refused(refused: &Refusals, entry_dir: Option<&EntryDir>) {
 
 /// A listed refusal's line, escaped ([`escape_controls`]): `error:
 /// import() refused: <message>`, `error: env refused: <message>`, `error:
-/// spawn refused: <message>`, or `error: fs refused <need>: <message>`,
+/// spawn refused: <message>`, `error: net refused: <message>`, the address after
+/// `refused` where that's what was, or `error: fs refused <need>: <message>`,
 /// the need in its hint's words, `error: fs refused package '<name>'
 /// <need>: <message>` for a package's handle.
 /// `src/docs/run.md` §A refusal fails the run states the rules.
@@ -62,6 +63,13 @@ pub(super) fn refusal_line(refusal: &Refusal) -> String {
         RefusedBy::Import => format!("error: import() refused: {message}"),
         RefusedBy::Env => format!("error: env refused: {message}"),
         RefusedBy::Spawn => format!("error: spawn refused: {message}"),
+        RefusedBy::Net(None) => format!("error: net refused: {message}"),
+        RefusedBy::Net(Some(refused)) => {
+            format!(
+                "error: net refused {}, {refused}: {message}",
+                refused.address
+            )
+        }
         RefusedBy::Fs(need) => {
             let need = match need {
                 Some(FsNeed::Read | FsNeed::EntryDirRead) => "a read",

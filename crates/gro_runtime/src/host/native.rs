@@ -170,6 +170,10 @@ pub enum Place {
     /// The prototype of a kind of handle the builtin makes, as one of its
     /// methods, called on a handle as its receiver.
     Method(&'static HandleKind),
+    /// Each handle of a kind, as one of its fields: a function of that handle's
+    /// own, which acts as it with no receiver. What makes the handle makes it
+    /// ([`own_function`]).
+    Own(&'static HandleKind),
 }
 
 /// Whom a namespace is for, and so whom each handle its members make acts
@@ -418,7 +422,9 @@ pub fn arguments<'s, const N: usize>(
 /// record of functions that take no receiver (`fs`'s root), names the kind
 /// alone, `on KIND`, and a function of such a kind that acts as the holder
 /// its record was made for binds it after, `bound holder`, the body given
-/// the [`Holder`] its function carries; an export names nothing more but
+/// the [`Holder`] its function carries. A function each handle of a kind has as
+/// its own, a field of the kind's, names the kind and binds what it carries of
+/// its handle's, `own KIND(held)` ([`own_function`]). An export names nothing more but
 /// `bound holder`, given the holder its namespace was made for. Each
 /// argument is the JS value passed, as `v8::Local<'s, v8::Value>`, and the
 /// member's `length` is how many it declares before any written in
@@ -503,8 +509,11 @@ macro_rules! native_members {
     (@place) => {
         $crate::host::native::Place::Export
     };
-    (@place $kind:ident) => {
+    (@place on $kind:ident) => {
         $crate::host::native::Place::Method(&$kind)
+    };
+    (@place own $kind:ident) => {
+        $crate::host::native::Place::Own(&$kind)
     };
     (@family) => {
         None
@@ -542,6 +551,10 @@ macro_rules! native_members {
     };
     (@binds_receiver $kind:ident $receiver:ident) => {
         true
+    };
+    (@held $args:ident) => {};
+    (@held $args:ident $held:ident) => {
+        let $held = $args.data();
     };
     (@receiver $args:ident) => {};
     (@receiver $args:ident $receiver:ident) => {
@@ -583,8 +596,8 @@ macro_rules! native_members {
     (
         @body $what:ident $name:expr, $module:literal, $state:ident,
         [$($granted:ident: $grant:ty)?], $scope:ident, [$($arg:ident)*],
-        [$($receiver:ident)?], [$($holder:ident)?], [$($family:ident($declared:ident))?],
-        $body:block
+        [$($receiver:ident)?], [$($holder:ident)?], [$($held:ident)?],
+        [$($family:ident($declared:ident))?], $body:block
     ) => {{
         fn body<'s>(
             $scope: &mut v8::PinScope<'s, '_>,
@@ -603,6 +616,7 @@ macro_rules! native_members {
             let _ = $state;
             native_members!(@receiver args $($receiver)?);
             native_members!(@holder $scope, args $($holder)?);
+            native_members!(@held args $($held)?);
             native_members!(@declared $($family($declared))?);
             let [$($arg),*] = $crate::host::native::arguments(args);
             $body
@@ -612,7 +626,7 @@ macro_rules! native_members {
     (
         @member fn [$($doc:literal)*] $name:expr, $module:literal, $state:ident,
         [$($granted:ident: $grant:ty)?], $scope:ident, [$($arg:ident)*], [$($optional:ident)*],
-        [$($kind:ident $(($receiver:ident))?)?], [$($holder:ident)?], [],
+        [$($kind:ident $(($receiver:ident))?)?], [$($holder:ident)?], [$($held:ident)?], [],
         [$($family:ident($declared:ident))?], [], $body:block
     ) => {
         $crate::host::native::Member::Function {
@@ -629,7 +643,7 @@ macro_rules! native_members {
                     let body = native_members!(
                         @body fn $name, $module, $state, [$($granted: $grant)?], $scope,
                         [$($arg)* $($optional)*], [$($($receiver)?)?], [$($holder)?],
-                        [$($family($declared))?], $body
+                        [$($held)?], [$($family($declared))?], $body
                     );
                     if let Some(value) = body(scope, &args) {
                         result.set(value);
@@ -642,7 +656,7 @@ macro_rules! native_members {
     (
         @member async [$($doc:literal)*] $name:expr, $module:literal, $state:ident,
         [$($granted:ident: $grant:ty)?], $scope:ident, [$($arg:ident)*], [$($optional:ident)*],
-        [$($kind:ident $(($receiver:ident))?)?], [$($holder:ident)?], [],
+        [$($kind:ident $(($receiver:ident))?)?], [$($holder:ident)?], [$($held:ident)?], [],
         [$($family:ident($declared:ident))?], [], $body:block
     ) => {
         $crate::host::native::Member::Function {
@@ -659,7 +673,7 @@ macro_rules! native_members {
                     let body = native_members!(
                         @body async $name, $module, $state, [$($granted: $grant)?], $scope,
                         [$($arg)* $($optional)*], [$($($receiver)?)?], [$($holder)?],
-                        [$($family($declared))?], $body
+                        [$($held)?], [$($family($declared))?], $body
                     );
                     if let Some(promise) = $crate::host::native::settle(scope, |scope| body(scope, &args)) {
                         result.set(promise.into());
@@ -672,7 +686,7 @@ macro_rules! native_members {
     (
         @member later [$($doc:literal)*] $name:expr, $module:literal, $state:ident,
         [$($granted:ident: $grant:ty)?], $scope:ident, [$($arg:ident)*], [$($optional:ident)*],
-        [$($kind:ident $(($receiver:ident))?)?], [$($holder:ident)?], [],
+        [$($kind:ident $(($receiver:ident))?)?], [$($holder:ident)?], [$($held:ident)?], [],
         [$($family:ident($declared:ident))?], [], $body:block
     ) => {
         $crate::host::native::Member::Function {
@@ -689,7 +703,7 @@ macro_rules! native_members {
                     let body = native_members!(
                         @body later $name, $module, $state, [$($granted: $grant)?], $scope,
                         [$($arg)* $($optional)*], [$($($receiver)?)?], [$($holder)?],
-                        [$($family($declared))?], $body
+                        [$($held)?], [$($family($declared))?], $body
                     );
                     if let Some(promise) =
                         $crate::host::later::settle_later(scope, |scope| body(scope, &args))
@@ -704,7 +718,7 @@ macro_rules! native_members {
     (
         @member value [$($doc:literal)*] $name:expr, $module:literal, $state:ident,
         [$($granted:ident: $grant:ty)?], $scope:ident, [], [], [$($kind:ident)?],
-        [$($holder:ident)?], [$($handle:ident($prototype:ident))?], [],
+        [$($holder:ident)?], [], [$($handle:ident($prototype:ident))?], [],
         [$($family:ident($declared:ident))?], $body:block
     ) => {
         $crate::host::native::Member::Value {
@@ -745,6 +759,7 @@ macro_rules! native_members {
         )
             for $module:literal
             $(on $kind:ident $(($receiver:ident))?)?
+            $(own $owner:ident($held:ident))?
             $(bound $holder:ident)?
             $(handle $handle:ident($prototype:ident))?
             $(throws $thrown:ident($thrower:ident))?
@@ -758,13 +773,13 @@ macro_rules! native_members {
                 module: $module,
                 name: native_members!(@name $($name)? $([$symbol])?),
                 symbol: native_members!(@symbol $($name)? $([$symbol])?),
-                place: native_members!(@place $($kind)?),
+                place: native_members!(@place $(on $kind)? $(own $owner)?),
                 member: native_members!(
                     @member $what [$($doc)*] native_members!(@name $($name)? $([$symbol])?),
                     $module, $state, [$($granted: $grant)?], $scope, [$($arg)*],
                     [$($optional)*],
-                    [$($kind $(($receiver))?)?], [$($holder)?], [$($handle($prototype))?],
-                    [$($thrown($thrower))?], [$($class($classer))?], $body
+                    [$($kind $(($receiver))?)?], [$($holder)?], [$($held)?],
+                    [$($handle($prototype))?], [$($thrown($thrower))?], [$($class($classer))?], $body
                 ),
                 receiver: native_members!(@binds_receiver $($kind $($receiver)?)?),
                 #[cfg(test)]
@@ -976,6 +991,18 @@ pub fn is_held_export(
         .is_some_and(|export| export.strict_equals(value))
 }
 
+/// The project's namespace of `members`, one module's, which aren't in the table
+/// of the ones a program can import: only a test's way to them.
+#[cfg(any(test, feature = "testing"))]
+pub fn unlisted_namespace<'s>(
+    state: &RunState,
+    scope: &v8::PinScope<'s, '_>,
+    members: &[NativeMember],
+) -> Option<v8::Local<'s, v8::Object>> {
+    let module = members.first()?.module;
+    make(state, scope, module, members, Holder::PROJECT, None).map(|made| made.namespace)
+}
+
 /// A namespace made for a holder, and the prototypes its row's holders
 /// share, which the namespace function holds with the row's first.
 struct Made<'s> {
@@ -1126,7 +1153,11 @@ fn record<'s, 'm>(
         values.push(match member.member {
             Member::Function {
                 length, callback, ..
-            } => function(scope, member.name, length, callback, data)?.into(),
+            } => {
+                let data = data
+                    .map(|holder| v8::Integer::new_from_unsigned(scope, holder.number()).into());
+                function(scope, member.name, length, callback, data)?.into()
+            }
             Member::Value { make, .. } => make(Some(state), scope, prototypes, holder)?,
         });
     }
@@ -1174,8 +1205,26 @@ pub fn settle<'s>(
     Some(resolver.get_promise(tc))
 }
 
+/// The function `member`, declared `own KIND(held)`, is on a handle being made,
+/// carrying `held` as its data. It's what holds the handle's state once the
+/// handle is gone. `None` with an exception pending when V8 failed, and for a
+/// value.
+pub fn own_function<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    member: &NativeMember,
+    held: v8::Local<'s, v8::Value>,
+) -> Option<v8::Local<'s, v8::Function>> {
+    let Member::Function {
+        length, callback, ..
+    } = member.member
+    else {
+        return None;
+    };
+    function(scope, member.name, length, callback, Some(held))
+}
+
 /// The function of a member named `name`: `callback`, named, of `length`,
-/// carrying `holder` as its data when given, not a constructor, so it has
+/// carrying `data` when given, not a constructor, so it has
 /// no `prototype`, and frozen. `None` with an exception pending when V8
 /// failed.
 fn function<'s>(
@@ -1183,11 +1232,11 @@ fn function<'s>(
     name: &str,
     length: usize,
     callback: fn() -> v8::FunctionCallback,
-    holder: Option<Holder>,
+    data: Option<v8::Local<'s, v8::Value>>,
 ) -> Option<v8::Local<'s, v8::Function>> {
     let builder = v8::Function::builder_raw(callback());
-    let builder = match holder {
-        Some(holder) => builder.data(v8::Integer::new_from_unsigned(scope, holder.number()).into()),
+    let builder = match data {
+        Some(data) => builder.data(data),
         None => builder,
     };
     let function = builder

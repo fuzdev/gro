@@ -98,6 +98,7 @@ declare module 'ext:core/mod.js' {
 		StringPrototypeToLowerCase: (text: string) => string;
 		StringPrototypeToUpperCase: (text: string) => string;
 		StringPrototypeToWellFormed: (text: string) => string;
+		SymbolAsyncIterator: typeof Symbol.asyncIterator;
 		SymbolFor: typeof Symbol.for;
 		SymbolIterator: typeof Symbol.iterator;
 		SymbolToStringTag: typeof Symbol.toStringTag;

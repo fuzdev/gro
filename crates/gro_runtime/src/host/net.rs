@@ -1,7 +1,8 @@
 //! `net.fetch`'s rules, as pure functions of data: which hosts a handle
 //! holds ([`hosts`]), which addresses a name may have resolved to
-//! ([`addresses`]), what a redirect asks for next ([`redirects`]), and what
-//! a refusal says and fails ([`refusal`]).
+//! ([`addresses`]), what a redirect asks for next ([`redirects`]), what each
+//! request says it comes from ([`referrer`]), and what a refusal says and fails
+//! ([`refusal`]).
 //! Beside them is the HTTP/1.1 it speaks over a connection it's given
 //! ([`http1`]). None of these opens a socket, resolves a name, or reads a JS
 //! value.
@@ -12,6 +13,9 @@
 //! the bytes along ([`relay`]). A run in no box connects in its own process
 //! ([`dial`] is either). Names are looked up on threads kept for it ([`lookup`]).
 //! What the system refuses has its name for a program to tell it by ([`code`]).
+//!
+//! Over them all is `net.fetch` itself: a fetch's requests, one after another
+//! ([`sending`]), and the handles a program calls it on ([`client`]).
 //!
 //! The rules are written once, apart from what connects, because each has to
 //! be asked again at every hop: a host the grant holds can redirect to one it
@@ -24,6 +28,7 @@
 //! value. The rules take one, a response's `Location`.
 
 pub mod addresses;
+pub mod client;
 pub mod code;
 pub mod connect;
 pub mod dial;
@@ -33,8 +38,10 @@ pub mod http1;
 pub mod link;
 pub mod lookup;
 pub mod redirects;
+pub mod referrer;
 pub mod refusal;
 pub mod relay;
+pub mod sending;
 #[cfg(test)]
-mod testing;
+pub mod testing;
 pub mod wire;

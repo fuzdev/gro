@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use deno_core::JsRuntime;
 
-use super::{BodySource, Pulled};
+use super::{BodySource, FaultCause, Pulled, SourceFault};
 use crate::runtime_state::testing::read_run;
 
 /// The bytes each test body's source is made as keeping.
@@ -66,7 +66,10 @@ impl BodySource for Fake {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                     Ok(Some(chunk))
                 }
-                Some(Step::Fail(message)) => Err(message),
+                Some(Step::Fail(message)) => Err(SourceFault {
+                    message,
+                    cause: FaultCause::None,
+                }),
                 Some(Step::Panic) => panic!("the source panicked, as the test means it to"),
                 Some(Step::Never) => std::future::pending().await,
             }

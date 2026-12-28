@@ -1052,7 +1052,7 @@ globalThis.crawl = () => {
 	const seen = new Set();
 	const met = [];
 	const next = [[globalThis, 'globalThis']];
-	const ways = /^(load|make_fetched|open_fetched|read_next|read_rest|cancel_native)$/;
+	const ways = /^(load|make_fetched|open_fetched|read_next|read_rest|cancel_native|open_fetch|ask|heed|pull_upload|stop_upload|release_upload|end_fetch|give_chunk|fail_upload)$/;
 	while (next.length > 0) {
 		const [value, path] = next.pop();
 		if ((typeof value !== 'object' && typeof value !== 'function') || value === null) continue;

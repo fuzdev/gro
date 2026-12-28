@@ -30,6 +30,7 @@ const ERRNOS: &[(i32, &str)] = &[
     (libc::ENFILE, "ENFILE"),
     (libc::ENOBUFS, "ENOBUFS"),
     (libc::ENOMEM, "ENOMEM"),
+    (libc::ENOPROTOOPT, "ENOPROTOOPT"),
     (libc::EPERM, "EPERM"),
     (libc::EPIPE, "EPIPE"),
     (libc::EPROTO, "EPROTO"),

@@ -28,7 +28,7 @@
 
 pub mod blake3;
 #[cfg_attr(
-    not(test),
+    not(any(test, feature = "testing")),
     expect(
         dead_code,
         reason = "a response's body as `net.fetch` will read it, which no member makes yet"
@@ -40,7 +40,7 @@ pub mod env;
 pub mod error_class;
 pub mod exit;
 #[cfg_attr(
-    not(test),
+    not(any(test, feature = "testing")),
     expect(
         dead_code,
         reason = "the `Response` `net.fetch` will settle with, which no member makes yet"
@@ -53,7 +53,7 @@ pub mod handle;
 pub mod later;
 pub mod native;
 #[cfg_attr(
-    not(test),
+    not(any(test, feature = "testing")),
     expect(
         dead_code,
         reason = "what `net.fetch` and `net.narrow` decide and send by, which no member calls yet"
@@ -138,6 +138,45 @@ pub fn throw_type_error(scope: &v8::PinScope<'_, '_>, message: &str) {
         let error = v8::Exception::type_error(scope, message);
         scope.throw_exception(error);
     }
+}
+
+/// Throws `message` as a `TypeError`, as [`throw_type_error`] does, with `cause`
+/// as its `cause`, an own property as an error's own option defines it.
+pub fn throw_type_error_for(
+    scope: &v8::PinScope<'_, '_>,
+    message: &str,
+    cause: Option<v8::Local<'_, v8::Value>>,
+) {
+    let Some(message) = string(scope, message) else {
+        return;
+    };
+    let error = v8::Exception::type_error(scope, message);
+    if let (Some(cause), Some(key), Ok(error)) = (
+        cause,
+        string(scope, "cause"),
+        v8::Local::<v8::Object>::try_from(error),
+    ) {
+        let cause = v8::Local::new(scope, cause);
+        error.define_own_property(scope, key.into(), cause, v8::PropertyAttribute::DONT_ENUM);
+    }
+    scope.throw_exception(error);
+}
+
+/// An `Error` of `message`, with the system's name for it as its `code`, an own
+/// property that's listed, as Node's system errors have it.
+pub fn system_error<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    message: &str,
+    code: Option<&str>,
+) -> Option<v8::Local<'s, v8::Value>> {
+    let error = v8::Exception::error(scope, string(scope, message)?);
+    if let Some(code) = code
+        && let Ok(error) = v8::Local::<v8::Object>::try_from(error)
+    {
+        let (key, code) = (string(scope, "code")?, string(scope, code)?);
+        error.create_data_property(scope, key.into(), code.into());
+    }
+    Some(error)
 }
 
 /// Throws `message` as a `RangeError` through `scope`, the realm's own, as

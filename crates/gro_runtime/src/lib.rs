@@ -183,6 +183,8 @@ pub mod eval;
 pub mod file_id;
 mod free_global;
 mod host;
+#[cfg(feature = "testing")]
+pub use host::net::client::testing as net_testing;
 pub use host::net::helper as net_helper;
 mod loader;
 pub mod phases;
@@ -216,6 +218,7 @@ use crate::snapshot::{StartupSnapshot, WebScripts};
 
 pub use crate::free_global::FreeGlobal;
 pub use crate::host::exit::{Exit, ExitStep};
+pub use crate::host::net::addresses::AddressRefusal;
 pub use crate::host::spawn::RunPins;
 #[cfg(feature = "testing")]
 pub use crate::host::spawn::launch::{

@@ -846,9 +846,7 @@ mod tests {
         assert!(wrapped.starts_with("\"use strict\"; return ("));
         assert_eq!(
             wrapped
-                .matches(
-                    "return { Headers, Request, Response, is_uncloneable, open_fetched, table_data, read_wasm };"
-                )
+                .matches("\t\topen_fetched,\n\t\ttable_data,\n\t\tread_wasm\n\t};\n")
                 .count(),
             1
         );

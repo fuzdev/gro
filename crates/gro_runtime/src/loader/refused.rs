@@ -3,8 +3,9 @@
 //! ([`FailureReason::guards_a_boundary`](super::graph::FailureReason::guards_a_boundary)),
 //! and a host function's call refused for a grant its handle doesn't hold (an
 //! environment variable outside an env handle's names, an `fs` path outside
-//! every root the call may use, an `fs` op its handle's scope lacks, or a
-//! program, or a variable to pass one, outside a spawn handle's grant). One
+//! every root the call may use, an `fs` op its handle's scope lacks, a
+//! program, or a variable to pass one, outside a spawn handle's grant, or a host
+//! outside a net handle's). One
 //! record holds both, so both are listed, cut, and counted alike. A refused
 //! call that a grant of the run would have allowed also records that grant
 //! ([`NeededGrant`]), as data, never parsed from a message, so a report can
@@ -15,7 +16,8 @@
 use std::borrow::Cow;
 
 use super::grant::{GrantRefusal, PackageRefusal};
-use crate::host::error_class::{ENV_ERROR, FS_ERROR, SPAWN_ERROR};
+use crate::host::error_class::{ENV_ERROR, FS_ERROR, NET_ERROR, SPAWN_ERROR};
+use crate::host::net::addresses::AddressRefusal;
 use crate::resolver::Capability;
 
 /// The most refusals listed.
@@ -54,6 +56,10 @@ pub enum RefusedBy {
     /// `not_granted` naming the program. The grant that would have allowed
     /// it, when one would, is kept apart ([`NeededGrant`]).
     Spawn,
+    /// `net` refused a call for a host its handle doesn't hold, or a URL that's
+    /// neither http nor https, throwing `NetError` `not_granted` naming it, with
+    /// the address where that is what's refused.
+    Net(Option<AddressRefusal>),
 }
 
 impl RefusedBy {
@@ -64,6 +70,7 @@ impl RefusedBy {
             Self::Env => ENV_ERROR.name,
             Self::Fs(_) => FS_ERROR.name,
             Self::Spawn => SPAWN_ERROR.name,
+            Self::Net(_) => NET_ERROR.name,
         }
     }
 }
@@ -102,6 +109,11 @@ pub enum NotGranted {
     /// what would have allowed it, `None` when nothing the run can be
     /// granted would.
     Spawn(Option<SpawnNeed>),
+    /// `net` refused what the target names, for its address where that's given.
+    Net {
+        /// The address the program named, by itself or as `localhost`.
+        address: Option<AddressRefusal>,
+    },
 }
 
 /// Whose handle or namespace a refused `fs` call was made through: the
@@ -459,6 +471,7 @@ impl Refusals {
                 }
                 RefusedBy::Env
             }
+            NotGranted::Net { address } => RefusedBy::Net(address),
             NotGranted::Fs {
                 need,
                 holder: FsHolder::Project,

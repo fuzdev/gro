@@ -793,6 +793,8 @@ fn run_loaded(
     let mut started = None;
     let result = event_loop.block_on(async {
         let runtime = started.insert(start_runtime(snapshot, web_scripts, console, host, loader)?);
+        #[cfg(feature = "testing")]
+        crate::host::net::client::testing::install_next(runtime);
         let id = runtime
             .load_main_es_module(entry)
             .await

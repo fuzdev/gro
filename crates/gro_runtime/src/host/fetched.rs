@@ -28,7 +28,7 @@ use super::body::{self, BodySource};
 use super::later::{self, Deferred};
 use super::{string, throw_error, throw_range_error};
 use crate::bootstrap::FETCH_CLASSES_SPECIFIER;
-use crate::bootstrap::functions::FETCHED_FUNCTIONS;
+use crate::bootstrap::functions::{BootstrapFunction, FETCHED_FUNCTIONS};
 use crate::runtime_state::{RunState, state_of};
 
 /// The most bytes a read of a whole body takes (`text()`, `bytes()`, and the
@@ -94,6 +94,13 @@ impl FetchedState {
     }
 }
 
+/// A response the program is given.
+pub struct Made<'s> {
+    pub response: v8::Local<'s, v8::Value>,
+    /// Its body's number in the run's table ([`body::BodiesState`]), if it has one.
+    pub body: Option<u64>,
+}
+
 /// The `Response` of what was `fetched`, its headers immutable and its `type`
 /// `'basic'`. `None` with an exception pending when it can't be made, the
 /// body's source dropped, or left to the collection of its handle.
@@ -101,7 +108,7 @@ pub fn make<'s>(
     state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
     fetched: Fetched<'_>,
-) -> Option<v8::Local<'s, v8::Value>> {
+) -> Option<Made<'s>> {
     let Fetched {
         status,
         status_text,
@@ -123,9 +130,12 @@ pub fn make<'s>(
     }
     url.set_fragment(None);
     let url = string(scope, url.as_str())?;
-    let body = match body {
-        Some(FetchedBody { source, held }) => body::make(state, scope, source, held)?.into(),
-        None => v8::null(scope).into(),
+    let (body, number) = match body {
+        Some(FetchedBody { source, held }) => {
+            let body = body::make(state, scope, source, held)?;
+            (body.into(), body::number_of(scope, body))
+        }
+        None => (v8::null(scope).into(), None),
     };
     let signal = signal.map_or_else(
         || v8::null(scope).into(),
@@ -141,7 +151,11 @@ pub fn make<'s>(
         v8::Boolean::new(scope, redirected).into(),
     ];
     let undefined = v8::undefined(scope).into();
-    make.call(scope, undefined, &arguments)
+    let response = make.call(scope, undefined, &arguments)?;
+    Some(Made {
+        response,
+        body: number,
+    })
 }
 
 /// The script's `make_fetched`, the script loaded and handed what reads a
@@ -154,6 +168,21 @@ fn make_fetched<'s>(
     if let Some(make) = state.fetched.make.get() {
         return Some(v8::Local::new(scope, make));
     }
+    let make = open(state, scope, "open_fetched", FETCHED_FUNCTIONS)?;
+    let make = v8::Local::<v8::Function>::try_from(make).ok()?;
+    // set already only by a response the load's own code had made
+    let _ = state.fetched.make.set(v8::Global::new(scope, make));
+    Some(make)
+}
+
+/// What the script's export `name` returns, handed `functions`, the script loaded
+/// if it isn't.
+pub fn open<'s>(
+    state: &RunState,
+    scope: &v8::PinScope<'s, '_>,
+    name: &str,
+    functions: &[BootstrapFunction],
+) -> Option<v8::Local<'s, v8::Value>> {
     let Some(load) = state.fetched.load.get() else {
         throw_error(scope, NOT_STARTED);
         return None;
@@ -163,17 +192,13 @@ fn make_fetched<'s>(
     let exports = v8::Local::new(scope, load)
         .call(scope, undefined, &[specifier.into()])?
         .to_object(scope)?;
-    let open = exports.get(scope, string(scope, "open_fetched")?.into())?;
+    let open = exports.get(scope, string(scope, name)?.into())?;
     let open = v8::Local::<v8::Function>::try_from(open).ok()?;
-    let mut handed: Vec<v8::Local<'_, v8::Value>> = Vec::with_capacity(FETCHED_FUNCTIONS.len());
-    for function in FETCHED_FUNCTIONS {
+    let mut handed: Vec<v8::Local<'_, v8::Value>> = Vec::with_capacity(functions.len());
+    for function in functions {
         handed.push(function.make(scope)?.into());
     }
-    let make = open.call(scope, undefined, &handed)?;
-    let make = v8::Local::<v8::Function>::try_from(make).ok()?;
-    // set already only by a response the load's own code had made
-    let _ = state.fetched.make.set(v8::Global::new(scope, make));
-    Some(make)
+    open.call(scope, undefined, &handed)
 }
 
 /// `bytes` as a JS string, each a character, as a header's value and a status
