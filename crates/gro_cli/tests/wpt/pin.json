@@ -12,6 +12,7 @@
 	"files": [
 		"common/gc.js",
 		"common/sab.js",
+		"fetch/api/body/formdata.any.js",
 		"fetch/api/body/mime-type.any.js",
 		"fetch/api/body/textstream.any.js",
 		"fetch/api/request/forbidden-method.any.js",
@@ -30,6 +31,7 @@
 		"fetch/api/request/request-structure.any.js",
 		"fetch/api/resources/utils.js",
 		"fetch/api/response/response-stream-disturbed-util.js",
+		"fetch/content-type/multipart-malformed.any.js",
 		"fetch/content-type/resources/content-types.json",
 		"html/webappapis/structured-clone/structured-clone-battery-of-tests-harness.js",
 		"html/webappapis/structured-clone/structured-clone-battery-of-tests-with-transferables.js",
@@ -53,6 +55,15 @@
 		"wasm/webapi/invalid-args.any.js",
 		"wasm/webapi/invalid-code.any.js",
 		"wasm/webapi/modified-contenttype.any.js",
-		"wasm/webapi/rejected-arg.any.js"
+		"wasm/webapi/rejected-arg.any.js",
+		"xhr/formdata/append.any.js",
+		"xhr/formdata/constructor.any.js",
+		"xhr/formdata/delete.any.js",
+		"xhr/formdata/foreach.any.js",
+		"xhr/formdata/get.any.js",
+		"xhr/formdata/has.any.js",
+		"xhr/formdata/iteration.any.js",
+		"xhr/formdata/set-blob.any.js",
+		"xhr/formdata/set.any.js"
 	]
 }
