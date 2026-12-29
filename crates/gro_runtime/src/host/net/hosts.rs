@@ -261,7 +261,7 @@ impl Hosts {
 
 /// The one name that reaches loopback when a run names it. A name under it,
 /// like `app.localhost`, is any other name.
-const LOCALHOST: &str = "localhost";
+pub const LOCALHOST: &str = "localhost";
 
 /// The hosts that are loopback by themselves, with no lookup.
 static LOOPBACK: LazyLock<[Host; 3]> = LazyLock::new(|| {

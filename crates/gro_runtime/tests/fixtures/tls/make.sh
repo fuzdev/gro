@@ -57,3 +57,7 @@ cat unchained.crt "$keys/intermediate.crt" >chained.crt
 # as `openssl req -x509` makes one for a development server, an authority's own
 openssl req -x509 -new -key server.key -subj /CN=localhost -not_before $from -not_after $to \
 	-addext "subjectAltName=$here" -out self_signed.crt
+# as its owner makes one for itself alone, a client's and no authority's
+openssl req -x509 -new -key server.key -subj /CN=localhost -not_before $from -not_after $to \
+	-addext "subjectAltName=$here" -addext basicConstraints=critical,CA:FALSE \
+	-addext extendedKeyUsage=clientAuth -out self_client.crt

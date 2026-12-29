@@ -222,6 +222,7 @@ mod tag {
     pub const HANDSHAKE_GARBAGE: u8 = 28;
     pub const UNNAMEABLE: u8 = 29;
     pub const HANDSHAKE_FAILED: u8 = 30;
+    pub const AUTHORITY: u8 = 31;
 }
 
 impl Reply {
@@ -281,6 +282,7 @@ impl Reply {
                     HandshakeFault::NotYetValid => bytes.push(tag::NOT_YET_VALID),
                     HandshakeFault::OtherName => bytes.push(tag::OTHER_NAME),
                     HandshakeFault::Untrusted => bytes.push(tag::UNTRUSTED),
+                    HandshakeFault::Authority => bytes.push(tag::AUTHORITY),
                     HandshakeFault::BadCertificate => bytes.push(tag::BAD_CERTIFICATE),
                     HandshakeFault::NothingShared => bytes.push(tag::NOTHING_SHARED),
                     HandshakeFault::Closed => bytes.push(tag::HANDSHAKE_CLOSED),
@@ -373,6 +375,7 @@ fn take_failure(tag: u8, bytes: &[u8]) -> Option<(ConnectFailure, &[u8])> {
                 tag::NOT_YET_VALID => HandshakeFault::NotYetValid,
                 tag::OTHER_NAME => HandshakeFault::OtherName,
                 tag::UNTRUSTED => HandshakeFault::Untrusted,
+                tag::AUTHORITY => HandshakeFault::Authority,
                 tag::BAD_CERTIFICATE => HandshakeFault::BadCertificate,
                 tag::NOTHING_SHARED => HandshakeFault::NothingShared,
                 tag::HANDSHAKE_CLOSED => HandshakeFault::Closed,

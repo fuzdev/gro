@@ -177,7 +177,7 @@ fn each_refusal_says_what_was_refused_and_whether_it_fails_the_run() {
         (
             first_at(&every, "http://localhost/", None),
             "localhost:80",
-            "localhost resolved to ::1, a loopback address",
+            "localhost is the machine's loopback",
             true,
         ),
         (
@@ -195,7 +195,7 @@ fn each_refusal_says_what_was_refused_and_whether_it_fails_the_run() {
         (
             redirect_at("http://localhost/", None),
             "localhost:80",
-            "a redirect leads to localhost, which resolved to ::1, a loopback address",
+            "a redirect leads to localhost, which is the machine's loopback",
             false,
         ),
         (

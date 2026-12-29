@@ -39,6 +39,8 @@ pub enum Certificate {
     Unchained,
     /// One that's an authority's too, as `openssl req -x509` makes it.
     SelfSigned,
+    /// One from itself that's no authority's, and that a server may not use.
+    SelfClient,
 }
 
 impl Certificate {
@@ -53,6 +55,7 @@ impl Certificate {
             Self::Chained => include_bytes!("../../../../../tests/fixtures/tls/chained.crt"),
             Self::Unchained => include_bytes!("../../../../../tests/fixtures/tls/unchained.crt"),
             Self::SelfSigned => include_bytes!("../../../../../tests/fixtures/tls/self_signed.crt"),
+            Self::SelfClient => include_bytes!("../../../../../tests/fixtures/tls/self_client.crt"),
         }
     }
 }

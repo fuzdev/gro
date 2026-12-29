@@ -187,7 +187,8 @@ console.log(await net.fetch('{}/ok').then((response) => response.text(), said));
     if is_there {
         assert_eq!(
             said(again(&args)),
-            "127.0.0.1's certificate isn't from an authority this machine trusts"
+            "127.0.0.1's certificate isn't from an authority this machine trusts, or the server \
+             left out a certificate between them"
         );
     }
     if !is_there || !has_namespaces() {

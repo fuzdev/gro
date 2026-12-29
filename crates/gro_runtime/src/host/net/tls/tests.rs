@@ -27,6 +27,10 @@ use super::*;
 
 const VERSIONS: [&SupportedProtocolVersion; 2] = [&TLS12, &TLS13];
 
+/// What's said of a certificate from no authority that's trusted.
+const UNTRUSTED: &str = "isn't from an authority this machine trusts, or the server left out a \
+                         certificate between them";
+
 /// Far past what a server waits for that's coming.
 const SOON: Duration = Duration::from_secs(20);
 
@@ -114,18 +118,9 @@ fn a_certificate_s_fault_is_the_connection_s() {
                 (Certificate::Early, "isn't valid yet"),
                 (Certificate::OtherName, "is for another name"),
                 (Certificate::Client, "isn't valid"),
-                (
-                    Certificate::Stranger,
-                    "isn't from an authority this machine trusts",
-                ),
-                (
-                    Certificate::Unchained,
-                    "isn't from an authority this machine trusts",
-                ),
-                (
-                    Certificate::SelfSigned,
-                    "isn't from an authority this machine trusts",
-                ),
+                (Certificate::Stranger, UNTRUSTED),
+                (Certificate::Unchained, UNTRUSTED),
+                (Certificate::SelfSigned, UNTRUSTED),
             ] {
                 let serving = Serving {
                     certificate,
@@ -229,25 +224,39 @@ fn a_certificate_without_its_key_is_no_server_s() {
     });
 }
 
-/// A certificate of an authority's own that the machine trusts is refused for
-/// being one, and not for its issuer.
+/// A certificate from itself that the machine trusts is refused for being an
+/// authority's own, where it is, and never for its issuer.
 #[test]
-fn a_trusted_authority_s_own_certificate_isn_t_unknown() {
-    let bundle = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/tls/self_signed.crt"
-    );
-    let serving = Serving {
-        certificate: Certificate::SelfSigned,
-        ..Serving::default()
-    };
-    let config = serving.config();
-    let (port, _served) = once(move |stream| accept(&config, stream).read(&mut [0]));
-    let connector = connector(Tls::trusting(bundle.into()), TIME_LIMITS);
-    assert_eq!(
-        block_on(connect_by(&connector, "localhost", port)).unwrap_err(),
-        ConnectFailure::Handshake(HandshakeFault::BadCertificate)
-    );
+fn a_trusted_authority_s_own_certificate_is_told_apart() {
+    for (certificate, file, fault) in [
+        (
+            Certificate::SelfSigned,
+            "self_signed.crt",
+            HandshakeFault::Authority,
+        ),
+        (
+            Certificate::SelfClient,
+            "self_client.crt",
+            HandshakeFault::BadCertificate,
+        ),
+    ] {
+        for version in VERSIONS {
+            let serving = Serving {
+                certificate,
+                version,
+                asks_client: false,
+            };
+            let config = serving.config();
+            let (port, _served) = once(move |stream| accept(&config, stream).read(&mut [0]));
+            let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tls");
+            let tls = Tls::trusting(PathBuf::from(fixtures).join(file));
+            let connector = connector(tls, TIME_LIMITS);
+            assert_eq!(
+                block_on(connect_by(&connector, "localhost", port)).unwrap_err(),
+                ConnectFailure::Handshake(fault)
+            );
+        }
+    }
 }
 
 /// The server is asked for the name as the grant holds it, and an address by no
@@ -827,28 +836,106 @@ fn a_host_no_certificate_names_isn_t_connected_to() {
     );
 }
 
-/// A certificate's issuer is read where it's its subject, and no part of one, or
-/// one with any byte changed, is more than none.
+/// What a certificate says of whose it is is read, and no part of one, or one with
+/// any byte changed, ends the reading in a panic.
 #[test]
-fn an_issuer_is_read_off_any_bytes() {
+fn whose_a_certificate_is_is_read_off_any_bytes() {
     let der = |certificate: Certificate| {
         CertificateDer::from_pem_slice(certificate.pem())
             .unwrap()
             .to_vec()
     };
     let own = der(Certificate::SelfSigned);
-    let issuer = self_issuer(&own).unwrap();
-    assert!(issuer.ends_with(b"localhost"));
-    assert_eq!(self_issuer(&der(Certificate::Good)), None);
+    let read = Constrained::read(&own).unwrap();
+    assert!(read.self_issuer.unwrap().ends_with(b"localhost"));
+    assert!(read.is_authority);
+    let client = der(Certificate::SelfClient);
+    let read = Constrained::read(&client).unwrap();
+    assert!(read.self_issuer.is_some() && !read.is_authority);
+    let good = der(Certificate::Good);
+    let read = Constrained::read(&good).unwrap();
+    assert!(read.self_issuer.is_none() && !read.is_authority);
+    // one under another, the second its file holds
+    let chain = CertificateDer::pem_slice_iter(Certificate::Chained.pem());
+    let under = chain.last().unwrap().unwrap();
+    let read = Constrained::read(&under).unwrap();
+    assert!(read.self_issuer.is_none() && read.is_authority);
     for end in 0..own.len() {
-        assert_eq!(self_issuer(&own[..end]), None);
+        assert_eq!(Constrained::read(&own[..end]), None);
     }
     for at in 0..own.len() {
         for byte in [0, 0x30, 0x7f, 0x80, 0x81, 0x82, 0x83, 0xff] {
             let mut changed = own.clone();
             changed[at] = byte;
-            let _ = self_issuer(&changed);
+            let _ = Constrained::read(&changed);
         }
+    }
+}
+
+/// An authority's own certificate is refused for being one where another authority
+/// made it too.
+#[test]
+fn an_authority_s_own_under_another_is_told_apart() {
+    let read = |pem| CertificateDer::pem_slice_iter(pem).last().unwrap().unwrap();
+    let mut authorities = RootCertStore::empty();
+    authorities
+        .add(CertificateDer::from_pem_file(AUTHORITY).unwrap())
+        .unwrap();
+    let authorities = Arc::new(authorities);
+    let provider = Arc::new(rustls_graviola::default_provider());
+    let built = WebPkiServerVerifier::builder_with_provider(Arc::clone(&authorities), provider);
+    let verifier = Verifier {
+        verifier: built.build().unwrap(),
+        authorities,
+    };
+    let name = DnsName::try_from("localhost").unwrap().into();
+    let refused = verifier
+        .verify_server_cert(
+            &read(Certificate::Chained.pem()),
+            &[],
+            &name,
+            &[],
+            UnixTime::now(),
+        )
+        .unwrap_err();
+    assert_eq!(HandshakeFault::of(&refused), HandshakeFault::Authority);
+}
+
+/// A certificate is an authority's by its basic constraints, critical or not,
+/// whatever extensions and unique names are before them.
+#[test]
+fn an_authority_is_read_off_its_basic_constraints() {
+    fn der(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
+        let content = parts.concat();
+        [&[tag, u8::try_from(content.len()).unwrap()], &content[..]].concat()
+    }
+    let extension = |id: u8, critical: &[u8], value: &[u8]| {
+        let id = der(0x06, &[&[0x55, 0x1d, id]]);
+        der(0x30, &[&id, critical, &der(0x04, &[value])])
+    };
+    let extensions = |listed: &[&[u8]]| der(0xa3, &[&der(0x30, listed)]);
+    let is_true = [1, 1, 0xff];
+    let authority = der(0x30, &[&is_true, &[2, 1, 0]]);
+    // the subject's key identifier, holding what would be constraints
+    let other = extension(0x0e, &[], &authority);
+    let critical = extension(0x13, &is_true, &authority);
+    for (rest, expected) in [
+        (extensions(&[&critical]), Some(true)),
+        (extensions(&[&extension(0x13, &[], &authority)]), Some(true)),
+        (extensions(&[&other, &critical]), Some(true)),
+        (
+            [der(0x82, &[b"unique"]), extensions(&[&critical])].concat(),
+            Some(true),
+        ),
+        (
+            extensions(&[&extension(0x13, &is_true, &der(0x30, &[]))]),
+            Some(false),
+        ),
+        (extensions(&[&other]), None),
+        (extensions(&[]), None),
+        (vec![], None),
+    ] {
+        assert_eq!(is_authority(&rest), expected, "{rest:x?}");
     }
 }
 
@@ -878,7 +965,13 @@ fn a_fault_says_the_host_asked_for() {
         ),
         (
             HandshakeFault::Untrusted,
-            "example.com's certificate isn't from an authority this machine trusts",
+            "example.com's certificate isn't from an authority this machine trusts, or the server left \
+             out a certificate between them",
+        ),
+        (
+            HandshakeFault::Authority,
+            "example.com's certificate is a certificate authority's own, which gro doesn't take \
+             as a server's",
         ),
         (
             HandshakeFault::BadCertificate,

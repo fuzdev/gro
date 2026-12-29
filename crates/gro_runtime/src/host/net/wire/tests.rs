@@ -111,6 +111,7 @@ fn replies() -> Vec<Reply> {
         ConnectFailure::Handshake(HandshakeFault::NotYetValid),
         ConnectFailure::Handshake(HandshakeFault::OtherName),
         ConnectFailure::Handshake(HandshakeFault::Untrusted),
+        ConnectFailure::Handshake(HandshakeFault::Authority),
         ConnectFailure::Handshake(HandshakeFault::BadCertificate),
         ConnectFailure::Handshake(HandshakeFault::NothingShared),
         ConnectFailure::Handshake(HandshakeFault::Alert(40)),
@@ -159,7 +160,7 @@ fn bytes_that_are_no_reply_are_refused() {
     for bytes in [
         &[][..],
         &[0],
-        &[0, 31],
+        &[0, 32],
         &[0, 255],
         &[0, tag::LOOKUP, 0, 0, 0],
         &[0, tag::LOOKUP, 0, 0, 0, 0, 0xff],

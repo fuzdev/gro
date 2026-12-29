@@ -31,7 +31,7 @@ use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, DnsName, ServerName, UnixTime};
 use rustls::{
     AlertDescription, CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct,
-    PeerIncompatible, RootCertStore, SignatureScheme,
+    OtherError, PeerIncompatible, RootCertStore, SignatureScheme,
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use url::Host;
@@ -64,8 +64,12 @@ pub enum HandshakeFault {
     Expired,
     NotYetValid,
     OtherName,
-    /// The certificate is from no authority of the bundle's, or from itself.
+    /// The certificate is from no authority of the bundle's, or from itself, or
+    /// the server left out one between it and theirs.
     Untrusted,
+    /// The certificate is an authority's own, and isn't known to be from none of
+    /// the bundle's.
+    Authority,
     /// The certificate is no good for another reason.
     BadCertificate,
     /// The two have no version of TLS in common, or no cipher.
@@ -91,7 +95,13 @@ impl HandshakeFault {
             Self::OtherName => write!(f, "{host}'s certificate is for another name"),
             Self::Untrusted => write!(
                 f,
-                "{host}'s certificate isn't from an authority this machine trusts"
+                "{host}'s certificate isn't from an authority this machine trusts, or the server \
+                 left out a certificate between them"
+            ),
+            Self::Authority => write!(
+                f,
+                "{host}'s certificate is a certificate authority's own, which {BINARY_NAME} \
+                 doesn't take as a server's"
             ),
             Self::BadCertificate => write!(f, "{host}'s certificate isn't valid"),
             Self::NothingShared => {
@@ -123,6 +133,7 @@ impl HandshakeFault {
                 CertificateError::NotValidForName
                 | CertificateError::NotValidForNameContext { .. } => Self::OtherName,
                 CertificateError::UnknownIssuer => Self::Untrusted,
+                CertificateError::Other(error) if error.0.is::<AuthoritysOwn>() => Self::Authority,
                 _ => Self::BadCertificate,
             },
             Error::PeerIncompatible(
@@ -324,10 +335,11 @@ fn configure(bundle: &[u8]) -> Result<Arc<ClientConfig>, ConnectFailure> {
 }
 
 /// rustls's check of a certificate, which refuses all it refuses, and says
-/// which of them come from no authority that's trusted.
+/// which of them come from no authority that's trusted, and which are one's own.
 ///
 /// A server's own certificate made as an authority's, as `openssl req -x509`
-/// makes one, is refused for that before its issuer is looked for.
+/// makes one, is refused for that before its issuer is looked for, by an error
+/// whose type rustls doesn't name.
 #[derive(Debug)]
 struct Verifier {
     verifier: Arc<WebPkiServerVerifier>,
@@ -346,13 +358,20 @@ impl ServerCertVerifier for Verifier {
         self.verifier
             .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
             .map_err(|error| {
-                let is_unknown = HandshakeFault::of(&error) == HandshakeFault::BadCertificate
-                    && self_issuer(end_entity).is_some_and(|issuer| {
-                        let mut trusted = self.authorities.roots.iter();
-                        !trusted.any(|authority| authority.subject.as_ref() == issuer)
-                    });
+                if HandshakeFault::of(&error) != HandshakeFault::BadCertificate {
+                    return error;
+                }
+                let Some(own) = Constrained::read(end_entity) else {
+                    return error;
+                };
+                let is_unknown = own.self_issuer.is_some_and(|issuer| {
+                    let mut trusted = self.authorities.roots.iter();
+                    !trusted.any(|authority| authority.subject.as_ref() == issuer)
+                });
                 if is_unknown {
                     CertificateError::UnknownIssuer.into()
+                } else if own.is_authority {
+                    CertificateError::Other(OtherError(Arc::new(AuthoritysOwn))).into()
                 } else {
                     error
                 }
@@ -396,22 +415,72 @@ fn keyless(error: rustls::Error) -> rustls::Error {
     }
 }
 
-/// The issuer `certificate` names, where that's its own subject.
-fn self_issuer(certificate: &[u8]) -> Option<&[u8]> {
-    const SEQUENCE: u8 = 0x30;
-    const VERSION: u8 = 0xa0;
-    // RFC 5280 §4.1
-    let (_, certificate, _) = der_value(certificate)?;
-    let (_, mut rest, _) = der_value(certificate)?;
-    if rest.first() == Some(&VERSION) {
-        rest = der_value(rest)?.2;
+/// A server's certificate is an authority's own.
+#[derive(Debug, thiserror::Error)]
+#[error("the certificate is an authority's own")]
+struct AuthoritysOwn;
+
+/// What a certificate says of whose it is.
+#[derive(Debug, PartialEq, Eq)]
+struct Constrained<'a> {
+    /// The issuer it names, where that's its own subject.
+    self_issuer: Option<&'a [u8]>,
+    /// Whether it's to be an authority's.
+    is_authority: bool,
+}
+
+impl<'a> Constrained<'a> {
+    /// `None` where `certificate` can't be read.
+    fn read(certificate: &'a [u8]) -> Option<Self> {
+        const SEQUENCE: u8 = 0x30;
+        const VERSION: u8 = 0xa0;
+        // RFC 5280 §4.1
+        let (_, certificate, _) = der_value(certificate)?;
+        let (_, mut rest, _) = der_value(certificate)?;
+        if rest.first() == Some(&VERSION) {
+            rest = der_value(rest)?.2;
+        }
+        let (_, _serial, rest) = der_value(rest)?;
+        let (_, _signature, rest) = der_value(rest)?;
+        let (tag, issuer, rest) = der_value(rest)?;
+        let (_, _validity, rest) = der_value(rest)?;
+        let (_, subject, rest) = der_value(rest)?;
+        let (_, _key, rest) = der_value(rest)?;
+        Some(Self {
+            self_issuer: (tag == SEQUENCE && issuer == subject).then_some(issuer),
+            is_authority: is_authority(rest).unwrap_or(false),
+        })
     }
-    let (_, _serial, rest) = der_value(rest)?;
-    let (_, _signature, rest) = der_value(rest)?;
-    let (tag, issuer, rest) = der_value(rest)?;
-    let (_, _validity, rest) = der_value(rest)?;
-    let (_, subject, _) = der_value(rest)?;
-    (tag == SEQUENCE && issuer == subject).then_some(issuer)
+}
+
+/// Whether a certificate is an authority's by its basic constraints, `rest` what
+/// follows its key. `None` where it has none that can be read.
+fn is_authority(mut rest: &[u8]) -> Option<bool> {
+    const EXTENSIONS: u8 = 0xa3;
+    const BOOLEAN: u8 = 0x01;
+    // RFC 5280 §4.2.1.9
+    const BASIC_CONSTRAINTS: [u8; 3] = [0x55, 0x1d, 0x13];
+    const TRUE: [u8; 3] = [BOOLEAN, 1, 0xff];
+    let extensions = loop {
+        let (tag, content, after) = der_value(rest)?;
+        if tag == EXTENSIONS {
+            break content;
+        }
+        rest = after;
+    };
+    let (_, mut extensions, _) = der_value(extensions)?;
+    loop {
+        let (_, extension, after) = der_value(extensions)?;
+        let (_, id, value) = der_value(extension)?;
+        if id == BASIC_CONSTRAINTS {
+            let (tag, _, after) = der_value(value)?;
+            let value = if tag == BOOLEAN { after } else { value };
+            let (_, value, _) = der_value(value)?;
+            let (_, constraints, _) = der_value(value)?;
+            return Some(constraints.starts_with(&TRUE));
+        }
+        extensions = after;
+    }
 }
 
 /// The tag and content of the DER value `bytes` start with, and what follows it.

@@ -14,7 +14,7 @@ use std::fmt;
 use url::Host;
 
 use super::addresses::AddressRefusal;
-use super::hosts::{Endpoint, HostGrant};
+use super::hosts::{Endpoint, HostGrant, LOCALHOST};
 
 /// The most characters of a redirect's scheme that are kept: whoever answers
 /// chooses it, and its length.
@@ -154,6 +154,14 @@ impl fmt::Display for NetRefusal {
             } => {
                 let address = refused.address;
                 match (endpoint.granted_host(), named_by) {
+                    // it was never looked up
+                    (Host::Domain(name), NamedBy::Program) if name == LOCALHOST => {
+                        write!(f, "{name} is the machine's loopback")
+                    }
+                    (Host::Domain(name), NamedBy::Redirect) if name == LOCALHOST => write!(
+                        f,
+                        "a redirect leads to {name}, which is the machine's loopback"
+                    ),
                     (Host::Domain(name), NamedBy::Program) => {
                         write!(f, "{name} resolved to {address}, {refused}")
                     }
