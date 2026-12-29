@@ -11,10 +11,10 @@ import {
 	type SchemaField
 } from '@fuzdev/fuz_schema/introspect.ts';
 
-import { is_task_path_input, TASK_VERB, to_task_command, type TaskModuleMeta } from './task.ts';
+import type { TaskModuleMeta } from './task.ts';
 import { GRO_BUILTIN_TASK_SUMMARIES } from './gro_builtin_tasks.ts';
 import { escape_controls } from './escape_controls.ts';
-import { shell_quote } from './internal/shell_quote.ts';
+import { to_printed_task_command } from './internal/task_hints.ts';
 
 /**
  * Logs the tasks found in a directory with their summaries, and how to run them.
@@ -92,10 +92,7 @@ export const log_task_help = (log: Logger, meta: TaskModuleMeta): void => {
 		name,
 		mod: { task }
 	} = meta;
-	// as typed, a path quoted for a shell
-	const command = is_task_path_input(name)
-		? `gro ${TASK_VERB} ${shell_quote(name)}`
-		: to_task_command(name);
+	const command = to_printed_task_command(name);
 	const logged: Array<string> = [];
 	logged.push(
 		st('cyan', escape_controls(name)),

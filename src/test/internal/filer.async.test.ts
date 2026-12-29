@@ -2,7 +2,7 @@ import { test, assert, vi } from 'vitest';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Logger } from '@fuzdev/fuz_util/log.ts';
+import { RecordingLogger } from '@fuzdev/fuz_util/recording_logger.ts';
 
 import type { WatchNodeFs, WatcherChangeCallback } from '#lib/internal/watch_dir.ts';
 import { Filer } from '#lib/internal/filer.ts';
@@ -460,27 +460,19 @@ const write_import_chain = async (root: string, count = 30): Promise<string> => 
 	return src;
 };
 
-const create_mock_log = () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() });
-
-const count_log_calls = (log: ReturnType<typeof create_mock_log>): number =>
-	log.error.mock.calls.length +
-	log.warn.mock.calls.length +
-	log.info.mock.calls.length +
-	log.debug.mock.calls.length;
-
 test('an awaited close stops in-flight processing', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'gro_filer_close_'));
 	try {
 		const src = await write_import_chain(root);
 		let emit: WatcherChangeCallback | undefined;
-		const log = create_mock_log();
+		const log = new RecordingLogger();
 		const filer = new Filer({
 			watch_dir: (options) => {
 				emit = options.on_change;
 				return { init: async () => {}, close: async () => {} };
 			},
 			dir: src,
-			log: log as unknown as Logger
+			log
 		});
 		await filer.init();
 		const listener = vi.fn();
@@ -500,12 +492,12 @@ test('an awaited close stops in-flight processing', async () => {
 		// only the read in flight finishes, the rest of the chain is skipped
 		assert.ok(touched_after_close <= 2, `touched ${touched_after_close} nodes after close`);
 		const listener_calls = listener.mock.calls.length;
-		const log_calls = count_log_calls(log);
+		const log_calls = log.records.length;
 		assert.equal(filer.files.size, 0);
 		await new Promise((r) => setTimeout(r, 100));
 		assert.equal(filer.files.size, 0, 'no nodes appear after close');
 		assert.equal(listener.mock.calls.length, listener_calls, 'nothing is notified after close');
-		assert.equal(count_log_calls(log), log_calls, 'nothing is logged after close');
+		assert.equal(log.records.length, log_calls, 'nothing is logged after close');
 		// a change after close is ignored
 		emit!({ type: 'add', path: join(src, 'a.ts'), is_directory: false });
 		await new Promise((r) => setTimeout(r, 20));
@@ -519,7 +511,7 @@ test('a failed init stops its in-flight processing', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'gro_filer_init_fail_'));
 	try {
 		const src = await write_import_chain(root);
-		const log = create_mock_log();
+		const log = new RecordingLogger();
 		// counts the nodes the graph touches once the watch fails
 		let touched_after_failure = 0;
 		let failed = false;
@@ -534,7 +526,7 @@ test('a failed init stops its in-flight processing', async () => {
 				close: async () => {}
 			}),
 			dir: src,
-			log: log as unknown as Logger
+			log
 		});
 		const get_or_create = filer.get_or_create;
 		filer.get_or_create = (id, read) => {
@@ -553,7 +545,7 @@ test('a failed init stops its in-flight processing', async () => {
 		assert.equal(filer.files.size, 0);
 		await new Promise((r) => setTimeout(r, 100));
 		assert.equal(filer.files.size, 0, 'no nodes appear after a failed init');
-		assert.equal(count_log_calls(log), 0, 'nothing is logged after a failed init');
+		assert.equal(log.records.length, 0, 'nothing is logged after a failed init');
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

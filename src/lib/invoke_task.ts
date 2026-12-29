@@ -31,7 +31,8 @@ import {
 	find_task_file_for_input,
 	to_run_task_file_hint,
 	to_task_path_hint,
-	to_task_path_without_verb_message
+	to_task_path_without_verb_message,
+	to_printed_task_command
 } from './internal/task_hints.ts';
 import type { GroPackage } from './package_json.ts';
 import { log_builtin_tasks, log_error_reasons, log_tasks } from './task_logging.ts';
@@ -57,7 +58,7 @@ import type { ProcessOutput } from './stdout.ts';
 import { format_error_detail } from './error_detail.ts';
 import { to_own_section_reads } from './internal/forwarded_info_flags.ts';
 import { escape_controls } from './escape_controls.ts';
-import { shell_quote, shell_quote_args } from './internal/shell_quote.ts';
+import { shell_quote_args } from './internal/shell_quote.ts';
 
 /**
  * The handles one run of Gro opens at its composition root, which `create_builtin_host` cuts
@@ -293,10 +294,7 @@ export const invoke_task = async (
 	// a forwarded `--help` would print the task's help in place of its run, and the step would pass,
 	// a guardrail against a slip like the one each builtin's tool section has
 	if (forwarded.help) {
-		// the command as typed, a path quoted for a shell, not the key `to_task_command` matches by
-		const command = is_task_path_input(task.name)
-			? `gro ${TASK_VERB} ${shell_quote(task.name)}`
-			: to_task_command(task.name);
+		const command = to_printed_task_command(task.name);
 		log_error_reasons(log, [
 			`\`--help\` forwarded to \`${command}\` asks it for its help, not a run, ` +
 				`so the step could pass without one - run \`${command} --help\``

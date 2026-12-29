@@ -1,7 +1,14 @@
 import type { FileInfo } from '../fs.ts';
 import type { FsPaths } from '../fs_paths.ts';
 import { is_fs_error } from '../fs_error.ts';
-import { is_task_path, TASK_FILE_SUFFIX_JS, TASK_FILE_SUFFIX_TS, TASK_VERB } from '../task.ts';
+import {
+	is_task_path,
+	is_task_path_input,
+	TASK_FILE_SUFFIX_JS,
+	TASK_FILE_SUFFIX_TS,
+	TASK_VERB,
+	to_task_command
+} from '../task.ts';
 import { escape_controls } from '../escape_controls.ts';
 import { posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import { shell_quote } from './shell_quote.ts';
@@ -10,6 +17,14 @@ import { shell_quote } from './shell_quote.ts';
  * The rule every task path follows, for errors about one that doesn't.
  */
 export const TASK_PATH_SUFFIX_RULE = `task paths end in \`${TASK_FILE_SUFFIX_TS}\` or \`${TASK_FILE_SUFFIX_JS}\``;
+
+/**
+ * The command that runs the task `name`, to print: `to_task_command` with a path quoted for a shell
+ * (`shell_quote`), so not the key its forwarded args are given by.
+ * @param name - a builtin name or a normalized task path
+ */
+export const to_printed_task_command = (name: string): string =>
+	is_task_path_input(name) ? `gro ${TASK_VERB} ${shell_quote(name)}` : to_task_command(name);
 
 /**
  * The error for a path given where a task name goes, like `gro src/lib/x.task.ts`,

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import {
 	find_task_file_for_input,
+	to_printed_task_command,
 	to_task_path_hint,
 	to_task_path_without_verb_message
 } from '#lib/internal/task_hints.ts';
@@ -12,6 +13,12 @@ import { create_project_fs_paths, require_modes_bind } from '../fs_test_helpers.
 
 // the tests run in Gro's own repo, the project of these `FsPaths`
 const fs_paths = await create_project_fs_paths(process.cwd());
+
+test('a printed command quotes a path for a shell and leaves a builtin name', () => {
+	assert.strictEqual(to_printed_task_command('check'), 'gro check');
+	assert.strictEqual(to_printed_task_command('src/a.task.ts'), 'gro task src/a.task.ts');
+	assert.strictEqual(to_printed_task_command('src/a b.task.ts'), "gro task 'src/a b.task.ts'");
+});
 
 test('a hint names the task file an input likely meant and the directory it lists', async () => {
 	assert.strictEqual(

@@ -1,5 +1,6 @@
 import { assert, describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PackageJson } from '@fuzdev/fuz_util/package_json.ts';
+import { RecordingLogger } from '@fuzdev/fuz_util/recording_logger.ts';
 import { SchemaError } from '@fuzdev/fuz_schema/schema.ts';
 
 // Mock the analyzer and the `LibraryJson` assembly so `library_load_from_repo`
@@ -87,17 +88,6 @@ beforeEach(async () => {
 afterEach(async () => {
 	await temp[Symbol.asyncDispose]();
 });
-
-const create_mock_log = (): any => {
-	const child_log = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
-	return {
-		info: vi.fn(),
-		warn: vi.fn(),
-		debug: vi.fn(),
-		child: vi.fn(() => child_log),
-		child_log
-	};
-};
 
 describe('SVELTE_DOCINFO_VERSION', () => {
 	test('resolves the installed svelte-docinfo version', () => {
@@ -237,11 +227,11 @@ describe('library_cache_read', () => {
 	});
 
 	test('returns null without logging a bad read when the cache file is absent', async () => {
-		const log = create_mock_log();
+		const log = new RecordingLogger();
 
 		const result = await library_cache_read(fs_paths, cache_path(), 'abc123', log);
 		expect(result).toBeNull();
-		expect(log.debug).not.toHaveBeenCalled();
+		expect(log.texts('debug')).toEqual([]);
 	});
 
 	test('returns null when the cached hash is stale', async () => {
@@ -295,12 +285,12 @@ describe('library_cache_write', () => {
 	test('swallows write failures (best effort) and warns', async () => {
 		// a directory where the cache file should be, which writing fails on
 		await repo.mkdir(LIBRARY_CACHE_PATH, { recursive: true });
-		const log = { warn: vi.fn(), debug: vi.fn() } as any;
+		const log = new RecordingLogger();
 
 		await expect(
 			library_cache_write(fs_paths, cache_path(), 'abc123', fake_result, log)
 		).resolves.toBeUndefined();
-		expect(log.warn).toHaveBeenCalled();
+		expect(log.texts('warn')).toHaveLength(1);
 	});
 
 	test('swallows mkdir failures (best effort)', async () => {
@@ -437,13 +427,13 @@ describe('library_load_from_repo with a SvelteKit tsconfig', () => {
 	// The check runs only on a cache miss - a hit is served as written.
 	test('a cache hit for an unsynced tree is served without the unsynced check', async () => {
 		await write(LIBRARY_CACHE_PATH, fresh_cache_contents);
-		const log = create_mock_log();
+		const log = new RecordingLogger();
 
 		const result = await library_load_from_repo(deps, repo_dir, { log });
 		expect(result).toEqual(fake_result);
 		expect(mocked_analyze).not.toHaveBeenCalled();
 		expect(await repo.read_text(LIBRARY_CACHE_PATH)).toBe(fresh_cache_contents);
-		expect(log.warn).not.toHaveBeenCalled();
+		expect(log.texts('warn')).toEqual([]);
 	});
 
 	test('an unsynced tree throws under `cache: false` too', async () => {
@@ -456,11 +446,11 @@ describe('library_load_from_repo with a SvelteKit tsconfig', () => {
 
 	test('a synced tree analyzes and caches as before', async () => {
 		await write(SVELTEKIT_TSCONFIG_PATH, '{}');
-		const log = create_mock_log();
+		const log = new RecordingLogger();
 
 		const result = await library_load_from_repo(deps, repo_dir, { log });
 		expect(result.library_json).toBe(fake_library);
-		expect(log.warn).not.toHaveBeenCalled();
+		expect(log.texts('warn')).toEqual([]);
 		expect(mocked_analyze).toHaveBeenCalled();
 		expect((await read_cache()).hash).toBe('abc123');
 	});
@@ -494,18 +484,18 @@ describe('library_load_from_repo with a SvelteKit tsconfig', () => {
 
 	test('logs the analysis to a child of `log`, with its progress at debug level', async () => {
 		await write(SVELTEKIT_TSCONFIG_PATH, '{}');
-		const log = create_mock_log();
-		const { child_log } = log;
+		const log = new RecordingLogger();
 
 		await library_load_from_repo(deps, repo_dir, { log });
-		expect(log.child).toHaveBeenCalledWith('repo');
 		const analysis_log = mocked_analyze.mock.calls[0]![0].log!;
+		log.records.length = 0;
 		analysis_log.info('progress');
 		analysis_log.warn('diagnostic');
 		analysis_log.error('failure');
-		expect(child_log.debug).toHaveBeenCalledWith('progress');
-		expect(child_log.warn).toHaveBeenCalledWith('diagnostic');
-		expect(child_log.error).toHaveBeenCalledWith('failure');
-		expect(log.info).not.toHaveBeenCalledWith('progress');
+		expect(log.records).toEqual([
+			{ method: 'debug', label: 'repo', args: ['progress'] },
+			{ method: 'warn', label: 'repo', args: ['diagnostic'] },
+			{ method: 'error', label: 'repo', args: ['failure'] }
+		]);
 	});
 });

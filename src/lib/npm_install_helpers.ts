@@ -65,10 +65,10 @@ export interface InstallPrograms {
  * Whether a failed npm command says that a requested version doesn't exist, as it does when
  * npm's cache is stale: its text holds `ETARGET`, `notarget`, or `No matching version found`,
  * in any case. A version that was never published reads the same.
- * @param message - how the command ended, `NpmCommandResult.detail`
+ * @param detail - how the command ended, `NpmCommandResult.detail`
  */
-export const is_etarget_error = (message: string, stderr: string): boolean => {
-	const combined = `${message} ${stderr}`.toLowerCase();
+export const is_etarget_error = (detail: string, stderr: string): boolean => {
+	const combined = `${detail} ${stderr}`.toLowerCase();
 	return (
 		combined.includes('etarget') ||
 		combined.includes('notarget') ||

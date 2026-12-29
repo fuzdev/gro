@@ -2,6 +2,7 @@ import { test, assert, vi } from 'vitest';
 import { dirname, join, resolve } from 'node:path';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { RecordingLogger } from '@fuzdev/fuz_util/recording_logger.ts';
 
 import type { WatchNodeFs, WatcherChange } from '#lib/internal/watch_dir.ts';
 import { Filer, filter_dependents } from '#lib/internal/filer.ts';
@@ -258,7 +259,7 @@ test('a package file reached by a bare specifier keeps its edge but is never rea
 		const importer_path = join(src, 'a.ts');
 		await writeFile(importer_path, "import 'pkg';\nimport '@scope/x';\nimport '#cfg';\n");
 
-		const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+		const log = new RecordingLogger();
 		const filer = new Filer({
 			watch_dir: (options) => ({
 				init: async () => {
@@ -267,7 +268,7 @@ test('a package file reached by a bare specifier keeps its edge but is never rea
 				close: async () => {}
 			}),
 			dir: src,
-			log: log as any
+			log
 		});
 		await filer.init();
 		await new Promise((r) => setTimeout(r, 20));
@@ -289,7 +290,7 @@ test('a package file reached by a bare specifier keeps its edge but is never rea
 		const cfg = filer.get_by_id(join(real_dir, 'proj/cfg.ts'));
 		assert.ok(cfg?.contents, 'a subpath import is read');
 		assert.ok(cfg.dependencies.has(join(real_dir, 'proj/cfg_dep.ts')));
-		assert.equal(log.error.mock.calls.length + log.debug.mock.calls.length, 0);
+		assert.deepEqual([...log.texts('error'), ...log.texts('debug')], []);
 
 		await filer.close();
 	} finally {
@@ -319,7 +320,7 @@ test('a package file in `node_modules` is never read, whether a subpath mapping 
 		const importer_path = join(src, 'a.ts');
 		await writeFile(importer_path, "import '#dep';\nimport '../node_modules/dep/side.js';\n");
 
-		const log = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+		const log = new RecordingLogger();
 		const filer = new Filer({
 			watch_dir: (options) => ({
 				init: async () => {
@@ -328,7 +329,7 @@ test('a package file in `node_modules` is never read, whether a subpath mapping 
 				close: async () => {}
 			}),
 			dir: src,
-			log: log as any
+			log
 		});
 		await filer.init();
 		await new Promise((r) => setTimeout(r, 20));
@@ -342,7 +343,7 @@ test('a package file in `node_modules` is never read, whether a subpath mapping 
 			assert.equal(dep_node.dependencies.size, 0, `${dep_path} is never parsed`);
 		}
 		assert.equal(filer.get_by_id(join(real_dep, 'other.js')), undefined);
-		assert.deepEqual(log.error.mock.calls, []);
+		assert.deepEqual(log.texts('error'), []);
 
 		await filer.close();
 	} finally {
