@@ -5,8 +5,7 @@ import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import type { Plugin } from './plugin.ts';
 import type { ModuleGraph } from './module_graph.ts';
-import { create_paths } from './paths.ts';
-import { find_genfiles, is_gen_path } from './gen.ts';
+import { is_gen_path } from './gen.ts';
 import { should_trigger_gen } from './gen_helpers.ts';
 import { find_cli, spawn_cli, spawn_result_is_ok, to_spawn_result_message } from './cli.ts';
 import type { Spawn } from './spawn.ts';
@@ -61,19 +60,14 @@ export const gro_plugin_gen = ({
 
 	return {
 		name: 'gro_plugin_gen',
-		setup: async ({ watch, dev, log, config, graph, invoke_task, host }) => {
+		setup: async ({ watch, dev, log, graph, invoke_task, host }) => {
 			// `gro build` runs gen itself before the plugins, unless `--no-gen`
 			if (!dev) return;
 			const { fs_paths, spawn, import_module } = host;
-			const paths = create_paths(fs_paths.project.path);
 
 			if (!watch) {
-				// a project with no genfiles skips the task and its log
-				const found = await find_genfiles(fs_paths, [paths.source], [paths.source], config);
-				if (found.ok && found.value.resolved_input_files.length > 0) {
-					// with no watch nothing runs gen again, so a failure fails the task
-					await invoke_task('gen');
-				}
+				// with no watch nothing runs gen again, so a failure fails the task
+				await invoke_task('gen');
 				return;
 			}
 

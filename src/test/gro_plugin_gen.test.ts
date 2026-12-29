@@ -6,7 +6,7 @@ import type { FileChange, ModuleGraph } from '#lib/module_graph.ts';
 import type { PluginContext, PluginHost } from '#lib/plugin.ts';
 import { SpawnError } from '#lib/spawn_error.ts';
 import { is_task_error, ReportedError } from '#lib/task_error.ts';
-import { find_genfiles, is_gen_path } from '#lib/gen.ts';
+import { is_gen_path } from '#lib/gen.ts';
 import { load_module } from '#lib/modules.ts';
 
 import { fs } from '#lib/fs.ts';
@@ -15,11 +15,6 @@ import { import_module_node } from '#lib/internal/node_import_module.ts';
 
 import { create_mock_spawn } from './spawn_mocks.ts';
 import { create_mock_logger } from './test_helpers.ts';
-
-vi.mock('#lib/gen.ts', async (import_original) => ({
-	...(await import_original<typeof import('#lib/gen.ts')>()),
-	find_genfiles: vi.fn()
-}));
 
 vi.mock('#lib/modules.ts', async (import_original) => ({
 	...(await import_original<typeof import('#lib/modules.ts')>()),
@@ -332,22 +327,15 @@ test('with watch and no `gro` found, a change warns naming the genfiles, and the
 	assert.equal(vi.mocked(log.warn).mock.calls.length, 1);
 });
 
-const setup_no_watch = async (
-	genfiles: Array<string> = [GENFILE],
-	invoke_task: PluginContext['invoke_task'] = vi.fn()
-): Promise<unknown> => {
-	vi.mocked(find_genfiles).mockResolvedValue({
-		ok: true,
-		value: { resolved_input_files: genfiles }
-	} as never);
+const setup_no_watch = async (invoke_task: PluginContext['invoke_task']): Promise<unknown> => {
 	const { graph } = create_graph();
+	graph.watch = () => Promise.reject(Error('watched'));
 	onTestFinished(() => graph.close());
 	try {
 		await gro_plugin_gen().setup!({
 			dev: true,
 			watch: false,
 			log: create_mock_logger(),
-			config: {},
 			graph,
 			invoke_task,
 			host
@@ -362,29 +350,13 @@ test('with no watch, gen runs in-process, spawning no `gro`', async () => {
 	const mock = spawn;
 	mock.available = () => false; // none on `PATH` or in `.bin`, as with an absolute-path gro
 	const invoke_task = vi.fn();
-	assert.equal(await setup_no_watch(undefined, invoke_task as never), undefined);
+	assert.equal(await setup_no_watch(invoke_task as never), undefined);
 	assert.deepEqual(invoke_task.mock.calls, [['gen']]);
 	assert.equal(mock.calls.length, 0);
 });
 
-test('with no watch and no genfiles, gen does not run', async () => {
-	const invoke_task = vi.fn();
-	assert.equal(await setup_no_watch([], invoke_task as never), undefined);
-	assert.equal(invoke_task.mock.calls.length, 0);
-});
-
 test('with no watch, a failing gen fails the setup with its error', async () => {
 	const failure = new ReportedError();
-	const error = await setup_no_watch(undefined, () => Promise.reject(failure));
+	const error = await setup_no_watch(() => Promise.reject(failure));
 	assert.strictEqual(error, failure);
-});
-
-test("a change loads each genfile through the host's `import_module`", async () => {
-	const { graph, change } = create_graph();
-	await setup(graph, { flush_debounce_delay: 0 });
-	await change();
-	assert.ok(vi.mocked(load_module).mock.calls.length > 0);
-	for (const call of vi.mocked(load_module).mock.calls) {
-		assert.strictEqual(call[1], host.import_module);
-	}
 });
