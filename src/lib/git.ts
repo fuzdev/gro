@@ -363,12 +363,6 @@ export const git_check_workspace = async (
 export const git_workspace_is_clean = (status: GitWorkspaceStatus): boolean =>
 	!status.unstaged_changes && !status.staged_changes && !status.untracked_files;
 
-/**
- * Whether the workspace has no unstaged changes and no untracked files. Staged changes are fine.
- */
-export const git_workspace_is_fully_staged = (status: GitWorkspaceStatus): boolean =>
-	!status.unstaged_changes && !status.untracked_files;
-
 export const git_workspace_status_message = (status: GitWorkspaceStatus): string => {
 	if (git_workspace_is_clean(status)) return 'workspace is clean';
 	const issues: Array<string> = [];
@@ -389,21 +383,6 @@ export const git_check_clean_workspace = async (
 ): Promise<string | null> => {
 	const status = await git_check_workspace(git, options);
 	return !status || git_workspace_is_clean(status) ? null : git_workspace_status_message(status);
-};
-
-/**
- * A message naming the workspace's changes if any are unstaged or untracked, or `null` if it's
- * fully staged. A directory that isn't in a repo reads as fully staged here, as
- * `git_check_clean_workspace` reads it clean.
- */
-export const git_check_fully_staged_workspace = async (
-	git: SpawnProgram,
-	options?: SpawnCallOptions
-): Promise<string | null> => {
-	const status = await git_check_workspace(git, options);
-	return !status || git_workspace_is_fully_staged(status)
-		? null
-		: git_workspace_status_message(status);
 };
 
 /**

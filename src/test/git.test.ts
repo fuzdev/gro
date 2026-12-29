@@ -6,7 +6,6 @@ import {
 	git_parse_workspace_status,
 	git_workspace_status_message,
 	git_workspace_is_clean,
-	git_workspace_is_fully_staged,
 	GitBranch,
 	GitOrigin,
 	type GitWorkspaceStatus
@@ -41,48 +40,6 @@ describe('git_workspace_is_clean', () => {
 		);
 		assert.strictEqual(
 			git_workspace_is_clean({
-				unstaged_changes: false,
-				staged_changes: false,
-				untracked_files: true
-			}),
-			false
-		);
-	});
-});
-
-describe('git_workspace_is_fully_staged', () => {
-	test('returns true when only staged changes exist', () => {
-		const staged_status: GitWorkspaceStatus = {
-			unstaged_changes: false,
-			staged_changes: true,
-			untracked_files: false
-		};
-		assert.strictEqual(git_workspace_is_fully_staged(staged_status), true);
-	});
-
-	test('returns true when workspace is clean', () => {
-		const clean_status: GitWorkspaceStatus = {
-			unstaged_changes: false,
-			staged_changes: false,
-			untracked_files: false
-		};
-		assert.strictEqual(git_workspace_is_fully_staged(clean_status), true);
-	});
-
-	test('returns false when unstaged changes exist', () => {
-		assert.strictEqual(
-			git_workspace_is_fully_staged({
-				unstaged_changes: true,
-				staged_changes: false,
-				untracked_files: false
-			}),
-			false
-		);
-	});
-
-	test('returns false when untracked files exist', () => {
-		assert.strictEqual(
-			git_workspace_is_fully_staged({
 				unstaged_changes: false,
 				staged_changes: false,
 				untracked_files: true

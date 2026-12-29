@@ -505,8 +505,7 @@ export const find_genfiles = async (
 	const { resolved_input_paths, unmapped_input_paths } = await resolve_input_paths(
 		fs_paths,
 		input_paths,
-		root_dirs,
-		[] // a path names a genfile exactly, so none is appended
+		root_dirs
 	);
 	timing_to_resolve_input_paths?.();
 

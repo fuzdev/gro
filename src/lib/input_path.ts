@@ -43,38 +43,28 @@ export interface PossiblePath {
 }
 
 /**
- * The ids an input path could name, in the order to try them: the path as it is, then with each of
- * `extensions`, unless it ends with one or with `/`. A relative path gives them under each of
- * `root_dirs`. An absolute one is looked up only to tell whether it's a directory, which is then
- * its own `root_dir`, else its parent is. Each id appears once, with the first root directory that
- * gives it.
+ * The ids an input path could name, in the order to try them: an absolute path as it is, or a
+ * relative one under each of `root_dirs`. An absolute one is looked up only to tell whether it's a
+ * directory, which is then its own `root_dir`, else its parent is. Each id appears once, with the
+ * first root directory that gives it.
  */
 export const get_possible_paths = async (
 	fs_paths: FsPaths,
 	input_path: InputPath,
-	root_dirs: Array<PathId>,
-	extensions: Array<string>
+	root_dirs: Array<PathId>
 ): Promise<Array<PossiblePath>> => {
 	const possible_paths: Map<PathId, PossiblePath> = new Map();
 
-	const add_possible_path = (id: PathId, root_dir: PathId) => {
+	const add_possible_path = (id: string, root_dir: PathId) => {
 		if (!possible_paths.has(id)) possible_paths.set(id, { id, input_path, root_dir });
-	};
-	const add_possible_paths = (path: string, root_dir: PathId) => {
-		add_possible_path(path, root_dir);
-		if (!path.endsWith('/') && !extensions.some((e) => path.endsWith(e))) {
-			for (const extension of extensions) {
-				add_possible_path(path + extension, root_dir);
-			}
-		}
 	};
 
 	if (input_path.startsWith('/')) {
 		const is_directory = (await stat_path(fs_paths, input_path))?.kind === 'directory';
-		add_possible_paths(input_path, is_directory ? input_path : posix_dirname(input_path));
+		add_possible_path(input_path, is_directory ? input_path : posix_dirname(input_path));
 	} else {
 		for (const root_dir of root_dirs) {
-			add_possible_paths(posix_join(root_dir, input_path), root_dir);
+			add_possible_path(posix_join(root_dir, input_path), root_dir);
 		}
 	}
 	return Array.from(possible_paths.values());
@@ -106,8 +96,7 @@ export interface ResolvedInputPaths {
 export const resolve_input_paths = async (
 	fs_paths: FsPaths,
 	input_paths: Array<InputPath>,
-	root_dirs: Array<PathId>,
-	extensions: Array<string>
+	root_dirs: Array<PathId>
 ): Promise<ResolvedInputPaths> => {
 	const resolved_input_paths: Array<ResolvedInputPath> = [];
 	const unmapped_input_paths: Array<InputPath> = [];
@@ -115,7 +104,7 @@ export const resolve_input_paths = async (
 		let found_file: [PathInfo, PossiblePath] | null = null;
 		let found_dirs: Array<[PathInfo, PossiblePath]> | null = null;
 
-		const possible_paths = await get_possible_paths(fs_paths, input_path, root_dirs, extensions);
+		const possible_paths = await get_possible_paths(fs_paths, input_path, root_dirs);
 
 		// Find the first path that isn't a directory, or fall back to every directory.
 		for (const possible_path of possible_paths) {
