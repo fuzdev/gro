@@ -1,6 +1,6 @@
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import { posix_relative, posix_resolve, type PathId } from '@fuzdev/fuz_util/path.ts';
+import { posix_relative, posix_resolve, to_file_url, type PathId } from '@fuzdev/fuz_util/path.ts';
 
 import { normalize_gen_config, validate_gen_module, type GenInputs } from './gen.ts';
 import { load_module, type ImportModule } from './modules.ts';
@@ -11,9 +11,10 @@ import { create_ignore_stack } from './tsv.ts';
  * file directly or transitively, or the changed file matches its `inputs`.
  *
  * The genfile is imported to read its `inputs`, only when its imports don't decide. One that fails
- * to import or has invalid `inputs` is logged and gives `false`, and one with no valid `gen` export
- * gives `false` unlogged. Node's module cache keeps the first import, a failed evaluation
- * included, so an edit to `inputs` applies on restart.
+ * to import or has invalid `inputs` is logged and gives `false`, and one that no longer exists or
+ * has no valid `gen` export gives `false` unlogged. Node's module cache keeps the first import, a
+ * failure included where the genfile or one of its imports threw or lacked an export, so an edit to
+ * `inputs`, or a fix to such a failure, applies on restart.
  * @param dependents - the modules that import the changed file, directly or transitively,
  * from `ModuleGraph.dependents`
  * @param reported - the genfiles already logged here, so each is logged once
@@ -33,7 +34,11 @@ export const should_trigger_gen = async (
 
 	const result = await load_module(gen_file_id, import_module, validate_gen_module);
 	if (!result.ok) {
-		if (result.type === 'failed_import' && !reported.has(gen_file_id)) {
+		if (
+			result.type === 'failed_import' &&
+			!reported.has(gen_file_id) &&
+			!is_missing_module_error(result.error, gen_file_id)
+		) {
 			reported.add(gen_file_id);
 			log.error(`Failed to import ${gen_file_id}:`, result.error);
 		}
@@ -52,6 +57,15 @@ export const should_trigger_gen = async (
 		return false;
 	}
 	return !!inputs && gen_inputs_match(inputs, changed_file_id, root);
+};
+
+/**
+ * Whether `error` is Node's for importing `id` itself when it doesn't exist, not one of its imports.
+ * A renamed genfile gives it, when the new path's change arrives before the old path's deletion.
+ */
+const is_missing_module_error = (error: unknown, id: PathId): boolean => {
+	const { code, url } = (error ?? {}) as { code?: unknown; url?: unknown };
+	return code === 'ERR_MODULE_NOT_FOUND' && url === to_file_url(id);
 };
 
 /**

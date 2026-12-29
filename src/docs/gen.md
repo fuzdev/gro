@@ -289,6 +289,8 @@ as they do for `files` or `patterns` that aren't arrays of strings.
 so an input or an imported module outside it doesn't trigger a rerun.
 Deleting a file never triggers one,
 and `gro dev` reads each gen file's `inputs` once, so an edit to them applies on restart.
+A gen file that threw or imported a missing export when `gro dev` first read its `inputs`
+still reruns when it or its imports change, but its `inputs` apply only after a restart.
 `gro gen` and `gro gen --check` always run every gen file they find, whatever changed.
 
 ### checking generated files
