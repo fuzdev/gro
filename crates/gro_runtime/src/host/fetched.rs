@@ -235,6 +235,16 @@ pub fn cancel<'s>(
     None
 }
 
+/// `hold(body, is_held)` ([`body::hold`]).
+pub fn hold<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    [body, is_held]: [v8::Local<'s, v8::Value>; 2],
+) -> Option<v8::Local<'s, v8::Value>> {
+    let state = state_of(scope)?;
+    body::hold(state.run.as_ref()?, scope, body, is_held.is_true());
+    None
+}
+
 /// The promise of the read `begin` begins, one that can't be begun rejected
 /// with why.
 fn begin<'s>(

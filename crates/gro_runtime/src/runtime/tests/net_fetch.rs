@@ -442,6 +442,42 @@ note('answered', net.fetch(`${{a}}/early`, {{ method: 'POST', duplex: 'half', bo
     });
 }
 
+/// A reader's `closed` settles with no read pending when the server ends the
+/// body, where Node never has it settle, and when what came doesn't decode. A
+/// body with more to come than the chunk held leaves it pending, and the run
+/// free to end.
+#[test]
+fn closed_settles_as_the_server_ends_the_body() {
+    on_net("closed", |runtime, event_loop| {
+        let _sites = sites(runtime);
+        let got = recorded(
+            runtime,
+            event_loop,
+            "const watch = async (path, reads) => {
+	const reader = (await net.fetch(a + path)).body.getReader();
+	const read = [];
+	for (let i = 0; i < reads; i++) read.push(new TextDecoder().decode((await reader.read()).value));
+	await reader.closed;
+	return read;
+};
+// a gzip member, and one cut before its end
+const cut = '%1f%8b%08%00%00%00%00%00%00%03%cb%48%cd%c9%c9%57';
+note('ended', watch('/ok', 1));
+note('decoded', watch(`/coded/gzip/0?${cut}%c8%40%22%cb%f3%8b%72%52%00%26%e6%5a%81%17%00%00%00`, 1));
+note('cut', watch(`/coded/gzip/0?${cut}`, 1).catch((error) => error.name));
+note('more', watch('/ok', 0));",
+        );
+        assert_eq!(
+            got,
+            json!({
+                "ended": ["ok"],
+                "decoded": ["hello hello hello world"],
+                "cut": "TypeError",
+            })
+        );
+    });
+}
+
 /// A response held for the rest of its request is let go of however that ends:
 /// sent, cut by the response's body or by an abort, or failed by either side.
 #[test]

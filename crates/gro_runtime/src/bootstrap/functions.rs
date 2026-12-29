@@ -108,6 +108,7 @@ bootstrap_functions! {
     Refused read_next = crate::host::fetched::read_next;
     Refused read_rest = crate::host::fetched::read_rest;
     Refused cancel = crate::host::fetched::cancel;
+    Refused hold = crate::host::fetched::hold;
 }
 
 bootstrap_functions! {

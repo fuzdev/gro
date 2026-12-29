@@ -778,6 +778,41 @@ runs out of stack.
 
 Reportable upstream: yes.
 
+### A reader's `closed`, on a stream of what arrives by itself
+
+A byte stream pulls only for a pending read, so one whose source fails or
+ends with none pending never settled its reader's `closed`: nothing asked the
+source, and nothing said that something waited. gro's stream of a fetched
+body asks to have a chunk pulled ahead from when `closed` is read, and to
+hear whether anything waits on a pull, since the host's read holds the run
+open. A program's own streams ask for neither.
+
+- `06_streams.js`, `streamWaits`, `readableByteStreamWatchWaits`,
+  `readableByteStreamWaitsChanged`, `readableByteStreamWatchBranches`,
+  `readableStreamReaderWatchClosed`, and `readableByteStreamUnwatchClosed`,
+  added: the streams whose maker asked, in a `WeakMap` no program reaches,
+  each with its maker's callback. A watched stream has a high-water mark of 1
+  where it had 0, so the standard's own steps keep one chunk in its queue, one
+  pull at a time. The second is exported, which `gro_runtime`'s
+  `js/fetch_classes.js` calls
+- `06_streams.js`, the `closed` getters of both readers, which begin it, and
+  `readableStreamReaderGenericRelease`, which ends it and, whether or not
+  `closed` was read, tells the maker that nothing waits
+- `06_streams.js`, `readableByteStreamControllerCallPullIfNeeded` and
+  `readableByteStreamControllerPullInto`: tell the maker when a read joins a
+  pull under way, which the reader before it may have let go of
+- `06_streams.js`, `readableByteStreamTee`: the branches of such a stream are
+  watched as it is, and it's waited on while the tee's read of it is pending
+  and either branch is
+- `06_streams.js`, `createReaderInspectProxy`, added, and both readers'
+  `Deno.privateCustomInspect`: a print reads `closed` and begins nothing
+
+`gro_runtime`'s `runtime/tests/fetched.rs` holds each, in its tests of
+`closed`.
+
+Reportable upstream: the failure is, since a fetched body of its own does the
+same. The patch is gro's.
+
 ### Functions compiled with their scripts
 
 V8 compiles a function the first time it's called unless it's a function

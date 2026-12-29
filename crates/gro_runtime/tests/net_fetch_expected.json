@@ -3913,6 +3913,94 @@
 		],
 		"short": "TypeError"
 	},
+	"a_failure_no_read_waits_for": {
+		"reset undefined": [
+			"abc",
+			[
+				"TypeError",
+				"ECONNRESET"
+			]
+		],
+		"short undefined": [
+			"abc",
+			[
+				"TypeError",
+				null
+			]
+		],
+		"reset, a clone undefined": [
+			"abc",
+			[
+				"TypeError",
+				"ECONNRESET"
+			]
+		],
+		"aborted undefined": [
+			"abc",
+			[
+				"why"
+			]
+		],
+		"cancelled undefined": [
+			"abc",
+			"closed"
+		],
+		"released undefined": [
+			"abc",
+			[
+				"TypeError",
+				null
+			]
+		],
+		"ended undefined": [
+			"ok",
+			"",
+			"closed"
+		],
+		"reset byob": [
+			"abc",
+			[
+				"TypeError",
+				"ECONNRESET"
+			]
+		],
+		"short byob": [
+			"abc",
+			[
+				"TypeError",
+				null
+			]
+		],
+		"reset, a clone byob": [
+			"abc",
+			[
+				"TypeError",
+				"ECONNRESET"
+			]
+		],
+		"aborted byob": [
+			"abc",
+			[
+				"why"
+			]
+		],
+		"cancelled byob": [
+			"abc",
+			"closed"
+		],
+		"released byob": [
+			"abc",
+			[
+				"TypeError",
+				null
+			]
+		],
+		"ended byob": [
+			"ok",
+			"",
+			"closed"
+		]
+	},
 	"a_stream_that_fails": [
 		{
 			"name": "TypeError",

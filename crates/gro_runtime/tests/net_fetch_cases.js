@@ -666,6 +666,38 @@
 			);
 			return got;
 		},
+		async a_failure_no_read_waits_for({ net, a }) {
+			const got = {};
+			const why = (error) =>
+				error instanceof Error ? [error.name, system_code(error.cause)] : [error];
+			const take = async (reader) =>
+				new TextDecoder().decode((await reader.read(new Uint8Array(8))).value);
+			for (const mode of [undefined, 'byob']) {
+				const go = async (name, path, { reads, init, of = (response) => response, then }) => {
+					const response = of(await net.fetch(a + path, init));
+					const reader = response.body.getReader({ mode });
+					const read = [];
+					for (let i = 0; i < reads; i++) read.push(await take(reader));
+					const closed = reader.closed.then(() => 'closed', why);
+					then?.(reader);
+					got[`${name} ${mode}`] = [...read, await closed];
+					if (!response.body.locked) await response.body.cancel();
+				};
+				const reset = { method: 'POST', body: new Uint8Array(1 << 18) };
+				await go('reset', '/half_reset', { reads: 1, init: reset });
+				await go('short', '/short', { reads: 1 });
+				const of = (response) => response.clone();
+				await go('reset, a clone', '/half_reset', { reads: 1, init: reset, of });
+				const controller = new AbortController();
+				const init = { signal: controller.signal };
+				const abort = () => controller.abort('why');
+				await go('aborted', '/half', { reads: 1, init, then: abort });
+				await go('cancelled', '/half', { reads: 1, then: (reader) => void reader.cancel() });
+				await go('released', '/half', { reads: 1, then: (reader) => reader.releaseLock() });
+				await go('ended', '/ok', { reads: 2 });
+			}
+			return got;
+		},
 		async a_stream_that_fails({ net, a }) {
 			const mine = new RangeError('mine');
 			const error = await net

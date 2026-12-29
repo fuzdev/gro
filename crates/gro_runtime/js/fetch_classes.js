@@ -1528,6 +1528,8 @@
 	let read_rest;
 	/** @type {(handle: object, reason: unknown) => void} */
 	let cancel_native;
+	/** Whether a pending read holds the run open. @type {(handle: object, is_held: boolean) => void} */
+	let hold_native;
 
 	/** What a `NATIVE` body is read from, which only this script holds. */
 	class Arriving {
@@ -1541,6 +1543,18 @@
 			this.signal = signal;
 			/** Its stream's controller, once it has a stream. @type {any} */
 			this.controller = undefined;
+			/**
+			 * Whether its stream has asked for a chunk, which it then holds or is to
+			 * get, so what's left is the stream's to give. It can have with nothing
+			 * read, for a reader's `closed`.
+			 */
+			this.begun = false;
+			/**
+			 * Whether its stream's pending read of the host's holds the run, as each
+			 * does when it's made, or `undefined` with none pending.
+			 * @type {boolean | undefined}
+			 */
+			this.is_held = undefined;
 		}
 	}
 	ObjectSetPrototypeOf(Arriving.prototype, null);
@@ -1608,7 +1622,10 @@
 
 	/**
 	 * The stream of `arriving`, a byte stream too, which asks the host for a
-	 * chunk only when a reader wants one.
+	 * chunk only when a reader wants one, or, once a reader's `closed` has been
+	 * read and until that reader is released, whenever it has none: so `closed`
+	 * settles with no read pending, a chunk held at most. The host's read holds
+	 * the run open while something waits on it.
 	 * @param {Arriving} arriving
 	 */
 	const make_native_stream = (arriving) => {
@@ -1619,24 +1636,33 @@
 				arriving.controller = controller;
 			},
 			// a pull that rejects errors the stream with why
-			() =>
-				when_read(read_next(arriving.handle), ({ done, value }) => {
+			() => {
+				arriving.begun = arriving.is_held = true;
+				return when_read(read_next(arriving.handle), ({ done, value }) => {
+					arriving.is_held = undefined;
 					if (done) close_byte_stream(stream, arriving.controller);
 					else streams.readableByteStreamControllerEnqueue(arriving.controller, value);
-				}),
+				});
+			},
 			(/** @type {unknown} */ reason) => {
 				cancel_native(arriving.handle, reason);
 				return PromiseResolve(undefined);
 			}
 		);
+		streams.readableByteStreamWatchWaits(stream, (/** @type {boolean} */ is_waited_on) => {
+			// most reads and releases find no read of the host's pending, or it held
+			if (arriving.is_held === undefined || is_waited_on === arriving.is_held) return;
+			arriving.is_held = is_waited_on;
+			hold_native(arriving.handle, is_waited_on);
+		});
 		heed_abort(arriving);
 		return stream;
 	};
 
 	/**
-	 * Reads the whole of a native `body`, which nothing has read, by one read of
-	 * the host's and with no stream: calls `done` with a body of its bytes, or
-	 * `fail` with why not.
+	 * Reads the whole of a native `body`, which nothing has read and whose stream
+	 * hasn't begun, by one read of the host's and with no stream: calls `done`
+	 * with a body of its bytes, or `fail` with why not.
 	 * @param {Body} body
 	 * @param {(body: Body) => void} done
 	 * @param {(error: unknown) => void} fail
@@ -2243,6 +2269,13 @@
 	};
 
 	/**
+	 * Whether `body`, a usable one, is read by its stream alone: it has no other
+	 * source, or its stream has asked the host for a chunk.
+	 * @param {Body} body
+	 */
+	const is_streaming = ({ kind, source }) => kind === STREAM || (kind === NATIVE && source.begun);
+
+	/**
 	 * What `body` holds moved to a new body, as a request made of another takes
 	 * its body: `body` is left used, as reading it whole would leave it.
 	 * @param {Body} body
@@ -2250,7 +2283,7 @@
 	 */
 	const take = (body) => {
 		check_usable(body);
-		if (body.kind === STREAM) return stream_body(pipe(body.stream, PipedRead, ''));
+		if (is_streaming(body)) return stream_body(pipe(body.stream, PipedRead, ''));
 		const taken = new Body(body.kind, body.source);
 		taken.shared = body.shared;
 		use_up(body);
@@ -2300,7 +2333,7 @@
 							reject(error);
 						}
 					};
-					if (body.kind === NATIVE) read_native(body, done, reject);
+					if (body.kind === NATIVE && !is_streaming(body)) read_native(body, done, reject);
 					else new WholeRead(stream_of(body), done, reject).read();
 				});
 			}
@@ -3721,17 +3754,19 @@
 		list_of(value) !== undefined || is_request(value) || is_response(value);
 
 	/**
-	 * Takes what reads and cancels a native body, and returns `make_fetched`: the
+	 * Takes what reads, cancels, and holds a native body, and returns `make_fetched`: the
 	 * host calls it once, before the first response it makes (`host/fetched.rs`),
 	 * and no program's code is handed it or what it returns.
 	 * @param {typeof read_next} next
 	 * @param {typeof read_rest} rest
 	 * @param {typeof cancel_native} cancel
+	 * @param {typeof hold_native} hold
 	 */
-	const open_fetched = (next, rest, cancel) => {
+	const open_fetched = (next, rest, cancel, hold) => {
 		read_next = next;
 		read_rest = rest;
 		cancel_native = cancel;
+		hold_native = hold;
 		return make_fetched;
 	};
 

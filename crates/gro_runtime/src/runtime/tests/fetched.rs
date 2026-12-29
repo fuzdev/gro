@@ -2,6 +2,8 @@
 //! of the tests' own, on started runtimes: each way to read its body, what a
 //! stream of it asks its source for, and what a program can and can't reach.
 
+use std::time::Duration;
+
 use super::*;
 use crate::host::body::testing::{DROPPED_SOURCES, PULLED, bodies, counts};
 use crate::host::fetched::NATIVE_MEMBERS;
@@ -433,8 +435,8 @@ note('pending', reader.read(new Uint8Array(2)).then(({{ done }}) => done));"
     });
 }
 
-/// A chunk that arrives once its reader is released goes to the next reader,
-/// pulled once.
+/// A read left pending by its reader's release holds no run open. The chunk it
+/// asked for goes to the next reader, pulled once, whose read holds the run again.
 #[test]
 fn a_reader_released_mid_read_loses_no_chunk() {
     on_fetches("released", |runtime, event_loop| {
@@ -456,6 +458,7 @@ first.releaseLock();
             );
             assert_eq!(got["first"], "TypeError");
             if !reads_at_once {
+                assert_eq!(results(runtime), json!({"first": "TypeError"}));
                 let got = recorded(runtime, event_loop, take);
                 assert_eq!(got, json!({"second": "ab"}));
             }
@@ -466,6 +469,485 @@ first.releaseLock();
                 "note('rest', second.read().then(({ value }) => decode(value)));",
             );
             assert_eq!(got, json!({"rest": "cd"}));
+        }
+    });
+}
+
+/// The JS of the tests of `closed`: `modes`, each kind of reader, `take`, which
+/// reads with either, and `held`, whose readers a test keeps.
+const CLOSED: &str = r"
+globalThis.modes = { default: undefined, byob: { mode: 'byob' } };
+globalThis.take = async (reader) => {
+	const { done, value } = await reader.read(new Uint8Array(8));
+	return done ? 'end' : decode(value);
+};
+globalThis.held = {};
+";
+
+/// How long a run that something holds is given to end, and doesn't.
+const HOLDS: Duration = Duration::from_millis(100);
+
+/// A reader's `closed` settles as the body ends or fails with no read pending,
+/// once, whether it's read before a read, after one, or after the end, and by
+/// a clone's reader as by the response's.
+#[test]
+fn closed_settles_with_no_read_pending() {
+    on_fetches("closed", |runtime, event_loop| {
+        run(runtime, CLOSED);
+        for (steps, reads, expected) in [
+            ("", 0, "undefined"),
+            ("!cut", 0, "TypeError: cut"),
+            ("+ab", 1, "undefined"),
+            ("+ab !cut", 1, "TypeError: cut"),
+            ("~ab ~cd", 2, "undefined"),
+            ("~ab ~cd !cut", 2, "TypeError: cut"),
+        ] {
+            for first in ["closed", "read", "end"] {
+                let got = recorded(
+                    runtime,
+                    event_loop,
+                    &format!(
+                        "for (const [name, mode] of Object.entries(modes)) {{
+	for (const [whose, body] of [['own', of('{steps}').body], ['clone', of('{steps}').clone().body]]) {{
+		const label = `${{whose}} ${{name}}`;
+		const reader = body.getReader(mode);
+		note(label, (async () => {{
+			if ('{first}' === 'closed') void reader.closed.catch(() => {{}});
+			for (let i = 0; i < {reads}; i++) await take(reader);
+			if ('{first}' === 'end') await take(reader).catch(() => {{}});
+			await reader.closed;
+			return reader.closed;
+		}})());
+	}}
+}}"
+                    ),
+                );
+                assert_eq!(
+                    got,
+                    json!({
+                        "own default": expected, "own byob": expected,
+                        "clone default": expected, "clone byob": expected,
+                    }),
+                    "{steps} {first}"
+                );
+            }
+        }
+        // the program's own error, by a signal
+        let got = recorded(
+            runtime,
+            event_loop,
+            "const controller = new AbortController();
+const reader = of('+ab never', controller.signal).body.getReader();
+note('closed', reader.closed);
+take(reader).then(() => controller.abort('why'));",
+        );
+        assert_eq!(got, json!({"closed": ["why"]}));
+    });
+}
+
+/// A read of `closed` pulls one chunk ahead, whichever comes first, and a read
+/// takes that chunk: none is pulled twice, lost, or given out of order. Once a
+/// chunk is held, nothing more is pulled and the run is free to end. A reader
+/// whose `closed` nobody read, or that was only printed, pulls none.
+#[test]
+fn a_read_of_closed_pulls_one_chunk_ahead() {
+    on_fetches("closed_ahead", |runtime, event_loop| {
+        run(runtime, CLOSED);
+        for mode in ["default", "byob"] {
+            let before = PULLED.get();
+            let got = recorded(
+                runtime,
+                event_loop,
+                &format!(
+                    "held.reader = of('~ab ~cd +ef +gh').body.getReader(modes.{mode});
+held.reader[Symbol.for('Deno.privateCustomInspect')](() => {{}}, {{}});"
+                ),
+            );
+            assert_eq!((got, PULLED.get() - before), (json!({}), 0), "{mode}");
+            let got = recorded(runtime, event_loop, "note('closed', held.reader.closed);");
+            assert_eq!((got, PULLED.get() - before), (json!({}), 1), "{mode}");
+            let got = recorded(runtime, event_loop, "note('one', take(held.reader));");
+            assert_eq!(
+                (got, PULLED.get() - before),
+                (json!({"one": "ab"}), 2),
+                "{mode}"
+            );
+            // the first takes what's held, and the next what's pulled as it does
+            let got = recorded(
+                runtime,
+                event_loop,
+                "note('two', Promise.all([take(held.reader), take(held.reader)]));",
+            );
+            assert_eq!(
+                (got, PULLED.get() - before),
+                (json!({"two": ["cd", "ef"]}), 4),
+                "{mode}"
+            );
+            let got = recorded(
+                runtime,
+                event_loop,
+                "note('rest', Promise.all([take(held.reader), take(held.reader)])); note('closed', held.reader.closed);",
+            );
+            assert_eq!(
+                (got, PULLED.get() - before),
+                (json!({"rest": ["gh", "end"], "closed": "undefined"}), 5),
+                "{mode}"
+            );
+            // reads made while the chunk is on its way
+            let before = PULLED.get();
+            let got = recorded(
+                runtime,
+                event_loop,
+                &format!(
+                    "held.reader = of('~ab ~cd ~ef').body.getReader(modes.{mode});
+note('closed', held.reader.closed);
+setTimeout(() => note('all', Promise.all([1, 2, 3, 4].map(() => take(held.reader)))), 5);"
+                ),
+            );
+            assert_eq!(
+                (got, PULLED.get() - before),
+                (
+                    json!({"closed": "undefined", "all": ["ab", "cd", "ef", "end"]}),
+                    4
+                ),
+                "{mode}"
+            );
+        }
+    });
+}
+
+/// A body whose `closed` alone was read is unused, and each way to read it gives
+/// all of it, its failure, or its abort's reason, though its stream has begun:
+/// with the chunk pulled ahead on its way, or held, or with the end met already.
+#[test]
+fn a_body_whose_closed_was_read_is_still_whole() {
+    on_fetches("closed_whole", |runtime, event_loop| {
+        run(runtime, CLOSED);
+        run(
+            runtime,
+            "globalThis.closed_read = async (r, mode, waits) => {
+	const reader = r.body.getReader(mode);
+	reader.closed.catch(() => {});
+	if (waits) await new Promise((go) => setTimeout(go, 5));
+	reader.releaseLock();
+	if (r.bodyUsed) throw new Error('used');
+	return r;
+};",
+        );
+        for (steps, abort, expected) in [
+            ("", "", json!("")),
+            ("+ab", "", json!("ab")),
+            ("+ab ~cd", "", json!("abcd")),
+            ("~ab +cd", "", json!("abcd")),
+            ("!cut", "", json!("TypeError: cut")),
+            ("+ab !cut", "", json!("TypeError: cut")),
+            ("+ab ~cd", "c.abort('why');", json!(["why"])),
+            ("never", "c.abort('why');", json!(["why"])),
+        ] {
+            for waits in [false, true] {
+                let got = recorded(
+                    runtime,
+                    event_loop,
+                    &format!(
+                        "for (const [name, read] of Object.entries(readers)) {{
+	for (const [kind, mode] of Object.entries(modes)) {{
+		const c = new AbortController();
+		note(`${{name}} ${{kind}}`, closed_read(of('{steps}', c.signal), mode, {waits}).then((r) => {{
+			{abort}
+			return read(r);
+		}}));
+	}}
+}}"
+                    ),
+                );
+                let got = got.as_object().unwrap();
+                assert_eq!(got.len(), 34, "{steps}: {got:?}");
+                for (name, read) in got {
+                    assert_eq!(read, &expected, "{steps} {abort} {name} {waits}");
+                }
+            }
+        }
+        // what's made of the whole, by the type in the headers
+        for waits in [false, true] {
+            let got = recorded(
+                runtime,
+                event_loop,
+                &format!(
+                    r"globalThis.typed = (type, body) => answer({{ headers: [['Content-Type', type]], body }});
+globalThis.whole = async (r, how) => how(await closed_read(r, undefined, {waits}));
+note('json', whole(of('+[1, ~2]'), (r) => r.json()));
+note('form', whole(typed('application/x-www-form-urlencoded', '+a=b ~&c'), (r) => r.formData())
+	.then((form) => [...form]));
+note('blob', whole(typed('text/html', '+ab ~cd'), (r) => r.blob()).then((blob) => [blob.type, blob.size]));
+note('compiled', whole(typed('application/wasm', '+\0asm ~\x01\0\0\0'), WebAssembly.compileStreaming)
+	.then((module) => module instanceof WebAssembly.Module));"
+                ),
+            );
+            assert_eq!(
+                got,
+                json!({
+                    "json": [1, 2],
+                    "form": [["a", "b"], ["c", ""]],
+                    "blob": ["text/html", 4],
+                    "compiled": true,
+                }),
+                "{waits}"
+            );
+        }
+    });
+}
+
+/// The chunk pulled ahead holds the run open until it comes, its reader is
+/// released, or the body is cancelled. Released, it's still pulled, for the next
+/// reader, whose read holds the run again and which pulls none ahead unless its
+/// own `closed` is read.
+#[test]
+fn a_watched_closed_holds_the_run_until_its_reader_is_released() {
+    on_fetches("closed_holds", |runtime, event_loop| {
+        run(runtime, CLOSED);
+        for mode in ["default", "byob"] {
+            // whether a read is pending beside the watch or none is
+            for read in ["", "note('read', take(held.reader));"] {
+                for (end, closed) in [
+                    (
+                        "held.reader.releaseLock();",
+                        json!(
+                            "TypeError: Reader was released and can no longer be used to monitor \
+                             the stream's closedness."
+                        ),
+                    ),
+                    ("void held.reader.cancel();", json!("undefined")),
+                ] {
+                    run(
+                        runtime,
+                        &format!(
+                            "results = {{}};
+held.reader = of('+ab never').body.getReader(modes.{mode});
+note('closed', held.reader.closed);
+note('first', take(held.reader).then((text) => {{ {read} return text; }}));"
+                        ),
+                    );
+                    assert!(!drain_within(runtime, event_loop, HOLDS), "{mode} {read}");
+                    assert_eq!(results(runtime), json!({"first": "ab"}), "{mode} {read}");
+                    run(runtime, end);
+                    assert!(drain(runtime, event_loop), "{mode} {read} {end}");
+                    assert_eq!(results(runtime)["closed"], closed, "{mode} {read} {end}");
+                }
+            }
+            for next in ["default", "byob"] {
+                let before = PULLED.get();
+                run(
+                    runtime,
+                    &format!(
+                        "results = {{}};
+held.body = of('~ab +cd +ef').body;
+held.reader = held.body.getReader(modes.{mode});
+void held.reader.closed.catch(() => {{}});
+note('first', take(held.reader).catch((error) => error.name));
+setTimeout(() => {{
+	held.reader.releaseLock();
+	held.reader = held.body.getReader(modes.{next});
+	note('second', take(held.reader));
+}}, 5);"
+                    ),
+                );
+                assert!(drain(runtime, event_loop), "the event loop hung");
+                assert_eq!(
+                    results(runtime),
+                    json!({"first": "TypeError", "second": "ab"}),
+                    "{mode} {next}"
+                );
+                assert_eq!(PULLED.get() - before, 1, "{mode} {next}");
+            }
+        }
+    });
+}
+
+/// A read whose reader was released, or whose clone was cancelled, holds the run
+/// no longer, though no `closed` was read. The next reader's holds it again.
+#[test]
+fn a_released_read_holds_no_run() {
+    on_fetches("released_holds", |runtime, event_loop| {
+        run(runtime, CLOSED);
+        for mode in ["default", "byob"] {
+            for next in ["default", "byob"] {
+                run(
+                    runtime,
+                    &format!(
+                        "held.body = of('never').body;
+held.reader = held.body.getReader(modes.{mode});
+void take(held.reader).catch(() => {{}});"
+                    ),
+                );
+                assert!(!drain_within(runtime, event_loop, HOLDS), "{mode} {next}");
+                run(runtime, "held.reader.releaseLock();");
+                assert!(drain(runtime, event_loop), "{mode} {next}");
+                run(
+                    runtime,
+                    &format!(
+                        "held.reader = held.body.getReader(modes.{next}); void take(held.reader);"
+                    ),
+                );
+                assert!(!drain_within(runtime, event_loop, HOLDS), "{mode} {next}");
+                run(runtime, "void held.reader.cancel();");
+                assert!(drain(runtime, event_loop), "{mode} {next}");
+                // a pull made since a release is let go of by the next
+                run(
+                    runtime,
+                    &format!(
+                        "held.body = of('~ab never').body;
+// started, so the read asks for a chunk
+setTimeout(() => {{
+	held.reader = held.body.getReader(modes.{mode});
+	void take(held.reader).catch(() => {{}});
+	held.reader.releaseLock();
+}}, 1);"
+                    ),
+                );
+                assert!(drain(runtime, event_loop), "{mode} {next}");
+                run(
+                    runtime,
+                    &format!(
+                        "results = {{}};
+held.reader = held.body.getReader(modes.{next});
+note('ab', take(held.reader));
+void take(held.reader).catch(() => {{}});"
+                    ),
+                );
+                assert!(!drain_within(runtime, event_loop, HOLDS), "{mode} {next}");
+                assert_eq!(results(runtime), json!({"ab": "ab"}), "{mode} {next}");
+                run(runtime, "held.reader.releaseLock();");
+                assert!(drain(runtime, event_loop), "{mode} {next}");
+                run(runtime, "void held.body.cancel();");
+            }
+            for reads in ["r", "c"] {
+                for end in ["releaseLock()", "cancel()"] {
+                    run(
+                        runtime,
+                        &format!(
+                            "held.r = of('never');
+held.c = held.r.clone();
+held.reader = held.{reads}.body.getReader(modes.{mode});
+void take(held.reader).catch(() => {{}});"
+                        ),
+                    );
+                    assert!(!drain_within(runtime, event_loop, HOLDS), "{reads} {end}");
+                    run(
+                        runtime,
+                        &format!("void held.reader.{end}?.catch(() => {{}});"),
+                    );
+                    assert!(drain(runtime, event_loop), "{mode} {reads} {end}");
+                }
+            }
+        }
+    });
+}
+
+/// A clone's reader is watched as its response's is: the run is held while
+/// either waits, and let go of once each that did is released or cancelled.
+#[test]
+fn a_clone_s_watched_closed_holds_the_run_as_its_response_s_does() {
+    on_fetches("closed_clone", |runtime, event_loop| {
+        run(runtime, CLOSED);
+        for mode in ["default", "byob"] {
+            for end in ["releaseLock()", "cancel()"] {
+                run(
+                    runtime,
+                    &format!(
+                        "results = {{}};
+held.r = of('+ab never');
+held.c = held.r.clone().clone();
+held.r = held.r.body.getReader(modes.{mode});
+held.c = held.c.body.getReader(modes.{mode});
+for (const name of ['r', 'c']) {{
+	void held[name].closed.catch(() => {{}});
+	note(name, take(held[name]));
+}}"
+                    ),
+                );
+                assert!(!drain_within(runtime, event_loop, HOLDS), "{mode} {end}");
+                assert_eq!(results(runtime), json!({"r": "ab", "c": "ab"}), "{mode}");
+                run(runtime, &format!("void held.r.{end};"));
+                assert!(!drain_within(runtime, event_loop, HOLDS), "{mode} {end}");
+                run(runtime, &format!("void held.c.{end};"));
+                assert!(drain(runtime, event_loop), "{mode} {end}");
+            }
+            // one waits alone, the other never read
+            for waits in ["r", "c"] {
+                for end in ["releaseLock()", "cancel()"] {
+                    run(
+                        runtime,
+                        &format!(
+                            "held.r = of('+ab never');
+held.c = held.r.clone();
+held.reader = held.{waits}.body.getReader(modes.{mode});
+void held.reader.closed.catch(() => {{}});
+void take(held.reader);"
+                        ),
+                    );
+                    assert!(!drain_within(runtime, event_loop, HOLDS), "{waits} {end}");
+                    run(runtime, &format!("void held.reader.{end};"));
+                    assert!(drain(runtime, event_loop), "{mode} {waits} {end}");
+                }
+            }
+            // a read of the one holds what the other's release let go of
+            run(
+                runtime,
+                &format!(
+                    "results = {{}};
+held.r = of('never');
+held.body = held.r.clone().body;
+held.c = held.body.getReader(modes.{mode});
+held.r = held.r.body.getReader(modes.{mode});
+void held.c.closed.catch(() => {{}});"
+                ),
+            );
+            assert!(!drain_within(runtime, event_loop, HOLDS), "{mode}");
+            run(runtime, "held.c.releaseLock();");
+            assert!(drain(runtime, event_loop), "{mode}");
+            run(runtime, "note('read', take(held.r));");
+            assert!(!drain_within(runtime, event_loop, HOLDS), "{mode}");
+            run(runtime, "void held.r.cancel(); void held.body.cancel();");
+            assert!(drain(runtime, event_loop), "{mode}");
+        }
+    });
+}
+
+/// A clone's read of a chunk its response's stream already holds waits on
+/// nothing, so it takes up no hold on the pull that a released reader left.
+#[test]
+fn a_clone_s_read_of_a_held_chunk_holds_no_run() {
+    on_fetches("clone_held_chunk", |runtime, event_loop| {
+        run(runtime, CLOSED);
+        for mode in ["default", "byob"] {
+            run(
+                runtime,
+                &format!(
+                    "results = {{}};
+held.r = of('+ab never');
+held.reader = held.r.clone().body.getReader();
+note('ahead', take(held.reader).then((text) => {{
+	void take(held.reader).catch(() => {{}});
+	setTimeout(() => {{
+		held.reader.releaseLock();
+		held.c = held.r.clone().body.getReader(modes.{mode});
+		note('behind', take(held.c));
+	}}, 5);
+	return text;
+}}));"
+                ),
+            );
+            assert!(drain(runtime, event_loop), "{mode}");
+            assert_eq!(
+                results(runtime),
+                json!({"ahead": "ab", "behind": "ab"}),
+                "{mode}"
+            );
+            run(runtime, "void take(held.c);");
+            assert!(!drain_within(runtime, event_loop, HOLDS), "{mode}");
+            run(runtime, "void held.c.cancel(); void held.r.body.cancel();");
+            // the first clone's side still reads nothing, and holds nothing
+            assert!(drain(runtime, event_loop), "{mode}");
         }
     });
 }
@@ -607,7 +1089,7 @@ note('streamed', streamed.read().then(() => streamed.read()).then(({ done }) => 
         // what never ends keeps the loop from draining
         for _ in 0..20 {
             runtime.v8_isolate().perform_microtask_checkpoint();
-            drain_within(runtime, event_loop, std::time::Duration::from_millis(2));
+            drain_within(runtime, event_loop, Duration::from_millis(2));
         }
         assert_eq!(
             results(runtime),
@@ -1168,7 +1650,7 @@ globalThis.held = [of('+ab', controller.signal), of('+ab', controller.signal), o
 held.push(held[1].body, held[2].clone(), held[2].body, held[3].body.getReader());
 held.push(held[3].body, held[9].read(), held[4].text());
 held.push(held[5].body.getReader({ mode: 'byob' }));
-held.push(held[5].body, held[13].read(new Uint8Array(4)));",
+held.push(held[5].body, held[13].read(new Uint8Array(4)), held[9].closed, held[13].closed);",
         );
         assert_eq!(returned(runtime, "return crawl();"), nothing);
         event_loop.block_on(tokio::task::yield_now());

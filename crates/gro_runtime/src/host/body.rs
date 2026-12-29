@@ -8,7 +8,8 @@
 //! back by its connection. A read takes the source from the table into its
 //! task on the event loop's own runtime, and its settlement puts it back:
 //! one read at a time holds it, and only a pending read is counted, so an
-//! unread body holds no run open.
+//! unread body holds no run open, nor does a read nothing waits on any more
+//! ([`hold`]), which goes on and gives what it gets to whatever reads next.
 //!
 //! What a read finds, by where the body is:
 //!
@@ -355,6 +356,31 @@ pub fn cancel(
     }
     if let Some(State::Reading(read)) = state.bodies.leave(scope, id, Rest::Lost) {
         later::end(state, scope, read, reason);
+    }
+}
+
+/// Whether a pending read of `body` holds the run open, as each does from its
+/// start. Nothing when none is pending. A `TypeError` is thrown for what's no
+/// body.
+pub fn hold(
+    state: &RunState,
+    scope: &v8::PinScope<'_, '_>,
+    body: v8::Local<'_, v8::Value>,
+    is_held: bool,
+) {
+    let (Some(id), Some(table)) = (
+        handle::read_number(scope, &BODY, body),
+        state.bodies.table.get(),
+    ) else {
+        throw_type_error(scope, NOT_A_BODY);
+        return;
+    };
+    let read = table.with(id, |body| match body.state {
+        State::Reading(read) => Some(read),
+        State::Idle(_) => None,
+    });
+    if let Some(read) = read.flatten() {
+        state.later.set_held(read, is_held);
     }
 }
 

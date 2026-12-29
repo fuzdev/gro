@@ -1652,6 +1652,110 @@ function peekQueueValue(container) {
 }
 
 /**
+ * gro patch: added. What waits on each stream whose maker asked to hear of it
+ * (`readableByteStreamWatchWaits`), and on each branch of a tee of one:
+ * `isWaitedOn`, whether anything wants the next chunk, and `changed`, told so
+ * when that may have changed with no pull begun.
+ * @type {WeakMap<ReadableStream, {isWaitedOn: () => boolean, changed: (isWaitedOn: boolean) => void}>}
+ */
+const streamWaits = new SafeWeakMap();
+
+/**
+ * gro patch: added. Has a read of the `closed` of a reader of `stream`, one of
+ * `createReadableByteStream`, pull a chunk ahead, and tells `changed` whether
+ * anything still wants what a pull under way is to give.
+ * @param {ReadableStream} stream
+ * @param {(isWaitedOn: boolean) => void} changed
+ */
+function readableByteStreamWatchWaits(stream, changed) {
+  const isWaitedOn = () =>
+    readableByteStreamControllerShouldCallPull(stream[_controller]);
+  WeakMapPrototypeSet(streamWaits, stream, { isWaitedOn, changed });
+}
+
+/**
+ * gro patch: added.
+ * @param {ReadableStream} stream
+ */
+function readableByteStreamWaitsChanged(stream) {
+  const waits = WeakMapPrototypeGet(streamWaits, stream);
+  if (waits !== undefined) waits.changed(waits.isWaitedOn());
+}
+
+/**
+ * gro patch: added. Has a tee's branches waited on for the stream it reads,
+ * while the tee's own read of it is pending: a branch can wait for a chunk the
+ * stream already holds.
+ * @param {ReadableStream} stream
+ * @param {ReadableStream} branch1
+ * @param {ReadableStream} branch2
+ */
+function readableByteStreamWatchBranches(stream, branch1, branch2) {
+  const waits = WeakMapPrototypeGet(streamWaits, stream);
+  if (waits === undefined) return;
+  const changed = () => readableByteStreamWaitsChanged(stream);
+  readableByteStreamWatchWaits(branch1, changed);
+  readableByteStreamWatchWaits(branch2, changed);
+  const waits1 = WeakMapPrototypeGet(streamWaits, branch1);
+  const waits2 = WeakMapPrototypeGet(streamWaits, branch2);
+  const isRead = waits.isWaitedOn;
+  waits.isWaitedOn = () =>
+    isRead() && (waits1.isWaitedOn() || waits2.isWaitedOn());
+}
+
+// gro patch: added, whether a reader is being printed, which reads its `closed`
+let isPrintingReader = false;
+
+/**
+ * gro patch: added. The program has read `reader`'s `closed`: a stream in
+ * `streamWaits` keeps a chunk ahead from here, so its end or its failure is met
+ * with no read pending.
+ * @param {ReadableStreamDefaultReader | ReadableStreamBYOBReader} reader
+ */
+function readableStreamReaderWatchClosed(reader) {
+  const stream = reader[_stream];
+  if (
+    stream === undefined || isPrintingReader ||
+    !WeakMapPrototypeHas(streamWaits, stream)
+  ) {
+    return;
+  }
+  stream[_controller][_strategyHWM] = 1;
+  readableByteStreamControllerCallPullIfNeeded(stream[_controller]);
+}
+
+/**
+ * gro patch: added. Ends what `readableStreamReaderWatchClosed` began, once
+ * `stream`'s reader is released or it's cancelled, and tells what asked that
+ * nothing here waits now: not that `closed`, nor a read left pending.
+ * @param {ReadableStream} stream
+ */
+function readableByteStreamUnwatchClosed(stream) {
+  if (!WeakMapPrototypeHas(streamWaits, stream)) return;
+  stream[_controller][_strategyHWM] = 0;
+  readableByteStreamWaitsChanged(stream);
+}
+
+/**
+ * gro patch: added. What a print shows of `reader`, whose `closed` it reads
+ * with nothing watched.
+ * @param {ReadableStreamDefaultReader | ReadableStreamBYOBReader} reader
+ * @param {object} prototype
+ */
+function createReaderInspectProxy(reader, prototype) {
+  isPrintingReader = true;
+  try {
+    return createFilteredInspectProxy({
+      object: reader,
+      evaluate: ObjectPrototypeIsPrototypeOf(prototype, reader),
+      keys: ["closed"],
+    });
+  } finally {
+    isPrintingReader = false;
+  }
+}
+
+/**
  * @param {ReadableByteStreamController} controller
  * @returns {void}
  */
@@ -1662,6 +1766,8 @@ function readableByteStreamControllerCallPullIfNeeded(controller) {
   }
   if (controller[_pulling]) {
     controller[_pullAgain] = true;
+    // gro patch: what the pull gives may be waited on again
+    readableByteStreamWaitsChanged(controller[_stream]);
     return;
   }
   assert(controller[_pullAgain] === false);
@@ -2573,6 +2679,8 @@ function readableByteStreamControllerPullInto(
   if (controller[_pendingPullIntos].size !== 0) {
     controller[_pendingPullIntos].enqueue(pullIntoDescriptor);
     readableStreamAddReadIntoRequest(stream, readIntoRequest);
+    // gro patch: what the pull gives may be waited on again
+    readableByteStreamWaitsChanged(stream);
     return;
   }
   if (stream[_state] === "closed") {
@@ -3764,6 +3872,8 @@ function readableStreamReaderGenericRelease(reader) {
   stream[_controller][_releaseSteps]();
   stream[_reader] = undefined;
   reader[_stream] = undefined;
+  // gro patch: nothing waits until the next reader reads, or its own `closed` is read
+  readableByteStreamUnwatchClosed(stream);
 }
 
 /**
@@ -4250,6 +4360,8 @@ function readableByteStreamTee(stream) {
   function pull1Algorithm() {
     if (reading) {
       readAgainForBranch1 = true;
+      // gro patch: what the read gives may be waited on again
+      readableByteStreamWaitsChanged(stream);
       return;
     }
     reading = true;
@@ -4266,6 +4378,8 @@ function readableByteStreamTee(stream) {
   function pull2Algorithm() {
     if (reading) {
       readAgainForBranch2 = true;
+      // gro patch: what the read gives may be waited on again
+      readableByteStreamWaitsChanged(stream);
       return;
     }
     reading = true;
@@ -4282,6 +4396,8 @@ function readableByteStreamTee(stream) {
   function cancel1Algorithm(reason) {
     canceled1 = true;
     reason1 = reason;
+    // gro patch: the other branch alone may want what a read gives
+    readableByteStreamUnwatchClosed(branch1);
     if (canceled2) {
       const compositeReason = [reason1, reason2];
       const cancelResult = readableStreamCancel(stream, compositeReason);
@@ -4293,6 +4409,8 @@ function readableByteStreamTee(stream) {
   function cancel2Algorithm(reason) {
     canceled2 = true;
     reason2 = reason;
+    // gro patch: the other branch alone may want what a read gives
+    readableByteStreamUnwatchClosed(branch2);
     if (canceled1) {
       const compositeReason = [reason1, reason2];
       const cancelResult = readableStreamCancel(stream, compositeReason);
@@ -4318,6 +4436,8 @@ function readableByteStreamTee(stream) {
 
   branch1[_original] = stream;
   branch2[_original] = stream;
+  // gro patch: a branch's reader is watched as the stream's own is
+  readableByteStreamWatchBranches(stream, branch1, branch2);
 
   forwardReaderError(reader);
   return [branch1, branch2];
@@ -6540,6 +6660,8 @@ class ReadableStreamDefaultReader {
     } catch (err) {
       return PromiseReject(err);
     }
+    // gro patch: a read of `closed` has the stream watched for its end
+    readableStreamReaderWatchClosed(this);
     return this[_closedPromise].promise;
   }
 
@@ -6567,14 +6689,8 @@ class ReadableStreamDefaultReader {
 
   [SymbolFor("Deno.privateCustomInspect")](inspect, inspectOptions) {
     return inspect(
-      createFilteredInspectProxy({
-        object: this,
-        evaluate: ObjectPrototypeIsPrototypeOf(
-          ReadableStreamDefaultReaderPrototype,
-          this,
-        ),
-        keys: ["closed"],
-      }),
+      // gro patch: a print watches nothing
+      createReaderInspectProxy(this, ReadableStreamDefaultReaderPrototype),
       inspectOptions,
     );
   }
@@ -6727,6 +6843,8 @@ class ReadableStreamBYOBReader {
     } catch (err) {
       return PromiseReject(err);
     }
+    // gro patch: a read of `closed` has the stream watched for its end
+    readableStreamReaderWatchClosed(this);
     return this[_closedPromise].promise;
   }
 
@@ -6754,14 +6872,8 @@ class ReadableStreamBYOBReader {
 
   [SymbolFor("Deno.privateCustomInspect")](inspect, inspectOptions) {
     return inspect(
-      createFilteredInspectProxy({
-        object: this,
-        evaluate: ObjectPrototypeIsPrototypeOf(
-          ReadableStreamBYOBReaderPrototype,
-          this,
-        ),
-        keys: ["closed"],
-      }),
+      // gro patch: a print watches nothing
+      createReaderInspectProxy(this, ReadableStreamBYOBReaderPrototype),
       inspectOptions,
     );
   }
@@ -8615,6 +8727,8 @@ return {
   readableByteStreamControllerShiftPendingPullInto,
   readableByteStreamControllerShouldCallPull,
   readableByteStreamControllerCallPullIfNeeded,
+  // gro patch: exported, for the maker of a stream of what arrives by itself
+  readableByteStreamWatchWaits,
   readableStreamCancel,
   readableStreamClose,
   readableStreamCollectIntoUint8Array,

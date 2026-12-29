@@ -9,9 +9,6 @@
 			"Request through fetch should have a 'accept-language' header": "`net.fetch` sends no `Accept-Language` of its own: there's no user whose languages it would name"
 		}
 	},
-	"fetch/api/basic/error-after-response.any.js": {
-		"load": "a bug of gro's: a reader's `closed` never settles when the body fails with no read pending, so the run ends at the case that awaits it"
-	},
 	"fetch/api/basic/request-upload.any.js": {
 		"cases": {
 			"Fetch with POST with text body on 421 response should be retried once on new connection.": "`net.fetch` gives the program a 421 as it is: the spec's one retry is to have a new connection, which each of gro's requests has already"

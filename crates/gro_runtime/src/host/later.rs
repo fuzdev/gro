@@ -10,7 +10,8 @@
 //! the run's state): its resolver, a `v8::Global<v8::PromiseResolver>`, and,
 //! for work that's a task, what aborts it, under a number. The table counts
 //! each in the runtime's `ExternalOpsTracker`, which keeps the event loop
-//! from ending while the entry is pending. The work holds a [`Settler`],
+//! from ending while the entry is pending, unless it's told not to
+//! ([`LaterState::set_held`]). The work holds a [`Settler`],
 //! which is `Send` and holds no V8 value: the number, a
 //! `V8CrossThreadTaskSpawner` (the queue `deno_core` drains on the isolate's
 //! thread each turn of the event loop, a microtask checkpoint after), and the
@@ -25,12 +26,14 @@
 //! - **Only the isolate's thread touches the table**, and the table holds
 //!   the only V8 values of a settlement: a worker holds plain data, so a
 //!   worker can't reach V8 however late it posts.
-//! - **The count is the number of entries.** An entry is counted when it's
-//!   made, on the call ([`defer`]), and uncounted when it's taken out, in
-//!   the posted task or by what ends it early ([`end`]), each on the
-//!   isolate's thread, so whatever the threads do, nothing is uncounted
-//!   unless an entry was removed: a second post for one entry, or one after
-//!   the entry is gone, finds nothing and uncounts nothing.
+//! - **The count is the number of entries that are held.** An entry is held,
+//!   and counted, when it's made, on the call ([`defer`]), and uncounted when
+//!   it's taken out, in the posted task or by what ends it early ([`end`]), or
+//!   when it's let go of, each on the isolate's thread, and it says itself
+//!   whether it's counted, so whatever the threads do, nothing is uncounted
+//!   twice: a second post for one entry, or one after the entry is gone, finds
+//!   nothing and uncounts nothing. One that isn't held settles all the same
+//!   while the run goes on, and is left pending when the run ends first.
 //! - **A settlement always comes, unless its [`Settler`] is leaked.** A
 //!   settler dropped unsettled (a worker that ended, a task its runtime
 //!   dropped) posts a rejection, so a lost worker never holds the event
@@ -117,6 +120,8 @@ struct Pending {
     resolver: v8::Global<v8::PromiseResolver>,
     /// What aborts its work, for work that's a task.
     task: Option<AbortHandle>,
+    /// Whether it keeps the event loop from ending, and so is counted.
+    is_held: bool,
 }
 
 impl LaterState {
@@ -140,6 +145,7 @@ impl LaterState {
         let pending = Pending {
             resolver,
             task: None,
+            is_held: true,
         };
         self.pending.borrow_mut().insert(id, pending);
         self.tracker.ref_op();
@@ -149,10 +155,27 @@ impl LaterState {
     /// Takes entry `id` out and uncounts it, `None` when there is none.
     fn take(&self, id: LaterId) -> Option<Pending> {
         let taken = self.pending.borrow_mut().remove(&id);
-        if taken.is_some() {
+        if taken.as_ref().is_some_and(|pending| pending.is_held) {
             self.tracker.unref_op();
         }
         taken
+    }
+
+    /// Whether settlement `id` keeps the event loop from ending while it's
+    /// pending, as each does from when it's made. Nothing when it isn't pending.
+    pub fn set_held(&self, id: LaterId, is_held: bool) {
+        let mut entries = self.pending.borrow_mut();
+        let Some(pending) = entries.get_mut(&id) else {
+            return;
+        };
+        if std::mem::replace(&mut pending.is_held, is_held) == is_held {
+            return;
+        }
+        if is_held {
+            self.tracker.ref_op();
+        } else {
+            self.tracker.unref_op();
+        }
     }
 
     /// The queue of what's to be run on the isolate's thread, for work that asks
@@ -365,7 +388,7 @@ pub fn end(
     id: LaterId,
     reason: v8::Local<'_, v8::Value>,
 ) {
-    let Some(Pending { resolver, task }) = state.later.take(id) else {
+    let Some(Pending { resolver, task, .. }) = state.later.take(id) else {
         return;
     };
     if let Some(task) = task {

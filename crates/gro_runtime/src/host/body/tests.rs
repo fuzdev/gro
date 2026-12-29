@@ -7,7 +7,7 @@ use deno_core::JsRuntime;
 use serde_json::json;
 
 use super::testing::{DROPPED_SOURCES, Fake, HELD, PULLED, bodies, counts};
-use super::{LOST, NOT_A_BODY, PENDING, cancel, make, read, read_whole};
+use super::{LOST, NOT_A_BODY, PENDING, cancel, hold, make, read, read_whole};
 use crate::Authority;
 use crate::host::later::testing::{
     drain, drain_within, event_loop, new_runtime, on_runtime, pending, recorded, results, run,
@@ -38,6 +38,12 @@ native_members! {
     /// `cancel(body, reason)` ([`cancel`]).
     fn cancel(state; scope, body, reason) for "@fuzdev/gro/blake3.ts" {
         cancel(state, scope, body, reason);
+        None
+    }
+
+    /// `hold(body, is_held)` ([`hold`]).
+    fn hold(state; scope, body, is_held) for "@fuzdev/gro/blake3.ts" {
+        hold(state, scope, body, is_held.is_true());
         None
     }
 }
@@ -128,6 +134,52 @@ fn only_a_pending_read_holds_the_run_open() {
         run(runtime, "cancel(n, 'enough');");
         assert!(drain(runtime, event_loop), "the event loop hung");
         assert_eq!(results(runtime), json!({"r": ["enough"]}));
+    });
+}
+
+/// A pending read holds the run open only while it's held, however often it's
+/// told either, is counted once, and settles held or not. One let go of when the
+/// run ends stays pending, and is held again by the next to want it.
+#[test]
+fn a_read_let_go_of_holds_no_run_and_settles_all_the_same() {
+    on_bodies(|runtime, event_loop| {
+        run(
+            runtime,
+            "globalThis.b = body('~ab +cd'); hold(b, false); take('r', read(b));
+hold(b, false); hold(b, false);",
+        );
+        assert!(drain(runtime, event_loop), "a read let go of held the run");
+        assert_eq!((results(runtime), pending(runtime)), (json!({}), 1));
+        run(runtime, "hold(b, true); hold(b, true);");
+        assert!(drain(runtime, event_loop), "the event loop hung");
+        assert_eq!(
+            (results(runtime), pending(runtime)),
+            (json!({"r": "ab"}), 0)
+        );
+        // beside another that's held
+        let got = recorded(
+            runtime,
+            event_loop,
+            "globalThis.o = body('~ef'); take('b', read(b)); hold(b, false); take('o', read(o));",
+        );
+        assert_eq!(got, json!({"b": "cd", "o": "ef"}));
+        for ended in ["", "hold(n, false);"] {
+            run(
+                runtime,
+                &format!(
+                    "results = {{}}; globalThis.n = body('never'); take('n', read(n)); {ended} cancel(n, 'enough');"
+                ),
+            );
+            assert!(drain(runtime, event_loop), "the event loop hung");
+            assert_eq!(results(runtime), json!({"n": ["enough"]}));
+        }
+        // the count is as it was: a read alone still holds the run
+        run(runtime, "take('n', read(body('never')));");
+        assert!(!drain_within(
+            runtime,
+            event_loop,
+            Duration::from_millis(100)
+        ));
     });
 }
 
@@ -306,11 +358,12 @@ fn what_is_no_body_is_refused() {
 	take(`read ${{index}}`, read(value));
 	take(`whole ${{index}}`, read_whole(value, 9));
 	try {{ cancel(value); }} catch (error) {{ results[`cancel ${{index}}`] = String(error); }}
+	try {{ hold(value, true); }} catch (error) {{ results[`hold ${{index}}`] = String(error); }}
 }});"
                 ),
             );
             let got = got.as_object().unwrap();
-            assert_eq!(got.len(), 15);
+            assert_eq!(got.len(), 20);
             for (label, refusal) in got {
                 assert_eq!(refusal, &json!(type_error(NOT_A_BODY)), "{label}");
             }
