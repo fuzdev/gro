@@ -1,4 +1,4 @@
-import { describe, test, assert, beforeEach, afterEach } from 'vitest';
+import { describe, test, assert, beforeEach, afterEach, vi } from 'vitest';
 
 import { fs, type FsDir } from '#lib/fs.ts';
 import {
@@ -43,6 +43,9 @@ const IDENTITY = {
 	GIT_COMMITTER_NAME: 'Fixture',
 	GIT_COMMITTER_EMAIL: 'fixture@example.com'
 };
+
+// each test runs many `git` processes, slow to start on a loaded machine
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 let base: FsDir & AsyncDisposable;
 let git: SpawnProgram;

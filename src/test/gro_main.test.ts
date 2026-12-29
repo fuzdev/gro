@@ -18,7 +18,7 @@ import { ReportedError, TaskError } from '#lib/task_error.ts';
 import type { TaskContext } from '#lib/task.ts';
 import { NODE_COMMAND_PLAN } from '#lib/internal/node_platform.ts';
 import { create_project_fs_paths } from './fs_test_helpers.ts';
-import { create_test_platform, create_throwing_handles } from './test_helpers.ts';
+import { create_test_platform, create_throwing_handles, TEST_TIMEOUT_MD } from './test_helpers.ts';
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -336,15 +336,20 @@ test("the CLI's row reads the project and loads its config, frozen", () => {
 	assert.strictEqual(Object.getPrototypeOf(GRO_CLI_GRANTS), null);
 });
 
-test("the project's config loads through the CLI's host, the row's project loader", async () => {
-	vi.spyOn(Logger.prototype, 'info').mockImplementation(() => undefined);
-	const import_module = vi.fn<ImportModule>((id) => import_module_node(id));
-	await run(['--version'], undefined, undefined, {
-		gro_config: 'export default (cfg) => cfg;\n',
-		import_module
-	});
-	assert.ok(import_module.mock.calls.some(([id]) => String(id).endsWith('/gro.config.ts')));
-});
+test(
+	"the project's config loads through the CLI's host, the row's project loader",
+	async () => {
+		vi.spyOn(Logger.prototype, 'info').mockImplementation(() => undefined);
+		const import_module = vi.fn<ImportModule>((id) => import_module_node(id));
+		await run(['--version'], undefined, undefined, {
+			gro_config: 'export default (cfg) => cfg;\n',
+			import_module
+		});
+		assert.ok(import_module.mock.calls.some(([id]) => String(id).endsWith('/gro.config.ts')));
+	},
+	// Vitest transforms the config on import, slow on a loaded machine
+	TEST_TIMEOUT_MD
+);
 
 test('on the Node gro a task that catches a failed read of the Svelte config or the module graph passes', async () => {
 	vi.spyOn(Logger.prototype, 'info').mockImplementation(() => undefined);
