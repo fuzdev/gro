@@ -5,6 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use url::Host;
 
 use super::client::testing::tls_server::AUTHORITY;
 use super::tls::Tls;
@@ -24,8 +25,15 @@ pub fn block_on<R>(case: impl Future<Output = R>) -> R {
 }
 
 /// `https:` for the servers of these tests alone.
+///
+/// Its authority is read already. The first connection would read it on the
+/// event loop, within a test's limit, and Linux can hold one read of a process
+/// of idle I/O priority back for 10 seconds while others use the disk.
 pub fn trusting_ours() -> Tls {
-    Tls::trusting(AUTHORITY.into())
+    let tls = Tls::trusting(AUTHORITY.into());
+    // what it fails for, a connection says
+    let _ = tls.to(&Host::Ipv4(Ipv4Addr::LOCALHOST));
+    tls
 }
 
 /// A listener on loopback that takes no connection more, with those it has, and its port.

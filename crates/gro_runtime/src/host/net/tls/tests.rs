@@ -801,7 +801,7 @@ fn a_bundle_opened_is_read_by_its_descriptor() {
 /// `http:` opens no bundle, and `https:` reads one once.
 #[test]
 fn a_bundle_is_read_for_https_alone() {
-    let connector = connector(trusting_ours(), TIME_LIMITS);
+    let connector = connector(Tls::trusting(AUTHORITY.into()), TIME_LIMITS);
     let state = || connector.tls().state.lock().unwrap();
     let (port, _served) = once(drop);
     let plain = endpoint("a.test", port);
