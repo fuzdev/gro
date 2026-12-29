@@ -283,8 +283,7 @@
 			"access": null,
 			"changelog": null,
 			"dep": true,
-			"no-dep": false,
-			"origin": null
+			"no-dep": false
 		},
 		"check": {
 			"typecheck": true,

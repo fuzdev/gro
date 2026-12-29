@@ -42,7 +42,6 @@ const to_context = (args: Partial<Args> = {}) =>
 		dir: dir.path,
 		changelog: '@changesets/changelog-git',
 		dep: false,
-		origin: 'origin',
 		...args
 	});
 
@@ -84,20 +83,18 @@ const install_cli_mocks = async (
 	);
 };
 
-// the commit exits with `code`, while `changeset add --empty` writes the new changeset file
-const install_mocks = async (code: number): Promise<void> => {
+/** The args of each `git` command the task ran. */
+const to_git_calls = async (): Promise<Array<ReadonlyArray<string>>> =>
+	(await get_mock_spawn()).calls.filter(({ name }) => name === 'git').map(({ args }) => args);
+
+/** Hides git from the task, as on a machine without it. */
+const uninstall_git = async (): Promise<void> => {
 	const mock_spawn = await get_mock_spawn();
-	mock_spawn.reset();
-	install_mock_git(mock_spawn);
-	mock_spawn.result = async (call) => {
-		if (call.name === 'git') return answer_git_call(call);
-		await dir.write('new-changeset.md', '---\n---\n');
-		return OK;
-	};
-	git_ops.git_command.mockImplementation(async (_name, args: Array<string>) =>
-		args[0] === 'commit' ? { kind: 'exited', code } : OK
-	);
+	const { available } = mock_spawn;
+	mock_spawn.available = (name) => name !== 'git' && available(name);
 };
+
+const read_changeset = (): Promise<string> => readFile(join(dir.path, 'new-changeset.md'), 'utf8');
 
 describe('gro changeset with a message', () => {
 	beforeEach(async () => {
@@ -110,50 +107,25 @@ describe('gro changeset with a message', () => {
 		await dir[Symbol.asyncDispose]();
 	});
 
-	test('pushes after a commit that succeeded', async () => {
-		await install_mocks(0);
-		await run_changeset();
-		assert.strictEqual(git_ops.git_push_to_create.mock.calls.length, 1);
-	});
-
-	test('a failed commit throws and pushes nothing', async () => {
-		await install_mocks(1);
-		let error: unknown;
-		try {
-			await run_changeset();
-		} catch (e) {
-			error = e;
+	test('writes the changeset and runs no git', async () => {
+		for (const [args, bump] of [
+			[{}, 'patch'],
+			[{ minor: true }, 'minor'],
+			[{ major: true }, 'major']
+		] as const) {
+			await install_cli_mocks(null);
+			await run_changeset(args);
+			assert.strictEqual(await read_changeset(), `---\n"pkg": ${bump}\n---\n\nthe message\n`);
+			assert.deepEqual(await to_git_calls(), []);
+			await dir.remove('new-changeset.md');
 		}
-		assert.instanceOf(error, TaskError);
-		assert.include(error.message, 'nothing was pushed');
-		assert.strictEqual(git_ops.git_push_to_create.mock.calls.length, 0);
 	});
 
-	test('a fully staged workspace commits and pushes', async () => {
-		await install_mocks(0);
-		git_ops.git_check_clean_workspace.mockResolvedValueOnce(null);
-		const ctx = to_context();
-		await changeset_task.run(ctx);
-		assert.strictEqual(git_ops.git_push_to_create.mock.calls.length, 1);
-		assert.ok(
-			!vi.mocked(ctx.log.info).mock.calls.some(([line]) => String(line).includes('skipping')),
-			'expected no skip message'
-		);
-	});
-
-	test('a workspace that is not fully staged skips the commit and push and says so', async () => {
-		await install_mocks(0);
-		git_ops.git_check_clean_workspace.mockResolvedValueOnce('dirty');
-		const ctx = to_context();
-		await changeset_task.run(ctx);
-		assert.strictEqual(git_ops.git_push_to_create.mock.calls.length, 0);
-		assert.ok(
-			!git_ops.git_command.mock.calls.some(([, args]) => args?.[0] === 'commit'),
-			'expected no commit'
-		);
-		const [line] = vi.mocked(ctx.log.info).mock.calls.at(-1)!;
-		assert.include(String(line), 'skipping the commit and push');
-		assert.include(String(line), 'unstaged');
+	test('needs no git installed', async () => {
+		await install_cli_mocks(null);
+		await uninstall_git();
+		await run_changeset();
+		assert.include(await read_changeset(), 'the message');
 	});
 
 	test('a failed `changeset add --empty` is a TaskError', async () => {
@@ -162,12 +134,28 @@ describe('gro changeset with a message', () => {
 		assert.include(error.message, '`changeset add --empty` failed: code 3');
 	});
 
-	test('a failed `git add` of the new changeset is a TaskError and pushes nothing', async () => {
-		await install_cli_mocks(null, 1);
-		const error = await to_task_error();
-		assert.include(error.message, '`git add --');
-		assert.include(error.message, 'failed: code 1');
-		assert.strictEqual(git_ops.git_push_to_create.mock.calls.length, 0);
+	test('throws when `changeset add --empty` adds no file or more than one, and writes neither', async () => {
+		for (const [names, message] of [
+			[[], 'expected to find a new changeset file'],
+			[['one.md', 'two.md'], 'expected to find exactly one new changeset file']
+		] as const) {
+			await install_cli_mocks(null);
+			(await get_mock_spawn()).result = async () => {
+				for (const name of names) await dir.write(name, '---\n---\n');
+				return OK;
+			};
+			let error: unknown;
+			try {
+				await run_changeset();
+			} catch (e) {
+				error = e;
+			}
+			assert.instanceOf(error, Error);
+			assert.strictEqual(error.message, message);
+			for (const name of names) {
+				assert.strictEqual(await readFile(join(dir.path, name), 'utf8'), '---\n---\n');
+			}
+		}
 	});
 });
 
@@ -186,6 +174,24 @@ describe('gro changeset with no message', () => {
 		await install_cli_mocks([]);
 		const error = await to_task_error({ _: [] });
 		assert.include(error.message, '`changeset` failed: code 3');
+	});
+
+	test('stages the changeset directory after the prompt, and commits nothing', async () => {
+		await install_cli_mocks(null);
+		await run_changeset({ _: [] });
+		const { calls } = await get_mock_spawn();
+		assert.deepEqual(
+			calls.map(({ args }) => args),
+			[[], ['add', '--', dir.path]]
+		);
+	});
+
+	test('fails before the prompt without git', async () => {
+		await install_cli_mocks(null);
+		await uninstall_git();
+		const error = await to_task_error({ _: [] });
+		assert.include(error.message, 'git not found on PATH');
+		assert.deepEqual((await get_mock_spawn()).calls, []);
 	});
 
 	test('a failed `git add` after the prompt is a TaskError', async () => {
@@ -209,6 +215,42 @@ describe('gro changeset initing', () => {
 		await install_cli_mocks(['init']);
 		const error = await to_task_error({ _: [] });
 		assert.include(error.message, '`changeset init` failed: code 3');
+	});
+
+	test('a message inits and writes the changeset with no git run or installed', async () => {
+		await install_cli_mocks(null);
+		await uninstall_git();
+		await run_changeset();
+		const { calls } = await get_mock_spawn();
+		assert.deepEqual(
+			calls.map(({ args }) => args),
+			[['init'], ['add', '--empty']]
+		);
+		assert.include(await read_changeset(), 'the message');
+	});
+
+	test('a message on a first run leaves git alone when it is installed', async () => {
+		await install_cli_mocks(null);
+		await run_changeset();
+		assert.deepEqual(await to_git_calls(), []);
+	});
+
+	test('with no message stages once, after the prompt', async () => {
+		await install_cli_mocks(null);
+		await run_changeset({ _: [] });
+		const { calls } = await get_mock_spawn();
+		assert.deepEqual(
+			calls.map(({ args }) => args),
+			[['init'], [], ['add', '--', dir.path]]
+		);
+	});
+
+	test('with no message and no git fails before it inits', async () => {
+		await install_cli_mocks(null);
+		await uninstall_git();
+		const error = await to_task_error({ _: [] });
+		assert.include(error.message, 'git not found on PATH');
+		assert.deepEqual((await get_mock_spawn()).calls, []);
 	});
 
 	const read_config = async (): Promise<Record<string, unknown>> =>

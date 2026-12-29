@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { TaskContext } from '../task.ts';
 import type { Args } from '../changeset.task.ts';
 import { TaskError } from '../task_error.ts';
-import { git_check_fully_staged_workspace, git_push_to_create, to_git_program } from '../git.ts';
+import { to_git_program } from '../git.ts';
 import { find_cli, spawn_cli, spawn_result_is_ok, to_spawn_result_message } from '../cli.ts';
 import {
 	install_with_cache_healing_or_throw,
@@ -34,8 +34,7 @@ export const run_changeset_task = async (ctx: TaskContext<Args>): Promise<void> 
 			dir,
 			access: access_arg,
 			changelog,
-			dep,
-			origin
+			dep
 		},
 		log,
 		gro
@@ -43,9 +42,6 @@ export const run_changeset_task = async (ctx: TaskContext<Args>): Promise<void> 
 
 	if (!message && (minor || major)) throw new TaskError('cannot bump version without a message');
 	if (minor && major) throw new TaskError('cannot bump both minor and major');
-
-	// commits and pushes with the user's git setup, so the whole environment
-	const git = to_git_program(spawn, { pass_env: 'all' });
 
 	const bump: ChangesetBump = minor ? 'minor' : major ? 'major' : 'patch';
 
@@ -61,6 +57,10 @@ export const run_changeset_task = async (ctx: TaskContext<Args>): Promise<void> 
 			throw new TaskError(`\`${command}\` failed: ${to_spawn_result_message(result)}`);
 		}
 	};
+
+	// only the prompt's form stages, with the user's git setup, its filters included, so the whole
+	// environment; found before anything is written
+	const git = message ? null : to_git_program(spawn, { pass_env: 'all' });
 
 	const fs_paths = create_fs_paths(fs);
 
@@ -92,8 +92,6 @@ export const run_changeset_task = async (ctx: TaskContext<Args>): Promise<void> 
 			changelog
 		}));
 
-		await git_add_or_throw(git, dir);
-
 		if (dep) {
 			await install_with_cache_healing_or_throw(
 				to_install_programs(spawn),
@@ -116,7 +114,6 @@ export const run_changeset_task = async (ctx: TaskContext<Args>): Promise<void> 
 
 	if (message) {
 		const changeset_adder = await create_changeset_adder(
-			git,
 			fs_paths,
 			package_json.name,
 			dir,
@@ -125,19 +122,9 @@ export const run_changeset_task = async (ctx: TaskContext<Args>): Promise<void> 
 		);
 		await run_changeset_cli(['add', '--empty']);
 		await changeset_adder();
-		const not_fully_staged = await git_check_fully_staged_workspace(git);
-		if (not_fully_staged) {
-			log.info(`the changeset is staged, skipping the commit and push: ${not_fully_staged}`);
-		} else {
-			const commit_result = await git.run(['commit', '-m', message]);
-			if (!spawn_result_is_ok(commit_result)) {
-				throw new TaskError('`git commit` failed, so nothing was pushed');
-			}
-			await git_push_to_create(git, origin);
-		}
 	} else {
 		await run_changeset_cli([]);
-		await git_add_or_throw(git, dir);
+		await git_add_or_throw(git!, dir); // what init wrote too
 	}
 };
 
@@ -151,10 +138,9 @@ const git_add_or_throw = async (git: SpawnProgram, path: string): Promise<void> 
 // TODO replace this with CLI flags if Changesets adds them (https://github.com/changesets/changesets/pull/1121)
 /**
  * Lists the changeset directory, and returns a function to call after `changeset add --empty`,
- * which overwrites the one file added since with the changeset and stages it.
+ * which overwrites the one file added since with the changeset.
  */
 const create_changeset_adder = async (
-	git: SpawnProgram,
 	fs_paths: FsPaths,
 	repo_name: string,
 	dir: string,
@@ -174,10 +160,8 @@ const create_changeset_adder = async (
 			throw Error('expected to find exactly one new changeset file');
 		}
 		const filename = filenames_added[0]!;
-		const path = join(dir, filename);
 		const contents = create_new_changeset(repo_name, message, bump);
 		await changesets.dir.write(join(changesets.path, filename), contents);
-		await git_add_or_throw(git, path);
 	};
 };
 

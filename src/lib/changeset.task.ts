@@ -2,14 +2,13 @@ import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
 
 import type { Task } from './task.ts';
-import { GitOrigin } from './git.ts';
 import { CHANGESET_DIR, ChangesetAccess } from './changeset_helpers.ts';
 
 /** @nodocs */
 export const Args = s.object({
 	_: s.with_default_fn(
 		s.pipe(
-			meta(s.array(s.string), { description: 'the message for the changeset and commit' }),
+			meta(s.array(s.string), { description: 'the message for the changeset' }),
 			s.max_length(1)
 		),
 		() => []
@@ -34,8 +33,7 @@ export const Args = s.object({
 	'no-dep': s.with_default(
 		meta(s.boolean, { description: 'opt out of installing the changelog package when initing' }),
 		false
-	),
-	origin: s.with_default(meta(GitOrigin, { description: 'git origin to push to' }), 'origin')
+	)
 });
 export type Args = s.Infer<typeof Args>;
 

@@ -114,7 +114,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   `.env*`, credential files, and writes under `.git` or `node_modules` are designed to be denied by default by the runtime's own `fs`, which no tool meets
   (the box a command of Gro's runs in refuses those writes at the kernel, and leaves `.env*` readable).
 - **Three run kinds.** Hermetic (no network or spawn, clock and randomness fixed or denied, every read recorded, replays),
-  confined (bounded by grants, the default), and unconfined (`-A` and the named phases that push and use credentials).
+  confined (bounded by grants, the default), and unconfined (`-A` and the named phases, like those that push and use credentials).
   `gro eval` is hermetic, with the gaps [eval](eval.md#the-graph) lists, and Gro's gen files are designed to be;
   today a gen file runs confined on gro, holding `gen`'s grants, and unconfined on the Node gro.
 - **Handles, narrowed and handed down.** A host module exports a handle (a directory, a program, `net` bound to hosts)
@@ -334,7 +334,7 @@ Built, except where a bullet says designed:
   recording what the diff names is by hand until a command that accepts a package is built.
 - Gen files are hermetic by default (designed), with each one's run kind shown in the task listing,
   so a gen file that stops being hermetic is a reviewed diff, and `gro gen --check` becomes a cache probe.
-- `publish`, `deploy`, `commit`, and `changeset` push and use credentials, so they're named unconfined phases (designed).
+- `publish`, `deploy`, and `commit` push and use credentials, and `changeset` installs packages and stages files, so they're named unconfined phases (designed).
 - The builtins' grants live in Gro: each builtin's `task.grants`, generated into a table the binary carries
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).

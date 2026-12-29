@@ -198,8 +198,8 @@ A widening of the second kind is a diff accepted in review, and as designed this
 
 The exceptions are explicit and labeled.
 `-A` is the one flag that widens all of these at once, never a default; some grants are as strong (a child's whole environment) and are shown that way.
-As designed, a tool built on the runtime names unconfined phases, like Gro's `publish`, `deploy`, `commit`, and `changeset`,
-which push and use credentials;
+As designed, a tool built on the runtime names unconfined phases, like Gro's `publish`, `deploy`, and `commit`,
+which push and use credentials, and `changeset`, which installs packages and stages files;
 they're shown that way in the policy diff, with credentials passed to the one process that needs them.
 
 The global object is the one dynamic channel, and as designed it's sealed (made non-extensible) after bootstrap,
