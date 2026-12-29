@@ -8,6 +8,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const [, , host, port, wait] = process.argv;
 
 const server = createServer((req, res) => {
+	// Node's `fetch` reuses a kept connection, even to a server that has exited, until it sees it close
+	res.setHeader('connection', 'close');
 	const [path, query] = /** @type {string} */ (req.url).split('?');
 	if (path === '/to') {
 		res.writeHead(302, { location: decodeURIComponent(query) }).end();
