@@ -71,6 +71,7 @@ declare module 'ext:core/mod.js' {
 		ObjectGetPrototypeOf: typeof Object.getPrototypeOf;
 		ObjectHasOwn: typeof Object.hasOwn;
 		ObjectIsFrozen: typeof Object.isFrozen;
+		ObjectKeys: typeof Object.keys;
 		ObjectPrototypeIsPrototypeOf: (prototype: object, value: unknown) => boolean;
 		ObjectPrototypePropertyIsEnumerable: (value: object, key: PropertyKey) => boolean;
 		ObjectSetPrototypeOf: typeof Object.setPrototypeOf;

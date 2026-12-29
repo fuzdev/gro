@@ -1479,7 +1479,7 @@ impl Console {
     let is_iterator_object =
       !is_set_object && !is_map_object && !data.is_array() && has_iterator_fn;
     let values_key = "Values";
-    let index_key = if is_set_object || is_map_object || is_iterator_object {
+    let mut index_key = if is_set_object || is_map_object || is_iterator_object {
       "(iter idx)"
     } else {
       "(idx)"
@@ -1514,8 +1514,15 @@ impl Console {
       ResultData::MapEntries(entries)
     } else if is_iterator_object {
       // ArrayFrom(data)
-      let values = iterate_to_vec(scope, data)?;
-      ResultData::List(values)
+      // gro patch: a value whose iterator throws has the rows of one with none, its own keys', as in Node, which never iterates it
+      match iterate_to_vec(scope, data) {
+        Ok(values) => ResultData::List(values),
+        Err(err) if scope.is_execution_terminating() => return Err(err),
+        Err(_) => {
+          index_key = "(idx)";
+          ResultData::Object(data_obj)
+        }
+      }
     } else {
       ResultData::Object(data_obj)
     };

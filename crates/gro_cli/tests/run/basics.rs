@@ -21,6 +21,18 @@ fn console_writes_log_to_stdout_and_warn_and_error_to_stderr() {
     assert_eq!(run.stderr, "warn\nerror Map(1) { \"k\" => 1 }\n");
 }
 
+/// `console.table` makes rows of the own keys of a value whose iterator throws,
+/// a `Proxy` around a `Headers`, a `FormData`, or a `Map` among them, and prints
+/// none of what the object behind the `Proxy` holds.
+#[test]
+fn a_table_of_what_cant_be_iterated_is_its_own_keys() {
+    let run = run("console_table.js");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let expected = std::fs::read_to_string(fixtures().join("console_table.txt")).unwrap();
+    assert_eq!(run.stdout, expected);
+    assert!(!run.stdout.contains("the-secret"), "{}", run.stdout);
+}
+
 /// `console.trace` writes what it's given and the stack to stderr, formatted
 /// by an op of its own, which no other method calls.
 #[test]

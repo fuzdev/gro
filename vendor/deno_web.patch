@@ -781,7 +781,7 @@ index 8711bc4..0b0f3a9 100644
  
  // ---------------------------------------------------------------------------
 diff --git a/console/mod.rs b/console/mod.rs
-index 4476488..14dac35 100644
+index 4476488..c2f1b29 100644
 --- a/console/mod.rs
 +++ b/console/mod.rs
 @@ -394,14 +394,8 @@ fn apply_options<'s>(
@@ -801,6 +801,33 @@ index 4476488..14dac35 100644
            ctx.seen = seen;
          }
        }
+@@ -1485,7 +1479,7 @@ impl Console {
+     let is_iterator_object =
+       !is_set_object && !is_map_object && !data.is_array() && has_iterator_fn;
+     let values_key = "Values";
+-    let index_key = if is_set_object || is_map_object || is_iterator_object {
++    let mut index_key = if is_set_object || is_map_object || is_iterator_object {
+       "(iter idx)"
+     } else {
+       "(idx)"
+@@ -1520,8 +1514,15 @@ impl Console {
+       ResultData::MapEntries(entries)
+     } else if is_iterator_object {
+       // ArrayFrom(data)
+-      let values = iterate_to_vec(scope, data)?;
+-      ResultData::List(values)
++      // gro patch: a value whose iterator throws has the rows of one with none, its own keys', as in Node, which never iterates it
++      match iterate_to_vec(scope, data) {
++        Ok(values) => ResultData::List(values),
++        Err(err) if scope.is_execution_terminating() => return Err(err),
++        Err(_) => {
++          index_key = "(idx)";
++          ResultData::Object(data_obj)
++        }
++      }
+     } else {
+       ResultData::Object(data_obj)
+     };
 diff --git a/lib.rs b/lib.rs
 index b058f97..3ca86db 100644
 --- a/lib.rs

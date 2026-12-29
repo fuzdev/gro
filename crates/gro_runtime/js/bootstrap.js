@@ -1338,15 +1338,49 @@ const globals = {
 // `console.table` makes its rows of what a value iterates, never of the value's
 // own printing, so a `Headers`, a `FormData`, or a `URLSearchParams` gives it
 // rows with the values the console hides hidden. None is one of the first two
-// until its script has loaded.
+// until its script has loaded. What only inherits from one's prototype, as a
+// `Proxy` around one of the first two does, has rows of its own keys, as in Node,
+// and is never iterated: its iterator could give what's hidden.
 {
 	const printer = /** @type {any} */ (globals.console);
 	const print_table = printer.table;
-	const table = (/** @type {unknown} */ data = undefined, properties = undefined) => {
-		const rows = ObjectPrototypeIsPrototypeOf(url_ns.URLSearchParamsPrototype, data)
-			? load(PRINTING).params_table(data)
-			: (loaded[FETCH_CLASSES]?.table_data(data) ?? loaded[FORM_DATA]?.table_data(data));
-		print_table(rows ?? data, properties);
+	const { ObjectKeys } = primordials;
+
+	/** What `console.table` reads for the rows of `data`'s own keys. */
+	const own_rows = (/** @type {any} */ data) => {
+		const rows = /** @type {any} */ ({ __proto__: null });
+		const keys = ObjectKeys(data);
+		for (let i = 0; i < keys.length; i++) {
+			const key = /** @type {string} */ (keys[i]);
+			rows[key] = data[key];
+		}
+		return rows;
+	};
+
+	/**
+	 * What `console.table` reads in place of `data` when it's a `Headers`, a
+	 * `FormData`, or a `URLSearchParams`, or inherits from one's prototype, and
+	 * `undefined` when it doesn't.
+	 */
+	const rows_of = (/** @type {any} */ data) => {
+		if (ObjectPrototypeIsPrototypeOf(url_ns.URLSearchParamsPrototype, data)) {
+			return data[webidl.brand] === webidl.brand
+				? load(PRINTING).params_table(data)
+				: own_rows(data);
+		}
+		const fetch_classes = loaded[FETCH_CLASSES];
+		if (fetch_classes === undefined) return undefined;
+		const rows = fetch_classes.table_data(data) ?? loaded[FORM_DATA]?.table_data(data);
+		if (rows !== undefined) return rows;
+		const is_heir =
+			ObjectPrototypeIsPrototypeOf(fetch_classes.Headers.prototype, data) ||
+			(loaded[FORM_DATA] !== undefined &&
+				ObjectPrototypeIsPrototypeOf(loaded[FORM_DATA].FormData.prototype, data));
+		return is_heir ? own_rows(data) : undefined;
+	};
+
+	const table = (/** @type {any} */ data = undefined, properties = undefined) => {
+		print_table(rows_of(data) ?? data, properties);
 	};
 	printer.table = table;
 }

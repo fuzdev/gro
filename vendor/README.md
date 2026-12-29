@@ -660,6 +660,22 @@ could rewrite a table, recoloring every later print.
 
 Reportable upstream: yes, as one print's code changing another's output.
 
+### A table of a value that can't be iterated
+
+`console.table` makes its rows of what a value's iterator gives, and threw what
+the iterator threw: for a `Proxy` around a `Headers`, a `Map`, or a `Set`, for
+an object that only inherits from one's prototype, and for an iterator of a
+program's own that throws. Node iterates none of these, makes its rows of the
+value's own keys, and throws for none.
+
+- `console/mod.rs`, `table_impl`: when iterating throws, the rows are the
+  value's own keys', as for a value with no iterator, unless the execution is
+  being terminated
+
+`gro_cli`'s `a_table_of_what_cant_be_iterated_is_its_own_keys` holds it.
+
+Reportable upstream: yes, as a print that throws.
+
 ### No `Deno.cwd`
 
 `getCwd`, which colored error stacks read to mark the working directory,

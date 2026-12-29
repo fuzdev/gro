@@ -519,6 +519,19 @@ fn a_run_past_its_timeout_fails_as_timeout() {
     );
 }
 
+/// The timeout stops `console.table` as it iterates a value, and no table is
+/// printed, as one is of the value's own keys where its iterator throws.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_timeout_stops_a_table_with_nothing_printed() {
+    let run = eval(&["table_loop.js", "--timeout", "500"]);
+    run.assert_failed("timeout", 1);
+    assert!(!run.stderr.contains("row"), "{}", run.stderr);
+}
+
 /// The timeout stops a run inside a web script's first load
 /// (`lazy_load_timeout.js`, a setter on `Object.prototype` the streams'
 /// script reaches loops, having written to stderr that it was reached) as
