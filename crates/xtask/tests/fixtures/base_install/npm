@@ -1,0 +1,7 @@
+#!/bin/sh
+# the npm a base's install runs: records each call in `calls` beside the path
+# it's run by, and fails while a `fail` is there
+beside=$(dirname "$0")
+echo "$* in $(pwd)" >> "$beside/calls"
+test -e "$beside/fail" && exit 3
+mkdir -p node_modules/a

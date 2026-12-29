@@ -380,7 +380,10 @@ fn the_packages_read_differ_by_their_locked_entries() {
 
 /// A scratch checkout and base clone for [`base_install`], with a fake
 /// `npm` that records each call's arguments and directory, then makes a
-/// `node_modules` there, or fails when `fail` exists beside it.
+/// `node_modules` there, or fails when `fail` exists beside it. The fake is
+/// a link to a committed fixture, not a file the test writes, since a file
+/// just written can't run while another thread's fork holds it open for
+/// writing (`ETXTBSY`).
 struct InstallScratch {
     scratch: PathBuf,
     root: PathBuf,
@@ -399,15 +402,8 @@ impl InstallScratch {
         fs::create_dir_all(src.join("src")).unwrap();
         fs::create_dir_all(&root).unwrap();
         let npm = scratch.join("npm");
-        fs::write(
-            &npm,
-            "#!/bin/sh\necho \"$* in $(pwd)\" >> \"$(dirname \"$0\")/calls\"\n\
-             test -e \"$(dirname \"$0\")/fail\" && exit 3\nmkdir -p node_modules/a\n",
-        )
-        .unwrap();
-        let mut permissions = fs::metadata(&npm).unwrap().permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-        fs::set_permissions(&npm, permissions).unwrap();
+        let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/base_install/npm");
+        std::os::unix::fs::symlink(fake, &npm).unwrap();
         Self {
             scratch,
             root,
