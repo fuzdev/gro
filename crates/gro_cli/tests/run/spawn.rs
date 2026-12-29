@@ -294,6 +294,148 @@ fn a_terminal_s_interrupt_ends_the_run_and_reaches_a_child_in_its_group() {
     );
 }
 
+/// A program that prints `ready` once its children run, then a line for
+/// anything of theirs that reaches it, its argument saying what: the
+/// `calls` that run a program to its end, a `started` child's end, output,
+/// and stdin, `launches` made on a timer, and an `upload` to a server a
+/// child runs, whose body's stream is cancelled when its connection ends.
+const RUNS_ON: &str = "import { args } from '@fuzdev/gro/args.ts';
+import { spawn } from '@fuzdev/gro/spawn.ts';
+const sleep = spawn.program('sleep');
+const say = (what) => console.log(`ran on: ${what}`);
+const told = (what, promise) => promise.then(() => say(what), (error) => say(`${what}, ${error}`));
+const cases = {
+\tcalls: () => {
+\t\ttold('out', sleep.out(['30']));
+\t\ttold('out_bytes', sleep.out_bytes(['30']));
+\t\ttold('run', sleep.run(['30']));
+\t},
+\tstarted: async () => {
+\t\tconst child = await sleep.start(['30'], { stdio: 'pipe' });
+\t\ttold('closed', child.closed);
+\t\ttold('stdout', child.stdout[Symbol.asyncIterator]().next());
+\t\ttold('stderr', child.stderr[Symbol.asyncIterator]().next());
+\t\ttold('write', child.stdin.write(new Uint8Array(1024 * 1024)));
+\t\ttold('close', child.stdin.close());
+\t},
+\tlaunches: async () => {
+\t\t// the first launch installs the signal's handler
+\t\tawait sleep.start(['30'], { stdio: 'ignore' });
+\t\t// few enough that a slow machine stays under the cap on children
+\t\tlet left = 200;
+\t\tsetInterval(() => {
+\t\t\tif (left-- <= 0) return;
+\t\t\ttold('out', sleep.out(['30']));
+\t\t\ttold('run', sleep.run(['30']));
+\t\t\ttold('start', sleep.start(['30'], { stdio: 'ignore' }).then((child) => child.closed));
+\t\t}, 20);
+\t},
+\tupload: async () => {
+\t\tconst server = `import socket, time
+s = socket.create_server((\"127.0.0.1\", 0))
+s.settimeout(30)
+print(s.getsockname()[1], flush=True)
+c = s.accept()[0]
+c.recv(1)
+print(\"asked\", flush=True)
+time.sleep(30)`;
+\t\tconst child = await spawn.program('python3').start(['-I', '-c', server], { stdio: ['ignore', 'pipe', 'ignore'] });
+\t\tconst lines = child.stdout[Symbol.asyncIterator]();
+\t\tconst port = new TextDecoder().decode((await lines.next()).value).trim();
+\t\tconst body = new ReadableStream({
+\t\t\tpull: (controller) => controller.enqueue(new Uint8Array(65536)),
+\t\t\tcancel: () => say('cancel')
+\t\t});
+\t\ttold('fetch', child.net.fetch(`http://127.0.0.1:${port}/`, { method: 'POST', body, duplex: 'half' }));
+\t\tawait lines.next();
+\t}
+};
+await cases[args[0]]();
+console.log('ready');
+await new Promise(() => {});
+";
+
+/// Fills `pipe` until it takes no more, by a `dd` that writes to it without
+/// waiting, through a description of its own, so the pipe's other writers
+/// still wait.
+fn fill(pipe: std::io::PipeWriter) {
+    let filled = std::process::Command::new("dd")
+        .args([
+            "if=/dev/zero",
+            "of=/proc/self/fd/1",
+            "oflag=nonblock",
+            "bs=4096",
+            "count=1024",
+        ])
+        .stdout(pipe)
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    // refused a write, so full, well before the count
+    assert!(!filled.success());
+}
+
+/// No promise settles for what a signal ending the run does to its children,
+/// which it kills first, and no stream is told of it: not the end of a
+/// call's child or a started one, its output, a write to it, a launch the
+/// signal's handler refuses, or the cancelling of a stream sent to a server
+/// a child ran. A stderr that's full holds the handler, past its kills, for as long as it
+/// waits to write the interrupted line, so what would reach the program has
+/// time to. The run dies by the signal all the same, printing nothing
+/// more, on stderr either.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a run writes the line that holds its handler only in its box, from a snapshot build"
+)]
+fn a_signal_ending_the_run_settles_nothing_of_the_children_it_kills() {
+    let mut reached = Vec::new();
+    for case in ["calls", "started", "launches", "upload"] {
+        if case == "upload" && !support::run_takes_a_network_namespace() {
+            eprintln!("{case}: not run: the box has no loopback here");
+            continue;
+        }
+        let fixtures = temp_fixtures(&format!("spawn_runs_on_{case}"), &[("main.js", RUNS_ON)]);
+        let mut command = std::process::Command::new("env");
+        command.arg("--default-signal=INT,TERM,HUP");
+        let mut command = support::wrapped_fgro_command(
+            command,
+            &["run", "--allow-run=sleep,python3", "main.js", case],
+        );
+        let (stderr, full) = std::io::pipe().unwrap();
+        command
+            .current_dir(&fixtures.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(full.try_clone().unwrap());
+        let mut child = KillOnDrop(command.spawn().unwrap());
+        // the command holds a copy of the pipe's end
+        drop(command);
+        let stdout = support::lines(child.stdout.take().unwrap());
+        assert_eq!(
+            stdout.recv_timeout(support::DEADLINE).unwrap(),
+            "ready\n",
+            "{case}"
+        );
+        fill(full);
+        let status = std::process::Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let status = support::wait_bounded(case, &mut child);
+        reached.extend(stdout.iter().map(|line| (case, line)));
+        assert_eq!(status.signal(), Some(SIGINT), "{case}: {status}");
+        let stderr = support::drain(stderr).join().unwrap();
+        assert_eq!(
+            stderr.last(),
+            Some(&0),
+            "{case}: printed past what filled it"
+        );
+    }
+    assert!(reached.is_empty(), "{reached:?}");
+}
+
 /// A run that fails after a program it started was interrupted, exiting
 /// 130 or 129 or killed by its own `SIGINT`, `SIGTERM`, or `SIGHUP`, ends
 /// with the interrupted line in the walls note's place, once; one whose

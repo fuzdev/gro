@@ -12,8 +12,8 @@
 //! each in the runtime's `ExternalOpsTracker`, which keeps the event loop
 //! from ending while the entry is pending, unless it's told not to
 //! ([`LaterState::set_held`]). The work holds a [`Settler`],
-//! which is `Send` and holds no V8 value: the number, a
-//! `V8CrossThreadTaskSpawner` (the queue `deno_core` drains on the isolate's
+//! which is `Send` and holds no V8 value: the number, a [`Poster`] (over
+//! `V8CrossThreadTaskSpawner`, the queue `deno_core` drains on the isolate's
 //! thread each turn of the event loop, a microtask checkpoint after), and the
 //! member's `finish`, which makes the JS value of the work's `Send` result.
 //! Settling posts a task that takes the entry out, uncounts it, makes the
@@ -49,6 +49,15 @@
 //!   runs on. A result posted but not yet delivered is dropped, as is whatever
 //!   the work posts after. Ending one that's settled, being settled, or ended
 //!   already does nothing.
+//! - **No work's result is settled once a signal is ending the process.** The
+//!   signal handler a launch installs kills the run's children, and can take a while
+//!   past that to end the process, so what a program would hear of a child is
+//!   the handler's doing, not the tool's. A posted task that finds the
+//!   process ending is dropped unrun ([`Poster`]): its promise stays pending,
+//!   and its entry counted if it's held, so the event loop waits for the
+//!   process to die rather than end as if the program had. What the program
+//!   has running already, a timer's callback among it, runs on until then, and
+//!   [`end`], which only that code reaches, still rejects.
 //! - **No borrow is held while V8 runs a program's code.** Settling a value
 //!   can read its `then`, which a program can define on a prototype, and that
 //!   getter can call a native member, a later one included, so the entry is
@@ -96,6 +105,28 @@ pub const DROPPED: &str = "the host's work for this call ended without a result"
 /// `None` with none fulfils with `undefined`.
 pub type Finish<T> = for<'s> fn(&mut v8::PinScope<'s, '_>, T) -> Option<v8::Local<'s, v8::Value>>;
 
+/// Posts tasks to run on the isolate's thread in a later turn, from any
+/// thread at any moment: the one way work done elsewhere reaches V8. A task
+/// whose turn comes once a signal is ending the process
+/// ([`gro_sys::signal::is_ending`]) is dropped unrun, so no program acts on
+/// what the signal's handler did to its children.
+#[derive(Clone)]
+pub struct Poster(V8CrossThreadTaskSpawner);
+
+impl Poster {
+    /// Posts `task`, to be run if the runtime is still there to run it. It
+    /// leaves no exception pending.
+    pub fn post(&self, task: impl FnOnce(&mut v8::PinScope<'_, '_>) + Send + 'static) {
+        self.0.spawn(move |scope| {
+            // set before the handler kills, so what a kill of its posted
+            // always finds it
+            if !gro_sys::signal::is_ending() {
+                task(scope);
+            }
+        });
+    }
+}
+
 /// The run's pending settlements, kept in its state from when it starts,
 /// touched only on the isolate's thread.
 pub struct LaterState {
@@ -103,8 +134,8 @@ pub struct LaterState {
     next: Cell<u64>,
     /// Each pending settlement, by its number.
     pending: RefCell<HashMap<LaterId, Pending>>,
-    /// The queue a settlement is posted to.
-    spawner: V8CrossThreadTaskSpawner,
+    /// What a settlement is posted by.
+    poster: Poster,
     /// The count each entry is in.
     tracker: ExternalOpsTracker,
 }
@@ -131,7 +162,7 @@ impl LaterState {
         Self {
             next: Cell::default(),
             pending: RefCell::default(),
-            spawner,
+            poster: Poster(spawner),
             tracker,
         }
     }
@@ -178,10 +209,10 @@ impl LaterState {
         }
     }
 
-    /// The queue of what's to be run on the isolate's thread, for work that asks
-    /// a program for something before it's done.
-    pub fn spawner(&self) -> V8CrossThreadTaskSpawner {
-        self.spawner.clone()
+    /// What posts to the isolate's thread, for work that asks a program for
+    /// something before it's done.
+    pub fn poster(&self) -> Poster {
+        self.poster.clone()
     }
 
     /// Whether settlement `id` is pending.
@@ -261,11 +292,11 @@ impl<T: Send + 'static> std::fmt::Debug for Settler<T> {
 }
 
 /// A settlement on its way to the isolate's thread: its entry's number,
-/// the queue it's posted to, how its value is made, and the value, or none
+/// what it's posted by, how its value is made, and the value, or none
 /// for one whose work ended without a result.
 struct Delivery<T: Send + 'static> {
     id: LaterId,
-    spawner: V8CrossThreadTaskSpawner,
+    poster: Poster,
     finish: Finish<T>,
     value: Option<T>,
 }
@@ -274,8 +305,8 @@ impl<T: Send + 'static> Delivery<T> {
     /// Posts it, to be delivered on the isolate's thread in a later turn,
     /// if the runtime is still there to run it. Touches no V8 value.
     fn post(self) {
-        let spawner = self.spawner.clone();
-        spawner.spawn(move |scope| deliver(scope, self));
+        let poster = self.poster.clone();
+        poster.post(move |scope| deliver(scope, self));
     }
 }
 
@@ -342,12 +373,19 @@ pub fn defer<'s, T: Send + 'static>(
     start(Settler {
         delivery: Some(Delivery {
             id,
-            spawner: later.spawner.clone(),
+            poster: later.poster(),
             finish,
             value: None,
         }),
     });
     Some(Deferred { promise, id })
+}
+
+/// [`defer`] for a call that a signal ending the process leaves with nothing
+/// to do ([`gro_sys::signal::is_ending`]): its promise stays pending, counted,
+/// since the rejection its dropped [`Settler`] posts is never run.
+pub fn defer_ending<'s>(state: &RunState, scope: &v8::PinScope<'s, '_>) -> Option<Deferred<'s>> {
+    defer(state, scope, |_, ()| None, drop)
 }
 
 /// [`defer`] with the work a task on the event loop's own runtime, which

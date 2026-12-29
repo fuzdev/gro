@@ -77,6 +77,62 @@ pub fn run_bounded(case: &str, mut command: Command) -> Output {
     }
 }
 
+/// A child killed and reaped when it's dropped, so a case that fails before
+/// its child ends leaves none: its own process, and, for one made by
+/// [`KillOnDrop::group`], the process group it leads with it, while it lives.
+pub struct KillOnDrop {
+    /// The child.
+    child: Child,
+    /// Whether the group it leads is killed too.
+    group: bool,
+}
+
+impl KillOnDrop {
+    /// Spawns `command`, its process alone killed.
+    pub fn spawn(command: &mut Command) -> Self {
+        Self {
+            child: command.spawn().unwrap(),
+            group: false,
+        }
+    }
+
+    /// Spawns `command`, which leads a process group once it runs, killed whole.
+    pub fn group(command: &mut Command) -> Self {
+        Self {
+            child: command.spawn().unwrap(),
+            group: true,
+        }
+    }
+}
+
+impl std::ops::Deref for KillOnDrop {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        &self.child
+    }
+}
+
+impl std::ops::DerefMut for KillOnDrop {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.child
+    }
+}
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        // one reaped already has given its id, and its group's, back
+        if !matches!(self.child.try_wait(), Ok(None)) {
+            return;
+        }
+        if self.group {
+            let _ = gro_sys::kill_process_group(self.child.id());
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// Reads the first line of `child`'s stdout, which it takes, waiting no longer
 /// than the [`DEADLINE`]: past it the child is killed and `case` fails.
 pub fn read_line_bounded(case: &str, child: &mut Child) -> String {

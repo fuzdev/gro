@@ -186,8 +186,9 @@ impl StartedChildren {
 /// `program.start(args, options?)` called on `receiver`: checked as `run`
 /// is, `stdio` read beside the call's options, launched, its handles made
 /// and its task spawned, and its promise deferred, settled with the
-/// `SpawnChild` in a later turn; `None` with the exception pending when a
-/// step threw; `errors`, `SpawnError`'s family as the member declares it.
+/// `SpawnChild` in a later turn, or left pending once a signal is ending the
+/// run, which starts nothing; `None` with the exception pending when a step
+/// threw; `errors`, `SpawnError`'s family as the member declares it.
 pub fn start<'s>(
     state: &RunState,
     scope: &mut v8::PinScope<'s, '_>,
@@ -203,10 +204,11 @@ pub fn start<'s>(
         let options = launch::read_call_options(state, scope, Reads::Started, options)?;
         let launched =
             launch::launch_child(run, &program, &argv, options.cwd.as_ref(), options.stdio)?;
-        Ok((launched, options.stdio, options.timeout))
+        Ok(launched.map(|launched| (launched, options.stdio, options.timeout)))
     })();
     let (launched, stdio, timeout) = match launched {
-        Ok(launched) => launched,
+        Ok(Some(launched)) => launched,
+        Ok(None) => return later::defer_ending(state, scope),
         Err(failure) => {
             throw(state, scope, errors, failure);
             return None;

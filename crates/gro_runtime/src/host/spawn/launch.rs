@@ -21,10 +21,11 @@
 //! - A slot of the handler's tables is reserved: its group's guard for a
 //!   child that leads one, else a place among the children a signal
 //!   passes on to; past `gro_sys`'s caps the launch fails, so no child
-//!   runs unguarded, and so does one once a signal the handler guards
-//!   against has begun ending the run. A signal that arrives between a
-//!   reservation and its arming waits for the arming, so the child is
-//!   killed too.
+//!   runs unguarded. A signal that arrives between a reservation and its
+//!   arming waits for the arming, so the child is killed too. Once a signal
+//!   the handler guards against has begun ending the run, no slot is
+//!   reserved and no child started, and the call's promise stays pending,
+//!   as every other does then (`later.rs`).
 //! - The child is started by std's `Command`, on `posix_spawn`, with no
 //!   code run between its fork and its exec: a native binary by its pin's
 //!   descriptor (`/proc/self/fd/N`), so the file pinned is the file run
@@ -203,9 +204,10 @@ pub fn call<'s>(
         launch(run, &program, &argv, options, capture)
     })();
     match started {
-        Ok(started) => later::defer_task(state, scope, finish, move |settler| {
+        Ok(Some(started)) => later::defer_task(state, scope, finish, move |settler| {
             Watch::new(started, settler)
         }),
+        Ok(None) => later::defer_ending(state, scope),
         Err(failure) => {
             throw(state, scope, errors, failure);
             None
@@ -439,19 +441,16 @@ impl Reserved {
     }
 }
 
-/// Why no slot of the signal handler's tables was reserved for a child,
-/// `grouped` when it would lead a group: the run ending on a signal, or
-/// the table's cap.
-fn unreserved_why(unreserved: Unreserved, grouped: bool) -> String {
-    match (unreserved, grouped) {
-        (Unreserved::Ending, _) => "a signal is ending the run".to_owned(),
-        (Unreserved::Full, true) => {
-            format!("the run guards {GUARDED_GROUPS} process groups, the most it holds at once")
-        }
-        (Unreserved::Full, false) => format!(
+/// Why no slot of the signal handler's tables was free for a child,
+/// `grouped` when it would lead a group: the table's cap.
+fn full_why(grouped: bool) -> String {
+    if grouped {
+        format!("the run guards {GUARDED_GROUPS} process groups, the most it holds at once")
+    } else {
+        format!(
             "the run holds {FORWARDED_CHILDREN} children in its own group, the most it holds at \
              once"
-        ),
+        )
     }
 }
 
@@ -483,12 +482,9 @@ pub struct Spawned {
 /// reaped it, as the text of the launch's `launch_failed`.
 #[derive(Debug, thiserror::Error)]
 pub enum Unspawned {
-    /// No slot of the signal handler's tables was free, or a signal is
-    /// ending the run; `grouped` when the child would lead a group.
-    #[error("{}", unreserved_why(*.why, *.grouped))]
-    Unreserved {
-        /// Why.
-        why: Unreserved,
+    /// No slot of the signal handler's tables was free.
+    #[error("{}", full_why(*.grouped))]
+    Full {
         /// Whether the child would lead a group.
         grouped: bool,
     },
@@ -523,7 +519,7 @@ pub enum Unspawned {
 }
 
 /// Starts `command`, held by its pidfd and guarded, in `program_box` when
-/// given one.
+/// given one: `None`, starting nothing, once a signal is ending the run.
 ///
 /// It sets the command to lead a process group of its own when `grouped`,
 /// so the slot and the group always agree, reserves the child's slot of
@@ -569,7 +565,7 @@ pub enum Unspawned {
 ///
 /// # Errors
 ///
-/// Returns [`Unspawned`]: no slot free, or the run ending; the box not
+/// Returns [`Unspawned`]: no slot free; the box not
 /// installed, its thread not started, or the hand-off refused; the spawn
 /// failing; or the pidfd not opened or the slot not armed, the child
 /// killed and reaped first.
@@ -582,7 +578,7 @@ pub fn spawn_held(
     command: &mut Command,
     grouped: bool,
     program_box: Option<&ProgramBox>,
-) -> Result<Spawned, Unspawned> {
+) -> Result<Option<Spawned>, Unspawned> {
     if grouped {
         command.process_group(0);
     }
@@ -608,13 +604,17 @@ pub fn spawn_held(
 }
 
 /// [`spawn_held`]'s steps on the calling thread.
-fn spawn_here(command: &mut Command, grouped: bool) -> Result<Spawned, Unspawned> {
+fn spawn_here(command: &mut Command, grouped: bool) -> Result<Option<Spawned>, Unspawned> {
     let reserved = if grouped {
         GroupGuard::reserve().map(Reserved::Group)
     } else {
         SignalForward::reserve().map(Reserved::Forward)
     };
-    let reserved = reserved.map_err(|why| Unspawned::Unreserved { why, grouped })?;
+    let reserved = match reserved {
+        Ok(reserved) => reserved,
+        Err(Unreserved::Ending) => return Ok(None),
+        Err(Unreserved::Full) => return Err(Unspawned::Full { grouped }),
+    };
     #[cfg(feature = "testing")]
     testing::observe(LaunchStep::Reserved);
     let mut child = command.spawn().map_err(Unspawned::Spawn)?;
@@ -641,11 +641,11 @@ fn spawn_here(command: &mut Command, grouped: bool) -> Result<Spawned, Unspawned
     };
     #[cfg(feature = "testing")]
     testing::observe(LaunchStep::Armed);
-    Ok(Spawned {
+    Ok(Some(Spawned {
         child,
         pidfd,
         guard,
-    })
+    }))
 }
 
 /// A step of [`spawn_held`], told to the observer a test sets
@@ -708,7 +708,8 @@ pub struct Launched {
 }
 
 /// Launches `program` with `argv` and `options` for a call that makes
-/// `capture` of its output, returning what its watch takes.
+/// `capture` of its output, returning what its watch takes, or `None` once
+/// a signal is ending the run.
 ///
 /// # Errors
 ///
@@ -719,7 +720,7 @@ fn launch(
     argv: &[String],
     options: CallOptions,
     capture: Capture,
-) -> Result<Started, Failure> {
+) -> Result<Option<Started>, Failure> {
     let stdio = match capture {
         Capture::None => [Stream::Inherit; 3],
         Capture::Text | Capture::Bytes => [
@@ -732,12 +733,14 @@ fn launch(
             Stream::Pipe,
         ],
     };
-    let launched = launch_child(run, program, argv, options.cwd.as_ref(), stdio)?;
+    let Some(launched) = launch_child(run, program, argv, options.cwd.as_ref(), stdio)? else {
+        return Ok(None);
+    };
     let feed_data = match options.stdin {
         StdinOption::Data(data) => Some(data),
         StdinOption::Inherit | StdinOption::Ignore => None,
     };
-    Ok(Started {
+    Ok(Some(Started {
         held: launched.held,
         exit: launched.exit,
         capture,
@@ -745,26 +748,26 @@ fn launch(
         pipes: launched.stdout.zip(launched.stderr),
         feed: launched.stdin.zip(feed_data),
         timeout: options.timeout,
-    })
+    }))
 }
 
 /// Launches `program` with `argv`, in `cwd`'s directory or the project's,
 /// each stream as `stdio` says, leading a process group of its own when it
-/// inherits none, as the Node module's child does.
+/// inherits none, as the Node module's child does: `None`, starting
+/// nothing, once a signal is ending the run.
 ///
 /// # Errors
 ///
 /// Returns `launch_failed` when the pin no longer checks out, no slot of
-/// the signal handler's tables is free or a signal is ending the run, the
-/// working directory can't be opened, or the child can't be started or
-/// held.
+/// the signal handler's tables is free, the working directory can't be
+/// opened, or the child can't be started or held.
 pub(super) fn launch_child(
     run: &SpawnRun,
     program: &Program,
     argv: &[String],
     cwd: Option<&Result<OwnedFd, (String, String)>>,
     stdio: [Stream; 3],
-) -> Result<Launched, Failure> {
+) -> Result<Option<Launched>, Failure> {
     let pins = run.pins.borrow();
     let pin = pins
         .get(program.pin)
@@ -828,12 +831,16 @@ pub(super) fn launch_child(
         .stdin(to_stdio(stdio[0]))
         .stdout(to_stdio(stdio[1]))
         .stderr(to_stdio(stdio[2]));
-    let Spawned {
+    let spawned = spawn_held(&mut command, grouped, program_box.as_deref())
+        .map_err(|unspawned| not_started(program, path, unspawned.to_string()))?;
+    let Some(Spawned {
         mut child,
         pidfd,
         guard,
-    } = spawn_held(&mut command, grouped, program_box.as_deref())
-        .map_err(|unspawned| not_started(program, path, unspawned.to_string()))?;
+    }) = spawned
+    else {
+        return Ok(None);
+    };
     let pid = child.id();
     let group = grouped.then_some(pid);
     let held = Held::track(Arc::clone(&pidfd), group, guard, &run.children);
@@ -866,14 +873,14 @@ pub(super) fn launch_child(
             ));
         }
     };
-    Ok(Launched {
+    Ok(Some(Launched {
         pid,
         held,
         exit,
         stdin,
         stdout,
         stderr,
-    })
+    }))
 }
 
 /// The environment of a child of the program whose children are given

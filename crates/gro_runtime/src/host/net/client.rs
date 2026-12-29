@@ -50,7 +50,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
-use deno_core::V8CrossThreadTaskSpawner;
 use url::Url;
 
 use super::code;
@@ -71,7 +70,7 @@ use crate::host::copied::{bytes_of, text_of};
 use crate::host::error_class::DeclaredFamily;
 use crate::host::fetched::{self, Fetched};
 use crate::host::handle::{self, HandleKind, NET, NativeTable, SPAWN_NET};
-use crate::host::later::{self, Deferred, LaterId};
+use crate::host::later::{self, Deferred, LaterId, Poster};
 use crate::host::native;
 use crate::host::{
     own_data, string, system_error, throw_error, throw_type_error, throw_type_error_for,
@@ -490,7 +489,7 @@ pub fn fetch<'s>(
             let source = Uploading {
                 id,
                 slot,
-                spawner: state.later.spawner(),
+                poster: state.later.poster(),
             };
             match length {
                 None => RequestBody::Chunks(source),
@@ -914,7 +913,7 @@ fn lock(slot: &Mutex<Slot>) -> MutexGuard<'_, Slot> {
 struct Uploading {
     id: FetchId,
     slot: Arc<Mutex<Slot>>,
-    spawner: V8CrossThreadTaskSpawner,
+    poster: Poster,
 }
 
 impl std::fmt::Debug for Uploading {
@@ -941,7 +940,7 @@ impl ChunkSource for Uploading {
                 *slot = Slot::Asked(cx.waker().clone());
                 drop(slot);
                 let id = self.id;
-                self.spawner.spawn(move |scope| {
+                self.poster.post(move |scope| {
                     v8::tc_scope!(let scope, scope);
                     pull(scope, id);
                 });
@@ -955,7 +954,7 @@ impl Drop for Uploading {
     fn drop(&mut self) {
         if !matches!(&*lock(&self.slot), Slot::Ended | Slot::Failed) {
             let id = self.id;
-            self.spawner.spawn(move |scope| {
+            self.poster.post(move |scope| {
                 // nothing the script throws is left for the next task
                 v8::tc_scope!(let scope, scope);
                 let state = state_of(scope);

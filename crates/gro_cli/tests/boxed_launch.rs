@@ -542,12 +542,12 @@ fn sleeper() -> Command {
 }
 
 /// Launches a `sleep` in `program_box`, leading a group of its own when
-/// `grouped`; a refusal once a signal is ending the run waits for the
-/// run's end, since nothing may unwind while the handler scans.
+/// `grouped`; one that starts nothing, since a signal is ending the run, waits
+/// for the run's end, since nothing may unwind while the handler scans.
 fn launch(program_box: &ProgramBox, grouped: bool) -> Spawned {
     match spawn_held(&mut sleeper(), grouped, Some(program_box)) {
-        Ok(spawned) => spawned,
-        Err(Unspawned::Unreserved { .. }) => outlived(),
+        Ok(Some(spawned)) => spawned,
+        Ok(None) => outlived(),
         Err(error) => panic!("{error}"),
     }
 }
@@ -754,7 +754,9 @@ fn steps(program_box: &ProgramBox) {
         [("boxed", Some(program_box), true), ("unboxed", None, false)]
     {
         STEPS.lock().unwrap().clear();
-        let spawned = spawn_held(&mut sleeper(), grouped, program_box).unwrap();
+        let spawned = spawn_held(&mut sleeper(), grouped, program_box)
+            .unwrap()
+            .unwrap();
         let group = match process_group(spawned.child.id()) {
             group if group == spawned.child.id() => "its own group",
             group if group == process_group(std::process::id()) => "the run's group",
@@ -791,7 +793,9 @@ fn sigblk(program_box: &ProgramBox) {
         .stdout(Stdio::piped());
     let Spawned {
         mut child, guard, ..
-    } = spawn_held(&mut command, true, Some(program_box)).unwrap();
+    } = spawn_held(&mut command, true, Some(program_box))
+        .unwrap()
+        .unwrap();
     let mut out = String::new();
     child
         .stdout
@@ -820,7 +824,9 @@ fn writes(program_box: &ProgramBox, scratch: &Path) {
             .stdout(Stdio::piped());
         let Spawned {
             mut child, guard, ..
-        } = spawn_held(&mut command, true, program_box).unwrap();
+        } = spawn_held(&mut command, true, program_box)
+            .unwrap()
+            .unwrap();
         let mut out = String::new();
         child
             .stdout
@@ -901,7 +907,9 @@ fn pdeathsig(program_box: &ProgramBox) {
     HOLD_UNTIL_EXEC.store(true, Ordering::SeqCst);
     let Spawned {
         mut child, guard, ..
-    } = spawn_held(&mut held, true, Some(program_box)).unwrap();
+    } = spawn_held(&mut held, true, Some(program_box))
+        .unwrap()
+        .unwrap();
     let pid = child.id();
     let killed = until(GONE, || has_ended(pid));
     if !killed {
@@ -922,7 +930,9 @@ fn pdeathsig(program_box: &ProgramBox) {
         .stdin(Stdio::piped());
     setpriv(&mut later);
     let threads = thread_count();
-    let mut spawned = spawn_held(&mut later, true, Some(program_box)).unwrap();
+    let mut spawned = spawn_held(&mut later, true, Some(program_box))
+        .unwrap()
+        .unwrap();
     let pid = spawned.child.id();
     // the join returns before the kernel hands the ended thread's children
     // on, and a death signal set in between still fires, so the child is

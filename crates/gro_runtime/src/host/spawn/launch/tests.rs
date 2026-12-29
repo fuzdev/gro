@@ -1,6 +1,6 @@
-use gro_sys::signal::{FORWARDED_CHILDREN, GUARDED_GROUPS, Unreserved};
+use gro_sys::signal::{FORWARDED_CHILDREN, GUARDED_GROUPS};
 
-use super::{Unspawned, signal_name, unreserved_why};
+use super::{Unspawned, signal_name};
 use crate::confine::ConfineError;
 use crate::confine::program::ProgramBoxError;
 
@@ -11,14 +11,6 @@ use crate::confine::program::ProgramBoxError;
 #[test]
 fn a_launch_that_failed_says_which_step() {
     let os = std::io::Error::from_raw_os_error;
-    assert_eq!(
-        Unspawned::Unreserved {
-            why: Unreserved::Ending,
-            grouped: true
-        }
-        .to_string(),
-        "a signal is ending the run"
-    );
     assert_eq!(
         Unspawned::Spawn(os(libc::ENOENT)).to_string(),
         "No such file or directory (os error 2)"
@@ -55,23 +47,15 @@ fn a_launch_that_failed_says_which_step() {
     );
 }
 
-/// A launch refused once a signal is ending the run says so, whichever
-/// table it would take a slot of, and one refused at a table's cap
-/// names the cap.
+/// A launch refused at a cap of the signal handler's tables names it.
 #[test]
-fn a_launch_refused_as_the_run_ends_says_so_and_one_at_a_cap_names_it() {
-    for grouped in [true, false] {
-        assert_eq!(
-            unreserved_why(Unreserved::Ending, grouped),
-            "a signal is ending the run"
-        );
-    }
+fn a_launch_refused_at_a_cap_names_it() {
     assert_eq!(
-        unreserved_why(Unreserved::Full, true),
+        Unspawned::Full { grouped: true }.to_string(),
         format!("the run guards {GUARDED_GROUPS} process groups, the most it holds at once")
     );
     assert_eq!(
-        unreserved_why(Unreserved::Full, false),
+        Unspawned::Full { grouped: false }.to_string(),
         format!(
             "the run holds {FORWARDED_CHILDREN} children in its own group, the most it holds \
                  at once"

@@ -9,13 +9,13 @@ use std::task::{Context, Wake, Waker};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use deno_core::{PollEventLoopOptions, V8CrossThreadTaskSpawner};
+use deno_core::PollEventLoopOptions;
 use serde_json::{Value, json};
 
 use super::testing::{
     HUNG, drain, drain_within, event_loop, new_runtime, on_runtime, pending, results, run,
 };
-use super::{DROPPED, Deferred, LaterId, NO_EVENT_LOOP, Settler, defer, defer_task, end};
+use super::{DROPPED, Deferred, LaterId, NO_EVENT_LOOP, Poster, Settler, defer, defer_task, end};
 use crate::host::native::{Member, native_members};
 use crate::host::{string, throw_error, throw_type_error};
 use crate::runtime::SpentRuntime;
@@ -536,13 +536,13 @@ impl Wake for Wakes {
     }
 }
 
-/// Posts a chain of `left` tasks to `spawner`, each counting itself in
+/// Posts a chain of `left` tasks by `poster`, each counting itself in
 /// `ran` and posting the next.
-fn chain(spawner: V8CrossThreadTaskSpawner, left: usize, ran: Arc<AtomicUsize>) {
-    spawner.clone().spawn(move |_| {
+fn chain(poster: Poster, left: usize, ran: Arc<AtomicUsize>) {
+    poster.clone().post(move |_| {
         ran.fetch_add(1, Ordering::Relaxed);
         if left > 1 {
-            chain(spawner, left - 1, ran);
+            chain(poster, left - 1, ran);
         }
     });
 }
@@ -560,9 +560,9 @@ fn a_post_after_a_turn_that_ran_every_posted_task_wakes_the_event_loop() {
     let mut capped = false;
     for length in 1..=8 {
         on_runtime(NATIVE_MEMBERS, Some(Authority::default()), |runtime, _| {
-            let spawner = read_run(runtime, |run| run.later.spawner.clone());
+            let poster = read_run(runtime, |run| run.later.poster());
             let ran = Arc::new(AtomicUsize::new(0));
-            chain(spawner.clone(), length, Arc::clone(&ran));
+            chain(poster.clone(), length, Arc::clone(&ran));
             let wakes = Arc::new(Wakes::default());
             let waker = Waker::from(Arc::clone(&wakes));
             let _ = runtime.poll_event_loop(
@@ -574,7 +574,7 @@ fn a_post_after_a_turn_that_ran_every_posted_task_wakes_the_event_loop() {
                 return;
             }
             let before = wakes.0.load(Ordering::Relaxed);
-            spawner.spawn(|_| {});
+            poster.post(|_| {});
             assert!(
                 wakes.0.load(Ordering::Relaxed) > before,
                 "a post after a turn that ran a chain of {length} tasks woke nothing"

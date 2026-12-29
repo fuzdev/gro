@@ -11,7 +11,8 @@
 //! which reaches the group already; [`check_hand_off`] asks whether the calling thread may
 //! hand the handler's signal on to the main thread, as a thread in a nested
 //! Landlock domain may only on some kernels; [`note_on_signal`] gives the
-//! handler a line it writes to stderr when the process it ends has a child.
+//! handler a line it writes to stderr when the process it ends has a child;
+//! [`is_ending`] says whether the handler has begun.
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU8, AtomicU32, Ordering};
@@ -71,7 +72,8 @@ static FORWARDED: [AtomicI32; FORWARDED_CHILDREN] =
 
 /// Set by the handler as it begins, before it reads a slot, and never
 /// cleared, since the handler ends the process: from then no slot is
-/// reserved, and an id a slot frees isn't safe to free.
+/// reserved, an id a slot frees isn't safe to free, and what a child's end
+/// brings is the handler's doing ([`is_ending`]).
 static ENDING: AtomicBool = AtomicBool::new(false);
 
 /// What sent each of [`GUARDING_SIGNALS`], in its order, that a thread
@@ -95,6 +97,18 @@ thread_local! {
     /// How many slots this thread holds reserved and not armed: the
     /// handler, run on a thread that holds one, can't wait for it.
     static RESERVING: AtomicU32 = const { AtomicU32::new(0) };
+}
+
+/// Whether a signal [`guard_children_on_signal`]'s handler guards against is
+/// ending the process, which it does whatever else happens.
+///
+/// It's set before the handler signals any child, so whatever a child it
+/// killed, or passed the signal on to, brings about finds it `true`: a caller
+/// that asks as it's about to act on a child's end never acts on one the
+/// handler made.
+#[must_use]
+pub fn is_ending() -> bool {
+    ENDING.load(Ordering::SeqCst)
 }
 
 /// Why no slot of the handler's tables was reserved.
@@ -343,7 +357,9 @@ impl ForwardReservation {
 /// It passes a `SIGTERM` on whatever sent it, and a `SIGINT` or a
 /// `SIGHUP` only when a process sent it. Then the handler ends the process
 /// by the signal's default action, so its parent sees it killed by that
-/// signal.
+/// signal. The first process of a pid namespace, as a container's is, which
+/// the kernel lets no signal's default action end, exits with 128 plus the
+/// signal's number instead, as a shell counts such an end.
 ///
 /// A signal a process sent, by `kill`, `sigqueue`, or `tgkill`, arrives
 /// with a code not above 0 (the kernel's `SI_FROMUSER`), and the kernel's
@@ -362,13 +378,13 @@ impl ForwardReservation {
 /// waits, bounded, for every slot reserved before to be armed or freed, so
 /// a child started between its reservation and its arming is killed too;
 /// it sends each group `SIGKILL` and each named child the signal, when it
-/// passes it on, sets the signal's default action back, and raises the
-/// signal again, which the kernel delivers once the handler returns. Each
+/// passes it on, sets the signal's default action back, raises the signal
+/// again, and unblocks it, which delivers it before the handler returns. Each
 /// of the three signals is blocked while the handler runs, so a second one, of the same number or
 /// another, waits for it rather than end the process mid-scan; one a
 /// thread of the process handles meanwhile does all of it again. A
 /// `SIGTERM` left pending that way behind a `SIGINT` or a `SIGHUP` would
-/// never be delivered, since the signal raised again is delivered first
+/// never be delivered, since the signal raised again is unblocked alone
 /// and ends the process, so the handler asks for the pending signals
 /// (`sigpending`) as it reaches the named children and sends them a
 /// `SIGTERM` when one is pending and the process doesn't ignore `SIGTERM`
@@ -411,9 +427,9 @@ impl ForwardReservation {
 /// The handler is async-signal-safe: it reads the ids and the note from
 /// fixed arrays of atomics and one atomic pointer, records a hand-off's
 /// sender in another, and its calls are `getpid`, `gettid`, `kill`,
-/// `tgkill`, `nanosleep`, `clock_gettime`, `sigemptyset`,
-/// `sigpending`, `sigismember`, `sigaction`, `poll`, `write`, and
-/// `raise`. A signal the process ignores
+/// `tgkill`, `nanosleep`, `clock_gettime`, `sigemptyset`, `sigaddset`,
+/// `sigpending`, `sigismember`, `sigaction`, `poll`, `write`, `raise`,
+/// `pthread_sigmask`, and `_exit`. A signal the process ignores
 /// (`SIG_IGN`, as `nohup` leaves `SIGHUP`) stays ignored, and installing
 /// again is harmless. A `SIGKILL` of this process still orphans the groups.
 ///
@@ -506,8 +522,8 @@ pub fn note_on_signal(note: Vec<u8>) -> io::Result<()> {
 /// `SIGTERM` or one a process sent ([`sent_by_a_process`]), then a
 /// `SIGTERM` pending behind any other signal and not ignored
 /// ([`term_pending`]), writes the note when a slot held a child
-/// ([`write_note`]), sets the signal's default back, and raises it again,
-/// which ends the process when the handler returns.
+/// ([`write_note`]), and ends the process ([`end_by`]). Only a handler that
+/// handed its signal on returns.
 #[expect(
     unsafe_code,
     reason = "a signal handler calls libc's async-signal-safe calls, which are `unsafe`"
@@ -566,6 +582,19 @@ extern "C" fn on_guarding_signal(
     if held {
         write_note();
     }
+    end_by(signal)
+}
+
+/// Ends the process by `signal`'s default action, whichever thread the
+/// handler runs on, or, where the kernel lets that end nothing, as in the
+/// first process of a pid namespace, exits it with 128 plus the signal's
+/// number: a process that lived on would have lost its children and could
+/// launch no more ([`ENDING`]).
+#[expect(
+    unsafe_code,
+    reason = "a signal handler calls libc's async-signal-safe calls, which are `unsafe`"
+)]
+fn end_by(signal: libc::c_int) -> ! {
     // SAFETY: an all-zero `sigaction` is a valid value of the struct of
     // integers and a signal set, and its handler is `SIG_DFL`, 0
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
@@ -573,9 +602,21 @@ extern "C" fn on_guarding_signal(
     // SAFETY: `sigaction` is async-signal-safe and reads only the live
     // local; the old action isn't asked for
     unsafe { libc::sigaction(signal, &raw const action, std::ptr::null_mut()) };
-    // SAFETY: `raise` is async-signal-safe and takes an integer; the signal
-    // stays blocked until the handler returns, then ends the process
-    unsafe { libc::raise(signal) };
+    // SAFETY: an all-zero `sigset_t` is a valid value of the array of
+    // integers it is
+    let mut raised: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `raise`, `sigemptyset`, `sigaddset`, and `pthread_sigmask` are
+    // async-signal-safe and write or read only the live local, the signal
+    // valid; the signal is blocked until the last, which ends the process
+    unsafe {
+        libc::raise(signal);
+        libc::sigemptyset(&raw mut raised);
+        libc::sigaddset(&raw mut raised, signal);
+        libc::pthread_sigmask(libc::SIG_UNBLOCK, &raw const raised, std::ptr::null_mut());
+    }
+    // SAFETY: `_exit` is async-signal-safe, takes an integer, and runs no
+    // exit handler
+    unsafe { libc::_exit(128 + signal) }
 }
 
 /// Writes the note [`note_on_signal`] set to stderr, unless none is set or

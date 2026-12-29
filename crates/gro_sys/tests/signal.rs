@@ -40,6 +40,11 @@
 //! or guarding no child, it writes nothing; and a `SIGHUP` it inherits
 //! ignored stays ignored, writing nothing, until a `SIGINT` ends it, writing
 //! the note once.
+//! Another runs the child as the first process of a pid namespace, as
+//! a container's is, which the kernel lets no signal's default action end:
+//! the handler exits it. It needs unprivileged user namespaces, as
+//! `tests/namespace.rs` does, and fails without them.
+//! The last checks that a case that fails leaves none of its child's processes.
 //! The handler leaves a signal the process inherits ignored as it is, so the
 //! child starts under `env`, `SIGINT` at its default and `SIGTERM` at the
 //! case's, however the test was launched.
@@ -141,6 +146,12 @@ const PENDING: &str = "a_sigterm_pending_behind_an_interrupt_is_passed_on";
 #[cfg(feature = "testing")]
 const IGNORED: &str = "an_ignored_sigterm_pending_behind_an_interrupt_is_not_passed_on";
 
+/// The case of a process no signal's default action ends.
+const FIRST: &str = "the_first_process_of_a_pid_namespace_is_exited";
+
+/// The case of a child a failed case would leave.
+const LEFT: &str = "a_child_a_failed_case_leaves_is_killed";
+
 fn main() {
     support::dispatch(
         || {
@@ -155,6 +166,8 @@ fn main() {
             parent_noted_named();
             parent_noted_full();
             parent_passing();
+            parent_first();
+            parent_left();
         },
         |case| match case {
             "noted" => child_noted(true, true),
@@ -164,6 +177,8 @@ fn main() {
             "passing" => child_passing(false),
             "passing_handed_off" => child_passing(true),
             "in_flight" => child_in_flight(false),
+            "first" => child_first(),
+            "stuck" => child_stuck(),
             // by the `kill` utility, whose handler, on the sending thread,
             // the main one blocking it, hands it on to the main thread
             "pending" => child_pending(|| signal("-TERM", &std::process::id().to_string())),
@@ -190,15 +205,15 @@ fn parent_in_flight(case: &str, arg: &str) {
     use std::io::Read as _;
 
     let exe = std::env::current_exe().unwrap();
-    let mut child = Command::new("env")
-        .args(["--default-signal=INT", "--default-signal=TERM"])
-        .arg(&exe)
-        .args(["child", arg])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = support::KillOnDrop::spawn(
+        Command::new("env")
+            .args(["--default-signal=INT", "--default-signal=TERM"])
+            .arg(&exe)
+            .args(["child", arg])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut stderr = child.stderr.take().unwrap();
     let line = support::read_line_bounded(case, &mut child);
     assert_eq!(line, "reserved\n", "{case}");
@@ -229,15 +244,15 @@ fn parent_pending(case: &str, arg: &str, term: &str, passed: bool) {
     use std::io::Read as _;
 
     let exe = std::env::current_exe().unwrap();
-    let mut child = Command::new("env")
-        .args(["--default-signal=INT", term])
-        .arg(&exe)
-        .args(["child", arg])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = support::KillOnDrop::spawn(
+        Command::new("env")
+            .args(["--default-signal=INT", term])
+            .arg(&exe)
+            .args(["child", arg])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut stderr = child.stderr.take().unwrap();
     let line = support::read_line_bounded(case, &mut child);
     let named: u32 = line.trim_end().parse().unwrap();
@@ -277,15 +292,15 @@ fn parent_noted() {
 
     for (case, arg, dispositions, signals, noted) in NOTED {
         let exe = std::env::current_exe().unwrap();
-        let mut child = Command::new("env")
-            .args(["--default-signal=INT", dispositions])
-            .arg(&exe)
-            .args(["child", arg])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = support::KillOnDrop::spawn(
+            Command::new("env")
+                .args(["--default-signal=INT", dispositions])
+                .arg(&exe)
+                .args(["child", arg])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+        );
         let mut stderr = child.stderr.take().unwrap();
         let line = support::read_line_bounded(case, &mut child);
         let guarded: Option<u32> = line.trim_end().parse().ok();
@@ -382,14 +397,14 @@ fn thread_id() -> libc::pid_t {
 fn parent() {
     for (case, name, number) in CASES {
         let exe = std::env::current_exe().unwrap();
-        let mut child = Command::new("env")
-            .args(["--default-signal=INT,TERM,HUP"])
-            .arg(&exe)
-            .arg("child")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = support::KillOnDrop::spawn(
+            Command::new("env")
+                .args(["--default-signal=INT,TERM,HUP"])
+                .arg(&exe)
+                .arg("child")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped()),
+        );
         let line = support::read_line_bounded(case, &mut child);
         let ids: Vec<u32> = line
             .split_whitespace()
@@ -593,15 +608,15 @@ fn parent_noted_named() {
     use std::io::Read as _;
 
     let exe = std::env::current_exe().unwrap();
-    let mut child = Command::new("env")
-        .args(["--default-signal=INT,TERM,HUP"])
-        .arg(&exe)
-        .args(["child", "named"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = support::KillOnDrop::spawn(
+        Command::new("env")
+            .args(["--default-signal=INT,TERM,HUP"])
+            .arg(&exe)
+            .args(["child", "named"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut stderr = child.stderr.take().unwrap();
     let named: u32 = support::read_line_bounded(NAMED, &mut child)
         .trim_end()
@@ -657,15 +672,15 @@ fn parent_noted_full() {
     // SAFETY: each just made, owned here alone
     let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
     let exe = std::env::current_exe().unwrap();
-    let mut child = Command::new("env")
-        .args(["--default-signal=INT,TERM,HUP"])
-        .arg(&exe)
-        .args(["child", "noted"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::from(write.try_clone().unwrap()))
-        .spawn()
-        .unwrap();
+    let mut child = support::KillOnDrop::spawn(
+        Command::new("env")
+            .args(["--default-signal=INT,TERM,HUP"])
+            .arg(&exe)
+            .args(["child", "noted"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::from(write.try_clone().unwrap())),
+    );
     let guarded: u32 = support::read_line_bounded(FULL, &mut child)
         .trim_end()
         .parse()
@@ -684,6 +699,88 @@ fn parent_noted_full() {
     assert_eq!(status.signal(), Some(libc::SIGINT), "{FULL}: {status}");
     drop(read);
     println!("test {FULL} ... ok");
+}
+
+/// Runs the child as the first process of a pid namespace, which signals
+/// itself, and checks that it exited with the signal's code, as a shell
+/// counts it, since the signal's default action doesn't end it.
+fn parent_first() {
+    let output = support::run_bounded(FIRST, first_process("first"));
+    assert_eq!(
+        output.status.code(),
+        Some(128 + libc::SIGINT),
+        "{FIRST}: {output:?}"
+    );
+    println!("test {FIRST} ... ok");
+}
+
+/// The child of `arg` as the first process of a pid namespace, killed with
+/// the `unshare` that starts it, which a kill of the command reaches alone.
+fn first_process(arg: &str) -> Command {
+    let mut command = Command::new("env");
+    command
+        .args(["--default-signal=INT,TERM,HUP", "unshare"])
+        .args(["--user", "--map-root-user", "--pid", "--kill-child"])
+        .arg(std::env::current_exe().unwrap())
+        .args(["child", arg]);
+    command
+}
+
+/// Drops the guard of a child that never ends in time, of each kind a case
+/// starts, as a case that fails does, and checks that nothing of it is left:
+/// each process holds the pipe the parent reads, so it ends once all are
+/// gone.
+fn parent_left() {
+    use std::io::Read as _;
+
+    type Start = fn(&mut Command) -> support::KillOnDrop;
+
+    let exe = std::env::current_exe().unwrap();
+    let mut alone = Command::new(&exe);
+    alone.args(["child", "stuck"]);
+    // the shell stays, its child in the group it leads
+    let mut led = Command::new("sh");
+    led.args(["-c", "\"$@\"; exit 1", "sh"])
+        .arg(&exe)
+        .args(["child", "stuck"])
+        .process_group(0);
+    let kinds: [(&str, Command, Start); 3] = [
+        ("alone", alone, support::KillOnDrop::spawn),
+        ("in a group", led, support::KillOnDrop::group),
+        (
+            "first of a namespace",
+            first_process("stuck"),
+            support::KillOnDrop::spawn,
+        ),
+    ];
+    for (kind, mut command, start) in kinds {
+        let mut child = start(command.stdin(Stdio::null()).stdout(Stdio::piped()));
+        let mut stdout = child.stdout.take().unwrap();
+        let mut started = [0; 6];
+        stdout.read_exact(&mut started).unwrap();
+        assert_eq!(&started, b"stuck\n", "{LEFT}: {kind}");
+        drop(child);
+        let (send, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(stdout.read(&mut [0])));
+        let ended = ended.recv_timeout(DEADLINE);
+        assert!(matches!(ended, Ok(Ok(0))), "{LEFT}: {kind}: {ended:?}");
+    }
+    println!("test {LEFT} ... ok");
+}
+
+/// Says it started, then ends only past every deadline.
+fn child_stuck() {
+    println!("stuck");
+    std::thread::sleep(6 * DEADLINE);
+}
+
+/// Installs the handler and interrupts itself, then says it lived on.
+fn child_first() {
+    assert_eq!(std::process::id(), 1);
+    gro_sys::signal::guard_children_on_signal().unwrap();
+    signal("-INT", "1");
+    std::thread::sleep(Duration::from_secs(5));
+    println!("survived");
 }
 
 /// How a passing case signals its child.
@@ -796,22 +893,22 @@ fn parent_passing() {
         // held open until the case ends, as closing it hangs up
         let mut master = Some(std::fs::File::from(master));
         let exe = std::env::current_exe().unwrap();
-        let mut leader = Command::new("setsid")
-            .args(["--ctty", "sh", "-c", LEADER, "sh"])
-            .args(["env", "--default-signal=INT,TERM,HUP"])
-            .arg(&exe)
-            .arg("child")
-            .arg(if handed_off {
-                "passing_handed_off"
-            } else {
-                "passing"
-            })
-            .arg(&dir)
-            .stdin(Stdio::from(terminal))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut leader = support::KillOnDrop::group(
+            Command::new("setsid")
+                .args(["--ctty", "sh", "-c", LEADER, "sh"])
+                .args(["env", "--default-signal=INT,TERM,HUP"])
+                .arg(&exe)
+                .arg("child")
+                .arg(if handed_off {
+                    "passing_handed_off"
+                } else {
+                    "passing"
+                })
+                .arg(&dir)
+                .stdin(Stdio::from(terminal))
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null()),
+        );
         let lines = read_lines(leader.stdout.take().unwrap());
         let ids: Vec<u32> = next_line(case, &lines)
             .split_whitespace()
