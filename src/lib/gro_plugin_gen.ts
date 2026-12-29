@@ -100,8 +100,18 @@ export const gro_plugin_gen = ({
 				{ delay: flush_debounce_delay, when: 'trailing' }
 			);
 
+			// `graph.watch` calls back with an `add` for each module already there before it resolves.
+			// Every genfile gets its own and runs, so none is checked against the other modules,
+			// which would import every genfile and do work per module and genfile.
+			// A new module's `add` before then needs no check either: the run starts on a later timer.
+			let subscribed = false;
+
 			// When a file changes, check every `.gen.` file for whether it needs to run.
 			cleanup_watch = await graph.watch(async (change) => {
+				if (!subscribed && change.type === 'add') {
+					if (is_gen_path(change.id)) queue_gen(change.id);
+					return;
+				}
 				switch (change.type) {
 					case 'add':
 					case 'update': {
@@ -142,6 +152,7 @@ export const gro_plugin_gen = ({
 						throw new UnreachableError(change.type);
 				}
 			});
+			subscribed = true;
 		},
 		teardown: async () => {
 			if (cleanup_watch) {

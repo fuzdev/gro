@@ -80,7 +80,11 @@ const create_graph = (error?: Error) => {
 	return { graph, change };
 };
 
-const setup = async (graph: ModuleGraph, options?: GroPluginGenOptions) => {
+const setup = async (
+	graph: ModuleGraph,
+	options?: GroPluginGenOptions,
+	import_module: PluginHost['import_module'] = host.import_module
+) => {
 	onTestFinished(() => graph.close());
 	const log = create_mock_logger();
 	await gro_plugin_gen(options).setup!({
@@ -88,7 +92,7 @@ const setup = async (graph: ModuleGraph, options?: GroPluginGenOptions) => {
 		watch: true,
 		log,
 		graph,
-		host
+		host: { ...host, import_module }
 	} as unknown as PluginContext);
 	return log;
 };
@@ -145,6 +149,70 @@ test('a deleted genfile leaves the rest of the queue to run', async () => {
 	await change(GENFILE, 'delete');
 	await vi.waitFor(() => assert.equal(mock.calls.length, 1));
 	assert.deepEqual(mock.calls[0]!.args, ['gen', other]);
+});
+
+/**
+ * Makes `graph`'s `watch` call back with an `add` for each of `ids` and then with `changes`,
+ * all before it resolves.
+ */
+const mock_initial_changes = (
+	graph: ModuleGraph,
+	ids: Array<string>,
+	changes: Array<FileChange> = []
+): void => {
+	const { watch } = graph;
+	graph.watch = (cb) => {
+		const watching = watch(cb);
+		for (const id of ids) cb({ type: 'add', id });
+		for (const change of changes) cb(change);
+		return watching;
+	};
+};
+
+test('startup runs every genfile, importing none and querying nothing, and a later add imports each', async () => {
+	const other = '/p/src/c.gen.ts';
+	const { graph, change } = create_graph();
+	const modules = vi.fn<ModuleGraph['modules']>(() => Promise.resolve([GENFILE, other]));
+	const dependents = vi.fn<ModuleGraph['dependents']>(() => Promise.resolve(new Set()));
+	graph.modules = modules;
+	graph.dependents = dependents;
+	mock_initial_changes(graph, ['/p/src/a.ts', GENFILE, '/p/src/d.ts', other, '/p/src/e.ts']);
+	const import_module = vi.fn(() => Promise.resolve({ gen: () => 'content' }));
+	vi.mocked(load_module).mockImplementation(async (id, import_module) => ({
+		ok: true,
+		id,
+		mod: (await import_module(id)) as never
+	}));
+
+	await setup(graph, { flush_debounce_delay: 0 }, import_module);
+	await vi.waitFor(() => assert.equal(spawn.calls.length, 1));
+	assert.deepEqual(spawn.calls[0]!.args, ['gen', GENFILE, other]);
+	assert.equal(import_module.mock.calls.length, 0);
+	assert.equal(modules.mock.calls.length, 0);
+	assert.equal(dependents.mock.calls.length, 0);
+
+	await change('/p/src/f.ts', 'add');
+	assert.deepEqual(import_module.mock.calls, [[GENFILE], [other]] as never);
+});
+
+test('a genfile deleted before the watch resolves is dropped from the startup run', async () => {
+	const other = '/p/src/c.gen.ts';
+	const { graph } = create_graph();
+	mock_initial_changes(graph, [GENFILE, other], [{ type: 'delete', id: GENFILE }]);
+	await setup(graph, { flush_debounce_delay: 10 });
+	await vi.waitFor(() => assert.equal(spawn.calls.length, 1));
+	assert.deepEqual(spawn.calls[0]!.args, ['gen', other]);
+});
+
+test('an update before the watch resolves runs the genfiles it affects', async () => {
+	const dependent = '/p/src/c.gen.ts';
+	const { graph } = create_graph();
+	graph.modules = () => Promise.resolve([GENFILE, dependent]);
+	graph.dependents = () => Promise.resolve(new Set([dependent]));
+	mock_initial_changes(graph, [], [{ type: 'update', id: '/p/src/a.ts' }]);
+	await setup(graph, { flush_debounce_delay: 0 });
+	await vi.waitFor(() => assert.equal(spawn.calls.length, 1));
+	assert.deepEqual(spawn.calls[0]!.args, ['gen', dependent]);
 });
 
 test('a change queries the dependents once and runs only the genfiles among them', async () => {
