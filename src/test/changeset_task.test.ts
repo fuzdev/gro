@@ -5,15 +5,13 @@ import { join } from 'node:path';
 import { task as changeset_task, type Args } from '#lib/changeset.task.ts';
 import { fs, type FsDir } from '#lib/fs.ts';
 import { TaskError } from '#lib/task_error.ts';
-import type { SpawnResult } from '#lib/spawn.ts';
+import { SpawnError } from '#lib/spawn_error.ts';
+import type { SpawnOutput, SpawnResult } from '#lib/spawn.ts';
 
 import { create_mock_task_context } from './test_helpers.ts';
-import { get_mock_spawn } from './spawn_mocks.ts';
-import { answer_git_call, git_ops, install_mock_git } from './git_mocks.ts';
+import { get_mock_spawn, type MockSpawn } from './spawn_mocks.ts';
 
-vi.mock('#lib/spawn.ts', async () =>
-	(await import('./git_mocks.ts')).create_mock_git_spawn_module()
-);
+vi.mock('#lib/spawn.ts', async () => (await import('./spawn_mocks.ts')).create_mock_spawn_module());
 
 vi.mock('#lib/package_json.ts', async (import_original) => {
 	const actual = await import_original<typeof import('#lib/package_json.ts')>();
@@ -58,43 +56,37 @@ const to_task_error = async (args?: Partial<Args>): Promise<TaskError> => {
 	return error;
 };
 
+const to_version_output = (stdout: string, code = 0): SpawnOutput => ({
+	kind: 'exited',
+	code,
+	stdout,
+	stderr: '',
+	truncated: false
+});
+
 /**
- * Fails the changeset CLI call `failing` names with code `3`, and every `git add` when `add_code`
- * is given, while `changeset init` writes a config as the real one does.
+ * A project with its own Changesets 3 and no other program, git included, that fails the CLI call
+ * `failing` names with code `3`, and whose `changeset init` writes a config as the real one does.
  */
 const install_cli_mocks = async (
 	failing: ReadonlyArray<string> | null,
-	add_code = 0,
 	init_access = 'restricted'
-): Promise<void> => {
+): Promise<MockSpawn> => {
 	const mock_spawn = await get_mock_spawn();
 	mock_spawn.reset();
-	install_mock_git(mock_spawn);
+	mock_spawn.out_result = () => to_version_output('3.0.3\n');
 	mock_spawn.result = async (call) => {
-		if (call.name === 'git') return answer_git_call(call);
 		if (failing && failing.join(' ') === call.args.join(' ')) return { kind: 'exited', code: 3 };
 		if (call.args[0] === 'init')
 			await dir.write('config.json', JSON.stringify({ access: init_access }));
-		if (call.args[0] === 'add') await dir.write('new-changeset.md', '---\n---\n');
 		return OK;
 	};
-	git_ops.git_command.mockImplementation(async (_name, args: Array<string>) =>
-		args[0] === 'add' ? { kind: 'exited', code: add_code } : OK
-	);
+	return mock_spawn;
 };
 
-/** The args of each `git` command the task ran. */
-const to_git_calls = async (): Promise<Array<ReadonlyArray<string>>> =>
-	(await get_mock_spawn()).calls.filter(({ name }) => name === 'git').map(({ args }) => args);
-
-/** Hides git from the task, as on a machine without it. */
-const uninstall_git = async (): Promise<void> => {
-	const mock_spawn = await get_mock_spawn();
-	const { available } = mock_spawn;
-	mock_spawn.available = (name) => name !== 'git' && available(name);
-};
-
-const read_changeset = (): Promise<string> => readFile(join(dir.path, 'new-changeset.md'), 'utf8');
+/** The args of each command the task ran, in order. */
+const to_calls = async (): Promise<Array<ReadonlyArray<string>>> =>
+	(await get_mock_spawn()).calls.map(({ args }) => args);
 
 describe('gro changeset with a message', () => {
 	beforeEach(async () => {
@@ -107,55 +99,115 @@ describe('gro changeset with a message', () => {
 		await dir[Symbol.asyncDispose]();
 	});
 
-	test('writes the changeset and runs no git', async () => {
+	test('has Changesets write it, with the bump of the package, and looks for no git', async () => {
 		for (const [args, bump] of [
 			[{}, 'patch'],
 			[{ minor: true }, 'minor'],
 			[{ major: true }, 'major']
 		] as const) {
-			await install_cli_mocks(null);
+			const mock_spawn = await install_cli_mocks(null);
 			await run_changeset(args);
-			assert.strictEqual(await read_changeset(), `---\n"pkg": ${bump}\n---\n\nthe message\n`);
-			assert.deepEqual(await to_git_calls(), []);
-			await dir.remove('new-changeset.md');
+			assert.deepEqual(await to_calls(), [
+				['--version'],
+				['add', '--message=the message', `--${bump}=pkg`]
+			]);
+			assert.deepEqual(mock_spawn.finds, ['node_modules/.bin/changeset']);
 		}
 	});
 
-	test('needs no git installed', async () => {
-		await install_cli_mocks(null);
-		await uninstall_git();
-		await run_changeset();
-		assert.include(await read_changeset(), 'the message');
+	test('passes whole a message that looks like a flag, spans lines, or is a plain number', async () => {
+		for (const message of [
+			'--minor=x',
+			'-m',
+			'--',
+			'fix: a\n\n- b = c',
+			'42',
+			'v1.0',
+			'Infinity'
+		]) {
+			await install_cli_mocks(null);
+			await run_changeset({ _: [message] });
+			assert.deepEqual((await to_calls())[1], ['add', `--message=${message}`, '--patch=pkg']);
+		}
 	});
 
-	test('a failed `changeset add --empty` is a TaskError', async () => {
-		await install_cli_mocks(['add', '--empty']);
-		const error = await to_task_error();
-		assert.include(error.message, '`changeset add --empty` failed: code 3');
-	});
-
-	test('throws when `changeset add --empty` adds no file or more than one, and writes neither', async () => {
-		for (const [names, message] of [
-			[[], 'expected to find a new changeset file'],
-			[['one.md', 'two.md'], 'expected to find exactly one new changeset file']
+	test('refuses a message Changesets would read as another number, running nothing', async () => {
+		for (const [message, printed, number] of [
+			['007', '007', '7'],
+			['1.0', '1.0', '1'],
+			['0x10', '0x10', '16'],
+			['-0', '-0', '0'],
+			[' ', "' '", '0']
 		] as const) {
 			await install_cli_mocks(null);
-			(await get_mock_spawn()).result = async () => {
-				for (const name of names) await dir.write(name, '---\n---\n');
-				return OK;
-			};
-			let error: unknown;
-			try {
-				await run_changeset();
-			} catch (e) {
-				error = e;
-			}
-			assert.instanceOf(error, Error);
-			assert.strictEqual(error.message, message);
-			for (const name of names) {
-				assert.strictEqual(await readFile(join(dir.path, name), 'utf8'), '---\n---\n');
-			}
+			const error = await to_task_error({ _: [message] });
+			assert.strictEqual(
+				error.message,
+				`Changesets reads the message ${printed} as a number and would write ${number}: reword it`
+			);
+			assert.deepEqual(await to_calls(), []);
 		}
+	});
+
+	test('refuses a Changesets older than 3 before it inits, naming the install that replaces it', async () => {
+		await dir.remove('config.json');
+		for (const [is_local, flag] of [
+			[true, '-D'],
+			[false, '-g']
+		] as const) {
+			const mock_spawn = await install_cli_mocks(null);
+			mock_spawn.available = (name) => name.startsWith('node_modules/') === is_local;
+			mock_spawn.out_result = () => to_version_output('2.30.0\n');
+			const error = await to_task_error();
+			assert.strictEqual(
+				error.message,
+				`gro changeset with a message needs Changesets 3 or later, and found 2.30.0: npm i ${flag} @changesets/cli@latest`
+			);
+			assert.deepEqual(await to_calls(), [['--version']]);
+		}
+	});
+
+	test('takes a later major version and a prerelease', async () => {
+		for (const version of ['10.0.0', '3.0.0-next.8']) {
+			const mock_spawn = await install_cli_mocks(null);
+			mock_spawn.out_result = () => to_version_output(version + '\n');
+			await run_changeset();
+			assert.lengthOf(await to_calls(), 2);
+		}
+	});
+
+	test('refuses a Changesets whose version it cannot read', async () => {
+		for (const output of [
+			to_version_output(''),
+			to_version_output('changeset 3.0.3\n'),
+			to_version_output('3.0.3\n', 1)
+		]) {
+			const mock_spawn = await install_cli_mocks(null);
+			mock_spawn.out_result = () => output;
+			const error = await to_task_error();
+			assert.strictEqual(
+				error.message,
+				"gro changeset with a message needs Changesets 3 or later, and couldn't read the version of the one it found: npm i -D @changesets/cli@latest"
+			);
+			assert.deepEqual(await to_calls(), [['--version']]);
+		}
+	});
+
+	test('a Changesets that cannot be started for its version is a TaskError', async () => {
+		const mock_spawn = await install_cli_mocks(null);
+		mock_spawn.out_result = () => {
+			throw new SpawnError('not_executable', 'changeset');
+		};
+		assert.include((await to_task_error()).message, 'not_executable: changeset');
+	});
+
+	test('a failed `changeset add` is a TaskError, its command quoted', async () => {
+		await install_cli_mocks(['add', '--message=the message', '--patch=pkg']);
+		const error = await to_task_error();
+		assert.include(
+			error.message,
+			"`changeset add '--message=the message' --patch=pkg` failed: code 3"
+		);
 	});
 });
 
@@ -176,28 +228,12 @@ describe('gro changeset with no message', () => {
 		assert.include(error.message, '`changeset` failed: code 3');
 	});
 
-	test('stages the changeset directory after the prompt, and commits nothing', async () => {
-		await install_cli_mocks(null);
+	test('prompts on any version of Changesets, and looks for no git', async () => {
+		const mock_spawn = await install_cli_mocks(null);
+		mock_spawn.out_result = () => to_version_output('2.30.0\n');
 		await run_changeset({ _: [] });
-		const { calls } = await get_mock_spawn();
-		assert.deepEqual(
-			calls.map(({ args }) => args),
-			[[], ['add', '--', dir.path]]
-		);
-	});
-
-	test('fails before the prompt without git', async () => {
-		await install_cli_mocks(null);
-		await uninstall_git();
-		const error = await to_task_error({ _: [] });
-		assert.include(error.message, 'git not found on PATH');
-		assert.deepEqual((await get_mock_spawn()).calls, []);
-	});
-
-	test('a failed `git add` after the prompt is a TaskError', async () => {
-		await install_cli_mocks(null, 1);
-		const error = await to_task_error({ _: [] });
-		assert.include(error.message, 'failed: code 1');
+		assert.deepEqual(await to_calls(), [[]]);
+		assert.deepEqual(mock_spawn.finds, ['node_modules/.bin/changeset']);
 	});
 });
 
@@ -217,40 +253,31 @@ describe('gro changeset initing', () => {
 		assert.include(error.message, '`changeset init` failed: code 3');
 	});
 
-	test('a message inits and writes the changeset with no git run or installed', async () => {
-		await install_cli_mocks(null);
-		await uninstall_git();
-		await run_changeset();
-		const { calls } = await get_mock_spawn();
-		assert.deepEqual(
-			calls.map(({ args }) => args),
-			[['init'], ['add', '--empty']]
+	test('inits, then writes the changeset or prompts, and looks for no git', async () => {
+		const cases: Array<[_: Args['_'], calls: Array<Array<string>>]> = [
+			[['the message'], [['--version'], ['init'], ['add', '--message=the message', '--patch=pkg']]],
+			[[], [['init'], []]]
+		];
+		for (const [_, calls] of cases) {
+			const mock_spawn = await install_cli_mocks(null);
+			await run_changeset({ _ });
+			assert.deepEqual(await to_calls(), calls);
+			assert.deepEqual(mock_spawn.finds, ['node_modules/.bin/changeset']);
+			await dir.remove('config.json');
+		}
+	});
+
+	test('a `changeset init` that writes no config, as when cancelled, is a TaskError', async () => {
+		const mock_spawn = await install_cli_mocks(null);
+		mock_spawn.result = OK;
+		const error = await to_task_error();
+		assert.strictEqual(
+			error.message,
+			`\`changeset init\` wrote no ${join(dir.path, 'config.json')}`
 		);
-		assert.include(await read_changeset(), 'the message');
-	});
-
-	test('a message on a first run leaves git alone when it is installed', async () => {
-		await install_cli_mocks(null);
-		await run_changeset();
-		assert.deepEqual(await to_git_calls(), []);
-	});
-
-	test('with no message stages once, after the prompt', async () => {
-		await install_cli_mocks(null);
-		await run_changeset({ _: [] });
-		const { calls } = await get_mock_spawn();
-		assert.deepEqual(
-			calls.map(({ args }) => args),
-			[['init'], [], ['add', '--', dir.path]]
-		);
-	});
-
-	test('with no message and no git fails before it inits', async () => {
-		await install_cli_mocks(null);
-		await uninstall_git();
-		const error = await to_task_error({ _: [] });
-		assert.include(error.message, 'git not found on PATH');
-		assert.deepEqual((await get_mock_spawn()).calls, []);
+		assert.deepEqual(await to_calls(), [['--version'], ['init']]);
+		const escaped = await to_task_error({ dir: join(dir.path, 'a\u001bb') });
+		assert.include(escaped.message, 'a\\u{1b}b/config.json');
 	});
 
 	const read_config = async (): Promise<Record<string, unknown>> =>
@@ -263,7 +290,7 @@ describe('gro changeset initing', () => {
 	});
 
 	test('restricted access overrides a public default from init', async () => {
-		await install_cli_mocks(null, 0, 'public');
+		await install_cli_mocks(null, 'public');
 		await run_changeset({ _: [], access: 'restricted', changelog: 'my-changelog' });
 		assert.deepEqual(await read_config(), { access: 'restricted', changelog: 'my-changelog' });
 	});

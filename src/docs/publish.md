@@ -51,18 +51,18 @@ in a repo or [add](https://github.com/changesets/changesets/blob/main/packages/R
 a changeset to an already-inited repo, use `gro changeset`:
 
 ```bash
-gro changeset # inits if needed, prompts for a changeset, and stages `.changeset/`
-gro changeset "message" # inits if needed and writes a changeset, staging nothing
+gro changeset # inits if needed and prompts for a changeset
+gro changeset "message" # inits if needed and writes a changeset, a patch unless `--minor` or `--major`
 gro changeset --help # view the args docs
 
 # `gro changeset` is equivalent to:
 changeset init # if needed -- prefix with `npx ` if installed only locally
 gro sync --install # without --install right after an init that installed the changelog package
-changeset
-git add .changeset
+changeset # with a message, `changeset add --message=<message> --patch=<package>`
 ```
 
-With a message, Gro runs no git, on a first run too,
+A message needs Changesets 3 or later, and the prompt runs on any version.
+Gro runs no git either way, on a first run too,
 so staging, committing, and pushing what it wrote is up to you.
 
 After initing, optionally configure and install a custom changelog package

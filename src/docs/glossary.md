@@ -439,7 +439,7 @@ like `dist/esm/package.json`. It sets a directory's module format without boundi
 ## unconfined
 
 The [run kind](#run-kinds) under `-A` or a named unconfined phase (designed),
-like Gro's `publish`, `deploy`, and `commit`, which push and use credentials, and `changeset`, which installs packages and stages files:
+like Gro's `publish`, `deploy`, and `commit`, which push and use credentials, and `changeset`, which installs packages:
 every grant at its widest, with no global added and native code still out of process.
 
 ## write root

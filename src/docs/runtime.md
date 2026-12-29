@@ -334,7 +334,7 @@ Built, except where a bullet says designed:
   recording what the diff names is by hand until a command that accepts a package is built.
 - Gen files are hermetic by default (designed), with each one's run kind shown in the task listing,
   so a gen file that stops being hermetic is a reviewed diff, and `gro gen --check` becomes a cache probe.
-- `publish`, `deploy`, and `commit` push and use credentials, and `changeset` installs packages and stages files, so they're named unconfined phases (designed).
+- `publish`, `deploy`, and `commit` push and use credentials, and `changeset` installs packages, so they're named unconfined phases (designed).
 - The builtins' grants live in Gro: each builtin's `task.grants`, generated into a table the binary carries
   and reads into a [command's closure](glossary.md#commands-closure) before any JS runs
   (built; [task](task.md#a-builtins-host-and-grants)).
