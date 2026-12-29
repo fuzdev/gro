@@ -407,6 +407,8 @@ The runtime's, op by op.
   A copy that fails after it opens `to`, on Node too, leaves that file emptied or part written, or as it was when the process can't set its bits.
   With `recursive`, a tree is copied entry by entry, on Node too: a missing parent of `to` made, a directory merged into one there,
   a symlink copied as the link, an entry over a directory or a directory over a file refused `io_error`, and a tree into itself refused, by real paths.
+  A dangling symlink on the way to `to` fails a `recursive` copy, `not_found` when it's `to`'s own parent and `not_a_directory` above that,
+  where the Node module's confinement makes the path the link names.
   A tree that meets itself through a mount is refused `io_error` where it does, by device and inode, before it copies a directory it's filling or fills one it's copying, and what it copied until then stays.
   One directory of the tree mounted at another's copy isn't refused, and its files can be overwritten.
   A file at `from` is copied as without `recursive`, written in place over a file, so a file held open sees it, while a file inside the tree is made anew over what's there, removed once the source's file is open, so a copy that then can't make the new one, as with no descriptor left, leaves nothing there;
