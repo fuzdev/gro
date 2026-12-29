@@ -31,6 +31,7 @@ import type {
 } from './spawn.ts';
 import { TaskError } from './task_error.ts';
 import { escape_controls } from './escape_controls.ts';
+import { escape_output } from './internal/escape_output.ts';
 
 /**
  * The host variables a `git` that only reads the local repo needs beyond the base set.
@@ -352,7 +353,7 @@ export const git_check_workspace = async (
 	if (spawn_result_is_ok(output)) return git_parse_workspace_status(output.stdout);
 	if (is_not_a_repo_error(output.stderr)) return null;
 	throw new TaskError(
-		`git status failed with ${to_spawn_result_message(output)}: ${output.stderr.trim()}`
+		`git status failed with ${to_spawn_result_message(output)}: ${escape_output(output.stderr.trim())}`
 	);
 };
 
@@ -448,7 +449,7 @@ export const git_check_upstream = async (
 		}
 		if (is_not_a_repo_error(head.stderr)) return null;
 		throw new TaskError(
-			`git symbolic-ref failed with ${to_spawn_result_message(head)}: ${head.stderr.trim()}`
+			`git symbolic-ref failed with ${to_spawn_result_message(head)}: ${escape_output(head.stderr.trim())}`
 		);
 	}
 	const branch = head.stdout.trim().replace(/^refs\/heads\//, '');
@@ -473,7 +474,7 @@ export const git_check_upstream = async (
 		throw new TaskError(
 			`git rev-parse @{upstream} failed for branch '${escape_controls(branch)}' with ${to_spawn_result_message(
 				upstream
-			)}: ${upstream.stderr.trim()}`
+			)}: ${escape_output(upstream.stderr.trim())}`
 		);
 	}
 	const upstream_ref = upstream.stdout.trim();
@@ -486,7 +487,7 @@ export const git_check_upstream = async (
 		throw new TaskError(
 			`git rev-list --count failed for branch '${escape_controls(branch)}' with ${to_spawn_result_message(
 				count
-			)}: ${count.stderr.trim()}`
+			)}: ${escape_output(count.stderr.trim())}`
 		);
 	}
 	return {

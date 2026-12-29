@@ -342,12 +342,12 @@ describe('deploy_task commit and push', () => {
 			const default_impl = spawn_out.getMockImplementation()!;
 			spawn_out.mockImplementation(async (command, args, options) =>
 				args?.[0] === 'ls-files'
-					? { result: to_spawn_result(1), stdout: '', stderr: 'one\u001b\ntwo\n' }
+					? { result: to_spawn_result(1), stdout: '', stderr: 'one\u001b\n\ttwo\n' }
 					: default_impl(command, args, options)
 			);
 			const ctx = create_mock_deploy_task_context({ dry: false });
 			await expect(deploy_task.run(ctx)).rejects.toThrow(TaskError);
-			expect(ctx.log.error).toHaveBeenCalledWith('one\\u{1b}\ntwo');
+			expect(ctx.log.error).toHaveBeenCalledWith('one\\u{1b}\n\ttwo');
 		});
 
 		test('lists what the add skipped after the add, from the deploy dir', async () => {

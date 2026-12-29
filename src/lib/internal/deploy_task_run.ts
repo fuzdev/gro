@@ -47,6 +47,7 @@ import { cwd } from '../cwd.ts';
 import { format_error_detail } from '../error_detail.ts';
 import { print_error_with_causes } from './error_report.ts';
 import { escape_controls } from '../escape_controls.ts';
+import { escape_output } from './escape_output.ts';
 import { shell_quote, shell_quote_args } from './shell_quote.ts';
 
 // TODO customize
@@ -365,7 +366,7 @@ export const run_deploy_task = async ({
 	);
 	if (!spawn_result_is_ok(ignored)) {
 		if (ignored.stderr) {
-			log.error(ignored.stderr.trimEnd().split('\n').map(escape_controls).join('\n'));
+			log.error(escape_output(ignored.stderr.trimEnd()));
 		}
 		throw new TaskError(bad_state_message('git ls-files --others --ignored'));
 	}

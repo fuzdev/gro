@@ -434,8 +434,10 @@ describe('how a stopped git reads', () => {
 	test('any other non-zero status throws rather than reading as clean', async () => {
 		const stderrs = [
 			'fatal: .git/index: index file smaller than expected\n',
-			"fatal: detected dubious ownership in repository at '/repo'\n",
+			"fatal: detected dubious ownership in repository at '/repo'\n" +
+				'To add an exception for this directory, call:\n\n\tgit config --global --add safe.directory /repo\n',
 			'fatal: bad config line 1 in file .git/config\n',
+			"fatal: cannot read 'a\u202eb'\n",
 			// a broken submodule's gitfile, in the wording git 2.47 uses
 			'fatal: not a git repository: sub/../.git/modules/sub\n'
 		];
@@ -452,7 +454,7 @@ describe('how a stopped git reads', () => {
 			}
 			assert.instanceOf(error, Error);
 			assert.include(error.message, 'git status failed with code 128');
-			assert.include(error.message, stderr.trim());
+			assert.include(error.message, stderr.trim().replace('\u202e', '\\u{202e}'));
 		}
 	});
 
@@ -721,6 +723,16 @@ describe('git_check_upstream', () => {
 			await throws([head, failed(128, 'fatal: something else\n')]),
 			`git rev-parse @{upstream} failed for branch '${printed}'`
 		);
+		// git's own words too, each line kept
+		const stderr = `warning: ${name}\nfatal: ${name}\n`;
+		const printed_stderr = `failed with code 128: warning: ${printed}\nfatal: ${printed}`;
+		assert.include(await throws([failed(128, stderr)]), `git symbolic-ref ${printed_stderr}`);
+		for (const outputs of [
+			[head, failed(128, stderr)],
+			[head, to_output(EXITED_OK, 'refs/remotes/origin/x\n'), failed(128, stderr)]
+		]) {
+			assert.include(await throws(outputs), printed_stderr.slice('failed '.length));
+		}
 		assert.include(
 			await throws([
 				head,
