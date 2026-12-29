@@ -64,7 +64,10 @@ export interface UpgradeOptions {
 export interface UpgradeDeps {
 	fs_paths: FsPaths;
 	git_pull: (origin: GitOrigin) => Promise<void>;
-	/** Runs `npm install` with `install_args`, as `install_with_cache_healing_or_throw` does. */
+	/**
+	 * Runs `npm install --include=dev` with `install_args`, as `install_with_cache_healing_or_throw`
+	 * does.
+	 */
 	install: (options: {
 		install_args?: ReadonlyArray<string>;
 		heal_cache?: boolean;

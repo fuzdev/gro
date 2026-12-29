@@ -15,7 +15,7 @@ import { spawn } from '../spawn.ts';
 export const run_reinstall_task = async ({ log }: TaskContext<Args>): Promise<void> => {
 	const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') });
 
-	log.info('running the initial `npm install`');
+	log.info('running the initial `npm install --include=dev`');
 	await install_with_cache_healing_or_throw(to_install_programs(spawn), {
 		log,
 		stderr,
@@ -29,7 +29,7 @@ export const run_reinstall_task = async ({ log }: TaskContext<Args>): Promise<vo
 		fs_paths.remove_path(NODE_MODULES_DIRNAME, { recursive: true, missing_ok: true })
 	]);
 	log.info(
-		`running \`npm install\` after deleting ${LOCKFILE_FILENAME} and ${
+		`running \`npm install --include=dev\` after deleting ${LOCKFILE_FILENAME} and ${
 			NODE_MODULES_DIRNAME
 		}, this can take a while...`
 	);
@@ -43,7 +43,7 @@ export const run_reinstall_task = async ({ log }: TaskContext<Args>): Promise<vo
 	// Deleting the lockfile and reinstalling cleans the lockfile of unnecessary dep noise,
 	// like a native tool's many packages for each platform.
 	await fs_paths.remove_path(LOCKFILE_FILENAME, { missing_ok: true });
-	log.info(`running \`npm install\` one last time to clean ${LOCKFILE_FILENAME}`);
+	log.info(`running \`npm install --include=dev\` one last time to clean ${LOCKFILE_FILENAME}`);
 	await install_with_cache_healing_or_throw(to_install_programs(spawn), {
 		log,
 		stderr

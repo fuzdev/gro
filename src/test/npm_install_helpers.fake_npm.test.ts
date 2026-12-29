@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe('install_with_cache_healing, through the spawn module', () => {
-	test('prunes exactly the pruning vars, other npm_config_ vars reach the child', async () => {
+	test('drops exactly the production vars, other npm_config_ vars reach the child', async () => {
 		const dir = await create_fake_npm(`{\n${report_names}\n} > "$DIR/report"`);
 		vi.stubEnv('NODE_ENV', 'production');
 		vi.stubEnv('npm_config_production', 'true');
@@ -116,9 +116,9 @@ exit 0`);
 		const teed = stderr.written.map((chunk) => new TextDecoder().decode(chunk as Uint8Array));
 		expect(teed.join('')).toContain('ETARGET');
 		expect((await readFile(join(dir, 'calls'), 'utf8')).trim().split('\n')).toEqual([
-			'install',
+			'install --include=dev',
 			'cache clean --force',
-			'install'
+			'install --include=dev'
 		]);
 	});
 

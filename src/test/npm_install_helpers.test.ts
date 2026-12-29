@@ -96,7 +96,7 @@ describe('install_with_cache_healing', () => {
 		});
 		expect(result.ok).toBe(true);
 		expect(calls).toHaveLength(1);
-		expect(calls[0]!.args).toEqual(['install']);
+		expect(calls[0]!.args).toEqual(['install', '--include=dev']);
 	});
 
 	test('returns a non-ETARGET failure immediately without healing', async () => {
@@ -125,7 +125,7 @@ describe('install_with_cache_healing', () => {
 		expect(result.ok).toBe(true);
 		expect(calls).toHaveLength(3);
 		expect(calls[1]!.args).toEqual(['cache', 'clean', '--force']);
-		expect(calls[2]!.args).toEqual(['install']);
+		expect(calls[2]!.args).toEqual(['install', '--include=dev']);
 	});
 
 	test('with `heal_cache: false` returns an ETARGET failure without cleaning the cache', async () => {
@@ -135,7 +135,7 @@ describe('install_with_cache_healing', () => {
 			heal_cache: false
 		});
 		expect(result.ok).toBe(false);
-		expect(calls).toEqual([{ command: 'npm', args: ['install'] }]);
+		expect(calls).toEqual([{ command: 'npm', args: ['install', '--include=dev'] }]);
 	});
 
 	test('returns the retry failure when the heal does not fix it', async () => {
@@ -205,9 +205,9 @@ describe('install_with_cache_healing', () => {
 			install_args: ['foo@latest', '--force']
 		});
 		expect(result.ok).toBe(true);
-		expect(calls[0]!.args).toEqual(['install', 'foo@latest', '--force']);
+		expect(calls[0]!.args).toEqual(['install', '--include=dev', 'foo@latest', '--force']);
 		expect(calls[1]!.args).toEqual(['cache', 'clean', '--force']);
-		expect(calls[2]!.args).toEqual(['install', 'foo@latest', '--force']);
+		expect(calls[2]!.args).toEqual(['install', '--include=dev', 'foo@latest', '--force']);
 	});
 });
 
@@ -228,7 +228,7 @@ describe('install_with_cache_healing_or_throw', () => {
 		});
 		await expect(promise).rejects.toBeInstanceOf(TaskError);
 		await expect(promise).rejects.toThrow(
-			'Failed `npm install foo@latest` after version bump: code 1'
+			'Failed `npm install --include=dev foo@latest` after version bump: code 1'
 		);
 		// an arg a shell would split or expand is quoted, its controls escaped
 		const quoted = make_run([{ ok: false, detail: 'code 1' }]);
@@ -237,7 +237,7 @@ describe('install_with_cache_healing_or_throw', () => {
 				run: quoted.run,
 				install_args: ['-D', 'my pkg\u001b']
 			})
-		).rejects.toThrow("Failed `npm install -D 'my pkg\\u{1b}'`: code 1");
+		).rejects.toThrow("Failed `npm install --include=dev -D 'my pkg\\u{1b}'`: code 1");
 	});
 });
 
@@ -342,6 +342,7 @@ describe('install_with_cache_healing_or_throw with throw_if_gro_packages_changed
 			fs_paths
 		});
 		await expect(promise).rejects.toBeInstanceOf(TaskError);
+		await expect(promise).rejects.toThrow('`npm install --include=dev` updated Gro');
 		await expect(promise).rejects.toThrow(/re-run the command/);
 		await expect(promise).rejects.toThrow('@fuzdev/gro 1.0.0 → 1.1.0');
 		await expect(promise).rejects.toThrow('dep_a 1.0.0 → 1.2.0');
@@ -359,7 +360,7 @@ describe('install_with_cache_healing_or_throw with throw_if_gro_packages_changed
 				throw_if_gro_packages_changed: true,
 				fs_paths
 			})
-		).rejects.toThrow('Failed `npm install`: code 1');
+		).rejects.toThrow('Failed `npm install --include=dev`: code 1');
 	});
 
 	test('resolves when the install left Gro and its deps unchanged', async () => {

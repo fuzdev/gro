@@ -17,13 +17,23 @@ import { format_error_detail } from './error_detail.ts';
 import { shell_quote_args } from './internal/shell_quote.ts';
 
 /**
- * Env vars that tell npm to skip devDependencies, which an install drops because the build
- * needs those packages: with `NODE_ENV=production` inherited from the shell, npm prunes them,
- * and the build then fails on a missing package.
- * A production-pruned install is run outside Gro, like `npm ci --omit=dev`.
+ * What every install starts with. The build needs devDependencies, and npm skips them when
+ * `omit`, `only`, or `production` says so in the environment or an npmrc; `--include=dev` wins
+ * over each, a later `--omit=dev` too.
+ * An install without them is run outside Gro, like `npm ci --omit=dev`.
  */
-// TODO npm reads its variables in any case, so `NPM_CONFIG_OMIT=dev` still prunes,
-// as does `npm_config_only=prod`
+const INSTALL_BASE_ARGS = ['install', '--include=dev'] as const;
+
+const to_install_command_args = (install_args: ReadonlyArray<string> = []): Array<string> => [
+	...INSTALL_BASE_ARGS,
+	...install_args
+];
+
+/**
+ * Env vars an install drops for its lifecycle scripts: `NODE_ENV`, which they'd inherit, and two
+ * that have npm set it to `production` for them, though `INSTALL_BASE_ARGS` has npm install the
+ * devDependencies. An npmrc or another spelling, like `NPM_CONFIG_OMIT=dev`, still has npm set it.
+ */
 const PRUNE_TRIGGERING_ENV_VARS = ['NODE_ENV', 'npm_config_production', 'npm_config_omit'] as const;
 
 /**
@@ -152,7 +162,7 @@ export interface InstallCacheHealingBaseOptions {
 	/** Told when the cache is cleaned, and when the retry then succeeds. */
 	log?: Logger;
 	/**
-	 * Args after `install`, package specs and flags, like `['foo@latest', '--force']`.
+	 * Args after `install --include=dev`, package specs and flags, like `['foo@latest', '--force']`.
 	 */
 	install_args?: ReadonlyArray<string>;
 	/**
@@ -164,9 +174,9 @@ export interface InstallCacheHealingBaseOptions {
 }
 
 /**
- * Runs `npm install`, and when it fails for a missing version (`is_etarget_error`), cleans npm's
- * cache with `npm cache clean --force` and retries once. Right after a package is published,
- * the cache can still hold metadata from before it, which the clean clears.
+ * Runs `npm install --include=dev`, and when it fails for a missing version (`is_etarget_error`),
+ * cleans npm's cache with `npm cache clean --force` and retries once. Right after a package is
+ * published, the cache can still hold metadata from before it, which the clean clears.
  *
  * @returns the result of the last command run: the first install, the clean when that fails,
  * or the retry; `ok` is `false` when npm can't be resolved or started, too
@@ -176,7 +186,7 @@ export const install_with_cache_healing = async (
 	programs: InstallPrograms,
 	options: InstallCacheHealingOptions
 ): Promise<NpmCommandResult> => {
-	const { log, install_args = [], heal_cache = true } = options;
+	const { log, install_args, heal_cache = true } = options;
 	const run = options.run ?? create_npm_command_runner(options.stderr);
 	let program: SpawnProgram;
 	try {
@@ -185,7 +195,7 @@ export const install_with_cache_healing = async (
 		if (is_spawn_error(error)) return { ok: false, stderr: '', detail: format_error_detail(error) };
 		throw error;
 	}
-	const install_command_args = ['install', ...install_args];
+	const install_command_args = to_install_command_args(install_args);
 
 	const first = await run(program, install_command_args);
 	if (first.ok) return first;
@@ -343,18 +353,18 @@ export const install_with_cache_healing_or_throw = async (
 		? await gro_package_versions_load(checked.fs_paths, checked.gro_dir)
 		: null;
 	const result = await install_with_cache_healing(programs, options);
-	const command = shell_quote_args(['install', ...(options.install_args ?? [])]);
+	const command = shell_quote_args([NPM_CLI, ...to_install_command_args(options.install_args)]);
 	if (!result.ok) {
 		const context = options.context ? ` ${options.context}` : '';
 		const detail = result.detail ? `: ${result.detail}` : '';
-		throw new TaskError(`Failed \`npm ${command}\`${context}${detail}`);
+		throw new TaskError(`Failed \`${command}\`${context}${detail}`);
 	}
 	if (!before || !checked) return;
 	const after = await gro_package_versions_load(checked.fs_paths, checked.gro_dir, before.keys());
 	const changed = gro_package_versions_diff(before, after);
 	if (changed.length === 0) return;
 	throw new TaskError(
-		`\`npm ${command}\` updated Gro or its dependencies, which this process already loaded,` +
+		`\`${command}\` updated Gro or its dependencies, which this process already loaded,` +
 			` so re-run the command to continue with the new versions:\n  ${changed.join('\n  ')}`
 	);
 };
