@@ -105,11 +105,6 @@ async fn connected() -> (Link, Script, LinkStream, UnixStream, Slot) {
     (link, script, stream.unwrap(), server, slot)
 }
 
-/// What `failure` of a connection to `endpoint` is.
-const fn failed(endpoint: Endpoint, failure: ConnectFailure) -> LinkError {
-    LinkError::Connect(ConnectError { endpoint, failure })
-}
-
 /// A connection carries bytes both ways, and ends where the server did.
 #[test]
 fn a_connection_ends_as_the_server_did() {
@@ -210,8 +205,123 @@ fn a_refusal_comes_as_it_was_said() {
                 script.finish(request.slot, &Reply::Refused(failure.clone()));
             });
             // the run's own endpoint, whatever the helper says
-            assert_eq!(refused.unwrap_err(), failed(endpoint.clone(), failure));
+            assert_eq!(refused.unwrap_err(), failed(&endpoint, failure));
         }
+    });
+}
+
+/// A request the helper has no descriptor for is made again as it lets go of each
+/// connection the run had, those it lets go of before it answers among them, and
+/// has the helper's answer once it has let go of all of them.
+#[test]
+fn a_request_with_no_room_waits_for_what_was_let_go() {
+    let full = || Reply::Refused(ConnectFailure::Unmade(libc::EMFILE));
+    block_on(async {
+        let (link, script) = linked(WAIT_LIMIT);
+        let endpoint = endpoint(80);
+        let mut held = Vec::new();
+        for _ in 0..5 {
+            let (stream, slot) = tokio::join!(link.connect(&endpoint, Scheme::Http), async {
+                let slot = script.request().await.slot;
+                script.say(slot, &Reply::Connected(ADDRESS));
+                slot
+            });
+            held.push((stream.unwrap(), slot));
+        }
+        // one stays open, and is waited for by none
+        let kept = held.pop().unwrap();
+        let let_go: Vec<Slot> = held.into_iter().map(|(_, slot)| slot).collect();
+        let script_ends = async {
+            let slot = script.request().await.slot;
+            script.finish(let_go[0], &Reply::Closed);
+            script.finish(let_go[1], &Reply::Closed);
+            script.finish(slot, &full());
+            // made again with no wait, once for both, and then with one for each
+            for ended in &let_go[2..] {
+                let slot = script.request().await.slot;
+                script.finish(slot, &full());
+                assert!(timeout(MOMENT, script.request()).await.is_err());
+                script.finish(*ended, &Reply::Closed);
+            }
+            let slot = script.request().await.slot;
+            script.finish(slot, &full());
+        };
+        let (refused, ()) = tokio::join!(link.connect(&endpoint, Scheme::Http), script_ends);
+        let no_room = failed(&endpoint, ConnectFailure::Unmade(libc::EMFILE));
+        assert_eq!(refused.unwrap_err(), no_room);
+        assert!(timeout(MOMENT, script.request()).await.is_err());
+
+        // one the run lets go of only after is none of those
+        let (refused, ()) = tokio::join!(link.connect(&endpoint, Scheme::Http), async {
+            let slot = script.request().await.slot;
+            drop(kept);
+            script.finish(slot, &full());
+        });
+        assert_eq!(refused.unwrap_err(), no_room);
+    });
+}
+
+/// One that waited for a slot waits for what was let go of meanwhile too.
+#[test]
+fn a_request_with_no_room_waits_for_what_was_let_go_as_it_queued() {
+    block_on(async {
+        let (link, script) = linked(WAIT_LIMIT);
+        let endpoint = endpoint(80);
+        let mut held = Vec::new();
+        for _ in 0..CONNECTION_LIMIT {
+            let (stream, slot) = tokio::join!(link.connect(&endpoint, Scheme::Http), async {
+                let slot = script.request().await.slot;
+                script.say(slot, &Reply::Connected(ADDRESS));
+                slot
+            });
+            held.push((stream.unwrap(), slot));
+        }
+        let script_ends = async {
+            assert!(timeout(MOMENT, script.request()).await.is_err());
+            let [first, second] = [held.pop().unwrap().1, held.pop().unwrap().1];
+            script.finish(first, &Reply::Closed);
+            let slot = script.request().await.slot;
+            let full = Reply::Refused(ConnectFailure::Unmade(libc::EMFILE));
+            script.finish(slot, &full);
+            assert!(timeout(MOMENT, script.request()).await.is_err());
+            script.finish(second, &Reply::Closed);
+            let slot = script.request().await.slot;
+            script.finish(slot, &Reply::Refused(ConnectFailure::NotGranted));
+        };
+        let (refused, ()) = tokio::join!(link.connect(&endpoint, Scheme::Http), script_ends);
+        let refused = refused.unwrap_err();
+        assert_eq!(refused, failed(&endpoint, ConnectFailure::NotGranted));
+    });
+}
+
+/// Only for want of a descriptor is a request made again, and one that waits to be
+/// fails as the helper ends.
+#[test]
+fn a_request_waits_for_room_alone() {
+    block_on(async {
+        let (link, script, stream, _server, _slot) = connected().await;
+        drop(stream);
+        let endpoint = endpoint(80);
+        for failure in [
+            ConnectFailure::Unmade(libc::EAGAIN),
+            ConnectFailure::ConnectTime,
+        ] {
+            let (refused, ()) = tokio::join!(link.connect(&endpoint, Scheme::Http), async {
+                let slot = script.request().await.slot;
+                script.finish(slot, &Reply::Refused(failure.clone()));
+            });
+            assert_eq!(refused.unwrap_err(), failed(&endpoint, failure));
+        }
+        let (ended, end) = tokio::join!(link.connect(&endpoint, Scheme::Http), async {
+            let slot = script.request().await.slot;
+            script.finish(slot, &Reply::Refused(ConnectFailure::Unmade(libc::EMFILE)));
+            assert!(timeout(MOMENT, script.request()).await.is_err());
+            drop(script);
+            Instant::now()
+        });
+        assert_eq!(ended.unwrap_err(), LinkError::Ended);
+        // woken by that end, and not by this case's own limit
+        assert!(end.elapsed() < Duration::from_secs(30));
     });
 }
 
@@ -409,10 +519,7 @@ fn a_connection_never_asked_for_frees_its_slot() {
         };
         for _ in 0..=CONNECTION_LIMIT {
             let unasked = link.connect(&too_long, Scheme::Http).await.unwrap_err();
-            assert_eq!(
-                unasked,
-                failed(too_long.clone(), ConnectFailure::NameTooLong)
-            );
+            assert_eq!(unasked, failed(&too_long, ConnectFailure::NameTooLong));
         }
         let endpoint = endpoint(80);
         let (refused, ()) = tokio::join!(link.connect(&endpoint, Scheme::Http), async {
@@ -421,7 +528,7 @@ fn a_connection_never_asked_for_frees_its_slot() {
         });
         assert_eq!(
             refused.unwrap_err(),
-            failed(endpoint.clone(), ConnectFailure::NotGranted)
+            failed(&endpoint, ConnectFailure::NotGranted)
         );
     });
 }
@@ -452,7 +559,7 @@ fn a_connection_given_up_on_closes() {
                 });
                 assert_eq!(
                     refused.unwrap_err(),
-                    failed(second.clone(), ConnectFailure::NotGranted)
+                    failed(&second, ConnectFailure::NotGranted)
                 );
                 slot
             };

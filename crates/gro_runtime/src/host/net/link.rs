@@ -106,6 +106,10 @@ struct Table {
     next_ticket: u64,
     /// When a slot was last freed.
     last_freed: Instant,
+    /// How many connections the helper has let go of after the run did.
+    let_go: u64,
+    /// Those waiting for one more of them.
+    awaiting_room: Vec<Waker>,
     /// Whether nothing more comes from the helper.
     has_ended: bool,
 }
@@ -190,8 +194,34 @@ impl Table {
         if let Some(waker) = place.waker.take() {
             waker.wake();
         }
+        if !place.is_held && place.phase == Phase::Over {
+            self.let_go += 1;
+            self.awaiting_room.drain(..).for_each(Waker::wake);
+        }
         self.settle(slot);
         Some(())
+    }
+
+    /// How many connections the run has let go of and the helper hasn't, as far as
+    /// it has said.
+    fn leaving(&self) -> u64 {
+        let leaving = |place: &&Place| !place.is_held && place.phase != Phase::Over;
+        self.slots.iter().flatten().filter(leaving).count() as u64
+    }
+
+    /// [`Self::let_go`], once it's past `seen` or the helper has ended.
+    fn poll_let_go(&mut self, seen: u64, cx: &Context<'_>) -> Poll<u64> {
+        if self.let_go > seen || self.has_ended {
+            return Poll::Ready(self.let_go);
+        }
+        if !self
+            .awaiting_room
+            .iter()
+            .any(|waker| waker.will_wake(cx.waker()))
+        {
+            self.awaiting_room.push(cx.waker().clone());
+        }
+        Poll::Pending
     }
 
     /// Frees `slot` where both sides are through with it.
@@ -226,6 +256,7 @@ impl Table {
         for waker in self.waiting.values() {
             waker.wake_by_ref();
         }
+        self.awaiting_room.drain(..).for_each(Waker::wake);
     }
 
     /// A free slot for the one waiting with `ticket`, once there's one that no
@@ -273,6 +304,8 @@ impl Link {
                 waiting: BTreeMap::new(),
                 next_ticket: 0,
                 last_freed: Instant::now(),
+                let_go: 0,
+                awaiting_room: Vec::new(),
                 has_ended: false,
             }),
         });
@@ -288,18 +321,44 @@ impl Link {
     }
 
     /// Asks the helper for a connection to `endpoint` for `scheme`.
+    ///
+    /// The helper can read a request before it has seen the run let go of the
+    /// connections it did before it asked, whose descriptors it still holds. So
+    /// where it has no descriptor for this one, it's asked again as connections let
+    /// go of end, until as many have as it held then, one let go of since counting
+    /// as one of those. Each ends within the helper's `DRAIN_LIMIT`. It's this side
+    /// that waits, since the helper can wait on nothing for a run that could have
+    /// been taken over.
     pub async fn connect(
         &self,
         endpoint: &Endpoint,
         scheme: Scheme,
     ) -> Result<LinkStream, LinkError> {
-        let failed = |failure| {
-            LinkError::Connect(ConnectError {
-                endpoint: endpoint.clone(),
-                failure,
-            })
-        };
         let mut entry = self.enter().await?;
+        // counted as it's about to ask, since it can have waited long for its slot
+        let (mut let_go, all_let_go) = {
+            let table = self.0.shared.table();
+            (table.let_go, table.let_go + table.leaving())
+        };
+        loop {
+            match self.ask(entry, endpoint, scheme).await? {
+                Err(ConnectFailure::Unmade(libc::EMFILE)) if let_go < all_let_go => {
+                    let_go = poll_fn(|cx| self.0.shared.table().poll_let_go(let_go, cx)).await;
+                    entry = self.enter().await?;
+                }
+                answer => return answer.map_err(|failure| failed(endpoint, failure)),
+            }
+        }
+    }
+
+    /// Asks once, in `entry`'s slot, giving the helper's own answer. An error is
+    /// this side's.
+    async fn ask(
+        &self,
+        mut entry: Entry,
+        endpoint: &Endpoint,
+        scheme: Scheme,
+    ) -> Result<Result<LinkStream, ConnectFailure>, LinkError> {
         let request = Request {
             slot: entry.slot,
             scheme,
@@ -307,10 +366,10 @@ impl Link {
         };
         let request = request
             .encode()
-            .ok_or_else(|| failed(ConnectFailure::NameTooLong))?;
+            .ok_or_else(|| failed(endpoint, ConnectFailure::NameTooLong))?;
         // this process is at its limit of descriptors, or its user has as many on
         // their way as it may: this connection's failure alone
-        let unmade = |error: &io::Error| failed(ConnectFailure::Unmade(errno(error)));
+        let unmade = |error: &io::Error| failed(endpoint, ConnectFailure::Unmade(errno(error)));
         let (stream, helpers) = stream_pair().map_err(|error| unmade(&error))?;
         self.0
             .shared
@@ -327,15 +386,14 @@ impl Link {
         entry.is_sent = true;
         // the helper alone holds it from here, so its close shows on the stream
         drop(helpers);
-        let address = poll_fn(|cx| entry.poll(cx, |place| place.answer.take()))
+        let answer = poll_fn(|cx| entry.poll(cx, |place| place.answer.take()))
             .await
-            .ok_or(LinkError::Ended)?
-            .map_err(failed)?;
-        Ok(LinkStream {
+            .ok_or(LinkError::Ended)?;
+        Ok(answer.map(|address| LinkStream {
             stream,
             entry,
             address,
-        })
+        }))
     }
 
     /// A slot, once one is free, for as long as others go on being freed.
@@ -372,6 +430,14 @@ impl Link {
             is_sent: false,
         })
     }
+}
+
+/// The run's error for `failure` of a connection to `endpoint`.
+fn failed(endpoint: &Endpoint, failure: ConnectFailure) -> LinkError {
+    LinkError::Connect(ConnectError {
+        endpoint: endpoint.clone(),
+        failure,
+    })
 }
 
 /// A stream's pair: the run's end, and the one the helper is sent.

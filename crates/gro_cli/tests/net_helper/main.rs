@@ -622,16 +622,12 @@ fn no_room() {
                     && failed.ends_with(": Too many open files (os error 24)"),
                 "{full}: {failed}"
             );
-            // the helper lets go of its ends as it sees the run's closed, which the
-            // next request can come before
-            wait_until("no room came", || {
-                let answer = run.ask(&format!("fetch localhost {port}"));
-                assert!(
-                    answer == "answer" || answer.ends_with(": Too many open files (os error 24)"),
-                    "{full}: {answer}"
-                );
-                answer == "answer"
-            });
+            // asked as the helper still holds its ends of those just closed
+            assert_eq!(
+                run.ask(&format!("fetch localhost {port}")),
+                "answer",
+                "{full}"
+            );
         }
         held.write_all(b"held").unwrap();
         drop(held);
