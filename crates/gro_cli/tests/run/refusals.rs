@@ -56,9 +56,9 @@ fn a_caught_node_builtin_import_fails_the_run() {
     assert_eq!(run.code, 1, "{}", run.stderr);
     assert_eq!(run.stdout, "done\n");
     let importer = format!("{}/import_node_builtin_caught.js", fixtures_url());
-    let fix = "Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this on the \
-               Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
-               @fuzdev/gro)";
+    let fix = "Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this unconfined \
+               on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
+               installs @fuzdev/gro)";
     assert_eq!(
         run.stderr,
         format!(

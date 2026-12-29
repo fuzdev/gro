@@ -908,8 +908,8 @@ fn a_refused_node_builtin_hints_at_the_node_gro() {
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(
         stderr.ends_with(
-            "hint: a Node built-in's import was refused in this run; the Node gro runs it, unconfined, \
-             and this project installs none: npm i -D @fuzdev/gro\n"
+            "hint: a Node built-in's import was refused in this run; the Node gro runs it, \
+             unconfined, and this project installs none: npm i -D @fuzdev/gro\n"
         ),
         "{stdout}{stderr}"
     );
@@ -958,15 +958,15 @@ fn gro_s_own_checkout_runs_its_source_under_node() {
     assert!(
         stderr.contains(
             "src/lib/node_reader.ts: a node: specifier names a Node built-in, and there is no Node \
-             compat. Gro's own source is written for Node. Fix: run this on the Node gro \
-             from the checkout's root (./dist/gro.js <args>)\n"
+             compat. Gro's own source is written for Node. Fix: run this unconfined on the Node \
+             gro from the checkout's root (./dist/gro.js <args>)\n"
         ),
         "{stdout}{stderr}"
     );
     assert!(
         stderr.ends_with(
-            "hint: a Node built-in's import was refused in this run; the Node gro runs it, unconfined: \
-             ./dist/gro.js gen src/lib --check\n"
+            "hint: a Node built-in's import was refused in this run; the Node gro runs it, \
+             unconfined: ./dist/gro.js gen src/lib --check\n"
         ),
         "{stdout}{stderr}"
     );
@@ -1128,15 +1128,15 @@ fn a_hash_specifier_mapped_to_a_node_builtin_hints_at_the_node_gro() {
         stderr.contains(
             ": the \"imports\" target \"fs\" for '#fs' names the Node built-in 'node:fs', and \
              there is no Node compat. Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, \
-             or run this on the Node gro (node_modules/.bin/gro <args> at the root of a project \
-             that installs @fuzdev/gro)\n"
+             or run this unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a \
+             project that installs @fuzdev/gro)\n"
         ),
         "{stdout}{stderr}"
     );
     assert!(
         stderr.ends_with(
-            "hint: a Node built-in's import was refused in this run; the Node gro runs it, unconfined, \
-             and this project installs none: npm i -D @fuzdev/gro\n"
+            "hint: a Node built-in's import was refused in this run; the Node gro runs it, \
+             unconfined, and this project installs none: npm i -D @fuzdev/gro\n"
         ),
         "{stdout}{stderr}"
     );
@@ -1444,8 +1444,8 @@ fn a_listed_task_s_unbuilt_host_module_names_its_entry() {
         ),
     ];
     let refused = "it names Gro's host module '@fuzdev/gro/net.ts', which isn't on gro yet, and a \
-                   host module's specifier never resolves to a package. Fix: run this on the Node \
-                   gro";
+                   host module's specifier never resolves to a package. Fix: run this unconfined \
+                   on the Node gro";
     let installed = installed_linked_project("verb_listed_unbuilt", &files);
     let (code, stdout, stderr) = run(fgro_in(&installed.0, &["task", "./src/routes/n.task.ts"]));
     assert_eq!(code, Some(1), "{stdout}{stderr}");

@@ -65,8 +65,8 @@ fn a_node_only_module_of_gro_s_is_refused_naming_it() {
             "error: cannot resolve '@fuzdev/gro/invoke.ts' from {}/import_gro_node_only.js: it \
              names Gro's module 'invoke.ts', which runs only on Node, so {BINARY_NAME} doesn't \
              carry it, and a specifier of Gro's never resolves to a package. Fix: run this \
-             on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
-             installs @fuzdev/gro)\n",
+             unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project \
+             that installs @fuzdev/gro)\n",
             fixtures_url()
         )
     );
@@ -585,8 +585,9 @@ fn package_refusals_name_the_reason_and_a_fix() {
              {root}/node_modules/main_only/package.json declares no \"exports\" (the field is \
              absent, or null, a boolean, or a number, which Node reads as absent), and only \
              \"exports\" is read (not \"main\" or \"module\"). Fix: use a version with an ESM \
-             build, vendor an ESM bundle of it into the project, or run it on the Node gro \
-             (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)\n"
+             build, vendor an ESM bundle of it into the project, or run it unconfined on the Node \
+             gro (node_modules/.bin/gro <args> at the root of a project that installs \
+             @fuzdev/gro)\n"
         )
     );
     let run = run_in(&fixtures, "commonjs.js");
@@ -597,8 +598,9 @@ fn package_refusals_name_the_reason_and_a_fix() {
             "error: cannot resolve 'commonjs' from {root_url}/commonjs.js: the package \
              exports it as {root}/node_modules/commonjs/i.js, which is CommonJS (no \"type\": \
              \"module\", not .mjs), and only ES modules load. Fix: use a version with an ESM \
-             build, vendor an ESM bundle of it into the project, or run it on the Node gro \
-             (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)\n"
+             build, vendor an ESM bundle of it into the project, or run it unconfined on the Node \
+             gro (node_modules/.bin/gro <args> at the root of a project that installs \
+             @fuzdev/gro)\n"
         )
     );
 }

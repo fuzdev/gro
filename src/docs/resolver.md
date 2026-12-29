@@ -160,8 +160,8 @@ and a package whose holder turns world-writable isn't refused there.
 
 The refusal's fix is for its importer. The project's own module is told Gro's host module for it, by the table in [host modules](host_modules.md#where-to-import-them)
 (`@fuzdev/gro/fs.ts` for `node:fs`, the process modules for `node:process`), that the module isn't on gro yet, or that Gro has none.
-A package's module is told to use a version of the package that doesn't import it, or the Node gro (`node_modules/.bin/gro <args>`),
-and a module of Gro's own checkout, whose source is written for Node, the checkout's Node gro (`./dist/gro.js <args>`).
+A package's module is told to use a version of the package that doesn't import it, or to run unconfined on the Node gro (`node_modules/.bin/gro <args>`),
+and a module of Gro's own checkout, whose source is written for Node, to run unconfined on the checkout's Node gro (`./dist/gro.js <args>`).
 In an [eval](eval.md), which imports no builtin module and has no Node gro to fall back on, the project's module is told to compute its value without it,
 and a package's to use a version of the package that doesn't import it.
 A `node:` specifier naming no built-in gro knows of, like `node:nonexistent`, is refused saying so, with a fix for its importer.
@@ -221,7 +221,7 @@ A source-phase import of a builtin module (`import source`, `import.source()`) i
 Refused, each naming the module and never looked up as a package:
 a module under `internal/`, which the package's `"exports"` null on Node too;
 one of Gro's modules that run only on Node (like `@fuzdev/gro/invoke.ts`, or `library_load.ts`, which reaches Node),
-which gro doesn't carry, the fix to run it on the Node gro (`node_modules/.bin/gro <args>` at the root of a project that installs `@fuzdev/gro`, or in Gro's own checkout from its root `./dist/gro.js <args>`);
+which gro doesn't carry, the fix to run it unconfined on the Node gro (`node_modules/.bin/gro <args>` at the root of a project that installs `@fuzdev/gro`, or in Gro's own checkout from its root `./dist/gro.js <args>`);
 the `.js` spelling of a module's `.ts` path (`@fuzdev/gro/task_args.js`), naming the one to import;
 and any other path, which names no module of Gro's (`@fuzdev/gro/task_args`).
 A run handed no copy of the library, as `gro eval`'s isn't, refuses every one but the builtin modules'.

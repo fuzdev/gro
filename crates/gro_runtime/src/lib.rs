@@ -269,8 +269,8 @@ pub const BINARY_NAME: &str = "gro";
 /// runs no `gro` on `PATH`, that may be gro itself, and fetches nothing,
 /// for a message that knows neither the command line nor whether the
 /// project installs Gro, so it says where the command works.
-pub const ON_NODE_GRO: &str = "on the Node gro (node_modules/.bin/gro <args> at the root of a \
-                               project that installs @fuzdev/gro)";
+pub const ON_NODE_GRO: &str = "unconfined on the Node gro (node_modules/.bin/gro <args> at the \
+                               root of a project that installs @fuzdev/gro)";
 
 /// The Node gro a project installs, as a command names it from the
 /// project's root.

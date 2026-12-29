@@ -152,18 +152,18 @@ const node_runs: Array<[string | null, typeof LISTED_X | null, string]> = [
 	[
 		"node_modules/.bin/gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'",
 		null,
-		": run `node_modules/.bin/gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'`"
+		": run `node_modules/.bin/gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'`, unconfined"
 	],
 	[
 		"gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'",
 		null,
-		": run `gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'`"
+		": run `gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'`, unconfined"
 	],
 	[null, null, ', and this project installs none: npm i -D @fuzdev/gro'],
 	[
 		"node_modules/.bin/gro task src/x.task.ts -- 'it'\\''s a\\u{1b}b'",
 		LISTED_X,
-		"; run it on the Node gro, by dropping src/x.task.ts from gro.policy.json's tasks, so " +
+		"; run it unconfined on the Node gro, by dropping src/x.task.ts from gro.policy.json's tasks, so " +
 			'xgro task falls back to it'
 	],
 	[null, LISTED_X, ', and this project installs none: npm i -D @fuzdev/gro']

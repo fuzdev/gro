@@ -477,8 +477,8 @@ fn a_target_naming_a_node_builtin_is_refused_as_the_builtin() {
         "cannot resolve '#fs' from file:///w/p/src/main.ts: the \"imports\" target \
          \"fs/promises\" for '#fs' names the Node built-in 'node:fs/promises', and there is no \
          Node compat. Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this \
-         on the Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
-         @fuzdev/gro)"
+         unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
+         installs @fuzdev/gro)"
     );
     assert!(matches!(
         kind("#bare/path"),
@@ -503,8 +503,9 @@ fn a_target_naming_a_node_builtin_is_refused_as_the_builtin() {
         error.to_string(),
         "cannot resolve '#os' from file:///w/p/node_modules/dep/index.js: the \"imports\" \
          target \"os\" for '#os' names the Node built-in 'node:os', and there is no Node \
-         compat. Fix: use a version of 'dep' that doesn't import it, or run this on the Node \
-         gro (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)"
+         compat. Fix: use a version of 'dep' that doesn't import it, or run this unconfined on the \
+         Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
+         @fuzdev/gro)"
     );
 }
 

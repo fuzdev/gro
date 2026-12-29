@@ -192,8 +192,8 @@ const create_binary_platform = (
 		node_command === null
 			? ', and this project installs none: npm i -D @fuzdev/gro'
 			: listed_task === null
-				? `: run \`${node_command}\``
-				: `; run it on the Node gro, by dropping ${listed_task.entry} from gro.policy.json's tasks, ` +
+				? `: run \`${node_command}\`, unconfined`
+				: `; run it unconfined on the Node gro, by dropping ${listed_task.entry} from gro.policy.json's tasks, ` +
 					`so ${cli_name} task falls back to it`;
 	const refuse = (what: string): Promise<never> => {
 		fail(to_node_only_fails(what, node_run));

@@ -472,8 +472,8 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                  '@fuzdev/gro/runtime_version.ts'; of these, only '@fuzdev/gro/env.ts', \
                  '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdout.ts', \
                  '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and \
-                 '@fuzdev/gro/runtime_version.ts' are on {BINARY_NAME} yet, so run code that uses \
-                 the others {NODE_GRO}",
+                 '@fuzdev/gro/runtime_version.ts' are on {BINARY_NAME} yet, so for the \
+                 others, run this {NODE_GRO}",
             ),
             (
                 "@fuzdev/gro/process_error.js",
@@ -491,21 +491,21 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                 (
                     roots.clone(),
                     NodeGroFix::Checkout,
-                    "on the Node gro from the checkout's root (./dist/gro.js <args>)",
+                    "unconfined on the Node gro from the checkout's root (./dist/gro.js <args>)",
                 ),
                 (
                     roots.clone().with_gro_checkout(false),
                     NodeGroFix::Installed,
-                    "on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
-                     installs @fuzdev/gro)",
+                    "unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a \
+                     project that installs @fuzdev/gro)",
                 ),
                 (
                     roots
                         .clone()
                         .with_listed_task(Some(Arc::new("src/n.task.ts".to_owned()))),
                     NodeGroFix::Unlist(Arc::new("src/n.task.ts".to_owned())),
-                    "on the Node gro, by dropping src/n.task.ts from gro.policy.json's tasks, so \
-                     gro task falls back to it",
+                    "unconfined on the Node gro, by dropping src/n.task.ts from gro.policy.json's \
+                     tasks, so gro task falls back to it",
                 ),
                 (
                     roots
@@ -513,8 +513,8 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                         .with_gro_checkout(false)
                         .with_listed_task(Some(Arc::new("src/n.task.ts".to_owned()))),
                     NodeGroFix::Unlist(Arc::new("src/n.task.ts".to_owned())),
-                    "on the Node gro, by dropping src/n.task.ts from gro.policy.json's tasks, so \
-                     gro task falls back to it",
+                    "unconfined on the Node gro, by dropping src/n.task.ts from gro.policy.json's \
+                     tasks, so gro task falls back to it",
                 ),
             ] {
                 let error = resolve_any(&watched, specifier, &importer, &roots).unwrap_err();
@@ -674,12 +674,12 @@ fn a_split_module_with_none_on_gro_names_the_node_gro() {
     for (node_gro, on_node_gro) in [
         (
             NodeGroFix::Checkout,
-            "on the Node gro from the checkout's root (./dist/gro.js <args>)",
+            "unconfined on the Node gro from the checkout's root (./dist/gro.js <args>)",
         ),
         (
             NodeGroFix::Installed,
-            "on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
-             installs @fuzdev/gro)",
+            "unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project \
+             that installs @fuzdev/gro)",
         ),
     ] {
         assert_eq!(
@@ -692,7 +692,7 @@ fn a_split_module_with_none_on_gro_names_the_node_gro() {
                 "it names '@fuzdev/gro/io.ts', which isn't one of Gro's modules: its members are \
                  modules of their own, and its specifier never resolves to a package. Fix: \
                  import what you use from '@fuzdev/gro/net.ts' or '@fuzdev/gro/stdin.ts'; none \
-                 of them is on {BINARY_NAME} yet, so run code that uses them {on_node_gro}"
+                 of them is on {BINARY_NAME} yet, so run this {on_node_gro}"
             )
         );
     }

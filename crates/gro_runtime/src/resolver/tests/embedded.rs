@@ -193,8 +193,8 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
         format!(
             "cannot resolve '@fuzdev/gro/invoke.ts' from file:///p/main.js: it names Gro's \
              module 'invoke.ts', which runs only on Node, so {} doesn't carry it, and a \
-             specifier of Gro's never resolves to a package. Fix: run this on the Node gro \
-             {fix}",
+             specifier of Gro's never resolves to a package. Fix: run this unconfined on the Node \
+             gro {fix}",
             crate::BINARY_NAME
         )
     };
@@ -658,12 +658,12 @@ fn an_embedded_module_s_common_js_peer_names_the_project_s_node_gro() {
     for (project, node_gro) in [
         (
             "app",
-            "on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
-             installs @fuzdev/gro)",
+            "unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project \
+             that installs @fuzdev/gro)",
         ),
         (
             "@fuzdev/gro",
-            "on the Node gro from the checkout's root (./dist/gro.js <args>)",
+            "unconfined on the Node gro from the checkout's root (./dist/gro.js <args>)",
         ),
     ] {
         let package_json = format!(r#"{{"name": "{project}", "type": "module"}}"#);
@@ -738,8 +738,8 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
     assert!(error.to_string().ends_with(
         "Gro's library imports the package 'other', which Gro's package.json doesn't declare as \
          a peer dependency, so no range says which of its versions Gro works with. Fix: run this \
-         on the Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
-         @fuzdev/gro)"
+         unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
+         installs @fuzdev/gro)"
     ));
     let error =
         from_embedded(&watched.tree, &roots, "index.ts", "@fuzdev/fuz_util/log.ts").unwrap_err();
@@ -807,7 +807,7 @@ fn an_embedded_module_s_package_is_a_peer_in_its_range() {
     assert!(
         error.to_string().ends_with(&format!(
             "Gro's library imports the package 'odd', a peer dependency of Gro's at ~1.2.3, a \
-             range {} doesn't read, so its version can't be checked. Fix: run this on \
+             range {} doesn't read, so its version can't be checked. Fix: run this unconfined on \
              the Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
              @fuzdev/gro)",
             crate::BINARY_NAME

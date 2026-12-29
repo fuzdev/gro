@@ -503,11 +503,11 @@ impl fmt::Display for NodeGroFix {
             Self::Installed => f.write_str(ON_NODE_GRO),
             Self::Checkout => write!(
                 f,
-                "on the Node gro from the checkout's root ({CHECKOUT_GRO} <args>)"
+                "unconfined on the Node gro from the checkout's root ({CHECKOUT_GRO} <args>)"
             ),
             Self::Unlist(task) => write!(
                 f,
-                "on the Node gro, by dropping {task} from {POLICY_FILE}'s tasks, so \
+                "unconfined on the Node gro, by dropping {task} from {POLICY_FILE}'s tasks, so \
                  {BINARY_NAME} task falls back to it"
             ),
         }

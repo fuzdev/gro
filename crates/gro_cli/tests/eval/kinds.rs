@@ -737,7 +737,7 @@ fn a_reserved_specifier_is_a_resolve() {
         "message": format!(
             "cannot resolve '@fuzdev/gro/net.ts' from {root_url}/where.js: it names Gro's host \
              module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet, and a host module's \
-             specifier never resolves to a package. Fix: run this on the Node gro \
+             specifier never resolves to a package. Fix: run this unconfined on the Node gro \
              (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)"
         )
     }));
@@ -768,8 +768,9 @@ fn a_reserved_specifier_is_a_resolve() {
         "message": format!(
             "cannot resolve '@fuzdev/gro/net.js?.ts' from {root_url}/where_respelled.js: it \
              names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet, and a \
-             host module's specifier never resolves to a package. Fix: run this on the Node gro \
-             (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)"
+             host module's specifier never resolves to a package. Fix: run this unconfined on the \
+             Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
+             @fuzdev/gro)"
         )
     }));
 }

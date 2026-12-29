@@ -299,13 +299,13 @@ fn a_svelte_module_s_fix_names_the_checkout_s_node_gro() {
     assert_eq!(
         ResolveErrorKind::SvelteModule(NodeGroFix::Checkout).to_string(),
         "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) needs the \
-         Svelte compiler, which is not supported yet. Fix: run it on the Node gro from the \
-         checkout's root (./dist/gro.js <args>, like ./dist/gro.js test for a .svelte.test.ts)"
+         Svelte compiler, which is not supported yet. Fix: run it unconfined on the Node gro from \
+         the checkout's root (./dist/gro.js <args>, like ./dist/gro.js test for a .svelte.test.ts)"
     );
     assert_eq!(
         ResolveErrorKind::SvelteModule(NodeGroFix::Installed).to_string(),
         "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) needs the \
-         Svelte compiler, which is not supported yet. Fix: run it on the Node gro \
+         Svelte compiler, which is not supported yet. Fix: run it unconfined on the Node gro \
          (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro, like \
          node_modules/.bin/gro test for a .svelte.test.ts)"
     );
@@ -314,7 +314,7 @@ fn a_svelte_module_s_fix_names_the_checkout_s_node_gro() {
         ResolveErrorKind::SvelteModule(NodeGroFix::Unlist(Arc::new("src/a.task.ts".to_owned())))
             .to_string(),
         "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) needs the \
-         Svelte compiler, which is not supported yet. Fix: run it on the Node gro, by dropping \
-         src/a.task.ts from gro.policy.json's tasks, so gro task falls back to it"
+         Svelte compiler, which is not supported yet. Fix: run it unconfined on the Node gro, by \
+         dropping src/a.task.ts from gro.policy.json's tasks, so gro task falls back to it"
     );
 }

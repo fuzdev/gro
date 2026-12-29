@@ -451,8 +451,8 @@ fn messages() {
              named '{package}', and there is no Node compat"
         )
     };
-    let fs = ". Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this on the \
-              Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
+    let fs = ". Fix: import '@fuzdev/gro/fs.ts', Gro's host module for it, or run this unconfined \
+              on the Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
               @fuzdev/gro)";
     for (specifier, head, fix) in [
         ("node:fs", node.to_owned(), fs.to_owned()),
@@ -462,9 +462,9 @@ fn messages() {
         (
             "node:child_process",
             node.to_owned(),
-            ". Fix: import '@fuzdev/gro/spawn.ts', Gro's host module for it, or run this on \
-             the Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
-             @fuzdev/gro)"
+            ". Fix: import '@fuzdev/gro/spawn.ts', Gro's host module for it, or run this \
+             unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project \
+             that installs @fuzdev/gro)"
                 .to_owned(),
         ),
         (
@@ -474,9 +474,9 @@ fn messages() {
                 ". Fix: import what you use from Gro's process modules, of which {BINARY_NAME} has \
                  '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
                  '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
-                 '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts', or run this on \
-                 the Node gro (node_modules/.bin/gro <args> at the root of a project that \
-                 installs @fuzdev/gro)"
+                 '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts', or run this \
+                 unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project \
+                 that installs @fuzdev/gro)"
             ),
         ),
         (
@@ -484,24 +484,24 @@ fn messages() {
             node.to_owned(),
             format!(
                 ". Gro's host module for it, '@fuzdev/gro/net.ts', isn't on {BINARY_NAME} yet. \
-                 Fix: run this on the Node gro (node_modules/.bin/gro <args> at the root of a \
-                 project that installs @fuzdev/gro)"
+                 Fix: run this unconfined on the Node gro (node_modules/.bin/gro <args> at the \
+                 root of a project that installs @fuzdev/gro)"
             ),
         ),
         (
             "path",
             bare("path"),
             ", and Gro has no host module for it. Fix: use code that doesn't need it, or run \
-             this on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
-             installs @fuzdev/gro)"
+             this unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a \
+             project that installs @fuzdev/gro)"
                 .to_owned(),
         ),
         (
             "node:test",
             node.to_owned(),
             ", and Gro has no host module for it. Fix: use code that doesn't need it, or run \
-             this on the Node gro (node_modules/.bin/gro <args> at the root of a project that \
-             installs @fuzdev/gro)"
+             this unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a \
+             project that installs @fuzdev/gro)"
                 .to_owned(),
         ),
     ] {
@@ -537,8 +537,8 @@ fn messages() {
         .to_string(),
         format!(
             "{node}. Gro's host module for it, '@fuzdev/gro/net.ts', isn't on {BINARY_NAME} yet. \
-             Fix: run this on the Node gro, by dropping src/n.task.ts from gro.policy.json's \
-             tasks, so gro task falls back to it"
+             Fix: run this unconfined on the Node gro, by dropping src/n.task.ts from \
+             gro.policy.json's tasks, so gro task falls back to it"
         )
     );
     assert!(message("https://example.com/a.js").contains("only files on disk load"));
@@ -621,8 +621,8 @@ fn a_message_names_its_importer_decoded() {
 #[test]
 fn a_node_builtin_s_fix_is_for_its_importer() {
     let node = "a node: specifier names a Node built-in, and there is no Node compat";
-    let gro_source = ". Gro's own source is written for Node. Fix: run this on the Node gro \
-                      from the checkout's root (./dist/gro.js <args>)";
+    let gro_source = ". Gro's own source is written for Node. Fix: run this unconfined on the Node \
+                      gro from the checkout's root (./dist/gro.js <args>)";
     let mut gro = tree();
     gro.files.insert(
         "/p/package.json",
@@ -685,7 +685,7 @@ fn a_node_builtin_s_fix_is_for_its_importer() {
             error.to_string(),
             format!(
                 "cannot resolve 'node:fs' from file:///p/main.js: {node}. Fix: use a version of \
-                 '@scope/uses_fs' that doesn't import it, or run this on the Node gro \
+                 '@scope/uses_fs' that doesn't import it, or run this unconfined on the Node gro \
                  (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)"
             ),
         );
@@ -737,8 +737,8 @@ fn a_package_s_node_builtin_in_gro_s_checkout_is_the_package_s() {
             error.to_string(),
             format!(
                 "cannot resolve '{specifier}' from file:///p/main.js: {refusal}. Fix: use a \
-                 version of 'uses_fs' that doesn't import it, or run this on the Node gro from \
-                 the checkout's root (./dist/gro.js <args>)"
+                 version of 'uses_fs' that doesn't import it, or run this unconfined on the Node \
+                 gro from the checkout's root (./dist/gro.js <args>)"
             ),
         );
     }
@@ -883,8 +883,8 @@ fn a_node_name_gro_doesn_t_know_says_so() {
             &Roots::new(PathBuf::from("/p")).with_gro_checkout(true)
         ),
         "cannot resolve 'node:nonexistent' from file:///p/main.js: it names no Node built-in \
-         that gro knows of. Fix: correct the name, or for a newer Node's built-in, run this on \
-         the Node gro from the checkout's root (./dist/gro.js <args>)",
+         that gro knows of. Fix: correct the name, or for a newer Node's built-in, run this \
+         unconfined on the Node gro from the checkout's root (./dist/gro.js <args>)",
     );
     let mut package = Roots::new(PathBuf::from("/"));
     package.admit(Root {

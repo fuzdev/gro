@@ -191,8 +191,7 @@ impl fmt::Display for ResolveErrorKind {
                 if count == 0 {
                     return write!(
                         f,
-                        "; none of them is on {BINARY_NAME} yet, so run code that uses them \
-                         {node_gro}"
+                        "; none of them is on {BINARY_NAME} yet, so run this {node_gro}"
                     );
                 }
                 f.write_str("; of these, only ")?;
@@ -200,7 +199,7 @@ impl fmt::Display for ResolveErrorKind {
                 let verb = if count == 1 { "is" } else { "are" };
                 write!(
                     f,
-                    " {verb} on {BINARY_NAME} yet, so run code that uses the others {node_gro}"
+                    " {verb} on {BINARY_NAME} yet, so for the others, run this {node_gro}"
                 )
             }
             Self::GroModule { path, fault } => match fault {
