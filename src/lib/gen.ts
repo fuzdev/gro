@@ -501,14 +501,12 @@ export const find_genfiles = async (
 	timings?: Timings,
 	root: PathId = fs_paths.project.path
 ): Promise<FindGenfilesResult> => {
-	const extensions: Array<string> = [GEN_FILE_PATTERN];
-
 	const timing_to_resolve_input_paths = timings?.start('resolve input paths');
 	const { resolved_input_paths, unmapped_input_paths } = await resolve_input_paths(
 		fs_paths,
 		input_paths,
 		root_dirs,
-		extensions
+		[] // a path names a genfile exactly, so none is appended
 	);
 	timing_to_resolve_input_paths?.();
 

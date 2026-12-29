@@ -31,9 +31,8 @@ export interface WatchDirOptions {
 
 /**
  * Watches `dir` and everything beneath it with chokidar, once `init` is called, which resolves
- * after an `add` for each entry already there that `filter` passes, `dir` included. A path with
- * `.tmp.` in it, relative to `dir`, is ignored. Await `init` before `close`, or `init` may never
- * settle.
+ * after an `add` for each entry already there that `filter` passes, `dir` included, or once `close`
+ * ends it early. A path with `.tmp.` in it, relative to `dir`, is ignored.
  */
 export const watch_dir = ({ dir, on_change, filter, on_error }: WatchDirOptions): WatchNodeFs => {
 	let watcher: FSWatcher | undefined;
@@ -42,7 +41,8 @@ export const watch_dir = ({ dir, on_change, filter, on_error }: WatchDirOptions)
 	return {
 		init: async () => {
 			if (initing) return initing.promise;
-			initing = Promise.withResolvers();
+			const current = Promise.withResolvers<void>();
+			initing = current;
 			watcher = watch(dir, { ignored: (path) => relative(dir, path).includes(TMP_INFIX) });
 			watcher.on('add', (path) => {
 				if (filter && !filter(path, false)) return;
@@ -69,13 +69,17 @@ export const watch_dir = ({ dir, on_change, filter, on_error }: WatchDirOptions)
 			});
 			if (on_error) watcher.on('error', on_error);
 			// wait until ready
-			watcher.once('ready', () => initing?.resolve());
-			await initing.promise;
+			watcher.once('ready', () => current.resolve());
+			await current.promise;
 		},
 		close: async () => {
+			const closed_initing = initing;
 			initing = undefined;
-			if (!watcher) return;
-			await watcher.close();
+			try {
+				await watcher?.close();
+			} finally {
+				closed_initing?.resolve(); // chokidar emits no `ready` once closed
+			}
 		}
 	};
 };

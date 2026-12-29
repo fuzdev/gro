@@ -185,12 +185,15 @@ const to_error_class = (error: Error): LoaderWorkerErrorClass => {
 	return 'Error';
 };
 
-const clones = (value: unknown): boolean => {
+/**
+ * A clone of `value`, or `null` when it doesn't clone. The clone is what crosses, since a value whose
+ * getters or traps answer once can fail to clone again as the answer is posted.
+ */
+const to_clone = (value: unknown): { value: unknown } | null => {
 	try {
-		structuredClone(value);
-		return true;
+		return { value: structuredClone(value) };
 	} catch {
-		return false;
+		return null;
 	}
 };
 
@@ -228,14 +231,15 @@ export const to_loader_worker_thrown = (thrown: unknown): LoaderWorkerThrown => 
 	const to_thrown = (value: unknown, depth: number): LoaderWorkerThrown => {
 		count++;
 		if (!(value instanceof Error)) {
-			return { value: clones(value) ? value : to_text(value) };
+			return to_clone(value) ?? { value: to_text(value) };
 		}
 		const properties: Record<string, unknown> = {};
 		for (const key of Object.keys(value)) {
 			if (key === 'name' || key === 'message' || key === 'stack' || key === 'cause') continue;
 			try {
 				const property = (value as unknown as Record<string, unknown>)[key];
-				if (typeof property !== 'function' && clones(property)) properties[key] = property;
+				const cloned = to_clone(property); // a function doesn't clone
+				if (cloned !== null) properties[key] = cloned.value;
 			} catch {
 				// a getter that throws, left out as in `read`
 			}

@@ -120,3 +120,25 @@ test('find_genfiles in a project under a `.gen.` directory finds only genfiles',
 		rmSync(tmp, { recursive: true, force: true });
 	}
 });
+
+test('find_genfiles takes an input path as it is, trying no other name', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'gro_gen_'));
+	try {
+		mkdirSync(join(dir, 'src/foo'), { recursive: true });
+		for (const file of ['src/foo/a.gen.ts', 'src/foo.gen.', 'src/bar.gen.']) {
+			writeFileSync(join(dir, file), 'export const gen = () => "";\n');
+		}
+		const fs_paths = await create_project_fs_paths(dir);
+		const config = create_empty_gro_config();
+		const found = await find_genfiles(fs_paths, [join(dir, 'src/foo')], [dir], config);
+		if (!found.ok) throw new Error('Expected find_genfiles to succeed');
+		expect(found.value.resolved_input_files.map((f) => f.id)).toEqual([
+			join(dir, 'src/foo/a.gen.ts')
+		]);
+		const missing = await find_genfiles(fs_paths, ['src/bar'], [dir], config);
+		if (missing.ok) throw new Error('Expected find_genfiles to fail');
+		expect(missing.type).toBe('unmapped_input_paths');
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

@@ -435,7 +435,10 @@ test(
 			...SPAWN_SYNC_BOUNDS
 		});
 		assert.notStrictEqual(missing.status, 0);
-		assert.include(missing.stderr, "'./pre.ts' exists; write the real extension");
+		assert.include(
+			missing.stderr,
+			`cannot resolve './pre.js' from ${dir}/: no such file, but './pre.ts' exists; write the real extension`
+		);
 	},
 	TIMEOUT
 );

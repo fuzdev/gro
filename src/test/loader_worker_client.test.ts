@@ -74,3 +74,31 @@ test("crosses a value that's no error and can't be cloned or printed", () => {
 	const thrown = { toString: null, valueOf: null, run: () => 1 };
 	assert.deepEqual(to_loader_worker_thrown(thrown), { value: '' });
 });
+
+test('crosses a value that clones only once', () => {
+	const to_value = (): object => {
+		let reads = 0;
+		// a function, which doesn't clone, from the second read
+		return Object.defineProperty({}, 'x', {
+			enumerable: true,
+			get: () => (reads++ === 0 ? 1 : () => 1)
+		});
+	};
+	assert.deepEqual(structuredClone(to_loader_worker_thrown(to_value())), { value: { x: 1 } });
+	const crossed = structuredClone(
+		to_loader_worker_thrown(Object.assign(Error('m'), { detail: to_value(), run: () => 1 }))
+	);
+	assert.ok('error' in crossed);
+	assert.deepEqual(crossed.error.properties, { detail: { x: 1 } });
+});
+
+test("crosses what a Proxy's trap throws in place of the error it hides", () => {
+	const thrown = new Proxy(Error('m'), {
+		ownKeys: () => {
+			throw Error('from the trap');
+		}
+	});
+	const rebuilt = from_loader_worker_thrown(structuredClone(to_loader_worker_thrown(thrown)));
+	assert.ok(rebuilt instanceof Error);
+	assert.strictEqual(rebuilt.message, 'Error: from the trap');
+});

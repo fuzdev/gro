@@ -240,10 +240,8 @@ export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 		return nextResolve(s, context);
 	}
 
-	const parent_id = fileURLToPath(parent_url);
-	// the parent of an `--import` specifier is the cwd, a directory URL, so name a path inside it
-	const importer = parent_id.endsWith('/') ? parent_id + '.' : parent_id;
-	const resolved = resolve_specifier(s, importer);
+	// the parent of an `--import` specifier is the cwd, a directory URL ending in `/`
+	const resolved = resolve_specifier(s, fileURLToPath(parent_url));
 	// `?raw` is a real query, as Node gives it, not part of the path
 	const url = pathToFileURL(resolved.path_id).href + (resolved.raw ? RAW_QUERY : '');
 

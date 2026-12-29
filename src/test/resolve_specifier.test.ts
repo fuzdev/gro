@@ -96,6 +96,16 @@ describe('resolve_specifier', () => {
 		});
 	});
 
+	test('resolves from a directory ending in a slash, and names it in a refusal', () => {
+		expect(resolve_specifier('./test_ts.ts', dir)).toEqual({
+			path_id: join(dir, 'test_ts.ts'),
+			raw: false
+		});
+		expect(() => resolve_specifier('./no.ts', dir)).toThrow(
+			`cannot resolve './no.ts' from ${dir}: no such file`
+		);
+	});
+
 	test('resolves a js specifier', () => {
 		const specifier = join(dir, 'test_js.js');
 		const path_id = specifier;

@@ -43,11 +43,11 @@ export const is_path_specifier = (specifier: string): boolean =>
  * The absolute path a relative or absolute `specifier` names, whether or not it exists.
  * It ends in a slash when the specifier's last segment is empty, `.`, or `..`.
  * @param specifier - a relative or absolute path, optionally ending in `?raw`, which is dropped
- * @param importer - the path of the importing module
+ * @param importer - the path of the importing module, or of a directory, ending in `/`, to resolve from
  */
 export const to_specifier_path_id = (specifier: string, importer: PathId): PathId => {
 	const final_specifier = strip_raw_query(specifier);
-	const path_id = resolve(dirname(importer), final_specifier);
+	const path_id = resolve(importer.endsWith('/') ? importer : dirname(importer), final_specifier);
 	// a last segment of '', '.', or '..' names a directory, so keep the slash
 	// and a file is never reached through one, as in Node
 	return DIRECTORY_LIKE_MATCHER.test(final_specifier) && path_id !== '/' ? path_id + '/' : path_id;
@@ -59,7 +59,7 @@ export const to_specifier_path_id = (specifier: string, importer: PathId): PathI
  * nothing is probed, and `.js` never maps to `.ts`.
  * The specifier is read as a filesystem path, never URL-decoded; `?raw` is the only query recognized.
  * One starting with `//` is refused as a missing file, since Node reads a URL host there.
- * @param importer - the path of the importing module
+ * @param importer - the path of the importing module, or of a directory, ending in `/`, to resolve from
  * @throws `Error` - when the specifier doesn't name an existing regular file, the message naming the
  * fix when there is one, with the path's `url` and a `code`: `'ERR_UNSUPPORTED_DIR_IMPORT'` for an
  * existing directory, else `'ERR_MODULE_NOT_FOUND'`

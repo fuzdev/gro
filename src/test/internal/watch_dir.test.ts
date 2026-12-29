@@ -49,3 +49,23 @@ test('a `.tmp.` in the path of the directory ignores nothing, only one beneath i
 	await watcher.close();
 	assert.deepEqual(added.sort(), [dir, join(dir, 'a.ts')]);
 });
+
+test('`close` before `init` settles resolves it, and a later `init` watches again', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'gro_watch_dir_close_'));
+	onTestFinished(() => rm(dir, { recursive: true, force: true }));
+	await writeFile(join(dir, 'a.ts'), '');
+	const added: Array<string> = [];
+	const watcher = watch_dir({
+		dir,
+		on_change: ({ type, path }) => {
+			if (type === 'add') added.push(path);
+		}
+	});
+	const initing = watcher.init();
+	await watcher.close();
+	await initing;
+	added.length = 0;
+	await watcher.init();
+	await watcher.close();
+	assert.deepEqual(added.sort(), [dir, join(dir, 'a.ts')]);
+});
