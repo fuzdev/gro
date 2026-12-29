@@ -38,14 +38,18 @@ const DIRENT_RECLEN: usize = 16;
 const DIRENT_TYPE: usize = 18;
 const DIRENT_NAME: usize = 19;
 
-/// Appends each entry of `records`, `getdents64`'s bytes, to `entries`, but
-/// `.` and `..`.
+/// Appends each entry of `records`, `getdents64`'s bytes, whose name starts
+/// with `prefix`, to `entries`, but `.` and `..`.
 ///
 /// # Errors
 ///
 /// Returns an error of kind [`io::ErrorKind::InvalidData`] for a record
-/// whose length runs past the bytes or whose name has no NUL.
-pub(super) fn parse_dirents(records: &[u8], entries: &mut Vec<DirEntry>) -> io::Result<()> {
+/// whose length runs past the bytes, or one with `prefix` whose name has no NUL.
+pub(super) fn parse_dirents(
+    records: &[u8],
+    prefix: &[u8],
+    entries: &mut Vec<DirEntry>,
+) -> io::Result<()> {
     let invalid = || {
         io::Error::new(
             io::ErrorKind::InvalidData,
@@ -62,7 +66,11 @@ pub(super) fn parse_dirents(records: &[u8], entries: &mut Vec<DirEntry>) -> io::
             .get(..reclen)
             .filter(|record| record.len() > DIRENT_NAME)
             .ok_or_else(invalid)?;
+        rest = &rest[reclen..];
         let name = &record[DIRENT_NAME..];
+        if !name.starts_with(prefix) {
+            continue;
+        }
         let name = &name[..name
             .iter()
             .position(|&byte| byte == 0)
@@ -79,7 +87,6 @@ pub(super) fn parse_dirents(records: &[u8], entries: &mut Vec<DirEntry>) -> io::
                 },
             });
         }
-        rest = &rest[reclen..];
     }
     Ok(())
 }

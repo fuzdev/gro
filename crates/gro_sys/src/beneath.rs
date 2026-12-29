@@ -32,7 +32,8 @@
 //! - [`stat`] reports an entry's kind, size, permission bits,
 //!   modification time, and link count ([`Stat`]), its final symlink
 //!   followed or not ([`FinalLink`]).
-//! - [`read_dir`] lists a directory's entries ([`DirEntry`]), names as the
+//! - [`read_dir`] lists a directory's entries ([`DirEntry`]), or those whose
+//!   names start with a prefix ([`read_dir_prefixed`]), names as the
 //!   kernel's bytes, `.` and `..` left out, in the kernel's order.
 //! - [`sync_dir`] flushes a directory beneath to storage, opened to read
 //!   with every symlink refused; [`open_dir_to_sync`] opens one so for a
@@ -844,6 +845,23 @@ pub fn stat_file(file: &File) -> io::Result<Stat> {
 /// `ENOTDIR` for anything but a directory; an error of kind
 /// [`io::ErrorKind::InvalidData`] when the kernel's records don't parse.
 pub fn read_dir(dir: BorrowedFd<'_>, path: &Path) -> io::Result<Vec<DirEntry>> {
+    read_dir_prefixed(dir, path, "")
+}
+
+/// Lists the entries of the directory at `path` beneath `dir` whose name
+/// starts with `prefix`, as [`read_dir`] lists every one.
+///
+/// It allocates for no other entry, so a few names are found in a crowded
+/// directory at the cost of reading past the rest.
+///
+/// # Errors
+///
+/// As [`read_dir`]'s.
+pub fn read_dir_prefixed(
+    dir: BorrowedFd<'_>,
+    path: &Path,
+    prefix: &str,
+) -> io::Result<Vec<DirEntry>> {
     let fd = openat2(
         dir,
         &to_c_path(path.as_os_str())?,
@@ -851,7 +869,7 @@ pub fn read_dir(dir: BorrowedFd<'_>, path: &Path) -> io::Result<Vec<DirEntry>> {
         0,
         BENEATH,
     )?;
-    entries(fd.as_fd())
+    entries(fd.as_fd(), prefix.as_bytes())
 }
 
 /// Flushes the directory at `path` beneath `dir` to its storage (`fsync`),
@@ -1002,9 +1020,9 @@ fn utimensat(
     cvt(unsafe { libc::utimensat(dir, name.as_ptr(), times.as_ptr(), flags) })
 }
 
-/// The entries of the directory `fd` holds open to read, but `.` and `..`,
-/// in the kernel's order.
-fn entries(fd: BorrowedFd<'_>) -> io::Result<Vec<DirEntry>> {
+/// The entries of the directory `fd` holds open to read whose names start with
+/// `prefix`, but `.` and `..`, in the kernel's order.
+fn entries(fd: BorrowedFd<'_>, prefix: &[u8]) -> io::Result<Vec<DirEntry>> {
     let mut buffer = vec![0u8; DIR_BUFFER];
     let mut entries = Vec::new();
     loop {
@@ -1012,7 +1030,7 @@ fn entries(fd: BorrowedFd<'_>) -> io::Result<Vec<DirEntry>> {
         if filled == 0 {
             return Ok(entries);
         }
-        parse_dirents(&buffer[..filled], &mut entries)?;
+        parse_dirents(&buffer[..filled], prefix, &mut entries)?;
     }
 }
 
@@ -1271,7 +1289,7 @@ fn open_listed(parent: BorrowedFd<'_>, name: &CStr) -> io::Result<Listed> {
         0,
         BENEATH | libc::RESOLVE_NO_SYMLINKS,
     )?;
-    let left = entries(fd.as_fd())?;
+    let left = entries(fd.as_fd(), b"")?;
     Ok(Listed {
         fd,
         name: name.to_owned(),

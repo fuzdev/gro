@@ -12,6 +12,7 @@ mod support;
 
 use std::fs::{self, File};
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{MetadataExt as _, symlink};
 use std::path::PathBuf;
 use std::process::Command;
@@ -57,8 +58,9 @@ fn parent() {
         (
             "sweep",
             "022",
-            "removed: gro-4194305-1, gro-<pid>-<start + 1>\nfailed: none\nleft: gro-4194306-1, \
-             gro-4194307-1, gro-4194308-1, gro-4194310-1, gro-42x, gro-<pid>-<start>\nthe inner link's target: kept\nthe \
+            "removed: gro-4194305-1, gro-<pid>-<start + 1>\nfailed: none\nleft: gro-, \
+             gro-4194306-1, gro-4194307-1, gro-4194308-1, gro-4194310-1, gro-42x, \
+             gro-<pid>-<start>, gro-\u{fffd}\nthe inner link's target: kept\nthe \
              planted link's target: kept\n",
         ),
     ] {
@@ -186,6 +188,14 @@ fn sweep(scratch: &std::path::Path, parent: BorrowedFd<'_>, name: &str) {
     for dir in [name, "gro-4194305-1", reused.as_str(), "gro-42x"] {
         fs::create_dir(at(dir)).unwrap();
     }
+    // named by the prefix alone, and past it by no text
+    fs::create_dir(at("gro-")).unwrap();
+    fs::create_dir(
+        scratch
+            .join("parent")
+            .join(std::ffi::OsStr::from_bytes(b"gro-\xff")),
+    )
+    .unwrap();
     let target = scratch.join("outside").join("kept.txt");
     fs::write(&target, "kept").unwrap();
     symlink(&target, at("gro-4194305-1").join("link")).unwrap();

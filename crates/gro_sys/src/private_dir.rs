@@ -267,7 +267,7 @@ pub struct Swept {
 pub fn sweep_private_dirs(parent: BorrowedFd<'_>) -> io::Result<Swept> {
     let user = crate::effective_uid();
     let mut swept = Swept::default();
-    for entry in beneath::read_dir(parent, Path::new("."))? {
+    for entry in beneath::read_dir_prefixed(parent, Path::new("."), PRIVATE_DIR_PREFIX)? {
         let Some((name, pid, start)) = entry
             .name
             .to_str()

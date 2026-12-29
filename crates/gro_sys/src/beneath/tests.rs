@@ -294,7 +294,9 @@ fn a_read_past_its_limit_reads_one_byte_past_it() {
 }
 
 /// Records that run past the bytes, are too short for a name, or hold a
-/// name with no NUL fail to parse; `.` and `..` are left out.
+/// name with no NUL fail to parse; `.` and `..` are left out, and every name
+/// without the prefix asked for, compared as bytes, one that is the prefix
+/// alone kept.
 #[test]
 fn dirent_records_parse_or_fail() {
     let record = |name: &[u8], kind: u8, reclen: u16| {
@@ -309,7 +311,7 @@ fn dirent_records_parse_or_fail() {
     good.extend(record(b"f\xff\0", libc::DT_REG, 24));
     good.resize(48, 0);
     let mut entries = Vec::new();
-    super::dirents::parse_dirents(&good, &mut entries).unwrap();
+    super::dirents::parse_dirents(&good, b"", &mut entries).unwrap();
     assert_eq!(
         entries,
         [super::DirEntry {
@@ -317,13 +319,31 @@ fn dirent_records_parse_or_fail() {
             kind: Some(super::FileKind::File),
         }]
     );
+    let mut names = Vec::new();
+    for name in [
+        &b"f\0"[..],
+        b"g-\0",
+        b"g\0",
+        b"xg-\0",
+        b"g-\xff\0",
+        b"G-\0",
+        b"g-a\0",
+    ] {
+        let start = names.len();
+        names.extend(record(name, libc::DT_REG, 24));
+        names.resize(start + 24, 0);
+    }
+    let mut prefixed = Vec::new();
+    super::dirents::parse_dirents(&names, b"g-", &mut prefixed).unwrap();
+    let prefixed: Vec<_> = prefixed.iter().map(|entry| entry.name.as_bytes()).collect();
+    assert_eq!(prefixed, [&b"g-"[..], b"g-\xff", b"g-a"]);
     for bad in [
         record(b"f\0", libc::DT_REG, 64),
         record(b"", libc::DT_REG, 19),
         record(b"f", libc::DT_REG, 20),
         vec![0u8; 10],
     ] {
-        let error = super::dirents::parse_dirents(&bad, &mut Vec::new()).unwrap_err();
+        let error = super::dirents::parse_dirents(&bad, b"", &mut Vec::new()).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{bad:?}");
     }
 }
