@@ -26,15 +26,8 @@ test('filter_dependents finds direct dependents', () => {
 	fileC.dependencies.set(fileB.id, fileB);
 	fileB.dependents.set(fileC.id, fileC);
 
-	const get_by_id = (id: string) => {
-		if (id === fileA.id) return fileA;
-		if (id === fileB.id) return fileB;
-		if (id === fileC.id) return fileC;
-		return undefined;
-	};
-
 	// Find all dependents of A
-	const results = filter_dependents(fileA, get_by_id);
+	const results = filter_dependents(fileA);
 
 	assert.equal(results.size, 2);
 	assert.ok(results.has(fileB.id));
@@ -54,15 +47,8 @@ test('filter_dependents with filter predicate', () => {
 	fileC.dependencies.set(fileB.id, fileB);
 	fileB.dependents.set(fileC.id, fileC);
 
-	const get_by_id = (id: string) => {
-		if (id === fileA.id) return fileA;
-		if (id === fileB.id) return fileB;
-		if (id === fileC.id) return fileC;
-		return undefined;
-	};
-
 	// Find only .ts dependents of A
-	const results = filter_dependents(fileA, get_by_id, (id) => id.endsWith('.ts'));
+	const results = filter_dependents(fileA, (id) => id.endsWith('.ts'));
 
 	// Should only include C (not B which is .js)
 	assert.equal(results.size, 1);
@@ -86,15 +72,8 @@ test('filter_dependents handles circular dependencies', () => {
 	fileA.dependencies.set(fileC.id, fileC);
 	fileC.dependents.set(fileA.id, fileA);
 
-	const get_by_id = (id: string) => {
-		if (id === fileA.id) return fileA;
-		if (id === fileB.id) return fileB;
-		if (id === fileC.id) return fileC;
-		return undefined;
-	};
-
 	// Should handle circular deps without infinite loop
-	const results = filter_dependents(fileA, get_by_id);
+	const results = filter_dependents(fileA);
 
 	// Should include all files in the cycle
 	assert.equal(results.size, 3);
@@ -106,9 +85,7 @@ test('filter_dependents handles circular dependencies', () => {
 test('filter_dependents returns empty set when no dependents', () => {
 	const fileA = create_test_disknode('/test/a.ts', 'export const a = 1');
 
-	const get_by_id = (id: string) => (id === fileA.id ? fileA : undefined);
-
-	const results = filter_dependents(fileA, get_by_id);
+	const results = filter_dependents(fileA);
 
 	assert.equal(results.size, 0);
 });
@@ -215,7 +192,7 @@ test('an import of a missing file links once the file is added', async () => {
 		assert.ok(dep);
 		assert.ok(dep.contents, 'dep contents should load once added');
 		assert.ok(dep.dependents.has(importer_path), 'dep should have importer as dependent');
-		assert.ok(filter_dependents(dep, filer.get_by_id).has(importer_path));
+		assert.ok(filter_dependents(dep).has(importer_path));
 
 		await filer.close();
 	} finally {
@@ -645,15 +622,8 @@ test('cascading invalidation through dependency chain', async () => {
 	fileC.dependencies.set(fileB.id, fileB);
 	fileB.dependents.set(fileC.id, fileC);
 
-	const get_by_id = (id: string) => {
-		if (id === fileA.id) return fileA;
-		if (id === fileB.id) return fileB;
-		if (id === fileC.id) return fileC;
-		return undefined;
-	};
-
 	// When A changes, both B and C should be invalidated
-	const dependents = filter_dependents(fileA, get_by_id);
+	const dependents = filter_dependents(fileA);
 
 	assert.equal(dependents.size, 2);
 	assert.ok(dependents.has(fileB.id));
@@ -737,7 +707,7 @@ test('a deleted file is no longer a dependent of what it imported', async () => 
 		await filer.init();
 		const dep = filer.get_by_id(dep_path);
 		assert.ok(dep);
-		assert.ok(filter_dependents(dep, filer.get_by_id).has(importer_path));
+		assert.ok(filter_dependents(dep).has(importer_path));
 
 		await rm(importer_path);
 		assert.ok(on_change_callback);
@@ -745,7 +715,7 @@ test('a deleted file is no longer a dependent of what it imported', async () => 
 		await new Promise((r) => setTimeout(r, 20));
 
 		assert.ok(!dep.dependents.has(importer_path), 'the deleted importer is no longer a dependent');
-		assert.equal(filter_dependents(dep, filer.get_by_id).size, 0);
+		assert.equal(filter_dependents(dep).size, 0);
 		assert.ok(!filer.files.has(importer_path), 'the deleted file with no dependents is dropped');
 
 		await filer.close();

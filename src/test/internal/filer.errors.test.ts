@@ -666,10 +666,8 @@ test('handles very deep dependency chain', async () => {
 		}
 	}
 
-	const get_by_id = (id: string) => files.find((f) => f.id === id);
-
 	// Should complete without stack overflow (now using iterative implementation)
-	const dependents = filter_dependents(files[0]!, get_by_id);
+	const dependents = filter_dependents(files[0]!);
 
 	// All other files should be dependents of the first file
 	assert.equal(dependents.size, depth - 1);

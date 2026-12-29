@@ -59,7 +59,7 @@ export const create_node_module_graph: CreateModuleGraph = (options) => {
 			const { filer, filter_dependents } = await load();
 			const disknode = filer.get_by_id(id);
 			if (!disknode) return new Set();
-			return filter_dependents(disknode, filer.get_by_id, filter, log);
+			return filter_dependents(disknode, filter);
 		},
 		watch: async (on_change: FileChangeCallback) => {
 			const { filer } = await load();

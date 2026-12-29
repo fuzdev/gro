@@ -497,12 +497,7 @@ export class Filer {
  * an import cycle.
  * @param filter - narrows the results, not the traversal
  */
-export const filter_dependents = (
-	disknode: Disknode,
-	get_by_id: (id: PathId) => Disknode | undefined,
-	filter?: FileFilter,
-	log?: Logger
-): Set<PathId> => {
+export const filter_dependents = (disknode: Disknode, filter?: FileFilter): Set<PathId> => {
 	const results: Set<PathId> = new Set();
 	const searched: Set<PathId> = new Set();
 	// Use iterative approach to avoid stack overflow on deep dependency trees
@@ -510,22 +505,11 @@ export const filter_dependents = (
 
 	while (stack.length > 0) {
 		const current = stack.pop()!;
-		for (const dependent_id of current.dependents.keys()) {
+		for (const [dependent_id, dependent] of current.dependents) {
 			if (searched.has(dependent_id)) continue;
 			searched.add(dependent_id);
-			if (!filter || filter(dependent_id)) {
-				results.add(dependent_id);
-			}
-			const dependent_disknode = get_by_id(dependent_id);
-			if (!dependent_disknode) {
-				log?.warn(
-					`[filer.filter_dependents] dependent source file ${dependent_id} not found for ${
-						current.id
-					}`
-				);
-				continue;
-			}
-			stack.push(dependent_disknode);
+			if (!filter || filter(dependent_id)) results.add(dependent_id);
+			stack.push(dependent);
 		}
 	}
 	return results;
