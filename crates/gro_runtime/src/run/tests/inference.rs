@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use super::super::{Ended, run_recorded};
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
+use crate::host::net::hosts::Hosts;
 use crate::loader::grant::{GrantRefusal, PackageRefusal};
 use crate::loader::graph::{FailureReason, Graph, Recording};
 use crate::policy::inference::{EntryKind, Holder, InferOptions, RunEntries, RunEntry, infer};
@@ -19,8 +20,8 @@ use crate::policy::{
 use crate::resolver::Capability;
 use crate::test_support::{TestDir, never_exits};
 use crate::{
-    ArgsGrant, Authority, EnvGrant, ExitGrant, FsGrant, Grants, RuntimeOptions, STACK_SIZE,
-    SpawnGrant, StderrGrant, StdoutGrant,
+    ArgsGrant, Authority, EnvGrant, ExitGrant, FsGrant, Grants, NetGrant, RuntimeOptions,
+    STACK_SIZE, SpawnGrant, StderrGrant, StdoutGrant,
 };
 
 /// One origin's need of one kind: the project's, or a package's by its name
@@ -99,6 +100,9 @@ fn grants(kinds: Capabilities) -> Grants {
         spawn: has(Capability::Spawn).then(|| SpawnGrant {
             programs: BTreeMap::new(),
             exec_roots: BTreeMap::new(),
+        }),
+        net: has(Capability::Net).then(|| NetGrant {
+            hosts: Hosts::unconfined(),
         }),
     }
 }

@@ -3,7 +3,24 @@ use std::path::Path;
 use super::{Member, NativeMember, Place, ValueKind};
 use crate::host::NATIVE_MEMBERS;
 use crate::host::handle::HandleKind;
-use crate::resolver::{BUILTINS, find_builtin};
+use crate::policy::CAPABILITIES;
+use crate::resolver::{BUILTINS, Capability, UNBUILT_HOST_MODULES, find_builtin, gro_module_path};
+
+/// The grant `module` needs: its row's, or, of one the table reserves until it's
+/// built, the one of its name, which it can't be without.
+fn grant_of(module: &str) -> Option<Capability> {
+    if let Some(row) = find_builtin(module) {
+        return row.grant;
+    }
+    let stem = module.strip_suffix(".ts").unwrap();
+    assert!(UNBUILT_HOST_MODULES.contains(&stem), "{module} is no row");
+    let name = gro_module_path(stem).unwrap();
+    let named = CAPABILITIES
+        .into_iter()
+        .find(|capability| capability.to_string() == name);
+    assert!(named.is_some(), "no grant is named for {module}");
+    named
+}
 
 /// The line `tests/native_members.txt` pins `member` as: a function on
 /// a kind is its method, a value on one its data.
@@ -68,9 +85,7 @@ fn pinned_fields() -> Vec<String> {
     let mut lines = Vec::new();
     for kind in kinds {
         let module = kind.brand.split('#').next().unwrap();
-        let grant = find_builtin(module)
-            .unwrap()
-            .grant
+        let grant = grant_of(module)
             .map_or_else(|| "grant-free".to_owned(), |grant| format!("grant {grant}"));
         let is_member = |name| {
             NATIVE_MEMBERS
@@ -147,10 +162,10 @@ fn a_bound_member_is_made_for_its_holder() {
     );
 }
 
-/// Each native member is its row's: a row of the table, requiring
-/// exactly the row's grant, so a member of a module that needs a grant
-/// can't be declared grant-free, or one of a grant-free module's need
-/// one; every row's exports are its named exports, each once, so no row
+/// Each native member is its row's: a row of the table, or a module it
+/// reserves until it's built, requiring exactly its grant, so a member of
+/// a module that needs a grant can't be declared grant-free, or one of a
+/// grant-free module's need one; every row's exports are its named exports, each once, so no row
 /// is left without its namespace; each method goes on a kind of handle
 /// of its own row's, once a kind; and a value that is a handle is of a
 /// kind its row puts methods on, whose prototype the namespace is made
@@ -158,12 +173,12 @@ fn a_bound_member_is_made_for_its_holder() {
 #[test]
 fn the_native_members_are_their_rows() {
     for member in NATIVE_MEMBERS {
-        let row = find_builtin(member.module)
-            .unwrap_or_else(|| panic!("{}: {} is no row", member.name, member.module));
         assert_eq!(
-            member.grant, row.grant,
+            member.grant,
+            grant_of(member.module),
             "{} of {}",
-            member.name, member.module
+            member.name,
+            member.module
         );
         if let Place::Method(kind) | Place::Own(kind) = member.place {
             assert!(
@@ -495,8 +510,6 @@ fn no_family_is_declared_outside_the_form() {
     let form = src.join("host/native.rs");
     let own = src.join("host/error_class.rs");
     let invoking = src.join("host/mod.rs");
-    // `net`'s, in no table a program's import reaches while no run is granted it
-    let unlisted = src.join("host/net/client.rs");
     let code_lines = |code: &str, holds: &dyn Fn(&str) -> bool| -> Vec<String> {
         code.lines()
             .map(str::trim)
@@ -526,14 +539,6 @@ fn no_family_is_declared_outside_the_form() {
             assert_eq!(
                 code_lines(&source, &reaches_form),
                 ["use native::native_members;", "native_members! {"]
-            );
-        } else if file == unlisted {
-            assert_eq!(
-                code_lines(&source, &reaches_form),
-                [
-                    "use crate::host::native::{self, native_members};",
-                    "native_members! {"
-                ]
             );
         } else if (made > 0 || !code_lines(&source, &reaches_form).is_empty()) && !is_tests(&file) {
             found.push(file.display().to_string());

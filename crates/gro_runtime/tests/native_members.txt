@@ -86,6 +86,9 @@
 @fuzdev/gro/spawn.ts next method of @fuzdev/gro/spawn.ts#AsyncIterator length 0 async grant spawn
 @fuzdev/gro/spawn.ts return method of @fuzdev/gro/spawn.ts#AsyncIterator length 0 async grant spawn
 @fuzdev/gro/spawn.ts throw method of @fuzdev/gro/spawn.ts#AsyncIterator length 1 async grant spawn
+@fuzdev/gro/net.ts net export handle @fuzdev/gro/net.ts#Net grant net
+@fuzdev/gro/net.ts narrow method of @fuzdev/gro/net.ts#Net length 1 grant net throws NetError
+@fuzdev/gro/net.ts fetch own of @fuzdev/gro/net.ts#Net length 2 async grant net throws NetError
 @fuzdev/gro/tsv.ts format_typescript export length 2 grant-free
 @fuzdev/gro/tsv.ts format_svelte export length 2 grant-free
 @fuzdev/gro/tsv.ts format_css export length 2 grant-free

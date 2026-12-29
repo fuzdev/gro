@@ -293,7 +293,7 @@ fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGran
             Capability::Stdout => accepted.stdout = Some(StdoutGrant {}),
             Capability::Stderr => accepted.stderr = Some(StderrGrant {}),
             // `fs` is read above, and none other is acceptable
-            Capability::Fs | Capability::Env | Capability::Spawn => {}
+            Capability::Fs | Capability::Env | Capability::Spawn | Capability::Net => {}
         }
     }
     Ok(accepted)

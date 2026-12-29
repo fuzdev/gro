@@ -63,6 +63,8 @@ pub enum Capability {
     Fs,
     /// The spawn host module's: the programs its root makes handles of.
     Spawn,
+    /// The net host module's: the hosts its root reaches.
+    Net,
 }
 
 impl fmt::Display for Capability {
@@ -75,6 +77,7 @@ impl fmt::Display for Capability {
             Self::Env => "env",
             Self::Fs => "fs",
             Self::Spawn => "spawn",
+            Self::Net => "net",
         })
     }
 }

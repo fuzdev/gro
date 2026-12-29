@@ -991,16 +991,24 @@ pub fn is_held_export(
         .is_some_and(|export| export.strict_equals(value))
 }
 
-/// The project's namespace of `members`, one module's, which aren't in the table
-/// of the ones a program can import: only a test's way to them.
+/// The project's namespace of `module`, which no program can import: only a test's
+/// way to its members. Each checks its grant as any member does, and the run holds
+/// no namespace of it.
 #[cfg(any(test, feature = "testing"))]
-pub fn unlisted_namespace<'s>(
+pub fn unbuilt_namespace<'s>(
     state: &RunState,
     scope: &v8::PinScope<'s, '_>,
-    members: &[NativeMember],
+    module: &'static str,
 ) -> Option<v8::Local<'s, v8::Object>> {
-    let module = members.first()?.module;
-    make(state, scope, module, members, Holder::PROJECT, None).map(|made| made.namespace)
+    make(
+        state,
+        scope,
+        module,
+        super::NATIVE_MEMBERS,
+        Holder::PROJECT,
+        None,
+    )
+    .map(|made| made.namespace)
 }
 
 /// A namespace made for a holder, and the prototypes its row's holders

@@ -79,7 +79,9 @@ break without noticing, each with the file that owns it.
 - Every row's members are native, declared through `native_members!`
   (`host/native.rs`), and made by the one function a backing script calls,
   `host::namespace`: each checks the grant before anything else. A member that
-  settles later is `host/later.rs`'s.
+  settles later is `host/later.rs`'s. `net`'s members are in the table and its row
+  isn't, so no program can import them. What its root reaches is read from the
+  run's grant (`host/net/client.rs`).
 - Gro declares no `deno_core` op but the refusal eval puts in place of the ops it
   refuses. A native function the bootstrap or a web script calls joins the table
   in `bootstrap/functions.rs`, which says whether eval gets it or the refusal.
@@ -119,7 +121,7 @@ break without noticing, each with the file that owns it.
     runtime sends of its own, and of a failed fetch's `cause` its `code` alone, where
     the system named the error. No program can import the module yet: the tests give a
     run its handle by `host/net/client/testing.rs`, which no release build has
-  - `gro_cli/tests/host/patched.rs` exercises every function in a realm of
+  - `gro_cli/tests/host/patched.rs` exercises every function of a row in a realm of
     trapped intrinsics, and fails on one `patched/use.js` has no entry for
 
 ### Resolving and granting

@@ -57,12 +57,16 @@ module being compared.
 
 const PINNED_PATH = join(paths.root, 'crates/gro_runtime/tests/native_members.txt');
 
+const read_pinned = (): string => readFileSync(PINNED_PATH, 'utf8');
+
 /**
- * The builtin table's rows, in its order: the host modules built on gro, their error modules
- * among them.
+ * The host modules with members on gro, in the builtin table's order: its rows, the error
+ * modules among them, then each unbuilt one whose members are pinned before it has a row.
  */
-const read_builtin_rows = (): Array<HostModuleRow> =>
-	read_host_modules().filter((row) => row.kind !== 'unbuilt');
+const read_builtin_rows = (): Array<HostModuleRow> => {
+	const pinned = read_pinned_members(read_pinned());
+	return read_host_modules().filter((row) => row.kind !== 'unbuilt' || pinned.has(row.specifier));
+};
 
 /**
  * A row's members, each by where it goes and its name (`export args`,
@@ -348,8 +352,6 @@ const compare_members = (gro: Members, node: Members): Array<string> => {
 };
 
 const rows = read_builtin_rows();
-
-const read_pinned = (): string => readFileSync(PINNED_PATH, 'utf8');
 
 /**
  * How `row`'s members differ, the pinned table's text as `pinned` and the Node modules'

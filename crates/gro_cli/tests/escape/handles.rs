@@ -26,6 +26,8 @@
 
 use std::collections::BTreeMap;
 
+use gro_runtime::resolver::find_builtin;
+
 use crate::support::{Scratch, fgro_command};
 use crate::{assert_outcomes, in_tree, outcomes, run};
 
@@ -131,6 +133,10 @@ fn kinds() -> Vec<(String, Vec<String>)> {
     };
     for line in MEMBERS.lines() {
         let words: Vec<&str> = line.split(' ').collect();
+        // a module with no row yet, which no program can import
+        if find_builtin(words[0]).is_none() {
+            continue;
+        }
         if let [_, name, place @ ("method" | "data"), "of", brand, ..] = words[..] {
             add(brand, (place == "method").then_some(name));
         }

@@ -384,5 +384,6 @@ fn host_data() -> HostData {
         temp_dir: None,
         denied_write_cause: None,
         spawn: None,
+        in_no_box: false,
     }
 }

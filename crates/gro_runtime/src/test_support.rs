@@ -90,6 +90,7 @@ pub fn run_authority() -> Authority {
             .into(),
             exec_roots: BTreeMap::new(),
         }),
+        net: None,
     })
 }
 

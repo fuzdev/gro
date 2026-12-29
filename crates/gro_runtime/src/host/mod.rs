@@ -57,7 +57,7 @@ use grant::require_run;
 use gro_v8::PendingArrayBuffer;
 use handle::{
     BLAKE3_HASHER, ENV_HANDLE, FS_DIR, FS_LISTING, FS_READ_DIR, FS_READ_FILE, FS_ROOT, FS_TEMP_DIR,
-    FS_WRITE_FILE, SPAWN, SPAWN_CHILD, SPAWN_NET, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR,
+    FS_WRITE_FILE, NET, SPAWN, SPAWN_CHILD, SPAWN_NET, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR,
     SPAWN_PROGRAM, SPAWN_STDIN, STDERR, STDOUT, TSV_IGNORE_STACK,
 };
 use native::native_members;
@@ -65,7 +65,8 @@ use native::{ASYNC_DISPOSE, ASYNC_ITERATOR};
 
 use crate::runtime_state::state_of;
 use crate::{
-    ArgsGrant, EnvGrant, EnvVars, ExitGrant, FsGrant, SpawnGrant, StderrGrant, StdoutGrant,
+    ArgsGrant, EnvGrant, EnvVars, ExitGrant, FsGrant, NetGrant, SpawnGrant, StderrGrant,
+    StdoutGrant,
 };
 
 /// What `exit`'s functions throw in a runtime started without the exit
@@ -112,6 +113,9 @@ pub struct HostData {
     /// The run's spawn state, made as it starts, for a run that grants
     /// `spawn` ([`spawn::SpawnRun`]).
     pub spawn: Option<std::rc::Rc<spawn::SpawnRun>>,
+    /// Whether the run is in no box, so its `net` connects in its own process
+    /// ([`net::client`]).
+    pub in_no_box: bool,
 }
 
 /// Throws `message` as a `TypeError` through `scope`, for a value a
@@ -1012,6 +1016,27 @@ native_members! {
         on SPAWN_OUTPUT_ITERATOR(iterator)
     {
         spawn::start::iterator_throw(state, scope, iterator, error)
+    }
+
+    /// `net`, the root handle, of every host the run is granted
+    /// ([`net::client::root`]).
+    value net(state, _granted: NetGrant; scope) for "@fuzdev/gro/net.ts" handle NET(prototype) {
+        net::client::root(state, scope, prototype).map(Into::into)
+    }
+
+    /// `net.narrow({hosts})`, called on `handle` ([`net::client::narrow`]).
+    fn narrow(state, _granted: NetGrant; scope, options) for "@fuzdev/gro/net.ts"
+        on NET(handle) throws NET_ERROR(errors)
+    {
+        net::client::narrow(state, scope, &NET, handle, options, errors).map(Into::into)
+    }
+
+    /// `net.fetch(input, init?)`, by what its handle holds
+    /// ([`net::client::fetch`]).
+    later fetch(state, _granted: NetGrant; scope, input, init) for "@fuzdev/gro/net.ts"
+        own NET(held) throws NET_ERROR(errors)
+    {
+        net::client::fetch(state, scope, held, [input, init], errors)
     }
 
     /// `format_typescript(source, options)` ([`tsv::format`]).

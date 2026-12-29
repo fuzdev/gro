@@ -1070,6 +1070,7 @@ pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
                             .collect(),
                     }
                 }),
+                net: None,
             },
             packages: spec.packages.to_vec(),
         },

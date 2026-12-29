@@ -4,11 +4,12 @@
 //! A handle holds a [`Hosts`], and decides from it alone. Its `fetch` is a
 //! frozen function of its own that carries what the handle holds, so it's the
 //! same capability wherever it's passed, with no receiver, and one kept past its
-//! handle still works. The run's root handle is made from what the run reaches
-//! ([`Reached`]), each child's `net` from the loopback the run's programs listen
-//! on ([`child_net`]), and every other by `narrow`, which only shrinks and goes
-//! the way its parent does. A run given no root has none, and nothing here is
-//! made for it but a child's.
+//! handle still works. The run's root handle reaches the hosts of the run's grant,
+//! read where it's first used ([`root_reached`]), so no run has the one without the
+//! other. Each child's `net` is made from the loopback the run's programs listen on
+//! ([`child_net`]), and every other handle by `narrow`, which only shrinks and goes
+//! the way its parent does. A run granted no host makes no root, and nothing here
+//! but a child's.
 //!
 //! Kind: a boundary where a [`Dialer`] is a helper's, which checks every host and
 //! address again in a process of its own. The checks here are a guardrail beside
@@ -53,6 +54,7 @@ use deno_core::V8CrossThreadTaskSpawner;
 use url::Url;
 
 use super::code;
+use super::connect::{Connector, TIME_LIMITS};
 use super::dial::{Connection, Dialer};
 use super::hosts::{HostFault, Hosts, NarrowRefusal};
 use super::http1::exchange::{ChunkSource, ExchangeError, RequestBody, ResponseBody, SourceFailed};
@@ -61,21 +63,23 @@ use super::redirects::{Body, Hop, RedirectMode, RequestHead};
 use super::referrer::Referrer;
 use super::refusal::NetRefusal;
 use super::sending::{self, Cache, Failure, Framed, Incoming, Outgoing, Unanswered};
+use super::tls::Tls;
 use crate::bootstrap::functions::FETCH_FUNCTIONS;
 use crate::error_chain::with_causes;
 use crate::host::body::{BodySource, FaultCause, Pulled, SourceFault};
 use crate::host::copied::{bytes_of, text_of};
-use crate::host::error_class::{DeclaredFamily, NET_ERROR};
+use crate::host::error_class::DeclaredFamily;
 use crate::host::fetched::{self, Fetched};
 use crate::host::handle::{self, HandleKind, NET, NativeTable, SPAWN_NET};
 use crate::host::later::{self, Deferred, LaterId};
-use crate::host::native::{self, native_members};
+use crate::host::native;
 use crate::host::{
     own_data, string, system_error, throw_error, throw_type_error, throw_type_error_for,
     throw_unallocated,
 };
 use crate::loader::refused::{NOT_GRANTED, NotGranted};
 use crate::runtime_state::{RunState, state_of};
+use crate::{Authority, NetGrant};
 
 /// What a method called on anything but a net handle throws.
 const NOT_A_HANDLE: &str = "net's methods are called on a net handle, not another object";
@@ -83,8 +87,8 @@ const NOT_A_HANDLE: &str = "net's methods are called on a net handle, not anothe
 /// What `narrow` throws for options that aren't its own.
 const NOT_OPTIONS: &str = "net.narrow takes `{hosts: [...]}`";
 
-/// What making the root throws in a run that reaches nothing, which its row's
-/// check refuses first.
+/// What making the root throws in a run that has no way to connect, a boxed one
+/// given no dialer. One granted no host is refused by the member's own check first.
 const NO_NET: &str = "net's root is made only in a run that grants net";
 
 /// The message of a fetch that failed, its `cause` saying why, as Fetch has it.
@@ -103,28 +107,6 @@ const HELD: HandleKind = HandleKind {
     fields: &[],
 };
 
-native_members! {
-    /// The run's root handle, of every host the run reaches.
-    value net(state; scope) for "@fuzdev/gro/net.ts" handle NET(prototype) {
-        root(state, scope, prototype).map(Into::into)
-    }
-
-    /// `net.narrow({hosts})`: a handle of exactly those hosts, each one this
-    /// handle holds.
-    fn narrow(state; scope, options) for "@fuzdev/gro/net.ts" on NET(receiver)
-        throws NET_ERROR(errors)
-    {
-        narrow(state, scope, &NET, receiver, options, errors).map(Into::into)
-    }
-
-    /// `net.fetch(input, init)`: the response, once its headers are here.
-    later fetch(state; scope, input, init) for "@fuzdev/gro/net.ts" own NET(held)
-        throws NET_ERROR(errors)
-    {
-        fetch(state, scope, held, [input, init], errors)
-    }
-}
-
 /// What a handle reaches, and how.
 #[derive(Debug, Clone)]
 pub struct Reached {
@@ -136,8 +118,10 @@ pub struct Reached {
 /// nothing.
 #[derive(Default)]
 pub struct NetState {
-    /// What the root reaches.
-    reached: OnceCell<Reached>,
+    /// What the root reaches, once it's asked for ([`root_reached`]).
+    root: OnceCell<Reached>,
+    /// How the root connects, where it isn't by the run's own process.
+    dialer: OnceCell<Arc<Dialer>>,
     /// What each child's `net` reaches.
     children: OnceCell<Reached>,
     /// What each handle but the root reaches.
@@ -207,9 +191,10 @@ struct Script {
 }
 
 impl NetState {
-    /// Has the run reach `reached`, once, before its root is made.
-    pub fn reach(&self, reached: Reached) {
-        let _ = self.reached.set(reached);
+    /// Has the run's root connect by `dialer`, once, before it's made.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn dial_by(&self, dialer: Arc<Dialer>) {
+        let _ = self.dialer.set(dialer);
     }
 
     /// How many fetches' tasks are running.
@@ -237,33 +222,64 @@ impl NetState {
         number
     }
 
-    /// What the handle that holds `held` reaches, or `None` for the root of a run
-    /// that reaches nothing.
-    fn reached_by(
-        &self,
-        scope: &v8::PinScope<'_, '_>,
-        held: v8::Local<'_, v8::Value>,
-    ) -> Option<Reached> {
-        if held.is_null() {
-            return self.reached.get().cloned();
-        }
-        let id = handle::read_number(scope, &HELD, held)?;
-        self.held.get()?.with(id, |reached| reached.clone())
-    }
-
     /// Takes `id`'s upload, if its body is one still being read.
     fn take_upload(&self, id: FetchId) -> Option<Upload> {
         self.fetches.borrow_mut().get_mut(&id)?.upload.take()
     }
 }
 
+/// The hosts `authority` grants the run's root, `None` where it grants none.
+fn granted(authority: &Authority) -> Option<Hosts> {
+    match authority {
+        Authority::Unconfined => Some(Hosts::unconfined()),
+        Authority::Confined { project, .. } => {
+            project.net.as_ref().map(|NetGrant { hosts }| hosts.clone())
+        }
+    }
+}
+
+/// What the run's root reaches: the hosts of its grant, by the dialer it was given,
+/// or by the run's own process where the run is in no box. `None` where it's granted
+/// no host, or is boxed and was given no dialer.
+fn root_reached(state: &RunState) -> Option<&Reached> {
+    let net = &state.net;
+    if net.root.get().is_none() {
+        let hosts = granted(&state.authority)?;
+        let dialer = match net.dialer.get() {
+            Some(dialer) => Arc::clone(dialer),
+            None if state.data.in_no_box => Arc::new(Dialer::InProcess(Connector::new(
+                hosts.clone(),
+                Tls::system(),
+                TIME_LIMITS,
+            ))),
+            None => return None,
+        };
+        let _ = net.root.set(Reached { hosts, dialer });
+    }
+    net.root.get()
+}
+
+/// What the handle that holds `held` reaches, or `None` for a root that reaches
+/// nothing ([`root_reached`]).
+fn reached_by(
+    state: &RunState,
+    scope: &v8::PinScope<'_, '_>,
+    held: v8::Local<'_, v8::Value>,
+) -> Option<Reached> {
+    if held.is_null() {
+        return root_reached(state).cloned();
+    }
+    let id = handle::read_number(scope, &HELD, held)?;
+    state.net.held.get()?.with(id, |reached| reached.clone())
+}
+
 /// The root handle, made of `prototype`.
-fn root<'s>(
+pub fn root<'s>(
     state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     prototype: v8::Local<'s, v8::Object>,
 ) -> Option<v8::Local<'s, v8::Object>> {
-    if state.net.reached.get().is_none() {
+    if root_reached(state).is_none() {
         throw_error(scope, NO_NET);
         return None;
     }
@@ -278,10 +294,10 @@ pub fn child_net<'s>(
     prototype: v8::Local<'s, v8::Object>,
     loopback: ProgramLoopback,
 ) -> Option<v8::Local<'s, v8::Object>> {
-    let net = &state.net;
-    let reached = net
+    let reached = state
+        .net
         .children
-        .get_or_init(|| loopback.reached(net.reached.get().map(|reached| &reached.hosts)));
+        .get_or_init(|| loopback.reached(granted(&state.authority).as_ref()));
     hold(state, scope, &SPAWN_NET, prototype, reached.clone())
 }
 
@@ -307,9 +323,8 @@ fn make<'s>(
     prototype: v8::Local<'s, v8::Object>,
     held: v8::Local<'s, v8::Value>,
 ) -> Option<v8::Local<'s, v8::Object>> {
-    let fetch = NATIVE_MEMBERS
+    let fetch = crate::host::NATIVE_MEMBERS
         .iter()
-        .chain(crate::host::NATIVE_MEMBERS)
         .find(|member| member.place == native::Place::Own(kind))?;
     let fetch = native::own_function(scope, fetch, held)?;
     handle::make(scope, kind, prototype, held, &[fetch.into()])
@@ -330,7 +345,7 @@ pub fn narrow<'s>(
         throw_type_error(scope, NOT_A_HANDLE);
         return None;
     };
-    let Reached { hosts, dialer } = state.net.reached_by(scope, held)?;
+    let Reached { hosts, dialer } = reached_by(state, scope, held)?;
     let options = v8::Local::<v8::Object>::try_from(options).ok();
     let listed = match options {
         Some(options) => own_data(scope, options, string(scope, "hosts")?.into()).ok()?,
@@ -413,7 +428,7 @@ pub fn fetch<'s>(
     [input, init]: [v8::Local<'s, v8::Value>; 2],
     errors: DeclaredFamily,
 ) -> Option<Deferred<'s>> {
-    let Some(Reached { hosts, dialer }) = state.net.reached_by(scope, held) else {
+    let Some(Reached { hosts, dialer }) = reached_by(state, scope, held) else {
         throw_error(scope, NO_NET);
         return None;
     };

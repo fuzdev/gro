@@ -404,7 +404,9 @@ fn module_hint(capability: Capability) -> Option<String> {
         | Capability::Exit
         | Capability::Stdout
         | Capability::Stderr
-        | Capability::Fs => return None,
+        | Capability::Fs
+        // no program imports it yet
+        | Capability::Net => return None,
     };
     let specifier = BUILTINS
         .iter()

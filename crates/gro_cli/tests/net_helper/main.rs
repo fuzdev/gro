@@ -20,7 +20,8 @@
 //! - A program's `net.fetch` from inside the box (`fetches.rs`): the cases both
 //!   runtimes run, through the helper alone, and what a refused one is listed as,
 //!   by `http:` and `https:`; and by the authorities of the system's own bundle,
-//!   which `unshare` puts this test's in place of, where it can.
+//!   which `unshare` puts this test's in place of, where it can. Beside them, one from
+//!   a run in no box, which has no helper.
 //! - The web-platform-tests of `fetch`, by the program's `net.fetch` from inside
 //!   the box, against upstream's own server on loopback (`served.rs`), which needs
 //!   `python3` and the files `cargo xtask fetch-wpt` puts in `target/wpt/`.
@@ -67,7 +68,7 @@ use support::{DEADLINE, KillOnDrop, Scratch, say, wait_bounded};
 const TRUSTS_OURS: &str = "ours.test";
 
 /// The cases, by name.
-const CASES: [(&str, fn()); 16] = [
+const CASES: [(&str, fn()); 17] = [
     ("box", attacks::case),
     ("run_namespace", || run_reaches_its_grant("namespace")),
     ("run_host_network", || run_reaches_its_grant("host")),
@@ -83,6 +84,7 @@ const CASES: [(&str, fn()); 16] = [
     ("fetch_authorities", fetches::authorities),
     ("fetch_refusals", fetches::refusals),
     ("fetch_let_go", fetches::let_go),
+    ("fetch_unboxed", fetches::unboxed),
     ("web_platform_tests", served::case),
 ];
 
@@ -120,6 +122,7 @@ fn main() -> ExitCode {
         ["stray", project] => stray(project),
         ["snapshot", dir] => fetches::make_snapshot(Path::new(dir)),
         ["fetches", snapshot, project, hosts] => fetches::run(Path::new(snapshot), project, hosts),
+        ["unboxed", project, hosts] => fetches::run_unboxed(project, hosts),
         ["leak", project] => leak(project),
         ["stall", project] => stall(project),
         ["wait"] => wait_for_helper(),

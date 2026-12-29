@@ -12,6 +12,7 @@ use deno_core::PollEventLoopOptions;
 use deno_core::error::{CoreError, CoreErrorKind};
 use url::Url;
 
+use crate::confine::Confinement;
 use crate::confine::program::ProgramRules;
 use crate::engine::{Engine, RunEngine};
 use crate::free_global::FreeGlobal;
@@ -676,6 +677,7 @@ fn run_resolved(
             temp_dir: options.temp_dir.clone(),
             denied_write_cause: options.denied_write_cause.clone(),
             spawn,
+            in_no_box: matches!(engine.confinement(), Confinement::Unconfined),
         },
         exit_step: options.exit_step,
     };

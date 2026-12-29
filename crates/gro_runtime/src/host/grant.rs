@@ -9,7 +9,8 @@ use std::marker::PhantomData;
 use crate::resolver::Capability;
 use crate::runtime_state::RunState;
 use crate::{
-    ArgsGrant, Authority, EnvGrant, ExitGrant, FsGrant, SpawnGrant, StderrGrant, StdoutGrant,
+    ArgsGrant, Authority, EnvGrant, ExitGrant, FsGrant, NetGrant, SpawnGrant, StderrGrant,
+    StdoutGrant,
 };
 
 /// A host module's grant, as [`Grants`](crate::Grants) holds it.
@@ -44,6 +45,10 @@ impl Grant for FsGrant {
 
 impl Grant for SpawnGrant {
     const CAPABILITY: Capability = Capability::Spawn;
+}
+
+impl Grant for NetGrant {
+    const CAPABILITY: Capability = Capability::Net;
 }
 
 /// Proof that the run holds the grant `G`. Its field is private to this

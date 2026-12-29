@@ -1,6 +1,7 @@
 //! `net.fetch` on started runtimes, against servers of the tests' own on
 //! loopback: the cases both runtimes run, and what only this one does.
 
+use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 use std::net::{IpAddr, Ipv4Addr, TcpListener};
 use std::sync::Arc;
@@ -10,14 +11,16 @@ use super::*;
 use crate::host::later::testing::{
     drain, drain_within, event_loop, pending, prepare, recorded, results, run,
 };
-use crate::host::net::client::Reached;
 use crate::host::net::client::testing::site::Site;
 use crate::host::net::client::testing::tls_server::{Certificate, Serving, accept};
-use crate::host::net::client::testing::{cases, install};
+use crate::host::net::client::testing::{cases, define, grant, install};
+use crate::host::net::client::{Reached, child_net};
 use crate::host::net::connect::{Connector, TIME_LIMITS, TimeLimits};
 use crate::host::net::dial::Dialer;
 use crate::host::net::hosts::Hosts;
+use crate::host::net::loopback::ProgramLoopback;
 use crate::host::net::testing::{block_on, full_listener, trusting_ours};
+use crate::{NetGrant, SpawnGrant};
 
 /// The JS these tests define beside the shared cases: `note`, which records how a
 /// promise settled.
@@ -49,6 +52,14 @@ fn in_process(hosts: Hosts) -> Reached {
     }
 }
 
+/// The authority of a run granted `hosts` and nothing else.
+fn granting(hosts: Hosts) -> Authority {
+    Authority::confined(Grants {
+        net: Some(NetGrant { hosts }),
+        ..Grants::default()
+    })
+}
+
 /// Runs `test` on a run's runtime, started as `start` says, with a global `net`
 /// that reaches what `reached` gives and [`NET`], over an event loop of its own.
 fn on_net_from<R: Send + 'static>(
@@ -62,15 +73,19 @@ fn on_net_from<R: Send + 'static>(
         let event_loop = event_loop();
         let (runtime, result) = {
             let _entered = event_loop.enter();
+            let Reached { hosts, dialer } = reached();
             let mut runtime = start_runtime(
                 snapshot,
                 Some(crate::test_support::web_scripts()),
                 ConsoleOptions::default(),
-                HostState::default(),
+                HostState {
+                    authority: granting(hosts),
+                    ..HostState::default()
+                },
                 loader,
             )
             .unwrap();
-            install(&mut runtime, reached()).unwrap();
+            install(&mut runtime, dialer).unwrap();
             prepare(&mut runtime, &[]);
             run(&mut runtime, NET);
             let result = test(&mut runtime, &event_loop);
@@ -807,7 +822,7 @@ fn a_request_says_nothing_of_who_sends_it() {
             String::from_utf8(sent).unwrap()
         })
     });
-    on_net("bare", move |runtime, event_loop| {
+    let got = on_net("bare", move |runtime, event_loop| {
         recorded(
             runtime,
             event_loop,
@@ -815,8 +830,10 @@ fn a_request_says_nothing_of_who_sends_it() {
                 "const url = 'http://127.0.0.1:{port}/path?query#fragment';
 note('got', net.fetch(url).then(() => net.fetch(url, {{ method: 'POST', body: 'text' }})).then(text));"
             ),
-        );
+        )
     });
+    // first, since the server waits for both with no limit
+    assert_eq!(got, json!({ "got": "" }));
     let get = format!(
         "GET /path?query HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\naccept: */*\r\naccept-encoding: gzip, deflate, br\r\nConnection: close\r\n\r\n"
     );
@@ -1199,6 +1216,150 @@ note('part', net.fetch(`${a}/half`).then((response) => {
     });
 }
 
+/// Starts a run of `authority`, in a box or none, and given no dialer, for `test`.
+fn on_run_of<R: Send + 'static>(
+    name: &str,
+    authority: Authority,
+    in_no_box: bool,
+    test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime) -> R + Send + 'static,
+) -> R {
+    on_loader(&format!("net_{name}"), move |loader| {
+        let event_loop = event_loop();
+        let (runtime, result) = {
+            let _entered = event_loop.enter();
+            let host = HostState {
+                authority,
+                data: HostData {
+                    in_no_box,
+                    ..HostData::default()
+                },
+                exit_step: Some(crate::test_support::never_exits),
+            };
+            let web_scripts = Some(crate::test_support::web_scripts());
+            let console = ConsoleOptions::default();
+            let mut runtime = start_runtime(None, web_scripts, console, host, loader).unwrap();
+            prepare(&mut runtime, &[]);
+            run(&mut runtime, NET);
+            let result = test(&mut runtime, &event_loop);
+            (runtime, result)
+        };
+        drop(SpentRuntime::new(runtime, event_loop));
+        result
+    })
+}
+
+/// What making the root of `runtime`'s run throws.
+fn root_refusal(runtime: &mut JsRuntime) -> Option<String> {
+    let state = state_of(runtime.v8_isolate()).unwrap();
+    let run = state.run.as_ref().unwrap();
+    deno_core::scope!(scope, runtime);
+    v8::tc_scope!(let tc, scope);
+    let made = native::unbuilt_namespace(run, tc, "@fuzdev/gro/net.ts");
+    let thrown = tc.exception().map(|thrown| thrown.to_rust_string_lossy(tc));
+    assert_eq!(made.is_none(), thrown.is_some());
+    thrown
+}
+
+/// What the root reaches is its run's grant, with nothing else said of it: a run in no
+/// box needs its grant alone, and one granted everything reaches every host.
+#[test]
+fn a_run_s_root_reaches_what_the_run_is_granted() {
+    let ask = |runtime: &mut JsRuntime, event_loop: &tokio::runtime::Runtime| {
+        define(runtime).unwrap();
+        recorded(
+            runtime,
+            event_loop,
+            "note('a', net.fetch(`${a}/ok`).then(text));
+note('b', net.fetch(`${b}/ok`).then(text));",
+        )
+    };
+    let made = [Site::start().unwrap(), Site::start().unwrap()];
+    let [a, b] = made.each_ref().map(|site| site.host.clone());
+    let origins = format!("globalThis.a = 'http://{a}'; globalThis.b = 'http://{b}';");
+    let only_a = granting(Hosts::granted([&*a]).unwrap());
+    for (authority, b_gives) in [
+        (
+            only_a,
+            format!("NetError: not_granted: {b} < {b} isn't in this net's hosts"),
+        ),
+        (Authority::Unconfined, "ok".to_owned()),
+    ] {
+        let origins = origins.clone();
+        let got = on_run_of("granted", authority, true, move |runtime, event_loop| {
+            run(runtime, &origins);
+            ask(runtime, event_loop)
+        });
+        assert_eq!(got, json!({ "a": "ok", "b": b_gives }));
+    }
+}
+
+/// A run granted no host makes no root, whatever else it's granted or given, and one
+/// in a box makes none that would connect in the run's own process.
+#[test]
+fn no_root_is_made_without_its_grant_or_a_way_to_connect() {
+    let ungranted = "Error: not_granted: net of @fuzdev/gro/net.ts needs the grant 'net', which \
+                     this runtime doesn't hold";
+    let others = crate::test_support::run_authority();
+    let refused = on_run_of("ungranted", others, true, |runtime, _| {
+        let nowhere = Arc::new(Dialer::NoSockets);
+        read_run(runtime, |run| run.net.dial_by(nowhere));
+        root_refusal(runtime)
+    });
+    assert_eq!(refused.as_deref(), Some(ungranted));
+    for authority in [granting(Hosts::unconfined()), Authority::Unconfined] {
+        let refused = on_run_of("boxed", authority, false, |runtime, _| {
+            root_refusal(runtime)
+        });
+        assert_eq!(
+            refused.as_deref(),
+            Some("Error: net's root is made only in a run that grants net")
+        );
+    }
+}
+
+/// In no box, what a child's `net` reaches of the machine's loopback is what the run is
+/// granted there, though the run never made its root.
+#[test]
+fn a_child_s_net_is_held_to_the_run_s_grant() {
+    let made = [Site::start().unwrap(), Site::start().unwrap()];
+    let [a, b] = made.each_ref().map(|site| site.host.clone());
+    let authority = Authority::confined(Grants {
+        net: Some(grant([&*a]).unwrap()),
+        spawn: Some(SpawnGrant {
+            programs: BTreeMap::new(),
+            exec_roots: BTreeMap::new(),
+        }),
+        ..Grants::default()
+    });
+    let asked = format!(
+        "note('a', child.fetch('http://{a}/ok').then(text));
+note('b', child.fetch('http://{b}/ok').then(text, (error) => error.message));"
+    );
+    let got = on_run_of(
+        "child_granted",
+        authority,
+        true,
+        move |runtime, event_loop| {
+            {
+                let state = state_of(runtime.v8_isolate()).unwrap();
+                let run = state.run.as_ref().unwrap();
+                deno_core::scope!(scope, runtime);
+                let global = scope.get_current_context().global(scope);
+                // what a row's own script hands over
+                let error = v8::String::new(scope, "Error").unwrap();
+                let error = global.get(scope, error.into()).unwrap();
+                run.classes.hand_over(scope, error);
+                let prototype = v8::Object::new(scope);
+                let child = child_net(run, scope, prototype, ProgramLoopback::Granted).unwrap();
+                let key = v8::String::new(scope, "child").unwrap();
+                global.set(scope, key.into(), child.into()).unwrap();
+            }
+            recorded(runtime, event_loop, &asked)
+        },
+    );
+    assert_eq!(got, json!({ "a": "ok", "b": format!("not_granted: {b}") }));
+}
+
 /// In a run that has both, a child's `net` and the root never go each other's
 /// way: neither does a handle narrowed from one.
 #[test]
@@ -1206,7 +1367,6 @@ fn a_child_s_net_and_the_root_go_their_own_ways() {
     use crate::host::error_class::{DeclaredFamily, NET_ERROR};
     use crate::host::handle::{NET as ROOT, SPAWN_NET};
     use crate::host::net::client;
-    use crate::host::net::loopback::ProgramLoopback;
 
     // each way alone tells itself apart: the root's makes no connection
     let nowhere = || Reached {
@@ -1233,8 +1393,7 @@ fn a_child_s_net_and_the_root_go_their_own_ways() {
             .map(name);
             let root = global.get(scope, net.into()).unwrap();
             let prototype = v8::Object::new(scope);
-            let made =
-                client::child_net(state, scope, prototype, ProgramLoopback::Reached).unwrap();
+            let made = child_net(state, scope, prototype, ProgramLoopback::Reached).unwrap();
             global.set(scope, child.into(), made.into()).unwrap();
             let options = v8::Object::new(scope);
             let listed = v8::Array::new_with_elements(scope, &[localhost.into()]);

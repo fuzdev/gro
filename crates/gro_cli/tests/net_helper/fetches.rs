@@ -11,9 +11,9 @@ use gro_runtime::engine::{EngineOptions, init_engine};
 use gro_runtime::net_helper::await_ready;
 use gro_runtime::net_testing::site::Site;
 use gro_runtime::net_testing::tls_server::{AUTHORITY, Serving};
-use gro_runtime::net_testing::{Way, cases, give_next_run};
+use gro_runtime::net_testing::{Way, cases, give_next_run, grant};
 use gro_runtime::snapshot::{SNAPSHOT_FILE, StartupSnapshot, WebScripts};
-use gro_runtime::{RuntimeOptions, STACK_SIZE, run_main};
+use gro_runtime::{Authority, Grants, RuntimeOptions, STACK_SIZE, run_main};
 use serde_json::Value;
 
 use super::{Spoken, TRUSTS_OURS, again, confined, has_namespaces, project, say, shown};
@@ -22,17 +22,21 @@ use crate::support::{KillOnDrop, Scratch, wait_bounded};
 /// The snapshot's residual scripts, beside it.
 const RESIDUAL_FILE: &str = "residual.json";
 
+/// `deno_web`'s scripts, for a start from no snapshot.
+fn web_scripts() -> WebScripts {
+    WebScripts::in_dir(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../vendor/deno_web"
+    ))
+}
+
 /// Writes into `dir` the snapshot the runs start from, since a start from none
 /// reads scripts the box has nothing of.
 pub fn make_snapshot(dir: &Path) {
     let dir = dir.to_owned();
     on_engine_stack(move || {
-        let web = WebScripts::in_dir(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../vendor/deno_web"
-        ));
         let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
-        let snapshot = gro_runtime::snapshot::make_snapshot(engine, web).unwrap();
+        let snapshot = gro_runtime::snapshot::make_snapshot(engine, web_scripts()).unwrap();
         let residual: Vec<(&str, &str)> = snapshot
             .residual_lazy_js
             .iter()
@@ -67,21 +71,51 @@ fn on_engine_stack(run: impl FnOnce() + Send + 'static) {
         .unwrap();
 }
 
+/// The authority of a run granted `hosts` and nothing else.
+fn granted(hosts: &str) -> Authority {
+    Authority::confined(Grants {
+        net: Some(grant(hosts.split(',')).unwrap()),
+        ..Grants::default()
+    })
+}
+
+/// Runs `project`'s `main.mjs` in no box, granted `hosts`, then says how it ended.
+pub fn run_unboxed(project: &str, hosts: &str) {
+    let authority = granted(hosts);
+    let project = std::fs::canonicalize(project).unwrap();
+    on_engine_stack(move || {
+        let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
+        let options = RuntimeOptions {
+            authority,
+            web_scripts: Some(web_scripts()),
+            ..RuntimeOptions::default()
+        };
+        give_next_run(Way::InProcess);
+        let outcome = run_main(engine, &options, Path::new("main.mjs"), &project);
+        outcome.result.unwrap();
+        say("ok");
+        if let Some(runtime) = outcome.runtime {
+            runtime.forget();
+        }
+    });
+}
+
 /// Runs `project`'s `main.mjs` in a run's box, granted `hosts`, its console this
 /// process's output, then says how it ended and each refusal listed.
 pub fn run(snapshot: &Path, project: &str, hosts: &str) {
     let snapshot = read_snapshot(snapshot);
     let mut confined = confined("namespace", project, hosts).unwrap();
     let helper = await_ready(confined.take_helper().unwrap()).unwrap();
-    let granted = hosts.split(',').map(str::to_owned).collect();
+    let authority = granted(hosts);
     let project = std::fs::canonicalize(project).unwrap();
     on_engine_stack(move || {
         let engine = init_engine(Confinement::Run(confined), &EngineOptions::default()).unwrap();
         let options = RuntimeOptions {
             snapshot: Some(snapshot),
+            authority,
             ..RuntimeOptions::default()
         };
-        give_next_run(Way::Helper { helper, granted });
+        give_next_run(Way::Helper(helper));
         let outcome = run_main(engine, &options, Path::new("main.mjs"), &project);
         say(&match &outcome.result {
             Ok(()) => "ok".to_owned(),
@@ -210,6 +244,23 @@ console.log(await net.fetch('{}/ok').then((response) => response.text(), said));
             .args(args);
         assert_eq!(said(command), expected);
     }
+}
+
+/// A run in no box reaches by its own process what it's granted, and nothing else.
+pub fn unboxed() {
+    let [a, b] = [Site::start().unwrap(), Site::start().unwrap()];
+    let (a, b) = (&a.host, &b.host);
+    let program = format!(
+        "const said = (error) => error.message;
+console.log(await net.fetch('http://{a}/ok').then((response) => response.text(), said));
+console.log(await net.fetch('http://{b}/ok').then((response) => response.text(), said));"
+    );
+    let project = with_program("fetch_unboxed", &program);
+    let run = Spoken::start(again(&["unboxed", shown(&project), a]));
+    assert_eq!(run.hear(), "ok");
+    assert_eq!(run.hear(), format!("not_granted: {b}"));
+    assert_eq!(run.hear(), "ok");
+    run.end();
 }
 
 /// The rest of a request is sent whole though its response is let go of and

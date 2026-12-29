@@ -504,6 +504,8 @@ pub struct Grants {
     pub fs: Option<FsGrant>,
     /// The spawn host module's.
     pub spawn: Option<SpawnGrant>,
+    /// The net host module's.
+    pub net: Option<NetGrant>,
 }
 
 impl Grants {
@@ -517,6 +519,7 @@ impl Grants {
             Capability::Env => self.env.is_some(),
             Capability::Fs => self.fs.is_some(),
             Capability::Spawn => self.spawn.is_some(),
+            Capability::Net => self.net.is_some(),
         }
     }
 }
@@ -553,6 +556,14 @@ pub struct StderrGrant {}
 pub struct EnvGrant {
     /// The names granted.
     pub names: BTreeSet<String>,
+}
+
+/// The net host module's grant: the hosts its root handle reaches. How it
+/// connects to them is the run's box's to say, never this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetGrant {
+    /// The hosts granted.
+    pub(crate) hosts: host::net::hosts::Hosts,
 }
 
 /// The fs host module's grant: the directories it reads and writes beside

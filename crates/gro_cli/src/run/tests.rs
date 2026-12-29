@@ -287,6 +287,7 @@ fn the_run_grants_args_exit_the_streams_and_fs() {
             env: None,
             fs: Some(FsGrant::default()),
             spawn: None,
+            net: None,
         })
     );
     assert_eq!(options.env, gro_runtime::EnvVars::default());
@@ -333,6 +334,7 @@ fn allow_env_grants_and_reads_exactly_its_names() {
             }),
             fs: Some(FsGrant::default()),
             spawn: None,
+            net: None,
         })
     );
     assert_eq!(*environment.asked.borrow(), ["A", "B", "C"]);

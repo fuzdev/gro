@@ -111,12 +111,12 @@ pub const fn is_acceptable(capability: Capability) -> bool {
         | Capability::Stdout
         | Capability::Stderr
         | Capability::Fs => true,
-        Capability::Env | Capability::Spawn => false,
+        Capability::Env | Capability::Spawn | Capability::Net => false,
     }
 }
 
 /// Every kind of grant, in the order `gro policy` names them.
-pub const CAPABILITIES: [Capability; 7] = [
+pub const CAPABILITIES: [Capability; 8] = [
     Capability::Args,
     Capability::Exit,
     Capability::Stdout,
@@ -124,6 +124,7 @@ pub const CAPABILITIES: [Capability; 7] = [
     Capability::Env,
     Capability::Fs,
     Capability::Spawn,
+    Capability::Net,
 ];
 
 /// A set of kinds of grant, listed in [`CAPABILITIES`]'s order.
@@ -141,6 +142,7 @@ impl Capabilities {
             Capability::Env => 1 << 4,
             Capability::Fs => 1 << 5,
             Capability::Spawn => 1 << 6,
+            Capability::Net => 1 << 7,
         }
     }
 
@@ -201,7 +203,7 @@ impl AcceptedGrants {
             Capability::Stdout => self.stdout.is_some(),
             Capability::Stderr => self.stderr.is_some(),
             Capability::Fs => self.fs.is_some(),
-            Capability::Env | Capability::Spawn => false,
+            Capability::Env | Capability::Spawn | Capability::Net => false,
         }
     }
 
