@@ -32,7 +32,7 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | the link-time grant check, by origin, over the builtin modules | built | [authority](authority.md#how-grants-are-proposed-and-accepted) |
 | the grant flags `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, and `-A` | built | [run](run.md#usage) |
 | `--allow-net=` and the grant flags of the host modules to come | designed | [authority](authority.md#how-grants-are-proposed-and-accepted) |
-| a refused `import()`, and a call `env`, `fs`, or `spawn` refuses `not_granted`, failing the run caught or not | built | [run](run.md#errors-and-exit-codes) |
+| a refused `import()`, and a call `env`, `fs`, `spawn`, or a child's `net` refuses `not_granted`, but for what a redirect asked, failing the run caught or not | built | [run](run.md#errors-and-exit-codes) |
 | the policy file's `packages`, accepting a package `args`, `exit`, `stdout`, `stderr`, and `fs` | built | [authority](authority.md#the-policy-file) |
 | the policy file's `packages`, accepting a package `env` and `spawn` | designed | [authority](authority.md#the-policy-file) |
 | the policy file's `tasks`, the project tasks `gro task <path>` runs on gro, each with the builtins it may invoke | built | [authority](authority.md#its-tasks) |

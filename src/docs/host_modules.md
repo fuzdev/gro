@@ -317,17 +317,15 @@ How Gro's own `src/lib` follows these rules, module by module.
 - A builtin whose task declares `grants` is no root: it imports no granted host module, as Gro's tasks are exported
   and a granted import would lend its grant to every importer,
   and takes its handles from its `host`, cut from the CLI entry's ([task.md](task.md#a-builtins-host-and-grants)).
-- The process modules follow the same rule: those roots and the CLI's bootstrap (`gro.ts`)
+- The process modules follow the filesystem's rule: the roots that import `fs`, and the CLI's bootstrap (`gro.ts`),
   import `env`, `args`, `exit`, and the streams, and library code takes what it needs as parameters,
   a plain record, a `cwd` string, the CLI args, or a stream,
   so `fs_paths.ts` reads nothing of the process and imports no host module.
   The observations (`cwd`, `pid`, `runtime_version`) need no grant and lend none, so a builtin that declares `grants` may import one, as `gen`'s task imports `cwd`.
 - The CLI's entry opens the run's handles, its `FsPaths` among them, as the `GroHandles` of the
   `InvokeTaskDeps` that `invoke_task` takes first and carries to the tasks a task invokes.
-  They never go on a task's context whole; a builtin's `host` holds them cut by its grants,
-  `fs_paths` when they name `fs`, `env` narrowed to the names they grant, `programs` built by `spawn`
-  for the roles they list, `stdout` and `stderr` when granted, and the project loader when it loads
-  the project's modules ([task.md](task.md#a-builtins-host-and-grants)).
+  They never go on a task's context whole; a builtin's `host` holds them cut by its grants
+  ([task.md](task.md#a-builtins-host-and-grants)).
   The config loads through a host cut the same way, by the CLI's own grants.
 - The rendered `$app/env/public` and `$app/env/private` modules are roots too,
   importing `fs` and `create_fs_paths` to read the `.env` files, and `env`

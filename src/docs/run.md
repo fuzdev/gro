@@ -311,7 +311,7 @@ each a root the run reads and writes, added as the run goes, and nothing else of
   and what `git`, `cargo`, and a rustup program may each be passed with no flag.
 - **Each program runs in a kernel box of its own** inside the run's ([box](box.md#gro-run)):
   - it writes only a temporary directory of its own and what `--allow-run-write=` names for it;
-  - it reads what the run's box reads, except that an entry in no project's own directory, the program's working directory included, is read only as a flag names it (`--allow-read=.` from there);
+  - it reads what the run's box reads, except that the directory of an entry in no project, the program's working directory included, is read only as a flag names it (`--allow-read=.` from there);
   - git's home config is read only when `--allow-run=` names `git`, cargo's files only when it names `cargo`,
     and rustup's only when a program it names is rustup's, like a rustup `cargo`;
   - any other program installed under the home directory reads its own files only as a flag names them.
@@ -656,7 +656,7 @@ and where no case catches a rule's refusal, `the_refusals_by_rule_are_the_ones_t
 | a Node built-in, by a `node:` specifier or its bare name, or by a `#` specifier the `"imports"` map to its bare name | `a_caught_node_builtin_import_fails_the_run`; `imports_node_builtin` |
 
 Failing the run for a caught refusal is a [review signal](glossary.md#review-signal), the refusal itself being what holds,
-and for a Node built-in a [guardrail](glossary.md#guardrail) against code that probes for Node and branches, which can detect Node unrecorded by reading a global instead.
+and for a Node built-in a [guardrail](glossary.md#guardrail) against code that probes for Node and quietly branches, which can detect Node unrecorded by `typeof process` or any other global, or by `import.meta.resolve`.
 
 So does a call a builtin module refused for a grant its handle doesn't hold, caught or not:
 
@@ -732,9 +732,6 @@ A refusal because nothing is there to load (no such file or package, no matching
 a `package.json` target that names nothing, like `"#x": ".x"` or an `"exports"` target without `./` like `"x.js"`, or isn't a target at all, like a number, which Node refuses too)
 or because a feature isn't supported (an import attribute under a key but `type`, a file imported with a `type`)
 doesn't fail the run and isn't listed, so probing for an optional dependency or a feature still exits 0, and neither does `import.meta.resolve`, which imports nothing.
-
-A Node built-in's refused `import()`, which no grant would allow, fails the run as a [guardrail](glossary.md#guardrail) against code that probes for Node and quietly branches:
-code that means to detect Node unrecorded can, by `typeof process` or any other global, or by `import.meta.resolve`.
 
 A run that a signal kills, Ctrl-C included, or that aborts, as V8 does out of memory, lists nothing, and never exits 0.
 

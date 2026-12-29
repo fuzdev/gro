@@ -264,8 +264,8 @@ No tool's box but `svelte-kit`'s writes `node_modules/$app`, short of an `--allo
 and a file planted beside the generated ones, like a `package.json` whose `exports` redirect `$app/tsconfig`, survives every sync;
 `gro test` syncs first ([test](test.md#sveltekits-files-synced-first)), so Vitest finds nothing there to write.
 No tool writes `node_modules/.vite` beside Vitest's cache, where a later `dev` loads its optimized dependencies,
-nor fuz_css's `.fuz/cache`, whose entries a later `dev` or `build` trusts, though Vitest's dev server writes it as it scans the project:
-fuz_css skips a refused cache write quietly.
+nor fuz_css's `.fuz/cache`, whose entries a later `dev` or `build` trusts.
+fuz_css only reads it in Vite's `test` mode, Vitest's default, and in another mode skips a refused write quietly.
 Vitest's default module cache, `node_modules/.vitest-cache`, is no tool's:
 on gro, where Vitest's box is the grants table's alone, Vitest keeps its module cache in its own directory, where no Vitest reads it by default ([test](test.md#vitests-module-cache)),
 and code a test writes there runs in later `test` and `check` runs, in Vitest's box.
@@ -533,7 +533,7 @@ the run is refused, alike, when one of these files above the project links out o
 and when any of these paths, the home's included, leads out of the project or a directory above it by a link in it, `/` and the directories that are or hold the home directory aside.
 Those are taken as yours, so a `HOME` set inside a repository that holds the project lets that repository's links lead git's, cargo's, and rustup's home files anywhere.
 A file a link leads to within that directory is read. A home's own link that stays clear of them is the user's, and followed.
-An entry in no project's own directory, and the directories above a `cwd` outside the project, aren't read for these files, so rustup takes its default toolchain there unless `--allow-read=` names them.
+The directory of an entry in no project, and the directories above a `cwd` outside the project, aren't read for these files, so rustup takes its default toolchain there unless `--allow-read=` names them.
 The box doesn't follow a config's `include`: cargo fails on an included file it can't read, naming it.
 
 ### Machine trust
@@ -685,7 +685,7 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - a program's write directory under a dot-entry or `node_modules` where gro's own code writes the whole project and no `--allow-write=` names it too
 - `GRO_FALLBACK`'s value, a working directory with no project's `package.json`, or a project's `package.json` or installed Gro's that can't be read
 - a policy file it doesn't take, read in the pre-pass, or an entry of it naming a package that is the project or holds it, or two naming one package
-- a forwarded section turning off a check the command's invoke runs, like `-- gro gen --no-check` after `check` ([task](task.md#a-builtins-host-and-grants))
+- a forwarded section turning off a check the command's invoke runs, like `-- gro gen --no-check` after `check` ([task](task.md#a-forwarded-section-that-turns-off-a-check))
 - a `node` on `PATH` that's a script
 - a `node_modules` symlink to anything but another checkout's `node_modules`, or git's files the box can't read for a command that may start a program, or cargo's or rustup's for one granted them
 - a directory outside the project the box reads, a linked package or another checkout's `node_modules`, that this machine doesn't trust for the project, or one holding the home directory, or none can be trusted, with no store or no file handle for the project's directory (`1` where the store or the handle can't be read)

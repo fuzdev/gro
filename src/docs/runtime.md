@@ -19,7 +19,7 @@ It's designed to make what your dependencies and your agents can reach visible, 
 > In short, `gro run <file>` ([run](run.md)), `gro eval <module>` ([eval](eval.md)), and Gro's check commands ([checks](checks.md)) run today, each in a kernel [box](box.md) but `gro run -A`, where the box can go up,
 > while `net`, `watch`, and `stdin`, the policy file past what [it accepts so far](authority.md#the-policy-file), and the [seal](glossary.md#seal) on the global object aren't built.
 > `gro --version`, `gro policy`, `gro trust`, `gro untrust`, and the help of gro and of `run`, `eval`, and those three run no JS, in no box (a builtin's `--help` runs in the box),
-> and until the host modules land `gro run` gives code no API past its module graph, the console, and the builtin modules [host modules](host_modules.md#the-modules) marks built.
+> and until the host modules land `gro run` gives code no API past its module graph, the [pure globals](glossary.md#pure-globals), the console among them, and the builtin modules [host modules](host_modules.md#the-modules) marks built.
 > The design doesn't have every answer yet ([open questions](#open-questions)),
 > and feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
 
@@ -126,7 +126,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
 - **No prompts.** A grant denial in the entry's static graph fires at link time, before any confined code has written to your terminal, and one in a graph an `import()` loads, at that call,
   and the fix is a flag or a policy-file entry the hint names (as designed, a fixed command that recomputes the diff), never a question mid-run.
   A scoped check inside a grant fails at the call and is reported, failing the run, so a `try/catch` can't hide it
-  (built for `env`, `fs`, and `spawn`, designed for the modules to come).
+  (built for `env`, `fs`, `spawn`, and what the code itself asks of a child's `net`, designed for the modules to come).
 - **The bound against a hostile dependency** is the invocation's whole grant set and the kernel box, not the realm:
   one realm shares its prototypes, so attribution catches overreach and the box bounds the deliberate
   ([threat model](authority.md#threat-model)).

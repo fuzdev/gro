@@ -398,7 +398,7 @@ What the release claims, on Linux with Landlock's sixth ABI:
 every command of Gro's that gro runs runs in a kernel [box](glossary.md#box) (built; a bare `gro` and `gro -v`, which gro answers natively, run no JS and need none),
 covering Gro's code, the project's config and genfiles, a task the policy file lists, and the tools it spawns, which inherit it,
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
-The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, the directories outside it this machine trusts for it ([box](box.md#machine-trust)), what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, and what a grant flag names,
+The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, the directories outside it this machine trusts for it ([box](box.md#machine-trust)), what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, the run's temp directory where `TMPDIR` puts it there, and what a grant flag names,
 and the network is a private one with only loopback, or, where unprivileged user namespaces are restricted, the host's with every internet socket refused.
 Where they're allowed the run's mounts also hold the mode, times, and attribute flags of the files it doesn't write ([box](box.md#the-runs-mounts)).
 Inside the box the per-builtin grants are guardrails.
@@ -413,6 +413,7 @@ every `gro run` but `-A` runs in the run's kernel box (built).
   - the packages linked into the root from outside and a `node_modules` the root links to in another checkout, each once this machine trusts it for the project
     (a linked worktree's own main checkout's `node_modules` needs none) ([box](box.md#machine-trust))
   - the programs it pins, and, when it grants git, cargo, or a program of rustup's, what each reads there
+  - its private directory, where `TMPDIR` puts it there
 - It writes only what `--allow-write=` and `--allow-run-write=` name and its private directory.
 - It reaches no network but its own loopback when it may start a program, as a command does, and otherwise opens no internet socket at all.
 - Each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
@@ -505,7 +506,7 @@ As designed, the net grant is inferred from the graph like a filesystem one, and
 Pure globals (`URL`, `TextEncoder`, streams, `console`) are always there,
 and the scoped checks inside a grant (a variable outside a handle's names, a path outside a root, a host not accepted) are the host's, at the call.
 An `import()` refused by rule, an ungranted host module's and a Node built-in's among them, fails a `gro run` even when caught, and is listed after it
-([run](run.md#a-refusal-fails-the-run)), and so does a host function's `not_granted`, built for `env`, `fs`, and `spawn`, listed beside it, so a `try/catch` can't hide either;
+([run](run.md#a-refusal-fails-the-run)), and so does a host function's `not_granted`, built for `env`, `fs`, `spawn`, and what the code itself asks of a child's `net`, listed beside it, so a `try/catch` can't hide either;
 the other scoped checks are designed to do the same as their modules land.
 
 Where the import happens matters: at the [composition root](glossary.md#composition-root),
@@ -517,7 +518,7 @@ and `const {fetch} = net` gives the bare name in one module; `net.WebSocket` and
 
 A single-file script is its own root and imports directly.
 The cost is that the policy sees [reach](glossary.md#reach-need-and-use) only at the roots.
-What a library needs shows in its parameter types, what it used shows in the [access manifest](glossary.md#access-manifest),
+What a library needs shows in its parameter types, what it used shows, as designed, in the [access manifest](glossary.md#access-manifest),
 and what the root hands to whom is in the root's code, not the policy file.
 Nothing mechanical checks that hand, so a root passing a whole handle where a narrowed one would do raises no diff.
 What it buys is a bound per callee rather than per origin, like one subdirectory or one of the accepted hosts,
@@ -626,7 +627,7 @@ The grants a listed task's run gets are read natively from its entry and the gra
 a [boundary](glossary.md#boundary) whose bound is their union, which the entry and the command line chose.
 The refusal of an invoke the entry doesn't list is a [guardrail](glossary.md#guardrail):
 it runs in the shared realm, and a task defeats it in a few lines, by calling `invoke_task` with deps of its own.
-The failed run after a caught refusal of the Svelte config or the module graph is one too, and a task defeats both in a few lines, by setting the exit code from a timer that outlasts the run.
+Failing the run after a task caught that refusal, or one of the Svelte config or the module graph, is a guardrail too: a task defeats it in a few lines, by setting the exit code from a timer that outlasts the run.
 A call of `exit` skips both failures: a task that catches either refusal and calls `exit(0)` ends the run with 0 and no line saying why.
 Only what falls outside the listed builtins' grants is refused natively, at its first op:
 with `gen` listed, an invoke of `format` runs whole, while one of `test` fails when it starts `vitest`.

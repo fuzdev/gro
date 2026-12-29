@@ -342,9 +342,7 @@ a guardrail against accidental prototype pollution widening a host,
 not against a module built to defeat it.
 
 The closure keeps an invoke's `check` mark whatever the command line forwards,
-so on gro a forwarded section that turns off a check its command runs, like `gro check -- gro gen --no-check`,
-is refused before anything runs, exit 2, where the Node gro writes
-([a forwarded section that turns off a check](#a-forwarded-section-that-turns-off-a-check) has when a section counts, what the refusal names, and one Node refuses by type).
+so gro refuses [a forwarded section that turns off a check](#a-forwarded-section-that-turns-off-a-check) its command runs.
 
 A builtin's body is a function over its own `*Deps`, picked from its `host` and context,
 so its `run` is one call and a test passes plain objects:

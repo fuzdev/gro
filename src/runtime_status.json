@@ -104,7 +104,7 @@
 					]
 				},
 				{
-					"what": "a refused `import()`, and a call `env`, `fs`, or `spawn` refuses `not_granted`, failing the run caught or not",
+					"what": "a refused `import()`, and a call `env`, `fs`, `spawn`, or a child's `net` refuses `not_granted`, but for what a redirect asked, failing the run caught or not",
 					"state": "built",
 					"docs": [
 						"run.md#errors-and-exit-codes"

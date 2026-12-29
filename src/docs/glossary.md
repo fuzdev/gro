@@ -8,7 +8,7 @@
 
 ## access manifest
 
-The record of what a run actually used (files read, processes spawned, env read, hosts reached),
+As designed, the record of what a run actually used (files read, processes spawned, env read, hosts reached),
 taken by the host as each call happens.
 A host function isn't told which module called it: attributing a use to a package takes an instance of the host module per origin,
 built for `fs` (a package's `fs` refusal names the package), and to a module a stack walk per call, so how finely a use is attributed (the entry, a package, or a module) is open.
@@ -360,7 +360,7 @@ Three views of what code can do, each answered in a different place:
   seen per root or package, and the only one of the three the runtime enforces (built for the builtin modules' link-time check, what the policy file accepts so far included)
 - **need** is what a function asks for, static in its parameter types (`deps: FsDeps`),
   visible to reviewers and the type checker but not to the policy
-- **use** is what a run actually did, recorded dynamically in the [access manifest](#access-manifest),
+- **use** is what a run actually did, recorded dynamically, as designed, in the [access manifest](#access-manifest),
   which is evidence, not enforcement
 
 Reach is per [origin](#origin) and entry, never per module:
