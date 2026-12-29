@@ -1199,8 +1199,8 @@ fn boxed<'a>(
     // only a run that may start a program can have one interrupted
     let interrupted = plan.spawns().then(|| interrupted_note(run));
     if let Some(interrupted) = &interrupted {
-        // the handler takes it once the run's first launch installs it, on
-        // a line of its own on a terminal, where it would follow the echoed
+        // the signal handler writes it when a child is alive, on a
+        // line of its own on a terminal, where it would follow the echoed
         // `^C`; a note past a pipe's atomic write, from a command word that
         // long, is left out
         let lead = if std::io::stderr().is_terminal() {

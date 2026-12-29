@@ -748,7 +748,7 @@ Both are review signals, which the run's code can print as well.
 An interrupted run prints one `note:` line instead,
 saying a boxed tool that looked stuck may have been waiting on the network or an unreadable directory (`--allow-read=`).
 A tool that meets a wall can retry rather than fail, like `cargo` reaching for a registry the box doesn't reach, and a run that captured its output shows nothing until it's interrupted.
-A run a `SIGINT`, `SIGTERM`, or `SIGHUP` ends while a tool it started is alive prints the line before it dies by the signal, on a line of its own where stderr is a terminal.
+A run a `SIGINT`, `SIGTERM`, or `SIGHUP` ends while a tool it started is alive prints the line before it ends, on a line of its own where stderr is a terminal.
 A run that fails after a tool was interrupted, ended by one of those signals or exiting with its code (129, 130, or 143), prints it last, unless another of its tools failed, whose walls note it prints instead.
 That covers a watch mode that reads the terminal raw, like `gro test -- --watch`, which takes Ctrl-C itself and exits 130, so gro gets no signal.
 The note is one line, since Ctrl-C is how a watch mode is quit.

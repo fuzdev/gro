@@ -286,6 +286,106 @@ pub fn wrapped_fgro_command(mut wrapper: Command, args: &[&str]) -> Command {
     fgro_command_in(wrapper, args)
 }
 
+/// `fgro` with `args`, as [`fgro_command_in`] sets it up, the first process of a
+/// pid namespace, as a container's is, with the signals of [`ENDING_SIGNALS`]
+/// at their defaults but for the one `ignored` names; it needs unprivileged
+/// user namespaces. The first line of its stderr is the pid this process sees
+/// it by ([`FirstProcess::start`] reads it), written by the shell it replaces.
+/// Its code is `unshare`'s, which starts it, and a kill of `unshare` kills it.
+pub fn first_process_command(ignored: Option<&str>, args: &[&str]) -> Command {
+    let mut command = Command::new("env");
+    command.arg("--default-signal=INT,TERM,HUP");
+    if let Some(ignored) = ignored {
+        command.arg(format!("--ignore-signal={ignored}"));
+    }
+    command
+        .args(["unshare", "--user", "--map-root-user", "--pid"])
+        .args(["--kill-child", "sh", "-c"])
+        // `/proc` is still this process's namespace's
+        .arg("read -r pid rest < /proc/self/stat; echo \"$pid\" >&2; exec \"$@\"")
+        .arg("sh");
+    wrapped_fgro_command(command, args)
+}
+
+/// The signals that end a run as the first process of a pid namespace, by
+/// name and number, `libc` being no dependency of the tests.
+pub const ENDING_SIGNALS: [(&str, i32); 3] = [("INT", 2), ("TERM", 15), ("HUP", 1)];
+
+/// A [`first_process_command`] running, killed when dropped.
+pub struct FirstProcess {
+    /// `unshare`, which `fgro` is the child of.
+    child: KillOnDrop,
+    /// `fgro`'s pid.
+    pid: u32,
+    /// The lines it prints on stdout.
+    pub stdout: Receiver<String>,
+    /// The lines it prints on stderr, past its pid's.
+    pub stderr: Receiver<String>,
+}
+
+impl FirstProcess {
+    /// Starts `command`, its stdin a pipe held open, so a read of it waits.
+    pub fn start(mut command: Command) -> Self {
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = KillOnDrop(command.spawn().unwrap());
+        let stdout = lines(child.stdout.take().unwrap());
+        let stderr = lines(child.stderr.take().unwrap());
+        let pid = stderr.recv_timeout(DEADLINE).unwrap();
+        let pid = pid
+            .trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("no namespace to be first in: {pid}"));
+        Self {
+            child,
+            pid,
+            stdout,
+            stderr,
+        }
+    }
+
+    /// Waits, bounded, until it handles every signal of [`ENDING_SIGNALS`].
+    pub fn await_handler(&self) {
+        let start = Instant::now();
+        while !ENDING_SIGNALS
+            .iter()
+            .all(|(_, number)| catches(self.pid, *number))
+        {
+            assert!(start.elapsed() < DEADLINE, "it handles no signal");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Sends it `signal`, by name.
+    pub fn signal(&self, signal: &str) {
+        let sent = Command::new("kill")
+            .args([format!("-{signal}"), self.pid.to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success(), "{signal}");
+    }
+
+    /// Waits, bounded, for it to end, returning its code, and `None` when a
+    /// signal ended it.
+    pub fn code(&mut self, what: &str) -> Option<i32> {
+        wait_bounded(what, &mut self.child).code()
+    }
+}
+
+/// Whether the process `pid` has a handler for `signal` (`SigCgt` in its
+/// `/proc` status).
+pub fn catches(pid: u32, signal: i32) -> bool {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+    let caught = status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigCgt:"))
+        .unwrap();
+    let caught = u64::from_str_radix(caught.trim(), 16).unwrap();
+    caught & (1 << (signal - 1)) != 0
+}
+
 /// Adds `args` to `command`, clears every color variable, and takes a plain
 /// build's way to run ([`take_unboxed`]).
 fn fgro_command_in(mut command: Command, args: &[&str]) -> Command {

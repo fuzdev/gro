@@ -491,7 +491,7 @@ The runtime's, call by call.
   a `SIGINT` or `SIGHUP` that arrives then isn't, since what sent it can't be read without taking it.
   The signal's handler waits, for up to a second, for a launch between its child's start and the slot that names the child, so a signal during a burst of launches misses none that arms in time,
   and from the moment it begins no further launch starts a child, and nothing a child does settles a promise: each stays pending until the run dies, as does that of a launch that would have started one. The program's other code, like a timer's, runs on until then, and a `kill()` it makes can return `false`.
-  A run that's the first process of a container, which a signal's default action doesn't end, exits with `128 + signal_number` instead once it has started a child; before that, the signal does nothing.
+  A run that's the first process of a container, which a signal's default action doesn't end, exits with `128 + signal_number` instead, whether or not it started a child ([run](run.md#exit-codes-and-signals)).
   A second signal during the handler waits for it, or runs it again on another thread, rather than end the run mid-way.
   At most `gro_sys`'s caps of children are held at once (1024 group leaders, and 1024 others): past them a launch is `launch_failed`, where Node has no cap.
 - A child a real-time signal killed is `signaled`, named by the signal's place after `SIGRTMIN` (`SIGRTMIN+1`), or `SIG32` or `SIG33` for the two the C library keeps below it, and with its own number, where Node reports it as `exited` with code 0,

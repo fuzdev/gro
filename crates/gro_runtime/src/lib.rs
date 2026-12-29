@@ -38,8 +38,9 @@
 //! children (a `SIGINT` or a `SIGHUP` only when a process sent it, never
 //! a terminal's, which reaches them already), writes to stderr the note the embedder gave
 //! `gro_sys::signal::note_on_signal`, if any, when a child was alive, and
-//! then ends the process by the signal's default action. From the moment it
-//! begins, no work a host module started settles its promise; only the
+//! then ends the process by the signal's default action, or as the first
+//! process of a pid namespace exits it with 128 plus the signal's number.
+//! From the moment it begins, no work a host module started settles its promise; only the
 //! program's own code still running, by an abort say, can. The process
 //! itself, that note among it, is the embedder's to make ready before such
 //! a run starts, as [`RuntimeOptions::spawn_env`] says.

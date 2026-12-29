@@ -21,6 +21,7 @@ mod policy;
 mod refusals;
 mod reports;
 mod resolution;
+mod signals;
 mod spawn;
 mod stdio;
 mod streams;

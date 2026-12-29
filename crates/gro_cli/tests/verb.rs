@@ -1257,6 +1257,53 @@ fn listed_project(name: &str) -> Scratch {
     )
 }
 
+/// A `SIGINT`, `SIGTERM`, or `SIGHUP` ends a command that's the first process
+/// of a pid namespace, as a container's is, with 128 plus its number, here a
+/// listed task that never ends and has started no child. It needs
+/// unprivileged user namespaces.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_command_that_is_the_first_process_exits_with_a_signal_s_code() {
+    let project = linked_project(
+        "verb_first_process",
+        &[
+            (
+                "gro.policy.json",
+                r#"{"tasks": {"src/routes/wait.task.ts": {}}}"#,
+            ),
+            (
+                "src/routes/wait.task.ts",
+                "export const task = {summary: 'waits', run: () => {\n\
+                 \tconsole.log('ready');\n\
+                 \treturn new Promise(() => setInterval(() => {}, 1000));\n\
+                 }};\n",
+            ),
+        ],
+    );
+    for (signal, number) in support::ENDING_SIGNALS {
+        let mut command =
+            support::first_process_command(None, &["task", "src/routes/wait.task.ts"]);
+        command.current_dir(&project.0);
+        for name in VERB_VARS {
+            command.env_remove(name);
+        }
+        support::take_trusted(&mut command);
+        let mut task = support::FirstProcess::start(command);
+        let printed = std::iter::from_fn(|| task.stdout.recv_timeout(support::DEADLINE).ok())
+            .find(|line| line == "ready\n");
+        assert!(
+            printed.is_some(),
+            "{signal}: {:?}",
+            task.stderr.try_iter().collect::<Vec<_>>()
+        );
+        task.signal(signal);
+        assert_eq!(task.code(signal), Some(128 + number), "{signal}");
+    }
+}
+
 /// The lines a listed task's refused invoke prints, naming the entry.
 fn unlisted_invoke(invoked: &str, entry: &str) -> String {
     format!(

@@ -88,7 +88,9 @@
 //! refuses, an OS temporary directory inside the project or held by a rule
 //! a program's box would take, a path planted where the box opens a rule or
 //! makes a tool directory), `1` for a command of Gro's on a build with no
-//! snapshot and a step of the box that failed.
+//! snapshot and a step of the box that failed. A `SIGINT`, `SIGTERM`, or
+//! `SIGHUP` ends any of them by that signal, or as the first process of a
+//! container with 128 plus its number (`exit_on_signals_as_process_1`).
 //!
 //! Features (the binary that ships never enables `phases` or `prices`):
 //!
@@ -163,7 +165,25 @@ const EXIT_PANIC: u8 = 101;
 
 fn main() {
     phases::start();
+    exit_on_signals_as_process_1();
     end(main_code());
+}
+
+/// Has a `SIGINT`, `SIGTERM`, or `SIGHUP` end this process with 128 plus the
+/// signal's number when it's the first of a pid namespace, as a container's
+/// is, for which the kernel drops a signal left at its default action. Any
+/// other process is left as it is, ended by that action, until a run's first
+/// launch installs the same handler.
+///
+/// It comes before the arguments are read, so it covers every command; one
+/// that arrives while the process is still loading is dropped. A fallback's
+/// exec puts the default actions back, so there it's `node` that decides.
+fn exit_on_signals_as_process_1() {
+    if std::process::id() == 1 {
+        // it never fails for these signals, and if it did, a run would ask
+        // again at its first launch, and refuse it
+        let _ = gro_sys::signal::guard_children_on_signal();
+    }
 }
 
 /// Ends the process with `code`, after a phases build writes its file: the

@@ -387,7 +387,8 @@ every builtin module to every module of the run, a package's included, and every
 ### The process
 
 A run keeps the signal dispositions and mask it inherits, so `nohup` and a shell's `trap ''` hold, where Node resets them.
-Two are its own: `SIGPIPE`, which every run ignores, as Node does,
+Gro changes some itself: `SIGPIPE`, which every run ignores, as Node does,
+`SIGINT`, `SIGTERM`, and `SIGHUP`, which it handles once a run starts a child, or from its start as the first process of a container, unless they're ignored ([exit codes and signals](#exit-codes-and-signals)),
 and `SIGCHLD`, which a run in its box, or one in no box that may start a program, puts back at its default ([box](box.md#how-it-goes-up)).
 
 The vendored `deno_core` reads three diagnostic variables of its own, which a run in the box removes and a run in no box leaves in place
@@ -799,7 +800,7 @@ Each row below is held by the test it names, in the file of `gro_cli`'s `tests/`
 | an `import()` or a call refused by rule | a `0` turned into `1` however the run ended, `exit(0)` included, any other code left as it is, and its lines printed before the process ends | `the_exit_code_is_the_program_s_or_the_failure_s_and_a_refusal_fails_a_0` (`run/refusals.rs`) |
 | an `import()` whose graph is still loading when `exit` is called | abandoned where it is, so a refusal the graph would meet later is never reached, and neither fails the run nor prints | `an_import_still_loading_at_exit_is_abandoned_unrefused` (`run/refusals.rs`) |
 | a top-level `await` nothing settles or waits on | exit 1, where Node exits 13 | `an_unsettled_top_level_await_exits_1` (`run/basics.rs`) |
-| a `SIGINT`, `SIGTERM`, or `SIGHUP` that ends a run that started a child | by that signal, as a run with no child ends, or with `128 + signal_number` as the first process of a container, once its children are dealt with as the paragraph below says | `a_signal_ending_the_run_kills_its_groups_and_is_passed_on`, `a_terminal_s_interrupt_ends_the_run_and_reaches_a_child_in_its_group`, `a_second_sigterm_during_the_handler_s_scan_kills_every_group`, `a_signal_ending_the_run_settles_nothing_of_the_children_it_kills`, and `a_failed_run_whose_program_was_interrupted_says_so_in_one_line` (`run/spawn.rs`) |
+| a `SIGINT`, `SIGTERM`, or `SIGHUP` that ends a run | by that signal, or with `128 + signal_number` as the first process of a container, once any children it started are dealt with as the paragraph below says | `a_run_that_is_the_first_process_exits_with_a_signal_s_code` and `a_run_that_is_not_the_first_process_handles_no_signal_until_it_starts_a_child` (`run/signals.rs`), `a_signal_ending_the_run_kills_its_groups_and_is_passed_on`, `a_terminal_s_interrupt_ends_the_run_and_reaches_a_child_in_its_group`, `a_second_sigterm_during_the_handler_s_scan_kills_every_group`, `a_signal_ending_the_run_settles_nothing_of_the_children_it_kills`, and `a_failed_run_whose_program_was_interrupted_says_so_in_one_line` (`run/spawn.rs`) |
 | a panic | exit 101 in a debug build; a release build aborts | none |
 | `--version` or `--help` whose stdout can't be written (a pipe whose reader closed) | exit 1, naming the failure on stderr; a stderr that can't be written is ignored | `a_closed_stdout_fails_the_write_without_a_panic` (`run/usage.rs`); none for a stderr that can't be written |
 
@@ -808,6 +809,9 @@ a child launching as the signal arrives among them, waited for up to a second;
 a terminal's Ctrl-C or hangup isn't passed on, as the terminal delivers it to those children itself,
 and a `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or the `SIGTERM` comes once those children are reached
 ([spawn, case by case](spawn.md#case-by-case)).
+The kernel drops a signal left at its default action for the first process of a container, so there gro handles the three from its start, before it reads its arguments,
+and `gro eval` and a command gro runs itself exit the same way.
+A signal gro was started ignoring stays ignored, one that arrives while the binary is still loading does nothing, and a command left to the Node gro ends as `node` does there, which none of the three ends unless its code handles it.
 Where a child was alive, a run in its box then prints `note: interrupted; a boxed program that looked stuck may have been waiting on the network or an unreadable directory (--allow-read=)` on stderr, once, before it dies, after a newline where stderr is a terminal.
 
 ## Designed
