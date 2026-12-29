@@ -771,6 +771,14 @@
 		"differs": []
 	},
 	{
+		"name": "fs_unnamed_dir",
+		"module": "fs",
+		"args": ["unnamed_dir"],
+		"flags": ["--allow-read=scratch"],
+		"scratch": {"dir": "scratch", "links": {}, "to_unnamed": "to_unnamed"},
+		"differs": []
+	},
+	{
 		"name": "fs_mkdir",
 		"module": "fs",
 		"args": [
@@ -1523,7 +1531,7 @@
 	{
 		"name": "spawn_in_scratch",
 		"module": "spawn",
-		"refused": ["error: spawn refused: not_granted: absolute", "error: spawn refused: not_granted: escape", "error: a refusal fails the run, whether or not the program caught it"],
+		"refused": ["error: spawn refused: not_granted: absolute", "error: spawn refused: not_granted: escape", "error: spawn refused: not_granted: moved_tool", "error: a refusal fails the run, whether or not the program caught it"],
 		"args": ["in_scratch", "{cwd}"],
 		"flags": ["--allow-write=spawn_scratch", "--allow-run-in=spawn_scratch"],
 		"env": {"PATH": "{cwd}/spawn/nm/node_modules/.bin:spawn/rel::{cwd}/spawn/dir:{cwd}/spawn/bin/:/usr/bin:/bin", "GRO_A": "a", "GRO_B": "b", "GRO_P_X": "x", "GRO_SECRET": "s"},

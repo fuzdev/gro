@@ -69,8 +69,8 @@
 @fuzdev/gro/spawn.ts spawn export handle @fuzdev/gro/spawn.ts#Spawn grant spawn
 @fuzdev/gro/spawn.ts program method of @fuzdev/gro/spawn.ts#Spawn length 2 grant spawn throws SpawnError
 @fuzdev/gro/spawn.ts find method of @fuzdev/gro/spawn.ts#Spawn length 2 grant spawn throws SpawnError
-@fuzdev/gro/spawn.ts program_in method of @fuzdev/gro/spawn.ts#Spawn length 3 grant spawn throws SpawnError
-@fuzdev/gro/spawn.ts find_in method of @fuzdev/gro/spawn.ts#Spawn length 3 grant spawn throws SpawnError
+@fuzdev/gro/spawn.ts program_in method of @fuzdev/gro/spawn.ts#Spawn length 3 grant spawn throws SpawnError, FsError
+@fuzdev/gro/spawn.ts find_in method of @fuzdev/gro/spawn.ts#Spawn length 3 grant spawn throws SpawnError, FsError
 @fuzdev/gro/spawn.ts narrow method of @fuzdev/gro/spawn.ts#Spawn length 1 grant spawn throws SpawnError
 @fuzdev/gro/spawn.ts run method of @fuzdev/gro/spawn.ts#SpawnProgram length 2 async grant spawn throws SpawnError
 @fuzdev/gro/spawn.ts out method of @fuzdev/gro/spawn.ts#SpawnProgram length 2 async grant spawn throws SpawnError

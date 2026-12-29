@@ -235,6 +235,7 @@ fn a_refusal_names_every_pattern_the_grant_does_not_hold() {
                 program,
                 cause,
                 needed: Some(SpawnNeed::Forward(forward)),
+                ..
             }) => {
                 assert_eq!(program, "cargo");
                 assert_eq!(forward, needed, "{names:?}");
@@ -331,6 +332,7 @@ fn refused_needing_nothing(result: Result<(), Failure>, what: &str) -> String {
             program,
             cause,
             needed: None,
+            ..
         }) => {
             assert_eq!(program, "tool", "{what}");
             cause

@@ -2,8 +2,8 @@ use std::cell::RefCell;
 
 use super::roots::{Root, Table};
 use super::{
-    Access, Failure, FsErrorKind, Handle, NOT_GRANTED, Op, Scope, beneath_of, kind_of, op_failure,
-    sys, to_absolute_lexical, to_lexical,
+    Access, Failure, FsErrorKind, Handle, NOT_GRANTED, NoBeneath, Op, Scope, beneath_of, kind_of,
+    op_failure, sys, to_absolute_lexical, to_lexical,
 };
 use crate::host::native::Holder;
 
@@ -104,7 +104,7 @@ fn a_path_resolves_by_its_text_beneath_its_handle() {
     let rel = |requested: &str| {
         to_lexical(requested, "/h")
             .map(|lexical| (lexical.rel(), lexical.path_beneath("/h")))
-            .map_err(shown)
+            .map_err(|fault| shown(fault.into()))
     };
     for (requested, expected) in [
         ("a", ("a", "/h/a")),
@@ -146,10 +146,13 @@ fn a_real_path_is_named_beneath_its_root() {
     use std::os::unix::ffi::OsStringExt as _;
     assert_eq!(beneath_of("/p", Some("".into())), Ok(String::new()));
     assert_eq!(beneath_of("/p", Some("a/b".into())), Ok("a/b".to_owned()));
-    let why = beneath_of("/p", None).unwrap_err();
-    assert!(why.contains("left the root /p"), "{why}");
-    let why = beneath_of("/p", Some(std::ffi::OsString::from_vec(b"\xff".to_vec())));
-    assert_eq!(why, Err("the real path /p/\u{fffd} isn't UTF-8".to_owned()));
+    let left = beneath_of("/p", None).unwrap_err();
+    assert_eq!(left, NoBeneath::Left("/p".to_owned()));
+    assert!(left.to_string().contains("left the root /p"), "{left}");
+    let unnamed =
+        beneath_of("/p", Some(std::ffi::OsString::from_vec(b"\xff".to_vec()))).unwrap_err();
+    assert_eq!(unnamed, NoBeneath::NotUtf8("/p/\u{fffd}".to_owned()));
+    assert_eq!(unnamed.to_string(), "the real path /p/\u{fffd} isn't UTF-8");
 }
 
 /// A failure whose text is longer than V8's longest string still throws,

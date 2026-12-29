@@ -16,7 +16,9 @@
 // it runs, made by its runner here and by gro's tests alike, since git holds no socket. Its
 // `scratch` is a directory, relative to that one, that its runner here and gro's tests alike
 // make empty before it runs, but for the symlinks its `links` name, by name with their targets,
-// and remove after, so a case that writes starts from the same tree on both.
+// and remove after, so a case that writes starts from the same tree on both. A scratch's
+// `to_unnamed`, when it has one, is the name of one more symlink there, to a directory beside it
+// whose name is the byte `ff`, which isn't UTF-8, so neither git nor JSON holds it.
 //
 // A kernel box that refuses unix sockets, like the one `gro test` runs its tools in, refuses
 // making a case's socket with `EPERM`; `--check` skips that case there, naming it, and checks the
@@ -99,7 +101,7 @@ const dir = realpathSync(import.meta.dirname);
 const expected_path = join(dir, 'expected.json');
 
 /** @typedef {{name: string, module: string, args: Array<string>, env?: Record<string, string>, sockets?: Array<string>, scratch?: Scratch}} Case */
-/** @typedef {{dir: string, links: Record<string, string>}} Scratch */
+/** @typedef {{dir: string, links: Record<string, string>, to_unnamed?: string}} Scratch */
 
 /** @type {Array<Case>} */
 const cases = JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8'));
@@ -142,6 +144,9 @@ const listen = async (paths) => {
 	};
 };
 
+/** The name of the directory a scratch's `to_unnamed` leads to, no string's. */
+const UNNAMED = Buffer.from([0xff]);
+
 /**
  * Makes `scratch`'s directory empty but for its links, or, without `make`, removes it.
  * @param {Scratch} scratch
@@ -153,6 +158,10 @@ const reset_scratch = (scratch, make) => {
 	if (!make) return;
 	mkdirSync(at);
 	for (const [name, target] of Object.entries(scratch.links)) symlinkSync(target, join(at, name));
+	if (scratch.to_unnamed !== undefined) {
+		mkdirSync(Buffer.concat([Buffer.from(`${at}/`), UNNAMED]));
+		symlinkSync(UNNAMED, join(at, scratch.to_unnamed));
+	}
 };
 
 /**

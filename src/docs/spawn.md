@@ -351,7 +351,7 @@ A script reached by any other name, a bare name on `PATH` like `npm` among them,
 ### Programs beneath an exec root
 
 - `program_in` and `find_in` find a program beneath an exec root, a directory `--allow-run-in=` names, opened as the run starts, beside the pins, and held to the directory it named then.
-  One replaced since is refused, `not_executable`, its cause saying so, and refuses what it holds rather than yield to an exec root holding it, whose grant may be wider.
+  One replaced since is refused, `not_executable`, its innermost cause saying so, and refuses what it holds rather than yield to an exec root holding it, whose grant may be wider.
   Under `-A` every directory is beneath one.
 - The handle's directory, by its real path, must lie beneath an exec root of the scope the root names, else the call is `not_granted`, with a hint naming the flag and no path.
 - The directory is then opened beneath the exec root's own descriptor, no symlink allowed on the way, and the name beneath it by `openat2` with `RESOLVE_BENEATH`:

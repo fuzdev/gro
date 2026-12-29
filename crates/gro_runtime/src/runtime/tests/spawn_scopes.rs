@@ -164,7 +164,7 @@ fn program_in_decides_from_the_exec_roots_of_the_scope_it_names() {
 		return made === null ? 'found nothing' : `made ${made.name}`;
 	} catch (error) {
 		if (error.kind === 'not_granted') return 'refused';
-		return `${error.constructor.name}: ${error.message}: ${error.cause?.message}: ${error.cause?.cause?.message}`;
+		return `${error.constructor.name}: ${error.message}: ${error.cause?.message}: ${error.cause?.cause}: ${error.cause?.cause?.cause?.message}`;
 	}
 };
 const ask = (root) => ({
@@ -181,7 +181,8 @@ JSON.stringify({
     let unresolved = |name: &str| {
         format!(
             "SpawnError: not_executable: {name}: {name} can't be resolved beneath its directory \
-             handle: the exec root was replaced"
+             handle: FsError: io_error: {}: the exec root was replaced",
+            dir.path().join(name).display()
         )
     };
     assert_eq!(

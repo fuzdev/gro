@@ -35,6 +35,9 @@
 //!   where `RESOLVE_IN_ROOT` would read its target as a path beneath it,
 //!   another file than the one it names.
 //!
+//! A failure to resolve is the `FsError` an op of the handle's throws for it
+//! ([`FsFault`]), the cause of the thrown error's cause, as on Node.
+//!
 //! What's opened is a path-only descriptor of the file found, judged
 //! through that descriptor (a regular file, which this user may execute),
 //! and pinned from it ([`pins::pin_held`]): its identity, its change time,
@@ -49,9 +52,33 @@ use std::path::Path;
 
 use gro_sys::beneath::{self, Links, OpenAs};
 
-use super::pins::{self, Climb, Fault, Pin, ScriptRun};
+use super::pins::{self, Fault, Pin, ScriptRun};
 use crate::file_id::FileId;
+use crate::host::fs::{self, FsFault};
 use crate::{EnvPattern, GrantedDir};
+
+/// Why a name beneath a handle's directory pins nothing, though it isn't
+/// missing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::host) enum ResolveFault {
+    /// It didn't resolve by the handle's rules, as an op of the handle's
+    /// would fail.
+    Handle(FsFault),
+    /// What it resolved to can't be run.
+    Pin(Fault),
+}
+
+impl From<FsFault> for ResolveFault {
+    fn from(fault: FsFault) -> Self {
+        Self::Handle(fault)
+    }
+}
+
+impl From<Fault> for ResolveFault {
+    fn from(fault: Fault) -> Self {
+        Self::Pin(fault)
+    }
+}
 
 /// An exec root of a scope.
 #[derive(Debug)]
@@ -140,31 +167,28 @@ impl ExecRoot {
     ///
     /// # Errors
     ///
-    /// Returns the [`Fault`] a call asking for `name` meets: `not_granted`
-    /// for a name or a directory that leads out of the directory, and
-    /// `not_executable` for an exec root that isn't open, a lookup that
-    /// failed another way, or what can't be run.
-    pub fn resolve(&self, name: &str, dir: &str) -> Result<Option<Pin>, Fault> {
-        let unresolved = |why: String| Fault::Unresolved {
-            cause: format!("{name} can't be resolved beneath its directory handle"),
-            why,
-        };
-        let outside = || Fault::NotGranted(format!("{name} leads outside its directory handle"));
+    /// Returns the [`ResolveFault`] a call asking for `name` meets: the
+    /// handle's, `outside_root` for a name or a directory that leads out of
+    /// the directory and another kind for an exec root that isn't open or a
+    /// lookup that failed another way; or the pin's, for what can't be run.
+    pub(in crate::host) fn resolve(
+        &self,
+        name: &str,
+        dir: &str,
+    ) -> Result<Option<Pin>, ResolveFault> {
         if pins::is_refused_extension(name) {
-            return Err(pins::refused_extension(name, name));
+            return Err(pins::refused_extension(name, name).into());
         }
         // the handle's refusals by text, before anything is looked up, as
         // the Node module's come
-        if name.starts_with('/') {
-            return Err(outside());
-        }
-        let Some(segments) = pins::lexical_segments(name, Climb::Refuse) else {
-            return Err(outside());
-        };
-        let root = self.fd.as_ref().map_err(|why| unresolved(why.clone()))?;
+        let (rel, found) = fs::resolve_beneath(name, dir)?;
+        let root = self
+            .fd
+            .as_ref()
+            .map_err(|why| FsFault::io(&found, why.clone()))?;
         let rel_dir = self
             .beneath(dir)
-            .ok_or_else(|| unresolved(format!("{dir} isn't beneath its exec root")))?;
+            .ok_or_else(|| FsFault::io(&found, format!("{dir} isn't beneath its exec root")))?;
         // the handle's own directory, by its real path, no symlink on it
         let opened_dir = if rel_dir.is_empty() {
             None
@@ -176,11 +200,9 @@ impl ExecRoot {
                 Links::Refused,
             ) {
                 Ok(fd) => Some(fd),
-                Err(error) if beneath::is_escape(&error) || is_symlink(&error) => {
-                    return Err(outside());
+                Err(error) => {
+                    return none_if_missing(FsFault::reaching_handle(&error, name, dir, &found));
                 }
-                Err(error) if is_missing(&error) => return Ok(None),
-                Err(error) => return Err(unresolved(error.to_string())),
             }
         };
         let dir_fd: BorrowedFd<'_> = opened_dir
@@ -188,45 +210,39 @@ impl ExecRoot {
             .map_or_else(|| root.as_fd(), |fd| fd.as_fd());
         // a trailing `/` or `/.` passes through its last component, which
         // only a directory can be, and an emptied name is the directory
-        if segments.is_empty() || name.ends_with('/') || name.ends_with("/.") {
+        if rel.is_empty() || name.ends_with('/') || name.ends_with("/.") {
             return Ok(None);
         }
-        let rel = segments.join("/");
-        let found = if dir == "/" {
-            format!("/{rel}")
-        } else {
-            format!("{dir}/{rel}")
-        };
         let held = match beneath::open(dir_fd, Path::new(&rel), OpenAs::Path, Links::Beneath) {
             Ok(fd) => fd,
-            Err(error) if beneath::is_escape(&error) => return Err(outside()),
-            Err(error) if is_missing(&error) => return Ok(None),
-            Err(error) => return Err(unresolved(error.to_string())),
+            Err(error) => {
+                return none_if_missing(FsFault::opening(&error, name, dir, &found));
+            }
         };
         let through = format!("/proc/self/fd/{}", held.as_raw_fd());
-        let metadata =
-            std::fs::metadata(&through).map_err(|error| unresolved(error.to_string()))?;
+        let metadata = std::fs::metadata(&through).map_err(|error| FsFault::os(&found, &error))?;
         if !metadata.is_file() {
             return Ok(None);
         }
         match gro_sys::may_execute(Path::new(&through)) {
             Ok(true) => {}
             Ok(false) | Err(_) => {
-                return Err(Fault::NotExecutable(format!("{found} isn't executable")));
+                return Err(Fault::NotExecutable(format!("{found} isn't executable")).into());
             }
         }
         let real = std::fs::read_link(&through)
-            .ok()
-            .and_then(|real| real.into_os_string().into_string().ok())
-            .ok_or_else(|| {
-                Fault::NotExecutable(format!(
-                    "{name} at {found} has no real path a string can name"
-                ))
+            .map_err(|error| FsFault::os(&found, &error))?
+            .into_os_string()
+            .into_string()
+            .map_err(|real| {
+                let real = real.to_string_lossy();
+                FsFault::io(&found, format!("the real path {real} isn't UTF-8"))
             })?;
         if pins::is_refused_extension(&real) {
-            return Err(pins::refused_extension(name, &real));
+            return Err(pins::refused_extension(name, &real).into());
         }
-        pins::pin_held(name, held, real, &found, &found, ScriptRun::ByPath).map(Some)
+        let pin = pins::pin_held(name, held, real, &found, &found, ScriptRun::ByPath)?;
+        Ok(Some(pin))
     }
 }
 
@@ -255,14 +271,14 @@ fn held(what: &str, path: &Path, expected: Option<&FileId>) -> Result<OwnedFd, S
     Ok(OwnedFd::from(file))
 }
 
-/// Whether `error` is a symlink refused on a path that allows none.
-fn is_symlink(error: &std::io::Error) -> bool {
-    error.raw_os_error() == Some(libc::ELOOP)
-}
-
-/// Whether `error` is nothing at a path, or a path through a file.
-fn is_missing(error: &std::io::Error) -> bool {
-    matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR))
+/// What a lookup that met `fault` found: nothing runnable, for nothing at
+/// the path or a path through a file.
+fn none_if_missing(fault: FsFault) -> Result<Option<Pin>, ResolveFault> {
+    if fault.is_missing() {
+        Ok(None)
+    } else {
+        Err(fault.into())
+    }
 }
 
 /// The exec root of `roots` holding `dir`, a directory's absolute real
@@ -280,16 +296,22 @@ mod tests {
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::Path;
 
-    use super::{ExecRoot, holding};
+    use super::{ExecRoot, ResolveFault, holding};
     use crate::GrantedDir;
     use crate::file_id::FileId;
-    use crate::host::spawn::pins::Fault;
+    use crate::host::fs::FsFault;
+    use crate::host::spawn::pins::Pin;
     use crate::test_support::TestDir;
 
     /// Writes an executable `#!` script at `path`.
     fn script(path: &Path) {
         std::fs::write(path, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Whether a name resolved as leading out of its handle.
+    fn is_outside(resolved: &Result<Option<Pin>, ResolveFault>) -> bool {
+        matches!(resolved, Err(ResolveFault::Handle(fault)) if fault.is_outside())
     }
 
     /// The directory at `path` as the embedder grants it now.
@@ -318,13 +340,15 @@ mod tests {
         script(&root.join("tool"));
         let replaced = ExecRoot::open(&root, &held, Vec::new());
         match replaced.resolve("tool", text) {
-            Err(Fault::Unresolved { cause, why }) => {
-                assert_eq!(cause, "tool can't be resolved beneath its directory handle");
-                assert!(
-                    why.ends_with("was replaced since the run was granted it"),
-                    "{why}"
-                );
-            }
+            Err(ResolveFault::Handle(fault)) => assert_eq!(
+                fault,
+                FsFault::io(
+                    &format!("{text}/tool"),
+                    format!(
+                        "the exec root granted as {text} was replaced since the run was granted it"
+                    )
+                )
+            ),
             other => panic!("a replaced exec root resolved {other:?}"),
         }
     }
@@ -344,12 +368,7 @@ mod tests {
         std::fs::rename(&sub, dir.path().join("elsewhere")).unwrap();
         assert!(matches!(root.resolve("tool", sub_text), Ok(None)));
         std::os::unix::fs::symlink("elsewhere", &sub).unwrap();
-        assert_eq!(
-            root.resolve("tool", sub_text).map(|pin| pin.is_some()),
-            Err(Fault::NotGranted(
-                "tool leads outside its directory handle".to_owned()
-            ))
-        );
+        assert!(is_outside(&root.resolve("tool", sub_text)));
     }
 
     /// An exec root nested in another and replaced since it was granted
@@ -374,9 +393,15 @@ mod tests {
         let holder = holding(&roots, sub_text).unwrap();
         assert_eq!(holder.path.as_deref(), Some(sub_text));
         match holder.resolve("tool", sub_text) {
-            Err(Fault::Unresolved { why, .. }) => assert!(
-                why.ends_with("was replaced since the run was granted it"),
-                "{why}"
+            Err(ResolveFault::Handle(fault)) => assert_eq!(
+                fault,
+                FsFault::io(
+                    &format!("{sub_text}/tool"),
+                    format!(
+                        "the exec root granted as {sub_text} was replaced since the run was \
+                         granted it"
+                    )
+                )
             ),
             other => panic!("a replaced nested exec root resolved {other:?}"),
         }
@@ -395,14 +420,8 @@ mod tests {
         let gone = gone.to_str().unwrap();
         let unopened = ExecRoot::unopened(here, "test", &[]);
         for name in ["/bin/sh", "../x", "a/../../x"] {
-            let outside = Err(Fault::NotGranted(format!(
-                "{name} leads outside its directory handle"
-            )));
-            assert_eq!(root.resolve(name, gone).map(|pin| pin.is_some()), outside);
-            assert_eq!(
-                unopened.resolve(name, here).map(|pin| pin.is_some()),
-                outside
-            );
+            assert!(is_outside(&root.resolve(name, gone)), "{name}");
+            assert!(is_outside(&unopened.resolve(name, here)), "{name}");
         }
     }
 
@@ -421,11 +440,42 @@ mod tests {
             root.resolve("tool", dir.path().to_str().unwrap()),
             Ok(Some(_))
         ));
+        assert!(is_outside(&root.resolve("up", sub.to_str().unwrap())));
+    }
+
+    /// A lookup that fails another way fails as the handle's own op does, about
+    /// the absolute path, with what the OS said.
+    #[test]
+    fn a_loop_fails_with_what_the_os_said() {
+        let dir = TestDir::on_disk("spawn_exec_root_loop");
+        std::os::unix::fs::symlink("loop", dir.path().join("loop")).unwrap();
+        let root = ExecRoot::open(dir.path(), &granted(dir.path()), Vec::new());
+        let text = dir.path().to_str().unwrap();
         assert_eq!(
-            root.resolve("up", sub.to_str().unwrap())
-                .map(|pin| pin.is_some()),
-            Err(Fault::NotGranted(
-                "up leads outside its directory handle".to_owned()
+            root.resolve("loop", text).unwrap_err(),
+            ResolveFault::Handle(FsFault::io(
+                &format!("{text}/loop"),
+                std::io::Error::from_raw_os_error(libc::ELOOP).to_string()
+            ))
+        );
+    }
+
+    /// A program whose real path isn't UTF-8, reached by a link that is,
+    /// fails as the handle's own op does.
+    #[test]
+    fn a_program_at_a_real_path_no_string_names_is_the_handle_s_failure() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let dir = TestDir::on_disk("spawn_exec_root_unnamed");
+        let unnamed = std::ffi::OsStr::from_bytes(b"\xff");
+        script(&dir.path().join(unnamed));
+        std::os::unix::fs::symlink(unnamed, dir.path().join("link")).unwrap();
+        let root = ExecRoot::open(dir.path(), &granted(dir.path()), Vec::new());
+        let text = dir.path().to_str().unwrap();
+        assert_eq!(
+            root.resolve("link", text).unwrap_err(),
+            ResolveFault::Handle(FsFault::io(
+                &format!("{text}/link"),
+                format!("the real path {text}/\u{fffd} isn't UTF-8")
             ))
         );
     }

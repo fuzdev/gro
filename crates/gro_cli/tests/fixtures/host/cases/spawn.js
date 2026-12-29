@@ -51,6 +51,25 @@ const outcome = (/** @type {() => unknown} */ call) => {
 	}
 };
 
+/** The cause of the cause of what `call` threw, an `FsError`, as data. */
+const inner_cause = (/** @type {() => unknown} */ call) => {
+	try {
+		return { value: show_program(call()) };
+	} catch (/** @type {any} */ error) {
+		const inner = error?.cause?.cause;
+		if (!(inner instanceof Error)) return { not_an_error: typeof inner };
+		const { constructor, message, kind, path, cause } = /** @type {any} */ (inner);
+		return {
+			class: constructor?.name,
+			message: relative(message),
+			kind,
+			path: relative(path),
+			caused: cause instanceof Error,
+			enumerable: Object.keys(error.cause)
+		};
+	}
+};
+
 /** What a promise `call` returns settled to, as data, or what `call` threw. */
 const settled = async (/** @type {() => Promise<unknown>} */ call) => {
 	try {
@@ -480,6 +499,12 @@ export default async (ns, [scenario, cwd], _print, /** @type {any} */ load) => {
 			});
 			return {
 				names: Object.fromEntries(IN_NAMES.map((name) => [name, ask_in(bin, name)])),
+				causes: Object.fromEntries(
+					['../bin/tool', '../../spawn/bin/tool', '/bin/sh'].map((name) => [
+						name,
+						inner_cause(() => spawn.program_in(bin, name))
+					])
+				),
 				nested: ask_in(fs.project.dir('spawn'), 'bin/tool'),
 				read_only: ask_in(bin.readonly(), 'tool'),
 				argv0: await called_relative(() => spawn.program_in(bin, 'emit').out(['argv0'])),
@@ -518,6 +543,16 @@ export default async (ns, [scenario, cwd], _print, /** @type {any} */ load) => {
 			await scratch.set_mode('no_interpreter', 0o755);
 			await scratch.symlink('to_no_interpreter', 'no_interpreter');
 			const linked = spawn.program_in(scratch, 'to_no_interpreter');
+			// a directory this user can't search, and one moved since its handle was made, a link to
+			// it left at its path
+			await scratch.mkdir('shut');
+			await scratch.set_mode('shut', 0o000);
+			const shut = inner_cause(() => spawn.find_in(scratch, 'shut/tool'));
+			await scratch.set_mode('shut', 0o755);
+			await scratch.mkdir('moving');
+			const moving = scratch.dir('moving');
+			await scratch.rename('moving', 'moved');
+			await scratch.symlink('moving', 'moved');
 			return {
 				built: show_program(built),
 				ran: await called(() => built.out([])),
@@ -529,7 +564,14 @@ export default async (ns, [scenario, cwd], _print, /** @type {any} */ load) => {
 						name,
 						outcome(() => spawn.find_in(scratch, name))
 					])
-				)
+				),
+				causes: {
+					absolute: inner_cause(() => spawn.find_in(scratch, 'absolute')),
+					escape: inner_cause(() => spawn.find_in(scratch, 'escape')),
+					loop: inner_cause(() => spawn.find_in(scratch, 'loop')),
+					shut,
+					moved: inner_cause(() => spawn.find_in(moving, 'moved_tool'))
+				}
 			};
 		}
 		case 'start': {

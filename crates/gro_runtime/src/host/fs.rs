@@ -336,6 +336,16 @@ impl From<Unallocated> for Failure {
     }
 }
 
+impl From<FsFault> for Failure {
+    fn from(FsFault { kind, path, cause }: FsFault) -> Self {
+        Self::Fs {
+            kind,
+            path,
+            cause: Some(cause),
+        }
+    }
+}
+
 impl Failure {
     /// An `FsError` of `kind` about `path`, its cause `error`.
     fn of(kind: FsErrorKind, path: &str, error: &std::io::Error) -> Self {
@@ -766,15 +776,16 @@ impl<'r> Op<'r> {
         requested: String,
         granted: impl FnOnce(&str) -> bool,
     ) -> Result<End, Failure> {
-        let lexical =
-            to_lexical(&requested, &self.handle_path).map_err(|failure| match failure {
-                Failure::Fs {
-                    kind: FsErrorKind::OutsideRoot,
-                    path,
-                    cause: Some(cause),
-                } if granted(&path) => Failure::OutsideGranted { path, cause },
-                failure => failure,
-            })?;
+        let lexical = to_lexical(&requested, &self.handle_path).map_err(|fault| {
+            if fault.is_outside() && granted(&fault.path) {
+                Failure::OutsideGranted {
+                    path: fault.path,
+                    cause: fault.cause,
+                }
+            } else {
+                fault.into()
+            }
+        })?;
         let target = lexical.path_beneath(&self.handle_path);
         Ok(End {
             requested,
@@ -1131,16 +1142,125 @@ fn join(dir: &str, beneath: &str) -> String {
 /// as text, or why it's none: the kernel's path is outside the root's,
 /// which only the entry or the root moved since it opened makes, a path no
 /// root holds and so the reason doesn't name; or it isn't UTF-8.
-fn beneath_of(root_path: &str, found: Option<OsString>) -> Result<String, String> {
-    let beneath = found.ok_or_else(|| {
-        format!("it left the root {root_path} while it was opened, or the root moved")
-    })?;
-    beneath.into_string().map_err(|beneath| {
-        format!(
-            "the real path {} isn't UTF-8",
-            join(root_path, &beneath.to_string_lossy())
+fn beneath_of(root_path: &str, found: Option<OsString>) -> Result<String, NoBeneath> {
+    let beneath = found.ok_or_else(|| NoBeneath::Left(root_path.to_owned()))?;
+    beneath
+        .into_string()
+        .map_err(|beneath| NoBeneath::NotUtf8(join(root_path, &beneath.to_string_lossy())))
+}
+
+/// Why [`beneath_of`] gives no path.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+enum NoBeneath {
+    /// The kernel's path is outside the root's, at this path.
+    #[error("it left the root {0} while it was opened, or the root moved")]
+    Left(String),
+    /// The kernel's path, this lossily, isn't UTF-8.
+    #[error("the real path {0} isn't UTF-8")]
+    NotUtf8(String),
+}
+
+/// An `FsError` that is the cause of another host module's error: what an
+/// op of a handle's throws for the same failure, worded and sorted by the
+/// same rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::host) struct FsFault {
+    /// Its kind.
+    kind: FsErrorKind,
+    /// The path it's about: as requested for `outside_root`, else the
+    /// absolute one.
+    path: String,
+    /// Its cause's message.
+    cause: String,
+}
+
+impl FsFault {
+    /// `outside_root` about `requested`, `cause` why.
+    fn outside(requested: &str, cause: String) -> Self {
+        Self {
+            kind: FsErrorKind::OutsideRoot,
+            path: requested.to_owned(),
+            cause,
+        }
+    }
+
+    /// `io_error` about `path`, `cause` why.
+    pub(in crate::host) fn io(path: &str, cause: String) -> Self {
+        Self {
+            kind: FsErrorKind::IoError,
+            path: path.to_owned(),
+            cause,
+        }
+    }
+
+    /// The OS's `error` about `path`, its kind the error's ([`kind_of`]).
+    pub(in crate::host) fn os(path: &str, error: &std::io::Error) -> Self {
+        Self {
+            kind: kind_of(error),
+            path: path.to_owned(),
+            cause: error.to_string(),
+        }
+    }
+
+    /// The OS's `error` as `requested` was opened beneath the handle at
+    /// `handle_path`: `outside_root` when it left the handle, else about
+    /// `target`, the absolute path.
+    pub(in crate::host) fn opening(
+        error: &std::io::Error,
+        requested: &str,
+        handle_path: &str,
+        target: &str,
+    ) -> Self {
+        if sys::is_escape(error) {
+            Self::outside(requested, left_handle(requested, handle_path, error))
+        } else {
+            Self::os(target, error)
+        }
+    }
+
+    /// The OS's `error` as the directory of the handle at `handle_path` was
+    /// opened to reach `requested`: `outside_root` when a symlink is on its
+    /// path now, else about `target`, the absolute path.
+    pub(in crate::host) fn reaching_handle(
+        error: &std::io::Error,
+        requested: &str,
+        handle_path: &str,
+        target: &str,
+    ) -> Self {
+        if is_handle_moved(error) {
+            Self::outside(requested, moved_handle(handle_path, error))
+        } else {
+            Self::os(target, error)
+        }
+    }
+
+    /// Whether it's `outside_root`.
+    pub(in crate::host) fn is_outside(&self) -> bool {
+        self.kind == FsErrorKind::OutsideRoot
+    }
+
+    /// Whether nothing is at the path, or the path goes through a file.
+    pub(in crate::host) const fn is_missing(&self) -> bool {
+        matches!(
+            self.kind,
+            FsErrorKind::NotFound | FsErrorKind::NotADirectory
         )
-    })
+    }
+
+    /// The `FsError`, of `errors`, the family the member declares. `None`
+    /// when making it threw, the exception pending.
+    pub(in crate::host) fn error<'s>(
+        &self,
+        state: &RunState,
+        scope: &v8::PinScope<'s, '_>,
+        errors: DeclaredFamily,
+    ) -> Option<v8::Local<'s, v8::Value>> {
+        let path = string(scope, &self.path)?;
+        let cause = v8::Exception::error(scope, string(scope, &self.cause)?);
+        state
+            .classes
+            .error(scope, errors, self.kind.as_str(), path, Some(cause))
+    }
 }
 
 /// `value` as a path, as the Node module checks one: a string, no NUL
@@ -1324,12 +1444,26 @@ fn to_absolute_lexical(requested: &str, handle_path: &str) -> String {
     format!("/{}", segments.join("/"))
 }
 
+/// `requested` resolved by its text beneath the handle at `handle_path`
+/// ([`to_lexical`]), for another host module that resolves one by a handle's
+/// rules: its names joined, empty for the handle's own directory, and the
+/// absolute path it names.
+pub(in crate::host) fn resolve_beneath(
+    requested: &str,
+    handle_path: &str,
+) -> Result<(String, String), FsFault> {
+    let lexical = to_lexical(requested, handle_path)?;
+    let rel = lexical.segments.join("/");
+    let target = join(handle_path, &rel);
+    Ok((rel, target))
+}
+
 /// `requested` resolved by its text beneath the handle at `handle_path`, as
 /// the Node module's `to_lexical_path` resolves it: an absolute path, or one
 /// whose `..` climbs above the handle, is `outside_root`.
-fn to_lexical(requested: &str, handle_path: &str) -> Result<Lexical, Failure> {
+fn to_lexical(requested: &str, handle_path: &str) -> Result<Lexical, FsFault> {
     if requested.starts_with('/') {
-        return Err(Failure::outside(
+        return Err(FsFault::outside(
             requested,
             format!("absolute path {requested}"),
         ));
@@ -1341,7 +1475,7 @@ fn to_lexical(requested: &str, handle_path: &str) -> Result<Lexical, Failure> {
             "" | "." => {}
             ".." => {
                 if segments.pop().is_none() {
-                    return Err(Failure::outside(
+                    return Err(FsFault::outside(
                         requested,
                         format!("{requested} climbs above {handle_path}"),
                     ));
@@ -1360,21 +1494,32 @@ fn to_lexical(requested: &str, handle_path: &str) -> Result<Lexical, Failure> {
 /// said, about `target`, the absolute path.
 fn op_failure(error: sys::OpError, requested: &str, handle_path: &str, target: &str) -> Failure {
     match error {
-        sys::OpError::Handle(error)
-            if sys::is_escape(&error) || sys::is_symlink_refused(&error) =>
-        {
-            Failure::outside(
-                requested,
-                format!("{handle_path} is reached through a symlink now: {error}"),
-            )
+        sys::OpError::Handle(error) if is_handle_moved(&error) => {
+            Failure::outside(requested, moved_handle(handle_path, &error))
         }
-        sys::OpError::Target(error) if sys::is_escape(&error) => Failure::outside(
-            requested,
-            format!("{requested} resolves outside {handle_path}: {error}"),
-        ),
+        sys::OpError::Target(error) if sys::is_escape(&error) => {
+            Failure::outside(requested, left_handle(requested, handle_path, &error))
+        }
         sys::OpError::Handle(error) | sys::OpError::Target(error) => Failure::io(target, &error),
         sys::OpError::Refused(roots::HoldsARoot) => holds_a_root_failure(target),
     }
+}
+
+/// Whether `error`, from opening a handle's own directory, is a symlink on
+/// its path now, which none was as the handle was made.
+fn is_handle_moved(error: &std::io::Error) -> bool {
+    sys::is_escape(error) || sys::is_symlink_refused(error)
+}
+
+/// Why a handle's path is `outside_root` when a symlink is on the way to the
+/// handle's own directory now.
+fn moved_handle(handle_path: &str, error: &std::io::Error) -> String {
+    format!("{handle_path} is reached through a symlink now: {error}")
+}
+
+/// Why `requested` is `outside_root` when it left the handle as it resolved.
+fn left_handle(requested: &str, handle_path: &str, error: &std::io::Error) -> String {
+    format!("{requested} resolves outside {handle_path}: {error}")
 }
 
 /// `io_error` about `target`, which the rule for a root's directory

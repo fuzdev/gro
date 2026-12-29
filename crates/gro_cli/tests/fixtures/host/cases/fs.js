@@ -1755,6 +1755,16 @@ const SCENARIOS = {
 			print(await walk(ns, seed, Number(steps)));
 		}
 	},
+	// a subdirectory reached through a link inside the handle, whose real name isn't UTF-8, so no
+	// handle's `path` names it: a failure, not a path that leaves the handle
+	unnamed_dir: async (ns) => {
+		const scratch = ns.fs.project.dir('scratch');
+		return outcomes({
+			dir: () => scratch.dir('to_unnamed'),
+			read_only: () => scratch.readonly().dir('to_unnamed'),
+			from_above: () => ns.fs.project.dir('scratch/to_unnamed')
+		});
+	},
 	// what an op runs no code of: options given through a getter or a proxy
 	options: async (ns) => {
 		const tree = ns.fs.project.dir('fs');

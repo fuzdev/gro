@@ -84,8 +84,8 @@ use tokio::net::unix::pipe;
 use super::pins::{Pin, PinKind};
 use super::watch::{Capture, Guard, Held, Outcome, Started, Stop, Watch};
 use super::{
-    Failure, MODULE, NOT_AN_FS_HANDLE, SpawnErrorKind, SpawnRun, array, checked_text, element,
-    own_option, read_handle, run_state, throw,
+    Failure, Inner, MODULE, NOT_AN_FS_HANDLE, SpawnErrorKind, SpawnRun, array, checked_text,
+    element, own_option, read_handle, run_state, throw,
 };
 use crate::BINARY_NAME;
 use crate::confine::program::{ProgramBox, ProgramBoxError, REDIRECTED, Redirect};
@@ -461,7 +461,7 @@ fn not_started(program: &Program, path: &str, why: String) -> Failure {
         kind: SpawnErrorKind::LaunchFailed,
         program: program.name.clone(),
         cause: format!("{} at {path} didn't start", program.name),
-        inner: Some(why),
+        inner: Some(Inner::Text(why)),
     }
 }
 
@@ -777,7 +777,7 @@ pub(super) fn launch_child(
             kind: SpawnErrorKind::LaunchFailed,
             program: program.name.clone(),
             cause: unlaunched.cause,
-            inner: unlaunched.inner,
+            inner: unlaunched.inner.map(Inner::Text),
         })?;
     let path = pin.run_path.as_str();
     let grouped = !stdio.contains(&Stream::Inherit);

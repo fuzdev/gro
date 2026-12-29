@@ -13,6 +13,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 use gro_runtime::BINARY_NAME;
@@ -58,11 +59,13 @@ struct Case {
 
 /// A directory of the fixtures a case writes in, made empty but for its
 /// symlinks before the case runs and removed after, as the oracle makes
-/// it: its path relative to the fixtures, and each symlink's name and
-/// target.
+/// it: its path relative to the fixtures, each symlink's name and
+/// target, and the name of one to a directory beside it named by a byte
+/// that isn't UTF-8, if it has one.
 struct ScratchDir {
     dir: String,
     links: Vec<(String, String)>,
+    to_unnamed: Option<String>,
 }
 
 impl ScratchDir {
@@ -73,6 +76,11 @@ impl ScratchDir {
         std::fs::create_dir(&at).unwrap();
         for (name, target) in &self.links {
             std::os::unix::fs::symlink(target, at.join(name)).unwrap();
+        }
+        if let Some(link) = &self.to_unnamed {
+            let unnamed = std::ffi::OsStr::from_bytes(b"\xff");
+            std::fs::create_dir(at.join(unnamed)).unwrap();
+            std::os::unix::fs::symlink(unnamed, at.join(link)).unwrap();
         }
     }
 
@@ -203,6 +211,7 @@ fn cases() -> Vec<Case> {
                     .iter()
                     .map(|(name, target)| (name.clone(), text(target)))
                     .collect(),
+                to_unnamed: scratch.get("to_unnamed").map(text),
             }),
             differs: case["differs"]
                 .as_array()
@@ -547,6 +556,7 @@ fn explore_fs_walks() {
     let scratch = ScratchDir {
         dir: "scratch".to_owned(),
         links: Vec::new(),
+        to_unnamed: None,
     };
     let steps = FS_WALK_STEPS.to_string();
     // found before the walks' environment is cleared

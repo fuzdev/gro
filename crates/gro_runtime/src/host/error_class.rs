@@ -129,11 +129,12 @@ pub const STDIO_ERROR: ErrorFamily = ErrorFamily {
 /// A family a native member declares, `throws FAMILY(name)` or, for an
 /// error row's class, `class FAMILY(name)` in `native_members!`, handed to
 /// the member's body under that name: what throwing the family's error
-/// ([`ErrorClasses::throw`]) and making its class ([`ErrorClasses::class`])
-/// take. The macro alone makes one, from the declaration, which the native
-/// members' table lists, so a member throws no family it didn't declare,
-/// and every row with a member that throws one hands the realm's `Error`
-/// over ([`hands_over_error`](super::native::hands_over_error)). Nothing at
+/// ([`ErrorClasses::throw`]), making one ([`ErrorClasses::error`]), and
+/// making its class ([`ErrorClasses::class`]) take. The macro alone makes
+/// one, from the declaration, which the native members' table lists, so a
+/// member throws no family it didn't declare, and every row with a member
+/// that throws one hands the realm's `Error` over
+/// ([`hands_over_error`](super::native::hands_over_error)). Nothing at
 /// compile time keeps the maker to the macro: a test reads the source for
 /// any other call of it.
 #[derive(Debug, Clone, Copy)]
@@ -307,15 +308,8 @@ impl ErrorClasses {
         Some(class)
     }
 
-    /// Throws a new error of `family`, the one its member declared,
-    /// through `scope`, of `kind`, about `target`, with `cause` when one is
-    /// given: what `new Class(kind, target, {cause})` makes, its message
-    /// `kind: target`, made by the family's class, which is made now if the
-    /// run has none, extending the realm's `Error` the run holds. Runs no
-    /// code of a caller's: both are strings, the options a null-prototype
-    /// record made here, and the class's own `prototype` a data property no
-    /// program can change. With no `Error` held, it throws an `Error`
-    /// saying so instead ([`Self::class`]).
+    /// Throws a new error of `family` through `scope`, what [`Self::error`]
+    /// makes of the rest.
     pub fn throw<'s>(
         &self,
         scope: &v8::PinScope<'s, '_>,
@@ -324,24 +318,39 @@ impl ErrorClasses {
         target: v8::Local<'s, v8::String>,
         cause: Option<v8::Local<'s, v8::Value>>,
     ) {
-        let Some(class) = self.class(scope, family) else {
-            return;
-        };
-        let Some(kind) = v8::String::new(scope, kind) else {
-            return;
-        };
+        if let Some(error) = self.error(scope, family, kind, target, cause) {
+            scope.throw_exception(error);
+        }
+    }
+
+    /// A new error of `family`, the one its member declared, of `kind`,
+    /// about `target`, with `cause` when one is
+    /// given: what `new Class(kind, target, {cause})` makes, its message
+    /// `kind: target`, made by the family's class, which is made now if the
+    /// run has none, extending the realm's `Error` the run holds. Runs no
+    /// code of a caller's: both are strings, the options a null-prototype
+    /// record made here, and the class's own `prototype` a data property no
+    /// program can change. `None` when making it threw, the exception
+    /// pending: with no `Error` held, an `Error` saying so
+    /// ([`Self::class`]).
+    pub fn error<'s>(
+        &self,
+        scope: &v8::PinScope<'s, '_>,
+        family: DeclaredFamily,
+        kind: &str,
+        target: v8::Local<'s, v8::String>,
+        cause: Option<v8::Local<'s, v8::Value>>,
+    ) -> Option<v8::Local<'s, v8::Value>> {
+        let class = self.class(scope, family)?;
+        let kind = v8::String::new(scope, kind)?;
         let mut args = vec![kind.into(), target.into()];
         if let Some(cause) = cause {
-            let Some(key) = name(scope, "cause") else {
-                return;
-            };
+            let key = name(scope, "cause")?;
             let null = v8::null(scope).into();
             let options = v8::Object::with_prototype_and_properties(scope, null, &[key], &[cause]);
             args.push(options.into());
         }
-        if let Some(instance) = class.new_instance(scope, &args) {
-            scope.throw_exception(instance.into());
-        }
+        class.new_instance(scope, &args).map(Into::into)
     }
 }
 
@@ -627,7 +636,7 @@ mod tests {
                             kind: ValueKind::Class,
                             ..
                         }
-                    ) && member.family.is_some_and(|declared| declared == family)
+                    ) && member.families.contains(&family)
                 })
                 .map(|member| member.module);
             assert_eq!(
@@ -656,7 +665,7 @@ mod tests {
                             kind: ValueKind::Class,
                             ..
                         }
-                    ) && member.family.is_some_and(|declared| declared == family)
+                    ) && member.families.contains(&family)
                 })
                 .map(|member| (member.module, member.name))
                 .collect();
@@ -667,9 +676,9 @@ mod tests {
             assert_eq!(classes, [(row.unwrap(), family.name)], "{}", family.name);
         }
         for member in NATIVE_MEMBERS {
-            if let Some(declared) = member.family {
+            for declared in member.families {
                 assert!(
-                    FAMILIES.contains(&declared),
+                    FAMILIES.contains(declared),
                     "{} of {}: {}",
                     member.name,
                     member.module,

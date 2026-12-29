@@ -15767,6 +15767,35 @@
 			}
 		}
 	},
+	"fs_unnamed_dir": {
+		"code": 0,
+		"output": {
+			"dir": {
+				"threw": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/to_unnamed",
+					"kind": "io_error",
+					"path": "{project}/scratch/to_unnamed"
+				}
+			},
+			"read_only": {
+				"threw": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/to_unnamed",
+					"kind": "io_error",
+					"path": "{project}/scratch/to_unnamed"
+				}
+			},
+			"from_above": {
+				"threw": {
+					"class": "FsError",
+					"message": "io_error: {project}/scratch/to_unnamed",
+					"kind": "io_error",
+					"path": "{project}/scratch/to_unnamed"
+				}
+			}
+		}
+	},
 	"fs_mkdir": {
 		"code": 0,
 		"output": {
@@ -27395,6 +27424,32 @@
 					}
 				}
 			},
+			"causes": {
+				"../bin/tool": {
+					"class": "FsError",
+					"message": "outside_root: ../bin/tool",
+					"kind": "outside_root",
+					"path": "../bin/tool",
+					"caused": true,
+					"enumerable": []
+				},
+				"../../spawn/bin/tool": {
+					"class": "FsError",
+					"message": "outside_root: ../../spawn/bin/tool",
+					"kind": "outside_root",
+					"path": "../../spawn/bin/tool",
+					"caused": true,
+					"enumerable": []
+				},
+				"/bin/sh": {
+					"class": "FsError",
+					"message": "outside_root: /bin/sh",
+					"kind": "outside_root",
+					"path": "/bin/sh",
+					"caused": true,
+					"enumerable": []
+				}
+			},
 			"nested": {
 				"program_in": {
 					"value": {
@@ -27843,6 +27898,32 @@
 					}
 				}
 			},
+			"causes": {
+				"../bin/tool": {
+					"class": "FsError",
+					"message": "outside_root: ../bin/tool",
+					"kind": "outside_root",
+					"path": "../bin/tool",
+					"caused": true,
+					"enumerable": []
+				},
+				"../../spawn/bin/tool": {
+					"class": "FsError",
+					"message": "outside_root: ../../spawn/bin/tool",
+					"kind": "outside_root",
+					"path": "../../spawn/bin/tool",
+					"caused": true,
+					"enumerable": []
+				},
+				"/bin/sh": {
+					"class": "FsError",
+					"message": "outside_root: /bin/sh",
+					"kind": "outside_root",
+					"path": "/bin/sh",
+					"caused": true,
+					"enumerable": []
+				}
+			},
 			"nested": {
 				"program_in": {
 					"value": {
@@ -28085,6 +28166,48 @@
 						"program": "loop",
 						"cause": "loop can't be resolved beneath its directory handle"
 					}
+				}
+			},
+			"causes": {
+				"absolute": {
+					"class": "FsError",
+					"message": "outside_root: absolute",
+					"kind": "outside_root",
+					"path": "absolute",
+					"caused": true,
+					"enumerable": []
+				},
+				"escape": {
+					"class": "FsError",
+					"message": "outside_root: escape",
+					"kind": "outside_root",
+					"path": "escape",
+					"caused": true,
+					"enumerable": []
+				},
+				"loop": {
+					"class": "FsError",
+					"message": "io_error: {project}/spawn_scratch/loop",
+					"kind": "io_error",
+					"path": "{project}/spawn_scratch/loop",
+					"caused": true,
+					"enumerable": []
+				},
+				"shut": {
+					"class": "FsError",
+					"message": "permission_denied: {project}/spawn_scratch/shut/tool",
+					"kind": "permission_denied",
+					"path": "{project}/spawn_scratch/shut/tool",
+					"caused": true,
+					"enumerable": []
+				},
+				"moved": {
+					"class": "FsError",
+					"message": "outside_root: moved_tool",
+					"kind": "outside_root",
+					"path": "moved_tool",
+					"caused": true,
+					"enumerable": []
 				}
 			}
 		}

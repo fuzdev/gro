@@ -26,8 +26,9 @@
 //! maker makes the same check first, behind the namespace function's of the row.
 //!
 //! A member that throws a host error declares the family whose error it
-//! throws, `throws FAMILY(name)`, and an error row's class declares the
-//! family it is, `class FAMILY(name)`. The table lists the family, and the
+//! throws, `throws FAMILY(name)`, with any other whose error it makes, a
+//! cause's, after a comma, and an error row's class declares the
+//! family it is, `class FAMILY(name)`. The table lists each family, and the
 //! member's body is given a
 //! [`DeclaredFamily`](super::error_class::DeclaredFamily) of it under
 //! `name`: only the macro makes one, and throwing the family's error or
@@ -387,11 +388,11 @@ pub struct NativeMember {
     /// a holder's record declares it.
     #[cfg(test)]
     pub bound: bool,
-    /// The error family it declares: the one whose error a function
-    /// throws (`throws`), or the one an error row's class is (`class`).
-    /// Its row hands the realm's `Error` over when any member declares one
-    /// ([`hands_over_error`]).
-    pub family: Option<&'static ErrorFamily>,
+    /// The error families it declares: each whose error a function throws
+    /// or makes the cause of one it throws (`throws`), or the one an error
+    /// row's class is (`class`). Its row hands the realm's `Error` over when
+    /// any member declares one ([`hands_over_error`]).
+    pub families: &'static [&'static ErrorFamily],
     /// The grant it requires, or none for a grant-free module's member: the
     /// one its callback or its maker checks, listed for the tests.
     #[cfg(test)]
@@ -468,7 +469,8 @@ pub fn arguments<'s, const N: usize>(
 ///
 /// Last, before the body, a function that throws a host error declares its
 /// family, `throws FAMILY(name)`, and an error row's class the family it
-/// is, `class FAMILY(name)`, `FAMILY` an [`ErrorFamily`] const: the body is
+/// is, `class FAMILY(name)`, `FAMILY` an [`ErrorFamily`] const, a function
+/// one or more of them (`throws FAMILY(name), OTHER(other)`): the body is
 /// handed the [`DeclaredFamily`](super::error_class::DeclaredFamily) under
 /// `name`, the one thing that throws the family's error or makes its
 /// class, so a member throws only what it declares, and the table lists
@@ -515,17 +517,11 @@ macro_rules! native_members {
     (@place own $kind:ident) => {
         $crate::host::native::Place::Own(&$kind)
     };
-    (@family) => {
-        None
-    };
-    (@family $family:ident) => {
-        Some(&$family)
-    };
-    (@declared $($family:ident($declared:ident))?) => {
+    (@declared $($family:ident($declared:ident)),*) => {
         $(
             let $declared =
                 $crate::host::error_class::DeclaredFamily::of_member_declaration(&$family);
-        )?
+        )*
     };
     (@holder $scope:ident, $args:ident) => {};
     (@holder $scope:ident, $args:ident $holder:ident) => {
@@ -597,7 +593,7 @@ macro_rules! native_members {
         @body $what:ident $name:expr, $module:literal, $state:ident,
         [$($granted:ident: $grant:ty)?], $scope:ident, [$($arg:ident)*],
         [$($receiver:ident)?], [$($holder:ident)?], [$($held:ident)?],
-        [$($family:ident($declared:ident))?], $body:block
+        [$($family:ident($declared:ident)),*], $body:block
     ) => {{
         fn body<'s>(
             $scope: &mut v8::PinScope<'s, '_>,
@@ -617,7 +613,7 @@ macro_rules! native_members {
             native_members!(@receiver args $($receiver)?);
             native_members!(@holder $scope, args $($holder)?);
             native_members!(@held args $($held)?);
-            native_members!(@declared $($family($declared))?);
+            native_members!(@declared $($family($declared)),*);
             let [$($arg),*] = $crate::host::native::arguments(args);
             $body
         }
@@ -627,7 +623,7 @@ macro_rules! native_members {
         @member fn [$($doc:literal)*] $name:expr, $module:literal, $state:ident,
         [$($granted:ident: $grant:ty)?], $scope:ident, [$($arg:ident)*], [$($optional:ident)*],
         [$($kind:ident $(($receiver:ident))?)?], [$($holder:ident)?], [$($held:ident)?], [],
-        [$($family:ident($declared:ident))?], [], $body:block
+        [$($family:ident($declared:ident)),*], [], $body:block
     ) => {
         $crate::host::native::Member::Function {
             length: <[&str]>::len(&[$(stringify!($arg)),*]),
@@ -643,7 +639,7 @@ macro_rules! native_members {
                     let body = native_members!(
                         @body fn $name, $module, $state, [$($granted: $grant)?], $scope,
                         [$($arg)* $($optional)*], [$($($receiver)?)?], [$($holder)?],
-                        [$($held)?], [$($family($declared))?], $body
+                        [$($held)?], [$($family($declared)),*], $body
                     );
                     if let Some(value) = body(scope, &args) {
                         result.set(value);
@@ -657,7 +653,7 @@ macro_rules! native_members {
         @member async [$($doc:literal)*] $name:expr, $module:literal, $state:ident,
         [$($granted:ident: $grant:ty)?], $scope:ident, [$($arg:ident)*], [$($optional:ident)*],
         [$($kind:ident $(($receiver:ident))?)?], [$($holder:ident)?], [$($held:ident)?], [],
-        [$($family:ident($declared:ident))?], [], $body:block
+        [$($family:ident($declared:ident)),*], [], $body:block
     ) => {
         $crate::host::native::Member::Function {
             length: <[&str]>::len(&[$(stringify!($arg)),*]),
@@ -673,7 +669,7 @@ macro_rules! native_members {
                     let body = native_members!(
                         @body async $name, $module, $state, [$($granted: $grant)?], $scope,
                         [$($arg)* $($optional)*], [$($($receiver)?)?], [$($holder)?],
-                        [$($held)?], [$($family($declared))?], $body
+                        [$($held)?], [$($family($declared)),*], $body
                     );
                     if let Some(promise) = $crate::host::native::settle(scope, |scope| body(scope, &args)) {
                         result.set(promise.into());
@@ -687,7 +683,7 @@ macro_rules! native_members {
         @member later [$($doc:literal)*] $name:expr, $module:literal, $state:ident,
         [$($granted:ident: $grant:ty)?], $scope:ident, [$($arg:ident)*], [$($optional:ident)*],
         [$($kind:ident $(($receiver:ident))?)?], [$($holder:ident)?], [$($held:ident)?], [],
-        [$($family:ident($declared:ident))?], [], $body:block
+        [$($family:ident($declared:ident)),*], [], $body:block
     ) => {
         $crate::host::native::Member::Function {
             length: <[&str]>::len(&[$(stringify!($arg)),*]),
@@ -703,7 +699,7 @@ macro_rules! native_members {
                     let body = native_members!(
                         @body later $name, $module, $state, [$($granted: $grant)?], $scope,
                         [$($arg)* $($optional)*], [$($($receiver)?)?], [$($holder)?],
-                        [$($held)?], [$($family($declared))?], $body
+                        [$($held)?], [$($family($declared)),*], $body
                     );
                     if let Some(promise) =
                         $crate::host::later::settle_later(scope, |scope| body(scope, &args))
@@ -762,7 +758,7 @@ macro_rules! native_members {
             $(own $owner:ident($held:ident))?
             $(bound $holder:ident)?
             $(handle $handle:ident($prototype:ident))?
-            $(throws $thrown:ident($thrower:ident))?
+            $(throws $($thrown:ident($thrower:ident)),+)?
             $(class $class:ident($classer:ident))?
             $body:block
     )*) => {
@@ -779,12 +775,12 @@ macro_rules! native_members {
                     $module, $state, [$($granted: $grant)?], $scope, [$($arg)*],
                     [$($optional)*],
                     [$($kind $(($receiver))?)?], [$($holder)?], [$($held)?],
-                    [$($handle($prototype))?], [$($thrown($thrower))?], [$($class($classer))?], $body
+                    [$($handle($prototype))?], [$($($thrown($thrower)),+)?], [$($class($classer))?], $body
                 ),
                 receiver: native_members!(@binds_receiver $($kind $($receiver)?)?),
                 #[cfg(test)]
                 bound: native_members!(@bound $($holder)?),
-                family: native_members!(@family $($thrown)? $($class)?),
+                families: &[$($(&$thrown),+)? $(&$class)?],
                 #[cfg(test)]
                 grant: native_members!(@grant $($grant)?),
             }
@@ -801,7 +797,7 @@ pub(crate) use native_members;
 pub fn hands_over_error(specifier: &str) -> bool {
     super::NATIVE_MEMBERS
         .iter()
-        .any(|member| member.module == specifier && member.family.is_some())
+        .any(|member| member.module == specifier && !member.families.is_empty())
 }
 
 /// The namespaces the run's native rows have made, kept in its state

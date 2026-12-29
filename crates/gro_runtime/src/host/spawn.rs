@@ -99,7 +99,7 @@ use std::sync::Arc;
 
 use super::copied::{TextFault, Unallocated, nul_free_of};
 use super::error_class::DeclaredFamily;
-use super::fs::HandleDirFault;
+use super::fs::{FsFault, HandleDirFault};
 use super::handle::{self, FS_READ_DIR, HandleKind, SPAWN, SPAWN_PROGRAM};
 use super::net::loopback::ProgramLoopback;
 use super::{name, native, own_data, string, throw_error, throw_type_error, throw_unallocated};
@@ -114,7 +114,7 @@ use env::{
     ProgramOptions, check_forwarded_names, check_forwarding, check_narrowed_options, program_env,
     read_program_options,
 };
-use exec_roots::ExecRoot;
+use exec_roots::{ExecRoot, ResolveFault};
 use pins::{Fault, Pin};
 use watch::Children;
 
@@ -530,24 +530,34 @@ impl SpawnErrorKind {
     }
 }
 
+/// What the cause of a `SpawnError` was itself caused by.
+enum Inner {
+    /// An `Error` of this message: what the OS or the run said.
+    Text(String),
+    /// The `FsError` a name didn't resolve beneath its handle with, of the
+    /// family the member declares.
+    Fs(Box<FsFault>, DeclaredFamily),
+}
+
 /// Why a call failed, before it's thrown.
 enum Failure {
     /// A `TypeError` of this message: an argument or receiver that's none.
     Type(String),
     /// A `SpawnError` of `kind` about `program`, its `cause` an `Error` of
-    /// this message, whose own `cause`, when there's `inner`, is an `Error`
-    /// of that message: what the OS said.
+    /// this message, whose own `cause` is `inner`, when there's one.
     Spawn {
         kind: SpawnErrorKind,
         program: String,
         cause: String,
-        inner: Option<String>,
+        inner: Option<Inner>,
     },
     /// `not_granted` about `program`, its `cause` an `Error` of this
-    /// message, recorded as it's thrown with what would have allowed it.
+    /// message, whose own `cause` is `inner`, when there's one, recorded as
+    /// it's thrown with what would have allowed it.
     NotGranted {
         program: String,
         cause: String,
+        inner: Option<Inner>,
         needed: Option<SpawnNeed>,
     },
     /// A `RangeError`: a copy of what the call passed can't be allocated.
@@ -584,12 +594,33 @@ impl Failure {
                 kind: SpawnErrorKind::NotExecutable,
                 program: name.to_owned(),
                 cause,
-                inner: Some(why),
+                inner: Some(Inner::Text(why)),
             },
             Fault::NotGranted(cause) => Self::NotGranted {
                 program: name.to_owned(),
                 cause,
+                inner: None,
                 needed: None,
+            },
+        }
+    }
+
+    /// The failure a call asking for `name` beneath a handle's directory
+    /// meets for `fault`, an `FsError` in it one of `fs_errors`.
+    fn beneath(name: &str, fault: ResolveFault, fs_errors: DeclaredFamily) -> Self {
+        match fault {
+            ResolveFault::Pin(fault) => Self::of(name, fault),
+            ResolveFault::Handle(fault) if fault.is_outside() => Self::NotGranted {
+                program: name.to_owned(),
+                cause: format!("{name} leads outside its directory handle"),
+                inner: Some(Inner::Fs(Box::new(fault), fs_errors)),
+                needed: None,
+            },
+            ResolveFault::Handle(fault) => Self::Spawn {
+                kind: SpawnErrorKind::NotExecutable,
+                program: name.to_owned(),
+                cause: format!("{name} can't be resolved beneath its directory handle"),
+                inner: Some(Inner::Fs(Box::new(fault), fs_errors)),
             },
         }
     }
@@ -599,8 +630,7 @@ impl Failure {
 /// family the member declares, its refusal recorded in the run's record
 /// first.
 fn throw(state: &RunState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily, failure: Failure) {
-    let mut inner = None;
-    let (kind, program, cause) = match failure {
+    let (kind, program, cause, inner) = match failure {
         Failure::Thrown => return,
         Failure::Type(message) => return throw_type_error(scope, &message),
         Failure::Unallocated(unallocated) => return throw_unallocated(scope, unallocated),
@@ -609,14 +639,12 @@ fn throw(state: &RunState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily,
             kind,
             program,
             cause,
-            inner: why,
-        } => {
-            inner = why;
-            (kind.as_str(), program, cause)
-        }
+            inner,
+        } => (kind.as_str(), program, cause, inner),
         Failure::NotGranted {
             program,
             cause,
+            inner,
             needed,
         } => {
             // recorded as it's thrown, so the run fails whatever the
@@ -624,7 +652,7 @@ fn throw(state: &RunState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily,
             state
                 .refusals
                 .record_not_granted(NotGranted::Spawn(needed), &program);
-            (NOT_GRANTED, program, cause)
+            (NOT_GRANTED, program, cause, inner)
         }
     };
     let Some(target) = string(scope, &program) else {
@@ -635,16 +663,17 @@ fn throw(state: &RunState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily,
     };
     let cause = v8::Exception::error(scope, cause);
     if let Some(inner) = inner {
-        // what the OS said, the cause's own `cause`, as an `Error`'s
-        // options would define it: not enumerable
-        let (Some(object), Some(key), Some(inner)) = (
-            cause.to_object(scope),
-            name(scope, "cause"),
-            string(scope, &inner),
-        ) else {
+        let inner = match inner {
+            Inner::Text(why) => string(scope, &why).map(|why| v8::Exception::error(scope, why)),
+            Inner::Fs(fault, errors) => fault.error(state, scope, errors),
+        };
+        // the cause's own `cause`, as an `Error`'s options would define it:
+        // not enumerable
+        let (Some(inner), Some(object), Some(key)) =
+            (inner, cause.to_object(scope), name(scope, "cause"))
+        else {
             return;
         };
-        let inner = v8::Exception::error(scope, inner);
         if object
             .define_own_property(scope, key, inner, v8::PropertyAttribute::DONT_ENUM)
             .is_none()
@@ -869,8 +898,9 @@ pub fn program<'s>(
 /// `name` resolved beneath the directory from the exec root's own
 /// descriptor and pinned ([`ExecRoot::resolve`]), a program handle for it,
 /// or, for nothing runnable there, `null` or `not_found` as `missing`
-/// says; `errors`, `SpawnError`'s family as the member declares it. `None`
-/// with the exception pending when it throws.
+/// says; `errors` and `fs_errors`, `SpawnError`'s family and `FsError`'s, the
+/// causes', as the member declares them. `None` with the exception pending
+/// when it throws.
 #[expect(
     clippy::too_many_arguments,
     reason = "a member's receiver, its three arguments, and what the macro hands it"
@@ -884,6 +914,7 @@ pub fn program_in<'s>(
     name: v8::Local<'s, v8::Value>,
     options: v8::Local<'s, v8::Value>,
     errors: DeclaredFamily,
+    fs_errors: DeclaredFamily,
 ) -> Option<v8::Local<'s, v8::Value>> {
     let result = (|| {
         let run = run_state(state)?;
@@ -900,6 +931,7 @@ pub fn program_in<'s>(
                      the root"
                 ),
                 program: name,
+                inner: None,
                 needed: None,
             });
         }
@@ -918,6 +950,7 @@ pub fn program_in<'s>(
             return Err(Failure::NotGranted {
                 cause: format!("{name} beneath {dir_path} is in no exec root the run grants"),
                 program: name,
+                inner: None,
                 needed: Some(SpawnNeed::ExecRoot),
             });
         };
@@ -937,7 +970,7 @@ pub fn program_in<'s>(
                 program: name,
                 inner: None,
             }),
-            Err(fault) => Err(Failure::of(&name, fault)),
+            Err(fault) => Err(Failure::beneath(&name, fault, fs_errors)),
         }
     })();
     finish(state, scope, errors, result)
@@ -1025,6 +1058,7 @@ fn allowed<'r>(
             return Err(Failure::NotGranted {
                 program: name.to_owned(),
                 cause,
+                inner: None,
                 needed: None,
             });
         }
@@ -1036,6 +1070,7 @@ fn allowed<'r>(
                 program: name.to_owned(),
                 cause: format!("{name} isn't a program the run grants"),
                 // a narrowed root's names were all granted when it was made
+                inner: None,
                 needed: (!root.narrowed()).then(|| SpawnNeed::Program(name.to_owned())),
             }
         }),

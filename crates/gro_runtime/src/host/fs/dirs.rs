@@ -6,8 +6,8 @@
 use super::roots::Root;
 use super::walk::reach;
 use super::{
-    Access, Failure, Op, Scope, beneath_of, finish, join, make_dir, path_text, read_handle,
-    run_roots, sys,
+    Access, Failure, FsFault, NoBeneath, Op, Scope, beneath_of, finish, join, make_dir, path_text,
+    read_handle, run_roots, sys,
 };
 use crate::FsNeed;
 use crate::host::error_class::DeclaredFamily;
@@ -146,11 +146,13 @@ pub fn dir<'s>(
                 let root = op.root();
                 let real = sys::open_dir(fd, root.handle_base().to_owned(), dir, rel)
                     .map_err(|error| op.failure(&end, error))?;
-                let beneath = beneath_of(root.handle_base(), real).map_err(|why| {
-                    Failure::outside(
+                let beneath = beneath_of(root.handle_base(), real).map_err(|why| match why {
+                    NoBeneath::Left(_) => Failure::outside(
                         &end.requested,
                         format!("{} beneath {}: {why}", end.requested, op.handle_path),
-                    )
+                    ),
+                    // beneath the handle all the same, at a path no string names
+                    NoBeneath::NotUtf8(_) => FsFault::io(&end.target, why.to_string()).into(),
                 })?;
                 (op.handle.root, root, beneath)
             } else if view.holds(roots, &end.target) {

@@ -31,7 +31,8 @@ fn pinned_line(member: &NativeMember) -> String {
         (Place::Method(kind), Member::Value { .. }) => format!("data of {}", kind.brand),
         (Place::Own(kind), _) => format!("own of {}", kind.brand),
     };
-    let family = member.family.map_or("", |family| family.name);
+    let families: Vec<&str> = member.families.iter().map(|family| family.name).collect();
+    let family = families.join(", ");
     let made = match member.member {
         Member::Function {
             length,
@@ -109,7 +110,7 @@ fn pinned_fields() -> Vec<String> {
 /// table's order, as `tests/op_names.txt` pins the ops: its builtin,
 /// name, place, what it is (a function's `length`, or a value's kind:
 /// `data`, `handle` and the kind of handle, or `class` and the family),
-/// grant, and the family a function declares it throws, then each
+/// grant, and each family a function declares it throws, then each
 /// kind's fields ([`pinned_fields`]), so a member added, removed, or
 /// changed fails here and gets a look; and
 /// `src/test/builtin_types.test.ts` holds the file to each row's Node
@@ -559,7 +560,7 @@ fn no_family_is_declared_outside_the_form() {
         ["macro_rules! native_members {"]
     );
     // the type's own module names it, or `Self`, in its declaration,
-    // its two makers, and the three parameters that take one alone, and
+    // its two makers, and the four parameters that take one alone, and
     // has no child module, macro, or included source: a constructor, a
     // constant, a derive, or a trait's maker elsewhere in it, or out of
     // sight of its lines, is another maker, which no name finds
@@ -578,6 +579,7 @@ fn no_family_is_declared_outside_the_form() {
             "Self(family)",
             "self.0",
             "#[derive(Default)]",
+            "family: DeclaredFamily,",
             "family: DeclaredFamily,",
             "family: DeclaredFamily,",
             "family: DeclaredFamily,",

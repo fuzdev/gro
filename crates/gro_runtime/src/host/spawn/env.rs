@@ -169,6 +169,7 @@ pub(super) fn check_narrowed_options(
     let refused = |cause: String| Failure::NotGranted {
         program: name.to_owned(),
         cause,
+        inner: None,
         needed: None,
     };
     if options.values.is_some() {
@@ -244,6 +245,7 @@ pub(super) fn check_forwarded_names(
                 "{name} can't be passed the whole environment: only a run granted everything \
                  passes it"
             ),
+            inner: None,
             needed: None,
         }),
         PassEnv::Patterns(patterns) => {
@@ -287,6 +289,7 @@ pub(super) fn check_forwarded_names(
                      may be passed{free}",
                     prose_list(&refused, Conjunction::And)
                 ),
+                inner: None,
                 needed: Some(SpawnNeed::Forward(refused)),
             })
         }
@@ -320,6 +323,7 @@ fn check_omitted_names(
                 "{name} can't be passed {variable}: its grant passes the whole environment \
                  without it"
             ),
+            inner: None,
             needed: None,
         })
     })
@@ -345,6 +349,7 @@ fn check_env_values(
                     "{name} can't be set {variable} to that value: its grant sets only the \
                      values it holds"
                 ),
+                inner: None,
                 needed: None,
             })
         })
