@@ -96,6 +96,15 @@
 	],
 	"codings": [
 		{
+			"at": "/five",
+			"why": "a response may have two codings, since each keeps a window, and Node takes five",
+			"got": {
+				"name": "TypeError",
+				"message": "fetch failed",
+				"has_cause": true
+			}
+		},
+		{
 			"at": "/zstd/2",
 			"why": "zstd isn't decoded, nor asked for, so what's sent in it anyway is given as it came",
 			"got": "as sent"

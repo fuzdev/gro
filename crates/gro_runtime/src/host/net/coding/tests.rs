@@ -180,11 +180,8 @@ fn bodies() -> Vec<(&'static str, Vec<Coding>, Vec<u8>)> {
             [&*brotli(TEXT), b"junk"].concat(),
         ),
         ("gzip, br", vec![Gzip, Brotli], brotli(&member)),
-        (
-            "all, twice over",
-            vec![Gzip, Deflate, Brotli, Gzip, Deflate],
-            zlib(&gzip(&brotli(&deflate(&member)))),
-        ),
+        ("br, deflate", vec![Brotli, Deflate], zlib(&brotli(TEXT))),
+        ("deflate, gzip", vec![Deflate, Gzip], gzip(&deflate(TEXT))),
     ]
 }
 
@@ -197,7 +194,7 @@ fn a_body_is_decoded_where_every_coding_is_known() {
         (&["X-GZIP"], &[Gzip]),
         (&["\tDeflate "], &[Deflate]),
         (&["br"], &[Brotli]),
-        (&["gzip,br , deflate"], &[Gzip, Brotli, Deflate]),
+        (&["br , deflate"], &[Brotli, Deflate]),
         (&["gzip", "br"], &[Gzip, Brotli]),
         // sent as they came, whatever else is listed
         (&["zstd"], &[]),
@@ -211,15 +208,16 @@ fn a_body_is_decoded_where_every_coding_is_known() {
         (&["gzip,"], &[]),
         (&["gzip", ""], &[]),
         (&["gzip\u{b}"], &[]),
-        (&["gzip,gzip,gzip,gzip,gzip"], &[Gzip; 5]),
+        (&["gzip,gzip"], &[Gzip; 2]),
     ] {
         assert_eq!(codings(values).as_deref(), Ok(expected), "{values:?}");
     }
     for values in [
-        &["gzip,gzip,gzip,gzip,gzip,gzip"][..],
-        &["gzip,gzip,gzip", "gzip,gzip,gzip"],
-        &["identity,identity,identity,identity,identity,identity"],
-        &[",,,,,"],
+        &["gzip,gzip,gzip"][..],
+        &["gzip,gzip", "gzip"],
+        &["gzip", "gzip", "gzip"],
+        &["identity,identity,identity"],
+        &[",,"],
     ] {
         assert_eq!(codings(values), Err(TooManyCodings), "{values:?}");
     }
@@ -227,7 +225,10 @@ fn a_body_is_decoded_where_every_coding_is_known() {
 
 #[test]
 fn what_is_accepted_is_what_is_decoded() {
-    let accepted = codings(&[ACCEPTED]).unwrap();
+    let accepted: Vec<_> = ACCEPTED
+        .split(',')
+        .flat_map(|name| codings(&[name]).unwrap())
+        .collect();
     assert_eq!(accepted, [Coding::Gzip, Coding::Deflate, Coding::Brotli]);
 }
 

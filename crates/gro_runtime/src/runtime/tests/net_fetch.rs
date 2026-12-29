@@ -1082,7 +1082,7 @@ note('short', net.fetch(`${a}/short`).then(text));
 note('cut', net.fetch(`${a}/coded/gzip?%1f%8b`).then(text));
 note('closed', net.fetch(`${a}/coded/gzip/1?%1f%8b%08`).then(text));
 note('not br', net.fetch(`${a}/coded/br?hello%20hello%20hello%20world`).then(text));
-note('many', net.fetch(`${a}/coded/br,br,br,br,br,br?%06`));
+note('many', net.fetch(`${a}/coded/br,br,br?%06`));
 note('own', net.fetch('https://none.test/').catch((error) => Object.keys(error).length));",
         );
         assert_eq!(
@@ -1101,7 +1101,7 @@ note('own', net.fetch('https://none.test/').catch((error) => Object.keys(error).
                 "cut": "TypeError: the response's body can't be decoded: it ended before its gzip did",
                 "closed": "TypeError: the response's body can't be read: the connection closed before the body's end",
                 "not br": "TypeError: the response's body can't be decoded: it isn't valid brotli",
-                "many": "TypeError: fetch failed < the response has more than 5 content codings",
+                "many": "TypeError: fetch failed < the response's content-encoding lists more than 2 codings",
                 "short": "TypeError: the response's body can't be read: the connection closed before the body's end",
             })
         );

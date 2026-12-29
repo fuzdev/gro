@@ -42,9 +42,9 @@ use crate::host::body::{BodySource, FaultCause, Pulled, SourceFault};
 /// asks.
 pub const ACCEPTED: &str = "gzip, deflate, br";
 
-/// The most codings a response lists, as in Node, since each one's window is
-/// kept, and each can expand what the one before it did.
-pub const CODINGS_LIMIT: usize = 5;
+/// The most codings a response lists, where Node takes five, since each one's
+/// window is kept, and each can expand what the one before it did.
+pub const CODINGS_LIMIT: usize = 2;
 
 /// About what inflating keeps: its window and its tables.
 const INFLATE_HELD: usize = 44 * 1024;
@@ -86,7 +86,7 @@ impl fmt::Display for Coding {
 
 /// A response lists more than [`CODINGS_LIMIT`] codings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the response has more than {CODINGS_LIMIT} content codings")]
+#[error("the response's content-encoding lists more than {CODINGS_LIMIT} codings")]
 pub struct TooManyCodings;
 
 /// Why a body can't be decoded.

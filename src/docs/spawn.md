@@ -182,7 +182,8 @@ for await (const chunk of server.stdout!) {
 - On gro a request has no `User-Agent` unless its `headers` give one, where Node's `fetch` sends `node`.
 - A body in gzip, deflate, or brotli is decoded, and its response's `Content-Encoding` and `Content-Length` stay as the server sent them.
   On gro a body cut short of its coding's end rejects its read with a `TypeError`, where Node gives what came as if it were whole,
-  and one in zstd is given as it came, where Node decodes it.
+  one in zstd is given as it came, where Node decodes it,
+  and a body whose response lists more than two codings, `identity` counted, rejects its fetch with a `TypeError`, where Node takes five.
 - On gro a body nobody is reading keeps no run going, where Node's does while its connection is open. A pending read does,
   and so does a reader whose `closed` has been read, until the body ends or fails or the reader is released:
   gro fetches one chunk ahead for it, so `closed` settles with no read pending, at the body's end too, where Node's stays pending.
