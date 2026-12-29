@@ -14,12 +14,14 @@ import { shell_quote } from './internal/shell_quote.ts';
 export const Args = s.object({
 	build_dist: s.with_default(
 		meta(s.boolean, {
-			description: 'delete only the `dist_*` plugin output directories, keeping `.gro/`'
+			description: 'keep `.gro/`, which is deleted by default'
 		}),
 		false
 	),
 	sveltekit: s.with_default(
-		meta(s.boolean, { description: 'delete the SvelteKit directory and Vite cache' }),
+		meta(s.boolean, {
+			description: 'delete `.svelte-kit/`, `build/`, `dist/`, and the Vite cache'
+		}),
 		false
 	),
 	nodemodules: s.with_default(

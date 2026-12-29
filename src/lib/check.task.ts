@@ -40,7 +40,7 @@ const TEST_FILES_PRINTED_MAX = 5;
 const POLICY_FILENAME = 'gro.policy.json';
 
 /** What `check` logs when the CLI hasn't diffed the project's policy file, as on the Node gro. */
-const POLICY_NOT_DIFFED = `the Node gro doesn't diff ${POLICY_FILENAME} against what gro runs here; gro check on gro does`;
+const POLICY_NOT_DIFFED = `${POLICY_FILENAME} wasn't diffed against what gro runs here; \`gro check\` on gro diffs it`;
 
 /** What `check` logs when `--no-policy_diff` skips the diff of a policy file the project has. */
 const POLICY_SKIPPED = `--no-policy_diff skips diffing ${POLICY_FILENAME} against what gro runs here`;

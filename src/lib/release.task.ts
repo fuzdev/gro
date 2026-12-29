@@ -27,7 +27,10 @@ export const Args = s.object({
 	pull: s.with_default(meta(s.boolean, { description: 'dual of no-pull' }), true),
 	'no-pull': s.with_default(meta(s.boolean, { description: 'opt out of git pull' }), false),
 	sync: s.with_default(meta(s.boolean, { description: 'dual of no-sync' }), true),
-	'no-sync': s.with_default(meta(s.boolean, { description: 'opt out of gro sync' }), false),
+	'no-sync': s.with_default(
+		meta(s.boolean, { description: 'opt out of gro sync, ignored unless install is off' }),
+		false
+	),
 	install: s.with_default(meta(s.boolean, { description: 'dual of no-install' }), true),
 	'no-install': s.with_default(
 		meta(s.boolean, { description: 'opt out of installing packages' }),

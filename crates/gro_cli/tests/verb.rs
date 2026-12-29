@@ -1801,7 +1801,7 @@ fn check_fails_on_a_need_the_policy_file_could_accept() {
 
 /// The line the Node gro's `check` prints where the project has a policy
 /// file, which gro's never does.
-const NOT_DIFFED: &str = "the Node gro doesn't diff gro.policy.json";
+const NOT_DIFFED: &str = "gro.policy.json wasn't diffed";
 
 /// What no edit to the policy file accepts, a kind no package can be
 /// accepted yet, prints apart, its chain's `import()` marked, and `check`

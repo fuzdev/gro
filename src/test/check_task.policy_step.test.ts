@@ -28,7 +28,7 @@ const NONE = {
 } as unknown as Args;
 
 const NOT_DIFFED =
-	"the Node gro doesn't diff gro.policy.json against what gro runs here; gro check on gro does";
+	"gro.policy.json wasn't diffed against what gro runs here; `gro check` on gro diffs it";
 const SKIPPED = '--no-policy_diff skips diffing gro.policy.json against what gro runs here';
 
 const logged = async (

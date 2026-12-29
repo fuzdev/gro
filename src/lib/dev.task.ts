@@ -13,7 +13,10 @@ export const Args = s.object({
 		false
 	),
 	sync: s.with_default(meta(s.boolean, { description: 'dual of no-sync' }), true),
-	'no-sync': s.with_default(meta(s.boolean, { description: 'opt out of gro sync' }), false),
+	'no-sync': s.with_default(
+		meta(s.boolean, { description: 'opt out of gro sync, ignored unless install is off' }),
+		false
+	),
 	install: s.with_default(meta(s.boolean, { description: 'opt into installing packages' }), false)
 });
 export type Args = s.Infer<typeof Args>;

@@ -87,7 +87,7 @@ const assert_refused = async (args: Partial<Args>): Promise<void> => {
 		await run(args);
 		assert.fail('expected a refusal');
 	} catch (error) {
-		assert.include(String(error), 'resolves outside the project');
+		assert.include(String(error), 'is the project or resolves outside it');
 	}
 };
 
@@ -129,7 +129,7 @@ describe('gro upgrade deleting paths', () => {
 		} catch (error) {
 			assert.include(
 				String(error),
-				"`--lockfile_path '../out side\\u{1b}/package-lock.json'` resolves outside the project"
+				"`--lockfile_path '../out side\\u{1b}/package-lock.json'` is the project or resolves outside it"
 			);
 		}
 	});

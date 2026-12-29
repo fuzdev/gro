@@ -192,7 +192,7 @@ const to_project_entry = async (fs_paths: FsPaths, path: string, flag: string): 
 	const parent = name ? await fs_paths.open_path(dirname(resolved)) : null;
 	if (parent === null || parent.dir !== fs_paths.project) {
 		throw new TaskError(
-			`\`${flag} ${shell_quote(path)}\` resolves outside the project, and \`gro upgrade\` deletes only inside it`
+			`\`${flag} ${shell_quote(path)}\` is the project or resolves outside it, and \`gro upgrade\` deletes only inside it`
 		);
 	}
 	return parent.path ? parent.path + '/' + name : name;

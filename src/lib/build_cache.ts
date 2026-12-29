@@ -81,7 +81,9 @@ export type BuildOutputEntry = s.Infer<typeof BuildOutputEntry>;
  * and its output files.
  */
 export const BuildCacheMetadata = s.object({
-	version: meta(s.string, { description: 'schema version for future compatibility' }),
+	version: meta(s.string, {
+		description: 'schema version; a file of another version is discarded'
+	}),
 	git_commit: meta(s.nullable(s.string), { description: 'git commit hash at time of build' }),
 	build_cache_config_hash: meta(s.string, {
 		description: "hash of user's custom build_cache_config from gro.config.ts."

@@ -146,7 +146,10 @@ describe('run_upgrade', () => {
 			};
 			const error = await upgrade(deps, { ...DESTRUCTIVE, [flag]: '/elsewhere/x' });
 			assert(is_task_error(error), flag);
-			assert.include(error.message, `\`--${flag} /elsewhere/x\` resolves outside the project`);
+			assert.include(
+				error.message,
+				`\`--${flag} /elsewhere/x\` is the project or resolves outside it`
+			);
 			assert.deepEqual(calls, [], flag);
 		}
 	});

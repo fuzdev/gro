@@ -59,7 +59,7 @@ export const GRO_BUILTIN_TASK_SUMMARIES: Record<keyof GroBuiltinTasks, string> =
 	gen: 'run code generation scripts',
 	lint: 'run eslint',
 	publish: 'bump version, publish to the configured registry, and git push',
-	reinstall: 'refreshes package-lock.json with the latest and cleanest deps',
+	reinstall: 'refreshes package-lock.json with the latest deps its ranges allow',
 	release: 'publish and deploy',
 	run: "execute a JS or TypeScript file with Gro's loader",
 	sync: 'optionally install packages, sync SvelteKit, update `package.json`, and run `gro gen`',

@@ -48,7 +48,8 @@ export const Args = s.object({
 	),
 	dangerous: s.with_default(
 		meta(s.boolean, {
-			description: 'caution!! enables destruction of branches like main and master'
+			description:
+				'caution!! with `--force`, allows `main` or `master` as the target branch, which the deploy overwrites'
 		}),
 		false
 	),
@@ -62,7 +63,7 @@ export const Args = s.object({
 	'no-build': s.with_default(meta(s.boolean, { description: 'opt out of building' }), false),
 	sync: s.with_default(meta(s.boolean, { description: 'dual of no-sync' }), true),
 	'no-sync': s.with_default(
-		meta(s.boolean, { description: 'opt out of gro sync in build' }),
+		meta(s.boolean, { description: 'opt out of gro sync in build, ignored unless install is off' }),
 		false
 	),
 	gen: s.with_default(meta(s.boolean, { description: 'dual of no-gen' }), true),
@@ -77,7 +78,10 @@ export const Args = s.object({
 		false
 	),
 	pull: s.with_default(meta(s.boolean, { description: 'dual of no-pull' }), true),
-	'no-pull': s.with_default(meta(s.boolean, { description: 'opt out of git pull' }), false)
+	'no-pull': s.with_default(
+		meta(s.boolean, { description: 'opt out of pulling the source branch' }),
+		false
+	)
 });
 export type Args = s.Infer<typeof Args>;
 

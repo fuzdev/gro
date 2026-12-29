@@ -17,7 +17,7 @@ What is a `Task`? See [`task.md`](./task.md).
 - [gen](../lib/gen.task.ts) - run code generation scripts
 - [lint](../lib/lint.task.ts) - run eslint
 - [publish](../lib/publish.task.ts) - bump version, publish to the configured registry, and git push
-- [reinstall](../lib/reinstall.task.ts) - refreshes package-lock.json with the latest and cleanest deps
+- [reinstall](../lib/reinstall.task.ts) - refreshes package-lock.json with the latest deps its ranges allow
 - [release](../lib/release.task.ts) - publish and deploy
 - [run](../lib/run.task.ts) - execute a JS or TypeScript file with Gro's loader
 - [sync](../lib/sync.task.ts) - optionally install packages, sync SvelteKit, update `package.json`, and run `gro gen`

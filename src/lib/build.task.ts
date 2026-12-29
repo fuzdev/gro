@@ -6,7 +6,10 @@ import type { Task } from './task.ts';
 /** @nodocs */
 export const Args = s.object({
 	sync: s.with_default(meta(s.boolean, { description: 'dual of no-sync' }), true),
-	'no-sync': s.with_default(meta(s.boolean, { description: 'opt out of gro sync' }), false),
+	'no-sync': s.with_default(
+		meta(s.boolean, { description: 'opt out of gro sync, ignored unless install is off' }),
+		false
+	),
 	gen: s.with_default(meta(s.boolean, { description: 'dual of no-gen' }), true),
 	'no-gen': s.with_default(meta(s.boolean, { description: 'opt out of gro gen' }), false),
 	install: s.with_default(meta(s.boolean, { description: 'dual of no-install' }), true),
@@ -20,7 +23,9 @@ export const Args = s.object({
 		false
 	),
 	allow_dirty: s.with_default(
-		meta(s.boolean, { description: 'skip the post-build dirty workspace check' }),
+		meta(s.boolean, {
+			description: 'warn instead of failing when the build dirties the workspace'
+		}),
 		false
 	)
 });

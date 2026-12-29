@@ -264,7 +264,7 @@ test("a refusal's hint puts back the grant flags gro split off, as written, in o
 
 test("`check` reads whether gro diffed the policy file from what gro's entry hands", async () => {
 	const not_diffed =
-		"the Node gro doesn't diff gro.policy.json against what gro runs here; gro check on gro does";
+		"gro.policy.json wasn't diffed against what gro runs here; `gro check` on gro diffs it";
 	// `check`'s host is cut from these, each handle throwing on use, and the run fails on the first
 	const throwing = create_throwing_handles();
 	const handles: TestProcessHandles = {

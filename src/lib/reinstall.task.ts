@@ -9,7 +9,7 @@ export type Args = s.Infer<typeof Args>;
 
 /** @nodocs */
 export const task: Task<Args> = {
-	summary: `refreshes ${LOCKFILE_FILENAME} with the latest and cleanest deps`,
+	summary: `refreshes ${LOCKFILE_FILENAME} with the latest deps its ranges allow`,
 	Args,
 	// its body loads only when it runs, so reading its summary and `Args` runs none of it
 	run: async (ctx): Promise<void> =>
