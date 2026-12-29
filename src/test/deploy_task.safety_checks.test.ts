@@ -212,6 +212,66 @@ describe('deploy_task safety checks', () => {
 						await assert_refused('.gro/deploy', 'remote is git@example.com:someone/else.git');
 					});
 
+					test("hides the user info of remotes that differ, but for the scp form's and an SSH user", async () => {
+						for (const [actual, expected, printed] of [
+							[
+								'https://me:secret@example.com/a.git',
+								'https://token@example.com/b.git',
+								"https://<redacted>@example.com/a.git, not the project's https://<redacted>@example.com/b.git."
+							],
+							[
+								'https://me:se@cret@example.com/a@b.git',
+								'https://example.com/@me/b.git',
+								"https://<redacted>@example.com/a@b.git, not the project's https://example.com/@me/b.git."
+							],
+							[
+								'ssh://git@example.com/a.git',
+								'git@example.com:a.git',
+								"ssh://git@example.com/a.git, not the project's git@example.com:a.git."
+							],
+							[
+								'git+ssh://git@example.com/a.git',
+								'ssh+git://git@example.com/b.git',
+								"git+ssh://git@example.com/a.git, not the project's ssh+git://git@example.com/b.git."
+							],
+							[
+								'ssh://git:secret@example.com/a.git',
+								'ext::HTTPS://token@example.com/a.git',
+								"ssh://<redacted>@example.com/a.git, not the project's ext::HTTPS://<redacted>@example.com/a.git."
+							],
+							[
+								'https://me:se/cr@et@example.com/a.git',
+								'https://example.com:8443/@me/b.git',
+								"https://<redacted>@example.com/a.git, not the project's https://example.com:8443/@me/b.git."
+							],
+							[
+								'ssh://git%3Asecret@example.com/a.git',
+								'example.com:@scope/a.git',
+								"ssh://<redacted>@example.com/a.git, not the project's example.com:@scope/a.git."
+							],
+							[
+								'example.com:me/a@b.git',
+								'/srv/me:a@b/c.git',
+								"example.com:me/a@b.git, not the project's /srv/me:a@b/c.git."
+							],
+							[
+								'https://old@example.com/a.git',
+								'https://new@example.com/a.git',
+								"https://<redacted>@example.com/a.git, not the project's https://<redacted>@example.com/a.git, and only their user info differs."
+							],
+							[
+								'https://example.com/a.git',
+								'https://token@example.com/a.git',
+								"https://example.com/a.git, not the project's https://<redacted>@example.com/a.git, and only their user info differs."
+							]
+						] as const) {
+							await mock_git_out((args, cwd) =>
+								args[0] === 'rev-parse' ? cwd + '\n' : cwd === process.cwd() ? expected : actual
+							);
+							await assert_refused('.gro/deploy', `its \`origin\` remote is ${printed} Gro never`);
+						}
+					});
+
 					test('refuses an existing deploy dir with no origin', async () => {
 						await mock_git_out((args, cwd) =>
 							args[0] === 'rev-parse' ? cwd + '\n' : cwd === process.cwd() ? ORIGIN_URL : null

@@ -499,8 +499,11 @@ const assert_deploy_dir_owned = async (
 		throw refuse(
 			actual === null
 				? `it has no \`${escape_controls(origin)}\` remote`
-				: `its \`${escape_controls(origin)}\` remote is ${escape_controls(actual)},` +
-						` not the project's ${escape_controls(expected)}`
+				: `its \`${escape_controls(origin)}\` remote is ${print_remote_url(actual)},` +
+						` not the project's ${print_remote_url(expected)}` +
+						(remove_user_info(actual) === remove_user_info(expected)
+							? ', and only their user info differs'
+							: '')
 		);
 	}
 	const tag = await git.out(['config', '--local', '--get', DEPLOY_CLONE_CONFIG_KEY], { cwd });
@@ -511,6 +514,33 @@ const assert_deploy_dir_owned = async (
 		);
 	}
 };
+
+/**
+ * Matches the scheme and user info of each URL in a remote's, the second beside a transport's name,
+ * as in `ext::https://user@host`. User info ends at the last `@` before the path, so a password
+ * holding an unescaped `@` is matched whole. With none there, it ends at the last `@` of all when
+ * what comes before the path isn't a host and port, as in `https://user:pass/word@host`. The scp
+ * form, `git@host:path`, has no scheme.
+ */
+const URL_USER_INFO_MATCHER = /([a-z][a-z0-9+.-]*:\/\/)([^/]*|[^/@[]*:(?!\d*\/)[^]*)@/gi;
+
+/** Matches an SSH scheme, whose user name alone is no credential, where an HTTP one can be a token. */
+const SSH_SCHEME_MATCHER = /^(?:ssh|git\+ssh|ssh\+git):/i;
+
+/** Matches what sets a password off from its user name, which Git decodes in an SSH URL. */
+const PASSWORD_SEPARATOR_MATCHER = /:|%3a/i;
+
+/** A remote's URL for a message, its user info hidden unless it's only an SSH user name. */
+const print_remote_url = (url: string): string =>
+	escape_controls(
+		url.replace(URL_USER_INFO_MATCHER, (matched, scheme: string, user_info: string) =>
+			SSH_SCHEME_MATCHER.test(scheme) && !PASSWORD_SEPARATOR_MATCHER.test(user_info)
+				? matched
+				: `${scheme}<redacted>@`
+		)
+	);
+
+const remove_user_info = (url: string): string => url.replace(URL_USER_INFO_MATCHER, '$1');
 
 const to_origin_url = async (
 	git: SpawnProgram,
