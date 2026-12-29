@@ -321,7 +321,7 @@ fn the_first_edge_and_load_stand_and_distinct_failures_are_kept() {
     graph.load(
         &x,
         Some(Loaded {
-            format: ModuleFormat::JavaScript,
+            format: ModuleFormat::Js,
             hash: blake3::hash(b"second"),
         }),
     );
@@ -823,7 +823,7 @@ fn peer_imports(afresh: bool, recording: Recording) -> (Graph, Vec<Result<Url, S
                 graph.load(
                     &url,
                     Some(Loaded {
-                        format: ModuleFormat::JavaScript,
+                        format: ModuleFormat::Js,
                         hash: blake3::hash(b""),
                     }),
                 );

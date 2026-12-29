@@ -254,7 +254,7 @@ pub(super) fn read_one(
     let typescript = match format {
         ModuleFormat::Json => return None,
         ModuleFormat::TypeScript => true,
-        ModuleFormat::JavaScript => false,
+        ModuleFormat::Js => false,
     };
     let ModuleRead { code: bytes, hash } =
         match read_module(url, &path, id, recording, |path| reach.check_read(path)) {

@@ -69,7 +69,7 @@ pub(super) fn load(
     let ModuleRead { code, hash } = read_module(specifier, &path, file_id, recording, check)?;
     let loaded = hash.map(|hash| Loaded { format, hash });
     let code = match format {
-        ModuleFormat::JavaScript | ModuleFormat::Json => Code::of_bytes(code),
+        ModuleFormat::Js | ModuleFormat::Json => Code::of_bytes(code),
         ModuleFormat::TypeScript => {
             Code::Text(strip_module(&decoded(code), specifier).map_err(strip_refused)?)
         }
@@ -88,7 +88,7 @@ pub(super) fn check_requested(
 ) -> Result<(), Refused> {
     let mismatch = match (format, requested) {
         (ModuleFormat::Json, RequestedModuleType::Json)
-        | (ModuleFormat::JavaScript | ModuleFormat::TypeScript, RequestedModuleType::None) => {
+        | (ModuleFormat::Js | ModuleFormat::TypeScript, RequestedModuleType::None) => {
             return Ok(());
         }
         (ModuleFormat::Json, RequestedModuleType::None) => ModuleTypeMismatch::Untyped,
@@ -267,14 +267,14 @@ pub(super) fn module_source(
         Code::Bytes(bytes) => ModuleSourceCode::Bytes(bytes.into_boxed_slice().into()),
     };
     let module_type = match format {
-        ModuleFormat::JavaScript | ModuleFormat::TypeScript => ModuleType::JavaScript,
+        ModuleFormat::Js | ModuleFormat::TypeScript => ModuleType::JavaScript,
         ModuleFormat::Json => ModuleType::Json,
     };
     ModuleSource::new(module_type, code, specifier, None)
 }
 
 /// Serves the entry the embedder generated at `specifier` from `source` as
-/// it is, JavaScript, never stripped. Imported with a `type`, it's refused
+/// it is, JS, never stripped. Imported with a `type`, it's refused
 /// as a JS file is, though nothing imports it: its URL's scheme is refused
 /// from source.
 pub(super) fn load_generated(
@@ -282,7 +282,7 @@ pub(super) fn load_generated(
     requested: &RequestedModuleType,
     source: String,
 ) -> Result<(ModuleSource, Option<Loaded>), Refused> {
-    check_requested(specifier, requested, ModuleFormat::JavaScript)?;
+    check_requested(specifier, requested, ModuleFormat::Js)?;
     let code = ModuleSourceCode::String(source.into());
     Ok((
         ModuleSource::new(ModuleType::JavaScript, code, specifier, None),
@@ -305,7 +305,7 @@ pub(super) fn load_embedded(
     requested: &RequestedModuleType,
     module: EmbeddedModule,
 ) -> Result<(ModuleSource, Option<Loaded>), Refused> {
-    check_requested(specifier, requested, ModuleFormat::JavaScript)?;
+    check_requested(specifier, requested, ModuleFormat::Js)?;
     let code = module.code().map_err(|error| {
         let kind = ResolveErrorKind::NoGroLibrary(Some(error.to_string().into()));
         let message = format!("cannot load {specifier}: {kind}");

@@ -395,7 +395,7 @@ fn a_load_records_its_format_and_hash() {
     assert_eq!(
         graph.records()[&b].module().unwrap().loaded,
         Some(Loaded {
-            format: ModuleFormat::JavaScript,
+            format: ModuleFormat::Js,
             hash: blake3::hash(SOURCE.as_bytes()),
         })
     );

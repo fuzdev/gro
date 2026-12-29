@@ -404,7 +404,7 @@ impl Walk<'_> {
 fn is_module(path: &Path) -> bool {
     matches!(
         module_format(path, NodeGroFix::Installed),
-        Ok(ModuleFormat::JavaScript | ModuleFormat::TypeScript)
+        Ok(ModuleFormat::Js | ModuleFormat::TypeScript)
     )
 }
 

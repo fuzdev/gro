@@ -240,8 +240,8 @@ fn extensions() {
 #[test]
 fn formats() {
     let format = |name: &str| module_format(Path::new(name), NodeGroFix::Installed);
-    assert_eq!(format("/p/a.js"), Ok(ModuleFormat::JavaScript));
-    assert_eq!(format("/p/a.mjs"), Ok(ModuleFormat::JavaScript));
+    assert_eq!(format("/p/a.js"), Ok(ModuleFormat::Js));
+    assert_eq!(format("/p/a.mjs"), Ok(ModuleFormat::Js));
     assert_eq!(format("/p/a.ts"), Ok(ModuleFormat::TypeScript));
     assert_eq!(format("/p/a.mts"), Ok(ModuleFormat::TypeScript));
     assert_eq!(format("/p/a.json"), Ok(ModuleFormat::Json));

@@ -116,7 +116,7 @@ impl TsvState {
 /// The language a formatter or an import parse reads.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Language {
-    /// TypeScript or JavaScript, the one language with a parse goal.
+    /// TypeScript or JS, the one language with a parse goal.
     TypeScript,
     /// A Svelte component.
     Svelte,

@@ -117,10 +117,10 @@ if (a !== 1 || d !== 4) throw new Error('wrong values');
     expected.sort();
     assert_eq!(recorded, expected);
     for (file, source, format) in [
-        ("main.js", MAIN, ModuleFormat::JavaScript),
+        ("main.js", MAIN, ModuleFormat::Js),
         ("a.ts", A, ModuleFormat::TypeScript),
-        ("c.js", C, ModuleFormat::JavaScript),
-        ("d.js", D, ModuleFormat::JavaScript),
+        ("c.js", C, ModuleFormat::Js),
+        ("d.js", D, ModuleFormat::Js),
     ] {
         let loaded = Loaded {
             format,

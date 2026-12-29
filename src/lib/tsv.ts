@@ -299,7 +299,7 @@ const to_bag = (source_type: TsvSourceType | undefined) =>
 	source_type === undefined ? undefined : { sourceType: source_type };
 
 /**
- * Formats TypeScript or JavaScript.
+ * Formats TypeScript or JS.
  * @throws `TypeError` - for a source that isn't a well-formed string, or options it refuses
  */
 export const format_typescript = (
@@ -331,7 +331,7 @@ export const format_css = (source: string, options?: TsvOptions): TsvFormatResul
 };
 
 /**
- * The import requests of TypeScript or JavaScript.
+ * The import requests of TypeScript or JS.
  * @throws `TypeError` - for a source that isn't a well-formed string, or options it refuses
  */
 export const parse_imports_typescript = (

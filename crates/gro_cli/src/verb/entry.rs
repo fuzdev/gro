@@ -10,7 +10,7 @@
 //! value. It awaits the call at its top level, so a rejection of
 //! `binary_main` fails the run.
 //!
-//! JSON is JavaScript: `serde_json` escapes `"`, `\`, and every control
+//! JSON is JS: `serde_json` escapes `"`, `\`, and every control
 //! character below U+0020, and U+2028 and U+2029 are allowed raw in a
 //! string literal (ES2019), so no value can end its literal; and every
 //! key is a field name of its own, none a map's, so no key is `__proto__`,

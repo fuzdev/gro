@@ -90,7 +90,8 @@ pub enum DumpOrigin {
 #[serde(rename_all = "snake_case")]
 pub enum DumpFormat {
     /// Run as written.
-    Javascript,
+    #[serde(rename = "javascript")]
+    Js,
     /// Stripped of its types.
     Typescript,
     /// A JSON module, its one export the `default` its text parses to.
@@ -328,7 +329,7 @@ fn dump_modules(graph: &Graph, ids: &mut Ids<'_>) -> Result<Vec<DumpModule>, Dum
                 Origin::Embedded => return Err(DumpError::Embedded(url.clone())),
             },
             format: record.loaded.map(|loaded| match loaded.format {
-                ModuleFormat::JavaScript => DumpFormat::Javascript,
+                ModuleFormat::Js => DumpFormat::Js,
                 ModuleFormat::TypeScript => DumpFormat::Typescript,
                 ModuleFormat::Json => DumpFormat::Json,
             }),

@@ -73,12 +73,12 @@ pub const GENERATED_ENTRY_URL: &str = "gro:main";
 
 /// An entry module the embedder generates, for [`run_generated`].
 ///
-/// It's held in memory, never on disk: JavaScript, at
+/// It's held in memory, never on disk: JS, at
 /// [`GENERATED_ENTRY_URL`], whose imports resolve as a module's at the root
 /// of the project at `root` does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeneratedEntry {
-    /// Its source, JavaScript, never stripped.
+    /// Its source, JS, never stripped.
     pub source: String,
     /// The project's root, a real path: its own root, whose origin, the
     /// project's, it takes.

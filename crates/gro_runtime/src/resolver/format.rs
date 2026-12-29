@@ -8,7 +8,7 @@ use super::error::{NodeGroFix, ResolveErrorKind};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModuleFormat {
     /// `.js` and `.mjs`: evaluated as written.
-    JavaScript,
+    Js,
     /// `.ts` and `.mts`: stripped of their types first, every surviving
     /// character kept at its line and column.
     TypeScript,
@@ -45,7 +45,7 @@ pub fn module_format(path: &Path, node_gro: NodeGroFix) -> Result<ModuleFormat, 
         .extension()
         .map_or_default(|extension| extension.to_string_lossy());
     match &*extension {
-        "js" | "mjs" => Ok(ModuleFormat::JavaScript),
+        "js" | "mjs" => Ok(ModuleFormat::Js),
         "ts" | "mts" => Ok(ModuleFormat::TypeScript),
         "json" => Ok(ModuleFormat::Json),
         "cts" => Err(ResolveErrorKind::CommonJs),

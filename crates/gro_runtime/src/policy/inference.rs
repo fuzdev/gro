@@ -203,7 +203,7 @@ fn find_genfiles(dir: &Path, found: &mut Vec<PathBuf>) {
             && path.is_file()
             && matches!(
                 module_format(&path, NodeGroFix::Installed),
-                Ok(ModuleFormat::JavaScript | ModuleFormat::TypeScript)
+                Ok(ModuleFormat::Js | ModuleFormat::TypeScript)
             )
         {
             found.push(path);

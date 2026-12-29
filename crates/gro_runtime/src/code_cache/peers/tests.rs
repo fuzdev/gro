@@ -438,7 +438,7 @@ fn peer_closure(
                     let code = module
                         .code()
                         .map_err(|error| CodeCacheError::Embed(Box::new(error)))?;
-                    (url, Cow::Borrowed(code), ModuleFormat::JavaScript)
+                    (url, Cow::Borrowed(code), ModuleFormat::Js)
                 }
                 Importer::File { url, .. } => {
                     let Ok(path) = url.to_file_path() else {
@@ -458,7 +458,7 @@ fn peer_closure(
                     let Ok(code) = String::from_utf8(code_of(bytes)) else {
                         continue;
                     };
-                    if format == ModuleFormat::JavaScript
+                    if format == ModuleFormat::Js
                         && let Some(key) =
                             path.strip_prefix(&node_modules).ok().and_then(Path::to_str)
                     {

@@ -75,7 +75,7 @@
 //! An entry the embedder generated
 //! ([`GeneratedEntry`](crate::GeneratedEntry)) has no file either: it's
 //! recorded with the root it was given and its source, which it loads from
-//! as it is, JavaScript never stripped, its origin its root's, the
+//! as it is, JS never stripped, its origin its root's, the
 //! project's. Its URL's scheme is refused from source, so no module imports
 //! it, and its imports resolve from its root as a module there does, but
 //! for a relative specifier, which has no path to join and is refused.

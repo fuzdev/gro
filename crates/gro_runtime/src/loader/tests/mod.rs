@@ -178,12 +178,8 @@ fn assert_replaced(loader: &Loader, url: &Url) {
 #[test]
 fn a_load_s_message_names_its_module_decoded() {
     let specifier = Url::from_file_path("/p/sp ace#h%25/\u{fc}.js").unwrap();
-    let refused = load::check_requested(
-        &specifier,
-        &RequestedModuleType::Json,
-        ModuleFormat::JavaScript,
-    )
-    .unwrap_err();
+    let refused = load::check_requested(&specifier, &RequestedModuleType::Json, ModuleFormat::Js)
+        .unwrap_err();
     assert!(
         refused
             .message

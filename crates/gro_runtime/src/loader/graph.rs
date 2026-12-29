@@ -141,7 +141,7 @@ pub enum Record {
 pub struct GeneratedRecord {
     /// The root its imports resolve inside, as a module there does.
     pub root: Root,
-    /// Its source, JavaScript, never stripped.
+    /// Its source, JS, never stripped.
     pub source: String,
 }
 
