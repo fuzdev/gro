@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use super::super::body::{CHUNK_LINE_LIMIT, TRAILER_LIMIT};
 use super::super::head::HEAD_LIMIT;
-use super::super::tests::{Log, NoChunks, Peer, Step, ask, request, run, run_or_hang};
+use super::super::tests::{Log, NoChunks, Peer, Step, ask, request, run, run_or_hang, timed};
+use super::super::waiting::WAIT_LIMITS;
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Wake, Waker};
@@ -85,7 +86,10 @@ type Posted<C> = (Result<Response<Peer, C>, ExchangeError>, Rc<RefCell<Log>>);
 
 fn post<C: ChunkSource>(peer: Peer, body: RequestBody<C>) -> Posted<C> {
     let log = Rc::clone(&peer.log);
-    (run(exchange(peer, &request("POST"), body)), log)
+    (
+        run(exchange(peer, &request("POST"), body, WAIT_LIMITS)),
+        log,
+    )
 }
 
 fn sent(log: &RefCell<Log>) -> String {
@@ -274,7 +278,13 @@ fn a_body_leaves_with_its_head_and_a_chunk_with_its_framing() {
         let expected = format!("{POST}{expected}");
         let peer = after(&expected);
         let log = Rc::clone(&peer.log);
-        run(exchange(Vectored(peer), &request("POST"), body)).unwrap();
+        run(exchange(
+            Vectored(peer),
+            &request("POST"),
+            body,
+            WAIT_LIMITS,
+        ))
+        .unwrap();
         assert_eq!(sent(&log), expected);
         assert_eq!(log.borrow().writes, writes);
     }
@@ -286,7 +296,13 @@ fn a_body_leaves_with_its_head_and_a_chunk_with_its_framing() {
             ..after(&expected)
         };
         let log = Rc::clone(&peer.log);
-        run(exchange(Vectored(peer), &request("POST"), chunks())).unwrap();
+        run(exchange(
+            Vectored(peer),
+            &request("POST"),
+            chunks(),
+            WAIT_LIMITS,
+        ))
+        .unwrap();
         assert_eq!(sent(&log), expected);
     }
 }
@@ -297,7 +313,13 @@ fn a_slow_source_holds_back_nothing_it_gave() {
     let peer = Peer::new([Step::Hang]);
     let log = Rc::clone(&peer.log);
     let head = request("POST");
-    let mut exchange = std::pin::pin!(exchange(peer, &head, RequestBody::Chunks(source)));
+    let _timed = timed();
+    let mut exchange = std::pin::pin!(exchange(
+        peer,
+        &head,
+        RequestBody::Chunks(source),
+        WAIT_LIMITS
+    ));
     let mut cx = Context::from_waker(std::task::Waker::noop());
     assert!(exchange.as_mut().poll(&mut cx).is_pending());
     assert!(sent(&log).ends_with("\r\n\r\n1\r\na\r\n"));
@@ -310,6 +332,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     C: ChunkSource,
 {
+    let _timed = timed();
     let mut cx = Context::from_waker(Waker::noop());
     (0..polls).any(|_| Pin::new(&mut *rest).poll(&mut cx).is_ready())
 }
@@ -622,7 +645,12 @@ fn a_request_that_is_refused_sends_nothing() {
         target: "/ HTTP/1.1\r\nX: y",
         ..request("GET")
     };
-    let response = run(exchange(peer, &head, RequestBody::<NoChunks>::None));
+    let response = run(exchange(
+        peer,
+        &head,
+        RequestBody::<NoChunks>::None,
+        WAIT_LIMITS,
+    ));
     assert!(matches!(
         response,
         Err(ExchangeError::Request(RequestFault::Target))
@@ -765,6 +793,7 @@ fn a_pull_that_is_dropped_loses_nothing() {
         Step::Bytes(b"\nxy\r\n0\r\n\r\n".to_vec()),
     ];
     let mut response = ask("GET", Peer::new(steps)).unwrap();
+    let _timed = timed();
     let mut cx = Context::from_waker(std::task::Waker::noop());
     for _ in 0..2 {
         let pull = std::pin::pin!(response.body.chunk());
@@ -795,7 +824,7 @@ fn a_connection_that_fails_is_an_error_even_for_a_body_that_ends_as_it_closes() 
 fn a_server_that_says_nothing_is_waited_for() {
     let peer = Peer::new([Step::Hang]);
     let body = RequestBody::<NoChunks>::None;
-    assert!(run_or_hang(exchange(peer, &request("GET"), body)).is_none());
+    assert!(run_or_hang(exchange(peer, &request("GET"), body, WAIT_LIMITS)).is_none());
 }
 
 #[test]
@@ -877,7 +906,7 @@ fn a_request_and_its_response_wake_each_other() {
     let received = on_runtime(async {
         let (client, server) = UnixStream::pair().unwrap();
         tokio::spawn(echo(server));
-        let response = exchange(client, &request("POST"), body(50, true)).await;
+        let response = exchange(client, &request("POST"), body(50, true), WAIT_LIMITS).await;
         let Response { mut body, rest, .. } = response.unwrap();
         tokio::spawn(rest.unwrap());
         let mut received = 0;
@@ -894,7 +923,7 @@ fn a_request_and_its_response_wake_each_other() {
         server.writable().await.unwrap();
         server.try_write(b"HTTP/1.1 200 \r\n\r\n").unwrap();
         client.readable().await.unwrap();
-        let response = exchange(client, &request("POST"), body(1, true)).await;
+        let response = exchange(client, &request("POST"), body(1, true), WAIT_LIMITS).await;
         let Response { mut body, rest, .. } = response.unwrap();
         let pull = tokio::spawn(async move { body.chunk().await });
         tokio::task::yield_now().await;
@@ -909,7 +938,7 @@ fn a_request_and_its_response_wake_each_other() {
         server.writable().await.unwrap();
         server.try_write(b"HTTP/1.1 200 \r\n\r\nxy").unwrap();
         client.readable().await.unwrap();
-        let response = exchange(client, &request("POST"), body(0, false)).await;
+        let response = exchange(client, &request("POST"), body(0, false), WAIT_LIMITS).await;
         let Response { mut body, rest, .. } = response.unwrap();
         let rest = tokio::spawn(rest.unwrap());
         assert_eq!(body.chunk().await.unwrap().unwrap(), b"xy");

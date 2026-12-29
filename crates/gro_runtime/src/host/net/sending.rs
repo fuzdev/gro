@@ -16,6 +16,7 @@ use super::http1::exchange::{
     ChunkSource, ExchangeError, LENGTH_MISMATCH, RequestBody, Response, exchange,
 };
 use super::http1::request;
+use super::http1::waiting::WaitLimits;
 use super::http1::{Field, is_blank};
 use super::link::LinkError;
 use super::redirects::{Body, FirstRefusal, Hop, MAX_REDIRECTS, RedirectRefusal};
@@ -245,10 +246,12 @@ fn without_end_blanks(value: &[u8]) -> &[u8] {
 }
 
 /// Sends `outgoing` through `dialer`, following each redirect, and gives the
-/// response that ends it once its head is here.
+/// response that ends it once its head is here. Each request's server is waited for
+/// as long as `limits` has it.
 pub async fn send<C: ChunkSource>(
     outgoing: Outgoing<C>,
     dialer: &Dialer,
+    limits: WaitLimits,
 ) -> Result<Incoming<C>, Unanswered> {
     let Outgoing {
         mut hop,
@@ -293,7 +296,7 @@ pub async fn send<C: ChunkSource>(
                 referrer.cut_for(&head.url),
             ),
         };
-        let response = match exchange(connection, &request, sent).await {
+        let response = match exchange(connection, &request, sent, limits).await {
             Ok(response) => response,
             Err(ExchangeError::Source) => return Err(Unanswered::Source),
             Err(error) => {

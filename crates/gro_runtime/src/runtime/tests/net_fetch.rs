@@ -18,6 +18,7 @@ use crate::host::net::client::{Reached, child_net};
 use crate::host::net::connect::{Connector, TIME_LIMITS, TimeLimits};
 use crate::host::net::dial::Dialer;
 use crate::host::net::hosts::Hosts;
+use crate::host::net::http1::waiting::WaitLimits;
 use crate::host::net::loopback::ProgramLoopback;
 use crate::host::net::testing::{block_on, full_listener, trusting_ours};
 use crate::{NetGrant, SpawnGrant};
@@ -928,6 +929,87 @@ go('short', `${{a}}/short`, text);"
             );
         },
     );
+}
+
+/// A server that says nothing for too long fails the fetch, or the read of its
+/// body, with a time limit's code. Its connection closes, a stream it was being
+/// sent is cancelled, and the run has nothing left to wait for, whether or not the
+/// body is read.
+#[test]
+fn a_server_that_says_nothing_is_given_up_on() {
+    let limits = WaitLimits {
+        // which the answers are within, however loaded the machine is
+        headers: Duration::from_secs(1),
+        body: Duration::from_millis(100),
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (end_case, case_ended) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        for _ in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut start = [0; 6];
+            stream.read_exact(&mut start).unwrap();
+            if start != *b"POST /" && start != *b"GET /h" {
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nab")
+                    .unwrap();
+            }
+            // it takes no more of a request than the connection has room for
+            case_ended.recv().unwrap();
+            // until the client closes
+            while !matches!(stream.read(&mut [0; 4096]), Ok(0) | Err(_)) {}
+        }
+    });
+    let got = on_net("waits", move |runtime, event_loop| {
+        read_run(runtime, |run| {
+            run.net.wait_by(limits);
+        });
+        let mut got = serde_json::Map::new();
+        for (name, asked) in [
+            ("headers", "net.fetch(url + 'h')"),
+            ("body", "net.fetch(url + 'b').then(text)"),
+            // answered at once, and its body left unread
+            (
+                "unread",
+                "net.fetch(url, sent('PUT')).then((response) => { globalThis.held = response; })",
+            ),
+            ("sending", "net.fetch(url, sent('POST'))"),
+        ] {
+            let value = recorded(
+                runtime,
+                event_loop,
+                &format!(
+                    "globalThis.url = 'http://127.0.0.1:{port}/';
+globalThis.cancelled = 0;
+globalThis.sent = (method) => ({{ method, duplex: 'half', body: new ReadableStream({{
+    pull(controller) {{ controller.enqueue(new Uint8Array(1 << 16)); }},
+    cancel() {{ cancelled++; }},
+}}) }});
+note('got', {asked}.catch((error) =>
+    [error.name, error.message, error.cause.message, Object.entries(error.cause)]));"
+                ),
+            );
+            assert_eq!(under_way(runtime), 0, "{name}");
+            end_case.send(()).unwrap();
+            let cancelled = script_json(runtime, "JSON.stringify(cancelled)");
+            got.insert(name.to_owned(), json!([value["got"], cancelled]));
+        }
+        got
+    });
+    let headers = "the server sent no response headers for 1 seconds";
+    let body = "the server sent none of the body for 0.1 seconds";
+    let code = [["code", "ETIMEDOUT"]];
+    assert_eq!(
+        Value::from(got),
+        json!({
+            "headers": [["TypeError", "fetch failed", headers, code], 0],
+            "body": [["TypeError", body, body, code], 0],
+            "sending": [["TypeError", "fetch failed", headers, code], 1],
+            "unread": ["undefined", 1],
+        })
+    );
+    server.join().unwrap();
 }
 
 /// A body with no declared length that's reset is never read as whole, though the

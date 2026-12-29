@@ -12,7 +12,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Wake;
 
-use super::super::tests::request;
+use super::super::tests::{request, timed};
+use super::super::waiting::WAIT_LIMITS;
 use super::*;
 
 /// The most bytes each of a connection's two buffers takes for the server.
@@ -326,6 +327,7 @@ impl ChunkSource for Source {
 
 /// Runs `case` in `order` until nothing can happen.
 fn run(case: &Case, order: &Rc<Order>) {
+    let _timed = timed();
     let run = Rc::new(Run {
         case: case.clone(),
         order: Rc::clone(order),
@@ -341,7 +343,7 @@ fn run(case: &Case, order: &Rc<Order>) {
     run.wire.borrow_mut().inbox.extend(case.head.bytes());
     let body = RequestBody::Chunks(Source(Rc::clone(&run)));
     let head = request("POST");
-    let exchange = pin!(exchange(End(Rc::clone(&run)), &head, body));
+    let exchange = pin!(exchange(End(Rc::clone(&run)), &head, body, WAIT_LIMITS));
     let Poll::Ready(Ok(response)) = exchange.poll(&mut Context::from_waker(Waker::noop())) else {
         panic!("the response's head came first");
     };

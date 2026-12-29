@@ -1,9 +1,8 @@
 //! gro's HTTP/1.1 client, as far as bytes go: one request written
 //! ([`request`]) and one response read ([`head`], [`body`]) over any
 //! connection ([`exchange`]). It opens no socket, resolves no name, and reads
-//! no JS value. It sets no timer either: a caller that has waited long enough
-//! drops the exchange, or the body and what is left of the request, which
-//! closes the connection.
+//! no JS value. A caller that wants no more of it drops the exchange, or the
+//! body and what is left of the request, which closes the connection.
 //!
 //! A server can respond before the request's end and go on reading it. The
 //! response is given as it comes, and the rest of the request
@@ -23,7 +22,9 @@
 //! length it declares is only counted down from, never allocated. A body has
 //! no limit, since its reader pulls it: no more than
 //! [`READ_SIZE`](exchange::READ_SIZE) of it is held at a time, or three times
-//! that while the request is still being sent.
+//! that while the request is still being sent. How long it may say nothing has
+//! a limit too ([`waiting`]), which starts again at each piece of a body, and of
+//! a request it takes, so a server that goes on is never done with.
 //!
 //! What a server sends means the same however the network splits it: the two
 //! machines ([`HeadReader`](head::HeadReader) and
@@ -41,6 +42,7 @@ pub mod body;
 pub mod exchange;
 pub mod head;
 pub mod request;
+pub mod waiting;
 
 #[cfg(test)]
 mod tests;

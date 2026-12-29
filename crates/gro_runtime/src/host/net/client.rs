@@ -38,7 +38,9 @@
 //!
 //! An abort ends whichever task there is ([`end_fetch`]): the task is dropped
 //! where it waits, with its connection and its slot, and the promise is rejected
-//! with the signal's reason.
+//! with the signal's reason. A server that says nothing for too long
+//! ([`WAIT_LIMITS`]) fails the fetch, or the read of its body, and closes the
+//! connection the same way, a stream it was being sent cancelled.
 //!
 //! A body that is a stream is read by the script as the connection takes it, one
 //! chunk at a time: [`Uploading`] asks for one by a task posted to the isolate's
@@ -57,6 +59,7 @@ use super::connect::{Connector, TIME_LIMITS};
 use super::dial::{Connection, Dialer};
 use super::hosts::{HostFault, Hosts, NarrowRefusal};
 use super::http1::exchange::{ChunkSource, ExchangeError, RequestBody, ResponseBody, SourceFailed};
+use super::http1::waiting::{WAIT_LIMITS, WaitLimits};
 use super::loopback::ProgramLoopback;
 use super::redirects::{Body, Hop, RedirectMode, RequestHead};
 use super::referrer::Referrer;
@@ -126,6 +129,8 @@ pub struct NetState {
     /// What each handle but the root reaches.
     held: OnceCell<Rc<NativeTable<Reached>>>,
     script: OnceCell<Script>,
+    /// How long a server is waited for, where it isn't [`WAIT_LIMITS`].
+    limits: OnceCell<WaitLimits>,
     /// The number the next fetch takes, an integer exact as a JS number.
     next: Cell<u32>,
     /// Each fetch whose task is running.
@@ -194,6 +199,12 @@ impl NetState {
     #[cfg(any(test, feature = "testing"))]
     pub fn dial_by(&self, dialer: Arc<Dialer>) {
         let _ = self.dialer.set(dialer);
+    }
+
+    /// Has the run's fetches wait for a server as long as `limits` has it.
+    #[cfg(test)]
+    pub fn wait_by(&self, limits: WaitLimits) {
+        let _ = self.limits.set(limits);
     }
 
     /// How many fetches' tasks are running.
@@ -504,8 +515,9 @@ pub fn fetch<'s>(
         referrer: asked.referrer,
         body,
     };
+    let limits = *state.net.limits.get().unwrap_or(&WAIT_LIMITS);
     let deferred = later::defer_task(state, scope, finish, |settler| async move {
-        let sent = sending::send(outgoing, &dialer).await;
+        let sent = sending::send(outgoing, &dialer, limits).await;
         settler.settle(Settled { id, errors, sent });
     })?;
     let signal = asked.signal.map(|signal| v8::Global::new(scope, signal));
@@ -1004,6 +1016,9 @@ impl BodySource for Downloading {
                 message: with_causes(&error),
                 cause: match &error {
                     ExchangeError::Source => FaultCause::Blamed,
+                    ExchangeError::BodyTime(_) => {
+                        FaultCause::System(error.to_string(), code::TIMED_OUT)
+                    }
                     ExchangeError::Read(error) => code::of_io(error)
                         .map_or(FaultCause::None, |code| {
                             FaultCause::System(error.to_string(), code)

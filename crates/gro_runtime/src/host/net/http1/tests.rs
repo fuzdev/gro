@@ -8,12 +8,15 @@ use std::future::Future;
 use std::io;
 use std::pin::{Pin, pin};
 use std::rc::Rc;
+use std::sync::LazyLock;
 use std::task::{Context, Poll, Waker};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::runtime::{Builder, EnterGuard, Runtime};
 
 use super::exchange::{ChunkSource, ExchangeError, RequestBody, Response, SourceFailed, exchange};
 use super::request::RequestHead;
+use super::waiting::WAIT_LIMITS;
 
 /// What a [`Peer`] does as it's read. After the last step it closes.
 #[derive(Debug)]
@@ -169,9 +172,20 @@ impl AsyncWrite for Peer {
     }
 }
 
+/// Lets what's polled by hand make its timers, on a runtime that never runs, so
+/// none of them goes off.
+pub(super) fn timed() -> EnterGuard<'static> {
+    static TIMES: LazyLock<Runtime> = LazyLock::new(|| {
+        let mut builder = Builder::new_current_thread();
+        builder.enable_time().build().unwrap()
+    });
+    TIMES.enter()
+}
+
 /// Polls `future` until it's done, or `None` where it isn't after far more
 /// polls than any script here stalls for.
 pub(super) fn run_or_hang<F: Future>(future: F) -> Option<F::Output> {
+    let _timed = timed();
     let mut future = pin!(future);
     let mut cx = Context::from_waker(Waker::noop());
     (0..100_000).find_map(|_| match future.as_mut().poll(&mut cx) {
@@ -209,6 +223,7 @@ pub(super) fn ask(method: &str, peer: Peer) -> Result<Response<Peer, NoChunks>, 
         peer,
         &request(method),
         RequestBody::<NoChunks>::None,
+        WAIT_LIMITS,
     ))
 }
 

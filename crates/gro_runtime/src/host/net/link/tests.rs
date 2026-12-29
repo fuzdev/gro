@@ -11,6 +11,9 @@ use tokio::time::timeout;
 use url::Host;
 
 use super::super::addresses::AddressRefusal;
+use super::super::http1::exchange::{ChunkSource, RequestBody, SourceFailed, exchange};
+use super::super::http1::request::RequestHead;
+use super::super::http1::waiting::WaitLimits;
 use super::super::testing::block_on;
 use super::super::wire::Cut;
 use super::*;
@@ -583,5 +586,59 @@ fn a_link_dropped_ends_the_helper() {
         assert!(timeout(MOMENT, script.closed()).await.is_err());
         drop(stream);
         script.closed().await;
+    });
+}
+
+/// The chunks of a request that has none.
+struct NoChunks;
+
+impl ChunkSource for NoChunks {
+    fn poll_chunk(&mut self, _: &mut Context<'_>) -> Poll<Option<Result<Vec<u8>, SourceFailed>>> {
+        Poll::Ready(None)
+    }
+}
+
+/// A server that says nothing for too long, before its response's end or in it, is
+/// let go of as the helper sees it, which then has the slot free.
+#[test]
+fn a_silent_server_s_slot_is_freed() {
+    block_on(async {
+        for answer in [&b""[..], b"HTTP/1.1 200 \r\nContent-Length: 5\r\n\r\nab"] {
+            let (link, script, stream, mut server, slot) = connected().await;
+            server.write_all(answer).await.unwrap();
+            let limits = WaitLimits {
+                headers: if answer.is_empty() {
+                    MOMENT
+                } else {
+                    WAIT_LIMIT
+                },
+                body: MOMENT,
+            };
+            let head = RequestHead {
+                method: "GET",
+                target: "/",
+                host: "a.test",
+                fields: &[],
+            };
+            let error = match exchange(stream, &head, RequestBody::<NoChunks>::None, limits).await {
+                Err(error) => error,
+                Ok(mut response) => {
+                    assert_eq!(response.body.chunk().await.unwrap().unwrap(), b"ab");
+                    response.body.chunk().await.unwrap_err()
+                }
+            };
+            assert_eq!(error.code(), Some("ETIMEDOUT"));
+            let mut asked = Vec::new();
+            server.read_to_end(&mut asked).await.unwrap();
+            assert_eq!(link.0.shared.table().leaving(), 1);
+            script.say(slot, &Reply::Closed);
+            timeout(WAIT_LIMIT, async {
+                while link.0.shared.table().slots.iter().any(Option::is_some) {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
     });
 }

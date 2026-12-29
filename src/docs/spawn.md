@@ -179,6 +179,12 @@ for await (const chunk of server.stdout!) {
   `spawn_restartable` makes a child for each start, so read `.child.net` again after one.
 - It needs no grant past the one that started the child,
   so code holding a `SpawnChild` can speak HTTP to every server the run started.
+- A server that sends no response headers for 300 seconds fails the fetch, and one that then sends none of the body for 300 seconds fails its read. For a shorter limit, pass a `signal`.
+  The wait for the headers starts again at each interim response and as the request's end is sent, and time your code takes to give a stream's next chunk isn't counted.
+  A server that answers before the request's end has the same 300 seconds for the body, read or not, and time your code takes to give the next chunk is counted there.
+  On gro the error's `cause` has the `code` `ETIMEDOUT`, where Node's has one of undici's.
+  Either wait also starts again there at each part of the request the server takes, where on Node one big chunk has 300 seconds in all, and an early answer's body has them however the request goes,
+  and once the request is sent, time your code takes to read the body isn't counted, where Node counts it until it has read ahead all it has room for.
 - On gro a request has no `User-Agent` unless its `headers` give one, where Node's `fetch` sends `node`.
 - A body in gzip, deflate, or brotli is decoded, and its response's `Content-Encoding` and `Content-Length` stay as the server sent them.
   On gro a body cut short of its coding's end rejects its read with a `TypeError`, where Node gives what came as if it were whole,

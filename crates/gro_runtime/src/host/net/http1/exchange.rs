@@ -12,6 +12,7 @@ use std::io::{self, IoSlice};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker, ready};
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
@@ -19,6 +20,7 @@ use super::super::code;
 use super::body::{BodyDecoder, BodyFault};
 use super::head::{HeadFault, HeadReader, ResponseHead};
 use super::request::{BodyLength, RequestFault, RequestHead, encode_head};
+use super::waiting::{Clock, WaitLimits};
 
 /// The most bytes one read of a connection takes, and so the most of a body
 /// that's held between two pulls of its reader: past them the server waits.
@@ -78,6 +80,13 @@ pub enum ExchangeError {
     /// Reading the response failed.
     #[error("reading the response failed")]
     Read(#[source] io::Error),
+    /// The response's headers didn't end in this long
+    /// ([`WaitLimits::headers`]).
+    #[error("the server sent no response headers for {} seconds", .0.as_secs_f64())]
+    HeadersTime(Duration),
+    /// Nothing of the response's body came in this long ([`WaitLimits::body`]).
+    #[error("the server sent none of the body for {} seconds", .0.as_secs_f64())]
+    BodyTime(Duration),
     /// The connection closed with no byte of a response.
     #[error("the connection closed with no response")]
     NoResponse,
@@ -107,9 +116,10 @@ pub enum ExchangeError {
 pub const LENGTH_MISMATCH: &str = "the 'content-length' header doesn't match the body's length";
 
 impl ExchangeError {
-    /// The system's name for it, where a system call gave it.
+    /// The system's name for it, where a system call gave it, or a time limit's.
     pub fn code(&self) -> Option<&'static str> {
         match self {
+            Self::HeadersTime(_) | Self::BodyTime(_) => Some(code::TIMED_OUT),
             Self::Write(error) | Self::Read(error) => code::of_io(error),
             _ => None,
         }
@@ -145,14 +155,18 @@ pub struct Response<S, C> {
 /// never shut down for writing before that, since a server can take that for
 /// a client that has gone.
 ///
+/// A server that says nothing is waited for as long as `limits` has it, for the
+/// head here and for the body as it's read.
+///
 /// # Errors
 ///
 /// Fails where the request can't be sent, or no head of a response that can
-/// be read comes back.
+/// be read comes back in time.
 pub async fn exchange<S, C>(
     mut connection: S,
     request: &RequestHead<'_>,
     body: RequestBody<C>,
+    limits: WaitLimits,
 ) -> Result<Response<S, C>, ExchangeError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -164,16 +178,23 @@ where
     let mut reader = HeadReader::default();
     let mut interims = 0;
     let mut sending = Sending::Going;
+    let mut clock = Clock::default();
     let head = poll_fn(|cx| {
         loop {
             // read before each write, so a response is seen however fast the
             // server takes the body
             while let Poll::Ready(filled) = incoming.poll_fill(&mut connection, cx) {
                 let error = match filled {
-                    Ok(true) => match incoming.read_head(&mut reader, &mut interims)? {
-                        Some(head) => return Poll::Ready(Ok(head)),
-                        None => continue,
-                    },
+                    Ok(true) => {
+                        let before = interims;
+                        if let Some(head) = incoming.read_head(&mut reader, &mut interims)? {
+                            return Poll::Ready(Ok(head));
+                        }
+                        if interims > before {
+                            clock.restart();
+                        }
+                        continue;
+                    }
                     Ok(false) if incoming.is_untouched => ExchangeError::NoResponse,
                     Ok(false) => ExchangeError::HeadCut,
                     Err(error) => ExchangeError::Read(error),
@@ -184,21 +205,31 @@ where
                     Sending::Going | Sending::Sent => error,
                 }));
             }
-            if !matches!(sending, Sending::Going) {
-                return Poll::Pending;
+            if matches!(sending, Sending::Going) {
+                if let Poll::Ready(stepped) = upload.poll_step(&mut connection, cx) {
+                    match stepped {
+                        Ok(true) => sending = Sending::Sent,
+                        Ok(false) => {}
+                        Err(UploadError::Source) => return Poll::Ready(Err(ExchangeError::Source)),
+                        Err(UploadError::Length) => return Poll::Ready(Err(ExchangeError::Length)),
+                        Err(UploadError::Write(error)) => sending = Sending::Failed(error),
+                    }
+                    clock.restart();
+                    continue;
+                }
+                if upload.awaits_source() {
+                    clock.restart();
+                    return Poll::Pending;
+                }
             }
-            match ready!(upload.poll_step(&mut connection, cx)) {
-                Ok(true) => sending = Sending::Sent,
-                Ok(false) => {}
-                Err(UploadError::Source) => return Poll::Ready(Err(ExchangeError::Source)),
-                Err(UploadError::Length) => return Poll::Ready(Err(ExchangeError::Length)),
-                Err(UploadError::Write(error)) => sending = Sending::Failed(error),
-            }
+            ready!(clock.poll(limits.headers, cx));
+            return Poll::Ready(Err(ExchangeError::HeadersTime(limits.headers)));
         }
     })
     .await?;
     let decoder = BodyDecoder::new(request.method == "HEAD", &head)?;
-    let state = BodyState::new(connection, incoming, decoder);
+    clock.restart();
+    let state = BodyState::new(connection, incoming, decoder, clock, limits.body);
     let goes_on = has_body && matches!(sending, Sending::Going);
     let (reader, rest) = if goes_on && matches!(state, BodyState::Open { .. }) {
         let handoff = Arc::new(Handoff::default());
@@ -340,6 +371,12 @@ impl<C: ChunkSource> Upload<C> {
         Poll::Ready(Ok(true))
     }
 
+    /// Whether a step that waited waits for the source, the connection having
+    /// all there is to send.
+    fn awaits_source(&self) -> bool {
+        self.parts.is_empty() && self.chunks.is_some() && !self.unflushed
+    }
+
     /// Writes once of what is to be written, which isn't nothing.
     fn poll_write<S: AsyncWrite + Unpin>(
         &mut self,
@@ -478,7 +515,9 @@ impl Incoming {
 /// reads it. A body nobody reads therefore holds back no upload, unless the
 /// server waits for it to be read. Nobody sees the end of a longer one, so
 /// where the server takes no more of the request either, this waits for as
-/// long as the server does.
+/// long as the server does. While there's room for more of the body, a server
+/// that for [`WaitLimits::body`] sends none of it, and takes none of the
+/// request, ends this.
 ///
 /// A dropped body closes the connection as this is next polled. Dropped
 /// before its own end, this closes it at once, and the body fails.
@@ -525,12 +564,16 @@ where
                     Poll::Ready(Ok(None)) | Poll::Pending => {}
                 }
             }
-            let BodyState::Open { connection, .. } = state else {
+            let BodyState::Open {
+                connection, clock, ..
+            } = state
+            else {
                 this.hand_over();
                 break;
             };
             match ready!(this.upload.poll_step(connection, cx)) {
-                Ok(false) => {}
+                // a server that takes the request is no silent one
+                Ok(false) => clock.restart(),
                 // the response says what a write that failed means
                 Ok(true) | Err(UploadError::Write(_)) => this.hand_over(),
                 Err(UploadError::Source) => {
@@ -714,6 +757,9 @@ enum BodyState<S> {
         connection: S,
         incoming: Incoming,
         decoder: BodyDecoder,
+        clock: Clock,
+        /// How long the server may send none of it.
+        limit: Duration,
     },
     /// It was read to its end.
     Ended,
@@ -737,9 +783,13 @@ impl<S: AsyncRead + Unpin> ResponseBody<S> {
     ///
     /// # Errors
     ///
-    /// Fails where the body can't be read or ends short of what the server
-    /// said, and from then on.
+    /// Fails where the body can't be read, ends short of what the server
+    /// said, or takes too long to go on, and from then on.
     pub async fn chunk(&mut self) -> Result<Option<Vec<u8>>, ExchangeError> {
+        if let Reader::Own(state) = &mut self.0 {
+            // the time since the last pull wasn't the server's
+            state.restart_clock();
+        }
         poll_fn(|cx| self.poll_chunk(cx)).await
     }
 
@@ -752,14 +802,23 @@ impl<S: AsyncRead + Unpin> ResponseBody<S> {
             match handoff.take(cx.waker()) {
                 None => return Poll::Pending,
                 Some(Taken::Data(data)) => return Poll::Ready(Ok(Some(data))),
-                Some(Taken::State(state)) => self.0 = Reader::Own(state),
+                Some(Taken::State(mut state)) => {
+                    state.restart_clock();
+                    self.0 = Reader::Own(state);
+                }
             }
         }
     }
 }
 
 impl<S: AsyncRead + Unpin> BodyState<S> {
-    fn new(connection: S, incoming: Incoming, decoder: BodyDecoder) -> Self {
+    fn new(
+        connection: S,
+        incoming: Incoming,
+        decoder: BodyDecoder,
+        clock: Clock,
+        limit: Duration,
+    ) -> Self {
         if decoder.is_ended() {
             Self::Ended
         } else {
@@ -767,18 +826,30 @@ impl<S: AsyncRead + Unpin> BodyState<S> {
                 connection,
                 incoming,
                 decoder,
+                clock,
+                limit,
             }
+        }
+    }
+
+    /// Has the wait for the body's next bytes begin when it's next found to be
+    /// one.
+    const fn restart_clock(&mut self) {
+        if let Self::Open { clock, .. } = self {
+            clock.restart();
         }
     }
 
     fn poll_chunk(&mut self, cx: &mut Context<'_>) -> Poll<Result<Option<Vec<u8>>, ExchangeError>> {
         loop {
-            let (connection, incoming, decoder) = match self {
+            let (connection, incoming, decoder, clock, limit) = match self {
                 Self::Open {
                     connection,
                     incoming,
                     decoder,
-                } => (connection, incoming, decoder),
+                    clock,
+                    limit,
+                } => (connection, incoming, decoder, clock, *limit),
                 Self::Ended => return Poll::Ready(Ok(None)),
                 Self::Faulted(_) | Self::Failed => {
                     let failed = std::mem::replace(self, Self::Failed);
@@ -789,7 +860,12 @@ impl<S: AsyncRead + Unpin> BodyState<S> {
                 }
             };
             let mut data = Vec::new();
-            let read = match ready!(incoming.poll_fill(connection, cx)) {
+            let Poll::Ready(filled) = incoming.poll_fill(connection, cx) else {
+                ready!(clock.poll(limit, cx));
+                *self = Self::Failed;
+                return Poll::Ready(Err(ExchangeError::BodyTime(limit)));
+            };
+            let read = match filled {
                 Ok(true) => incoming.take(|rest| {
                     data.reserve_exact(rest.len());
                     decoder.decode(rest, &mut data)
@@ -800,6 +876,9 @@ impl<S: AsyncRead + Unpin> BodyState<S> {
                     return Poll::Ready(Err(ExchangeError::Read(error)));
                 }
             };
+            if !data.is_empty() {
+                clock.restart();
+            }
             if let Err(fault) = read {
                 *self = Self::Faulted(fault.into());
             } else if decoder.is_ended() {

@@ -99,7 +99,7 @@ That loopback is the run's own in gro's box, and the machine's on Node and under
   Match one with `is_net_error(error, kind?)`, in `@fuzdev/gro/net_error.ts`, apart from the host module,
   so matching one grants nothing; on gro it's a builtin module that grants nothing, built ahead of `net`,
   so code that only makes or matches a `NetError` runs there.
-  A network failure stays a `TypeError`, as from any `fetch`.
+  A network failure stays a `TypeError`, as from any `fetch`, a server that says nothing for 300 seconds included ([spawn](spawn.md) has what's counted).
 - A request's URL that's invalid or holds credentials is a `TypeError` that leaves the URL out, and so is an invalid `referrer`.
   Any other fault in the input or `init` has `Request`'s own error, which can repeat the value at fault, an invalid header value included.
 - Redirects are the escape a host check has to close, so a handle follows them itself:
