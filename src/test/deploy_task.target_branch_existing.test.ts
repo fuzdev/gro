@@ -10,7 +10,9 @@ import {
 	setup_successful_spawn_mock,
 	FIRST_COMMIT_HASH,
 	get_clone_calls,
-	expect_cloned
+	expect_cloned,
+	is_clone_call,
+	mock_spawn_results
 } from './deploy_task_test_helpers.ts';
 import { get_mock_project } from './fs_mocks.ts';
 import { git_ops } from './git_mocks.ts';
@@ -263,6 +265,70 @@ describe('deploy_task target branch sync (remote exists)', () => {
 
 			// Should delete target branch from cwd (cleanup after fetch created it)
 			expect(git_delete_local_branch).toHaveBeenCalledWith('deploy');
+		});
+
+		test.each([true, false])(
+			'a failed clone deletes the local target branch the fetch created, dry %s',
+			async (dry) => {
+				const { git_local_branch_exists, git_delete_local_branch } = git_ops;
+				const { exists } = await get_mock_project();
+				vi.mocked(exists).mockImplementation((path: any) => String(path).includes('build'));
+				vi.mocked(git_local_branch_exists).mockImplementation(async (branch) => branch === 'main');
+				await mock_spawn_results(is_clone_call);
+
+				await expect(deploy_task.run(create_mock_deploy_task_context({ dry }))).rejects.toThrow(
+					'`git clone -b deploy --single-branch` failed'
+				);
+
+				expect(git_delete_local_branch.mock.calls).toEqual([['deploy']]);
+			}
+		);
+
+		test.each([true, false])(
+			'a failed clone keeps a local target branch that was there before, dry %s',
+			async (dry) => {
+				const { git_local_branch_exists, git_delete_local_branch } = git_ops;
+				const { exists } = await get_mock_project();
+				vi.mocked(exists).mockImplementation((path: any) => String(path).includes('build'));
+				vi.mocked(git_local_branch_exists).mockResolvedValue(true);
+				await mock_spawn_results(is_clone_call);
+
+				await expect(deploy_task.run(create_mock_deploy_task_context({ dry }))).rejects.toThrow(
+					'`git clone -b deploy --single-branch` failed'
+				);
+
+				expect(git_delete_local_branch).not.toHaveBeenCalled();
+			}
+		);
+
+		test('a failed fetch of the target branch deletes no local branch', async () => {
+			const { git_fetch, git_local_branch_exists, git_delete_local_branch } = git_ops;
+			const { exists } = await get_mock_project();
+			vi.mocked(exists).mockImplementation((path: any) => String(path).includes('build'));
+			vi.mocked(git_local_branch_exists).mockImplementation(async (branch) => branch === 'main');
+			vi.mocked(git_fetch).mockRejectedValueOnce(new Error('fetch failed'));
+
+			await expect(deploy_task.run(create_mock_deploy_task_context())).rejects.toThrow(
+				'fetch failed'
+			);
+
+			expect(git_delete_local_branch).not.toHaveBeenCalled();
+		});
+
+		test('a failed clone is still the error when the cleanup after it fails, which is logged', async () => {
+			const { git_local_branch_exists, git_delete_local_branch } = git_ops;
+			const { exists } = await get_mock_project();
+			vi.mocked(exists).mockImplementation((path: any) => String(path).includes('build'));
+			vi.mocked(git_local_branch_exists).mockResolvedValue(false);
+			vi.mocked(git_delete_local_branch).mockRejectedValue(new Error('cannot delete'));
+			await mock_spawn_results(is_clone_call);
+			const ctx = create_mock_deploy_task_context({ dry: true });
+
+			await expect(deploy_task.run(ctx)).rejects.toThrow(
+				'`git clone -b deploy --single-branch` failed'
+			);
+
+			expect(ctx.log.error).toHaveBeenCalledWith(expect.stringContaining('cannot delete'));
 		});
 
 		test('a dry deploy leaves an existing local target branch, cloning it as it is', async () => {

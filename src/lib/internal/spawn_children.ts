@@ -165,15 +165,18 @@ export class ChildWatch {
 
 	/**
 	 * Sends `signal` to the child or its group, or returns `false` once the child has exited.
+	 * A signal the OS refuses, as for a child running as another user, is still `true`,
+	 * since `false` says the child has ended.
 	 */
 	send(signal: NodeJS.Signals): boolean {
 		if (this.#exited) return false;
-		return this.#send(signal);
+		this.#send(signal);
+		return true;
 	}
 
-	#send(signal: NodeJS.Signals): boolean {
-		if (this.group) return signal_group(this.child.pid!, signal);
-		return this.child.kill(signal);
+	#send(signal: NodeJS.Signals): void {
+		if (this.group) signal_group(this.child.pid!, signal);
+		else this.child.kill(signal);
 	}
 
 	/**

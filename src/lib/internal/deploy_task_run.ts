@@ -198,7 +198,19 @@ export const run_deploy_task = async ({
 			if (!dry || !local_deploy_branch_exists) {
 				await git_fetch_force(git, origin, target);
 			}
-			await clone_deploy_dir(git, fs_paths, origin, target, resolved_deploy_dir);
+			try {
+				await clone_deploy_dir(git, fs_paths, origin, target, resolved_deploy_dir);
+			} catch (error) {
+				if (!local_deploy_branch_exists) {
+					try {
+						await git_delete_local_branch(git, target);
+					} catch (delete_error) {
+						// the clone's failure is the one to report, so this one is only logged
+						log.error(format_error_detail(delete_error));
+					}
+				}
+				throw error;
+			}
 			// Clean up if we created the target branch in the cwd
 			if (!local_deploy_branch_exists) {
 				await git_delete_local_branch(git, target);
@@ -352,7 +364,9 @@ export const run_deploy_task = async ({
 		commit_cwd
 	);
 	if (!spawn_result_is_ok(ignored)) {
-		if (ignored.stderr) log.error(ignored.stderr.trimEnd());
+		if (ignored.stderr) {
+			log.error(ignored.stderr.trimEnd().split('\n').map(escape_controls).join('\n'));
+		}
 		throw new TaskError(bad_state_message('git ls-files --others --ignored'));
 	}
 	const ignored_paths = ignored.stdout.split('\0').filter(Boolean);
@@ -360,7 +374,7 @@ export const run_deploy_task = async ({
 		log.warn(
 			st('yellow', 'not deploying files the deploy clone ignores') +
 				' (a `.gitignore` in the build output or your global git excludes):\n' +
-				ignored_paths.map((p) => '  ' + p).join('\n') +
+				ignored_paths.map((p) => '  ' + escape_controls(p)).join('\n') +
 				'\nto deploy them, remove the matching rule' +
 				` - \`git check-ignore -v <path>\` in ${print_path(resolved_deploy_dir, dir)} names it`
 		);
@@ -405,7 +419,7 @@ const open_deploy_dir = async (
 		is_protected_dir(real, await to_protected_dirs(fs, fs_paths.project.path, fs_paths_options))
 	) {
 		throw new TaskError(
-			`The deploy dir ${print_path(resolved_deploy_dir, dir)} resolves to ${real},` +
+			`The deploy dir ${print_path(resolved_deploy_dir, dir)} resolves to ${escape_controls(real)},` +
 				` ${PROTECTED_DIRS_TEXT}`
 		);
 	}
@@ -413,7 +427,7 @@ const open_deploy_dir = async (
 		const segments = opened.path.split('/').filter(Boolean);
 		if (segments[0] !== GRO_DIRNAME || segments.length < 2) {
 			throw new TaskError(
-				`The deploy dir ${print_path(resolved_deploy_dir, dir)} resolves to ${real}, inside the project` +
+				`The deploy dir ${print_path(resolved_deploy_dir, dir)} resolves to ${escape_controls(real)}, inside the project` +
 					` but not beneath \`${GRO_DIRNAME}/\`, so it could hold the project's own files` +
 					` - choose a deploy dir beneath \`${GRO_DIRNAME}/\` or outside the project`
 			);
@@ -456,14 +470,18 @@ const assert_deploy_dir_owned = async (
 	const toplevel = await git.out(['rev-parse', '--show-toplevel'], { cwd });
 	const toplevel_path = spawn_result_is_ok(toplevel) ? toplevel.stdout.trim() : undefined;
 	if (!toplevel_path) throw refuse('it is not in a git repo');
-	if (toplevel_path !== real) throw refuse(`it is inside the git repo at ${toplevel_path}`);
+	if (toplevel_path !== real)
+		throw refuse(`it is inside the git repo at ${escape_controls(toplevel_path)}`);
 	// its own `.git` directory, so a layout like a committed bare repo with `core.worktree`,
 	// whose config could carry a forged tag, isn't taken for a clone
 	const own_git_dir = real + '/' + GIT_DIRNAME;
 	const git_dir = await git.out(['rev-parse', '--absolute-git-dir'], { cwd });
 	const git_dir_path = spawn_result_is_ok(git_dir) ? git_dir.stdout.trim() : undefined;
 	if (git_dir_path !== own_git_dir) {
-		throw refuse(`its git dir is ${git_dir_path ?? 'unknown'}, not its own ${own_git_dir}`);
+		throw refuse(
+			`its git dir is ${escape_controls(git_dir_path ?? 'unknown')},` +
+				` not its own ${escape_controls(own_git_dir)}`
+		);
 	}
 	const git_dir_info = await opened.dir.stat(join_beneath(opened.path, GIT_DIRNAME), {
 		follow: false
@@ -480,7 +498,8 @@ const assert_deploy_dir_owned = async (
 		throw refuse(
 			actual === null
 				? `it has no \`${escape_controls(origin)}\` remote`
-				: `its \`${escape_controls(origin)}\` remote is ${actual}, not the project's ${expected}`
+				: `its \`${escape_controls(origin)}\` remote is ${escape_controls(actual)},` +
+						` not the project's ${escape_controls(expected)}`
 		);
 	}
 	const tag = await git.out(['config', '--local', '--get', DEPLOY_CLONE_CONFIG_KEY], { cwd });

@@ -1,4 +1,5 @@
 import { describe, test, assert, beforeEach, afterEach, vi } from 'vitest';
+import { ChildProcess } from 'node:child_process';
 import { getEventListeners } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -557,6 +558,57 @@ describe('kill', () => {
 		assert.deepEqual({ ...result }, { kind: 'exited', code: 9 });
 		assert.isFalse(child.kill());
 		assert.isFalse(child.kill('SIGKILL'));
+	});
+
+	// a refusal stands in for `EPERM`, which takes a child running as another user
+	test('`kill` is true for a running child the OS refuses to signal, and false once it exits', async () => {
+		const done = join(sandbox.base, 'done');
+		const child = await program_of('refuses', `until [ -e '${done}' ]; do sleep 0.02; done`).start(
+			[],
+			{ stdio: ['inherit', 'ignore', 'ignore'] }
+		);
+		tracked_pids.push(child.pid);
+		const refused = vi.spyOn(ChildProcess.prototype, 'kill').mockReturnValue(false);
+		try {
+			assert.isTrue(child.kill());
+			assert.strictEqual(refused.mock.calls.length, 1);
+		} finally {
+			refused.mockRestore();
+		}
+		writeFileSync(done, '');
+		await child.closed;
+		assert.isFalse(child.kill());
+	});
+
+	test('`kill` is true for a running group the OS refuses to signal, and false once its leader exits', async () => {
+		const original_kill = process.kill;
+		const refused: Array<number> = [];
+		let refusing = false;
+		// the module copies `process.kill` as it loads, so a fresh one is loaded with this in place
+		process.kill = (pid, signal) => {
+			if (!refusing) return original_kill.call(process, pid, signal);
+			refused.push(pid);
+			throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+		};
+		let fresh: typeof import('#lib/spawn.ts');
+		try {
+			vi.resetModules();
+			fresh = await import('#lib/spawn.ts');
+		} finally {
+			process.kill = original_kill;
+		}
+		write_script(join(bin, 'refuses_group'), 'exec cat');
+		const child = await fresh.spawn
+			.program('refuses_group')
+			.start([], { stdio: ['pipe', 'ignore', 'ignore'] });
+		tracked_pids.push(child.pid);
+		refusing = true;
+		assert.isTrue(child.kill());
+		refusing = false;
+		assert.deepEqual(refused, [-child.pid]);
+		await child.stdin!.close();
+		await child.closed;
+		assert.isFalse(child.kill());
 	});
 
 	test('`kill` after the leader exits sends nothing, sparing what is left in its group', async () => {

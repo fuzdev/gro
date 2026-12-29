@@ -149,7 +149,8 @@ so a tool installed only in an ancestor's `node_modules`, as a workspace hoists 
 - `child.kill(signal?)` sends a signal by name from a short allow-list, `SIGTERM` by default,
   and any other name or a number is a `TypeError`.
   It sends once per call, so `SIGTERM` then `SIGKILL` works,
-  and returns `false` once the child has ended, sending nothing, so it can't reach a reused pid.
+  and returns `false` once the child is known to have exited, sending nothing, so it can't reach a reused pid.
+  `true` doesn't say the signal arrived: the OS can refuse it, or the child can have just exited.
 - Disposing the child (`await using`) stops it, `SIGTERM` then `SIGKILL` after a grace period, and waits for `closed`.
 
 ## A child's net

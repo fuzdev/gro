@@ -119,6 +119,20 @@ describe('deploy_task safety checks', () => {
 			}
 		});
 
+		test('escapes the real path of a deploy dir it refuses', async () => {
+			await assert_refused(
+				'src/de\u001bploy',
+				`resolves to ${process.cwd()}/src/de\\u{1b}ploy, inside the project`
+			);
+			// the real path of `$HOME` is one of the directories Gro never owns
+			const { fs } = vi.mocked(await import('#lib/fs.ts'));
+			vi.mocked(fs.open_dir).mockImplementation(async (path) => create_mock_fs_dir(path) as any);
+			vi.mocked(fs.real_path).mockImplementation(async (path) =>
+				path === process.env.HOME ? '/ho\u001bme' : path
+			);
+			await assert_refused('/ho\u001bme', 'resolves to /ho\\u{1b}me,');
+		});
+
 		// `tag` is what `git config --get` prints for the deploy-clone tag, `null` failing as unset
 		const mock_git_out = async (
 			out: (args: ReadonlyArray<string>, cwd: string | undefined) => string | null,
@@ -156,6 +170,30 @@ describe('deploy_task safety checks', () => {
 							args[0] === 'rev-parse' ? process.cwd() + '\n' : ORIGIN_URL
 						);
 						await assert_refused('.gro/deploy', `inside the git repo at ${process.cwd()}`);
+					});
+
+					test('escapes the paths and URLs git prints in a refusal', async () => {
+						await mock_git_out((args) =>
+							args[0] === 'rev-parse' ? '/else\u001bwhere\n' : ORIGIN_URL
+						);
+						await assert_refused('.gro/deploy', 'inside the git repo at /else\\u{1b}where.');
+						const own = (args: ReadonlyArray<string>, cwd: string | undefined) =>
+							args[0] === 'rev-parse'
+								? cwd + '\n'
+								: cwd === process.cwd()
+									? 'git@a\u001b:b.git'
+									: 'git@c\u001b:d.git';
+						await mock_git_out(own, 'true\n', () => '/else\u001bwhere.git\n');
+						await assert_refused('.gro/deploy', 'its git dir is /else\\u{1b}where.git,');
+						await assert_refused(
+							'.gro/de\u001bploy',
+							`not its own ${process.cwd()}/.gro/de\\u{1b}ploy/.git`
+						);
+						await mock_git_out(own);
+						await assert_refused(
+							'.gro/deploy',
+							"remote is git@c\\u{1b}:d.git, not the project's git@a\\u{1b}:b.git"
+						);
 					});
 
 					test('refuses an existing deploy dir in no repo', async () => {

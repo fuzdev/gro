@@ -337,6 +337,19 @@ describe('deploy_task commit and push', () => {
 	});
 
 	describe('ignored files', () => {
+		test("escapes a failed git ls-files' stderr by line", async () => {
+			const { git_command_out: spawn_out } = git_ops;
+			const default_impl = spawn_out.getMockImplementation()!;
+			spawn_out.mockImplementation(async (command, args, options) =>
+				args?.[0] === 'ls-files'
+					? { result: to_spawn_result(1), stdout: '', stderr: 'one\u001b\ntwo\n' }
+					: default_impl(command, args, options)
+			);
+			const ctx = create_mock_deploy_task_context({ dry: false });
+			await expect(deploy_task.run(ctx)).rejects.toThrow(TaskError);
+			expect(ctx.log.error).toHaveBeenCalledWith('one\\u{1b}\ntwo');
+		});
+
 		test('lists what the add skipped after the add, from the deploy dir', async () => {
 			const { git_command: spawn, git_command_out: spawn_out } = git_ops;
 			const ctx = create_mock_deploy_task_context({ dry: false });
@@ -373,6 +386,16 @@ describe('deploy_task commit and push', () => {
 			expect(message).toContain('\n  assets/app.js.map\n  sp ace/ü.map\n');
 			expect(message).toContain('git check-ignore -v <path>');
 			expect(ctx.log.info).toHaveBeenCalledWith(expect.stringContaining('deployed'));
+		});
+
+		test('prints an ignored name on one line, its control characters escaped', async () => {
+			await mock_spawn_results(undefined, ['a\u001b[2Kb.map', 'c\nd.map']);
+			const ctx = create_mock_deploy_task_context({ dry: false });
+
+			await deploy_task.run(ctx);
+
+			const message = String(vi.mocked(ctx.log.warn).mock.calls[0]![0]);
+			expect(message).toContain('\n  a\\u{1b}[2Kb.map\n  c\\u{a}d.map\n');
 		});
 
 		test('does not warn when nothing is ignored', async () => {

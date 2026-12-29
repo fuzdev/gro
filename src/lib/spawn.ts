@@ -422,7 +422,9 @@ export interface SpawnChild extends AsyncDisposable {
 	/**
 	 * Sends `signal`, `SIGTERM` by default, to the child, or to its group when it leads
 	 * one, once per call, so `SIGTERM` then `SIGKILL` works.
-	 * @returns `false` when the child has already ended and no signal was sent
+	 * @returns `false` once the child is known to have exited, sending nothing, else `true`, which
+	 * doesn't say the signal arrived: the OS can refuse it, as for a child running as another user,
+	 * or the child can have just exited
 	 * @throws `TypeError` - for a `signal` that isn't an allowed name
 	 */
 	kill(signal?: SpawnSignal): boolean;
