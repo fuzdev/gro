@@ -1459,20 +1459,18 @@
 	};
 
 	/**
-	 * Closes `stream`, a byte stream made here, by its `controller`. Throws when
-	 * a BYOB read of wide elements is left with part of one, which has errored
-	 * the stream by then.
-	 * @param {any} stream
+	 * Closes a byte stream made here, by its `controller`. Throws when a BYOB
+	 * read of wide elements is left with part of one, which has errored the
+	 * stream by then.
 	 * @param {any} controller
 	 */
-	const close_byte_stream = (stream, controller) => {
+	const close_byte_stream = (controller) => {
 		const streams = load_streams();
 		streams.readableByteStreamControllerClose(controller);
-		// a BYOB read still waiting has no bytes to come
-		if (streams.readableStreamHasBYOBReader(stream)) {
-			if (streams.readableStreamGetNumReadIntoRequests(stream) > 0) {
-				streams.readableByteStreamControllerRespond(controller, 0);
-			}
+		// a BYOB read has no bytes to come, whether it waits still or its reader was
+		// released, which leaves its view ahead of whatever the next reader reads into
+		if (controller[streams._pendingPullIntos].size > 0) {
+			streams.readableByteStreamControllerRespond(controller, 0);
 		}
 	};
 
@@ -1496,7 +1494,7 @@
 					if (TypedArrayPrototypeGetByteLength(bytes) > 0) {
 						streams.readableByteStreamControllerEnqueue(controller, bytes);
 					}
-					close_byte_stream(stream, controller);
+					close_byte_stream(controller);
 				} catch (error) {
 					// does nothing when closing it already errored it
 					streams.readableByteStreamControllerError(controller, error);
@@ -1640,7 +1638,7 @@
 				arriving.begun = arriving.is_held = true;
 				return when_read(read_next(arriving.handle), ({ done, value }) => {
 					arriving.is_held = undefined;
-					if (done) close_byte_stream(stream, arriving.controller);
+					if (done) close_byte_stream(arriving.controller);
 					else streams.readableByteStreamControllerEnqueue(arriving.controller, value);
 				});
 			},
@@ -1750,16 +1748,15 @@
 		}
 
 		/**
-		 * Hands `controller` the next chunk that has bytes, or closes `stream`, its
-		 * own, at the end. A chunk goes through no promise made here, whose `then` a
+		 * Hands `controller` the next chunk that has bytes, or closes its stream at
+		 * the end. A chunk goes through no promise made here, whose `then` a
 		 * program's `Object.prototype.then` would supply. Rejects, which errors the
 		 * stream, with whatever the iterable throws, or for a chunk that isn't one,
 		 * which ends the iterator too.
-		 * @param {any} stream
 		 * @param {any} controller
 		 * @returns {Promise<void>}
 		 */
-		async pull(stream, controller) {
+		async pull(controller) {
 			try {
 				this.open();
 				// opening it can cancel it, before there's an iterator to end
@@ -1773,7 +1770,7 @@
 					if (this.over) return;
 					if (!is_object(result)) throw new TypeError('Iterator result is not an object');
 					if (result.done) {
-						close_byte_stream(stream, controller);
+						close_byte_stream(controller);
 						break;
 					}
 					const { value } = result;
@@ -1841,7 +1838,7 @@
 			(/** @type {any} */ started) => {
 				controller = started;
 			},
-			() => iterated.pull(stream, controller),
+			() => iterated.pull(controller),
 			(/** @type {unknown} */ reason) => iterated.cancel(reason)
 		);
 		return stream;

@@ -8675,6 +8675,8 @@ ObjectDefineProperty(ReadableStreamBYOBRequestPrototype, kNodeWebStreamsType, {
 
 return {
   _isClosedPromise,
+  // gro patch: exported, so a byte stream's maker closes it as the standard does
+  _pendingPullIntos,
   // Non-Public
   _state,
   kNodeWebStreamsState,

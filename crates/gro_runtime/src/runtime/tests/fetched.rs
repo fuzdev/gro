@@ -763,6 +763,69 @@ setTimeout(() => {{
     });
 }
 
+/// A BYOB read made after one whose reader was released, while the source was
+/// still to answer, finds the end or what's left ahead of it, of a fetched body
+/// and of an async iterable's.
+#[test]
+fn a_byob_read_after_a_released_one_finds_the_end() {
+    on_fetches("byob_released_end", |runtime, event_loop| {
+        run(
+            runtime,
+            "globalThis.iterated = (texts) => new Response((async function* () {
+	for (const text of texts) {
+		await null;
+		yield text;
+	}
+	await new Promise((go) => setTimeout(go, 1));
+})());
+globalThis.after_release = async (r, waits, mode) => {
+	const { body } = r;
+	// started, so the read asks for a chunk
+	await new Promise((go) => setTimeout(go, 1));
+	const released = body.getReader({ mode: 'byob' });
+	released.read(new Uint8Array(4)).catch(() => {});
+	released.releaseLock();
+	if (waits) await new Promise((go) => setTimeout(go, 5));
+	const reader = body.getReader({ mode });
+	const got = [];
+	for (;;) {
+		const { done, value } = await reader.read(new Uint8Array(4));
+		if (done) return [...got, value === undefined ? 'end' : value.byteLength];
+		got.push(decode(value));
+	}
+};",
+        );
+        let got = recorded(
+            runtime,
+            event_loop,
+            "for (const mode of ['byob', undefined]) {
+	for (const waits of [false, true]) {
+		const label = mode + ' ' + waits;
+		note('empty ' + label, after_release(of(''), waits, mode));
+		note('some ' + label, after_release(of('+ab ~cd'), waits, mode));
+		note('iterated empty ' + label, after_release(iterated([]), waits, mode));
+		note('iterated some ' + label, after_release(iterated(['ab', 'cd']), waits, mode));
+	}
+}",
+        );
+        let got = got.as_object().unwrap();
+        assert_eq!(got.len(), 16, "{got:?}");
+        for (label, read) in got {
+            let end = if label.contains("byob") {
+                json!(0)
+            } else {
+                json!("end")
+            };
+            let expected = if label.contains("some") {
+                json!(["ab", "cd", end])
+            } else {
+                json!([end])
+            };
+            assert_eq!(read, &expected, "{label}");
+        }
+    });
+}
+
 /// A read whose reader was released, or whose clone was cancelled, holds the run
 /// no longer, though no `closed` was read. The next reader's holds it again.
 #[test]

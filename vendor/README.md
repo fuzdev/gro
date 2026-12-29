@@ -700,6 +700,23 @@ resolves with the bytes, which have the same `then`.
 Reportable upstream: yes, as its own `Response` can't pass WPT's
 `response-stream-with-broken-then` without it.
 
+### A byte stream's pending `read(view)`s, exported
+
+Whoever makes a byte stream and closes it has to answer a `read(view)` that's
+left, with no bytes. The standard's steps for it ("close" a `ReadableStream`)
+ask whether any is left, and one whose reader was released can be: it stays
+ahead of the next reader's, which waits behind it for good. The exports told
+only of a reader's own.
+
+- `06_streams.js`, its exports: `_pendingPullIntos`, the key of a
+  controller's list of them, which gro's bodies are closed by
+  (`gro_runtime`'s `js/fetch_classes.js`)
+
+`gro_runtime`'s `a_byob_read_after_a_released_one_finds_the_end`
+(`runtime/tests/fetched.rs`) holds it.
+
+Reportable upstream: no, since its own streams don't need it.
+
 ### A stream's close, before its reads end
 
 Closing a stream ran the close steps of its reader's pending reads, then
