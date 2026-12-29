@@ -303,6 +303,25 @@ fn is_detached(scope: &v8::PinScope<'_, '_>, view: v8::Local<'_, v8::Uint8Array>
             .is_some_and(|buffer| buffer.was_detached())
 }
 
+/// The names of `object`'s own enumerable properties, an index as a string and
+/// no symbol, in the order JS lists them. Runs no code of a caller's but a
+/// proxy's traps, so a caller refuses a proxy first. `None` when it threw, the
+/// exception pending.
+fn own_names<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    object: v8::Local<'s, v8::Object>,
+) -> Option<v8::Local<'s, v8::Array>> {
+    object.get_own_property_names(
+        scope,
+        v8::GetPropertyNamesArgs {
+            mode: v8::KeyCollectionMode::OwnOnly,
+            property_filter: v8::PropertyFilter::ONLY_ENUMERABLE | v8::PropertyFilter::SKIP_SYMBOLS,
+            index_filter: v8::IndexFilter::IncludeIndices,
+            key_conversion: v8::KeyConversionMode::ConvertToString,
+        },
+    )
+}
+
 /// A read that threw, its exception pending.
 struct Thrown;
 

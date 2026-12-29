@@ -285,8 +285,15 @@ fn a_package_json_the_walk_didn_t_read_is_refused() {
         loader.take_refused().needed,
         [crate::NeededGrant::EntryDirImport]
     );
+    // one parsed before the run, its read skipped, is checked alone
+    let check = |loader: &Loader| {
+        let served = loader.served.as_ref().unwrap();
+        ServedTree { served }.check_read(&fixtures.path("sub/package.json"))
+    };
+    check(&loader).unwrap_err();
     let loader = served(&fixtures, "main.ts", read(&fixtures, "main.ts"), &["sub"]);
     resolve(&loader, "./sub/x.js", &main, DYNAMIC).unwrap();
+    check(&loader).unwrap();
 }
 
 /// The walk reads nothing past the project's directory but what

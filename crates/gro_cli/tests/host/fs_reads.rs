@@ -136,8 +136,8 @@ fn fs_reads_refuse_a_fifo_at_once() {
 
 /// The script [`fs_an_open_names_the_symlink_it_refuses`] runs: opens of a
 /// symlink that don't follow it, one through a loop earlier on the path,
-/// and a write and copies onto the symlink, how each was refused as a JSON
-/// line.
+/// a write and copies onto the symlink, and an open following a loop, how
+/// each was refused as a JSON line.
 const FS_UNFOLLOWED: &str = "import { fs } from '@fuzdev/gro/fs.ts';
 const dir = await fs.open_dir(new URL('w', import.meta.url).pathname);
 const why = (call) => call().then(() => null, (error) => [error.kind, String(error.cause?.message)]);
@@ -148,12 +148,14 @@ console.log(JSON.stringify([
 \tawait why(() => dir.write('link', 'x')),
 \tawait why(() => dir.copy('g.txt', 'link')),
 \tawait why(() => dir.copy('g.txt', 'link', { recursive: true })),
+\tawait why(() => dir.open_read('loop')),
 ]));
 ";
 
 /// An open that doesn't follow a final symlink says so and what would,
 /// where the kernel's `ELOOP` reads as a loop, and so do a write and a copy
-/// onto one; a loop earlier on the path is still the kernel's to name.
+/// onto one; a loop earlier on the path, or at its end when it's followed, is
+/// still the kernel's to name.
 #[test]
 fn fs_an_open_names_the_symlink_it_refuses() {
     let project = Scratch::new(
@@ -190,6 +192,8 @@ fn fs_an_open_names_the_symlink_it_refuses() {
         let cause = copied[1].as_str().unwrap();
         assert!(cause.ends_with(&format!("/w/link: {refused}")), "{cause}");
     }
+    assert_eq!(ended[6][0], "io_error");
+    assert_ne!(ended[6][1], refused);
     assert_eq!(
         std::fs::read_to_string(project.0.join("w/f.txt")).unwrap(),
         "kept"

@@ -176,6 +176,15 @@ pub fn open_handle_dir(root: &OwnedFd, beneath: &str) -> io::Result<OwnedFd> {
     }
 }
 
+/// What a call that takes `follow` does with a final symlink.
+const fn final_link(follow: bool) -> FinalLink {
+    if follow {
+        FinalLink::Follow
+    } else {
+        FinalLink::Keep
+    }
+}
+
 /// The entry at `rel` beneath the handle's directory, at `beneath`
 /// the root, its final symlink followed when `follow` says.
 pub fn stat(
@@ -186,12 +195,7 @@ pub fn stat(
 ) -> Result<Info, OpError> {
     let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
     let dir = handle.fd();
-    let final_link = if follow {
-        FinalLink::Follow
-    } else {
-        FinalLink::Keep
-    };
-    let stat = beneath::stat(dir, Path::new(&rel), final_link).map_err(OpError::Target)?;
+    let stat = beneath::stat(dir, Path::new(&rel), final_link(follow)).map_err(OpError::Target)?;
     Ok(info_of(&stat))
 }
 
@@ -238,12 +242,7 @@ pub fn read_link(
 ) -> Result<OsString, OpError> {
     let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
     let dir = handle.fd();
-    let final_link = if follow {
-        FinalLink::Follow
-    } else {
-        FinalLink::Keep
-    };
-    beneath::read_link(dir, Path::new(&rel), final_link).map_err(OpError::Target)
+    beneath::read_link(dir, Path::new(&rel), final_link(follow)).map_err(OpError::Target)
 }
 
 /// The entries of the directory at `rel` beneath the handle's
@@ -600,18 +599,30 @@ pub fn open_file(
     beneath::open(handle.fd(), Path::new(&rel), how, links)
         .map(std::fs::File::from)
         .map_err(|error| {
-            // a loop earlier on the path fails the same way, so the entry is read
-            let unfollowed = links == Links::NotFinal
-                && is_symlink_refused(&error)
-                && Last::open(handle.fd(), Path::new(&rel))
-                    .and_then(|last| last.stat())
-                    .is_ok_and(|stat| stat.kind == FileKind::Symlink);
-            OpError::Target(if unfollowed {
-                io::Error::other(UNFOLLOWED_SYMLINK)
-            } else {
-                error
-            })
+            OpError::Target(
+                if is_final_symlink_refused(handle.fd(), Path::new(&rel), links, &error) {
+                    io::Error::other(UNFOLLOWED_SYMLINK)
+                } else {
+                    error
+                },
+            )
         })
+}
+
+/// Whether `error`, an open's of `path` beneath `dir`, refused the final symlink
+/// that `links` doesn't follow: a loop earlier on the path fails the same way,
+/// so the entry itself is read.
+fn is_final_symlink_refused(
+    dir: BorrowedFd<'_>,
+    path: &Path,
+    links: Links,
+    error: &io::Error,
+) -> bool {
+    links == Links::NotFinal
+        && is_symlink_refused(error)
+        && Last::open(dir, path)
+            .and_then(|last| last.stat())
+            .is_ok_and(|stat| stat.kind == FileKind::Symlink)
 }
 
 /// The cause of an open refused for a final symlink it doesn't follow, as
@@ -639,13 +650,14 @@ pub fn set_times(
     mtime: std::time::Duration,
 ) -> Result<(), OpError> {
     let handle = HandleDir::open(&root, &beneath).map_err(OpError::Handle)?;
-    let final_link = if follow {
-        FinalLink::Follow
-    } else {
-        FinalLink::Keep
-    };
-    beneath::set_times(handle.fd(), Path::new(&rel), final_link, atime, mtime)
-        .map_err(OpError::Target)
+    beneath::set_times(
+        handle.fd(),
+        Path::new(&rel),
+        final_link(follow),
+        atime,
+        mtime,
+    )
+    .map_err(OpError::Target)
 }
 
 /// Makes a symlink at `rel` beneath the handle's directory, at `beneath`
@@ -680,11 +692,7 @@ fn real_end(
 ) -> io::Result<String> {
     let parent = match last.parent() {
         None => handle_path.to_owned(),
-        Some(parent) => {
-            let found = beneath::path_beneath(root.as_fd(), Path::new(root_path), parent)?;
-            let beneath = super::beneath_of(root_path, found).map_err(io::Error::other)?;
-            super::join(root_path, &beneath)
-        }
+        Some(parent) => real_of(root, root_path, parent)?,
     };
     let name = last.name().to_string_lossy();
     Ok(super::join(&parent, name.trim_end_matches('/')))
@@ -1021,13 +1029,7 @@ fn copy_file(
     let mode = copied_mode(&metadata);
     let destination =
         beneath::open(to_dir, to, OpenAs::Overwrite { mode }, links).map_err(|error| {
-            // a loop earlier on the path fails the same way, so the entry is read
-            let refused = links == Links::NotFinal
-                && is_symlink_refused(&error)
-                && Last::open(to_dir, to)
-                    .and_then(|last| last.stat())
-                    .is_ok_and(|stat| stat.kind == FileKind::Symlink);
-            if refused {
+            if is_final_symlink_refused(to_dir, to, links, &error) {
                 unfollowed()
             } else {
                 at_destination(error)

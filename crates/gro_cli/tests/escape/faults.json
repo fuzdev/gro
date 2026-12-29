@@ -27,8 +27,8 @@
 			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_closure_shape_plans_its_box",
 			"expect": "assertion `left == right` failed: writing the root, granting no tool",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
-			"old": "if entry.name.as_encoded_bytes().starts_with(b\".\") || entry.name == \"node_modules\" {",
-			"new": "if entry.name.as_encoded_bytes().starts_with(b\".\") {"
+			"old": "name.as_encoded_bytes().starts_with(b\".\") || name == \"node_modules\"",
+			"new": "name.as_encoded_bytes().starts_with(b\".\")"
 		},
 		{
 			"name": "P3_root_written_always",
@@ -471,8 +471,8 @@
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
 			"expect": "exact missing executes (run) /h/dev/other/node_modules:",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
-			"old": "if let Some(real) = plan.node_modules_link.clone() {\n            plan.real(\n                &real,\n                read_maybe_execute,",
-			"new": "if let Some(real) = plan.node_modules_link.clone() {\n            plan.real(\n                &real,\n                RealRights::Read,"
+			"old": "if let Some(linked) = plan.linked_node_modules.clone() {\n            plan.real(\n                &linked.real,\n                read_maybe_execute,",
+			"new": "if let Some(linked) = plan.linked_node_modules.clone() {\n            plan.real(\n                &linked.real,\n                RealRights::Read,"
 		},
 		{
 			"name": "plan_toolchains_not_executed_by_a_proxy",

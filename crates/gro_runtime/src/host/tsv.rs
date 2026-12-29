@@ -56,7 +56,7 @@ use tsv_ts::{Error, FormatOptions, Goal, ImportPhase, Imports, ImportsOptions, T
 use super::copied::{UNALLOCATED_MEMORY, text_of, well_formed_of, word_of};
 use super::handle::{self, NativeTable, TSV_IGNORE_STACK};
 use super::{
-    Thrown, native, own_data, string, throw_error, throw_range_error, throw_type_error,
+    Thrown, native, own_data, own_names, string, throw_error, throw_range_error, throw_type_error,
     throw_unallocated,
 };
 use crate::runtime_state::RunState;
@@ -476,18 +476,7 @@ fn read_options(
         throw_type_error(scope, &format!("{noun} options must be an object"));
         return Err(Thrown);
     };
-    let keys = object
-        .get_own_property_names(
-            scope,
-            v8::GetPropertyNamesArgs {
-                mode: v8::KeyCollectionMode::OwnOnly,
-                property_filter: v8::PropertyFilter::ONLY_ENUMERABLE
-                    | v8::PropertyFilter::SKIP_SYMBOLS,
-                index_filter: v8::IndexFilter::IncludeIndices,
-                key_conversion: v8::KeyConversionMode::ConvertToString,
-            },
-        )
-        .ok_or(Thrown)?;
+    let keys = own_names(scope, object).ok_or(Thrown)?;
     let mut goal = None;
     for index in 0..keys.length() {
         let key = keys.get_index(scope, index).ok_or(Thrown)?;

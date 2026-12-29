@@ -73,7 +73,7 @@ use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::Confinement;
 use gro_runtime::confine::needs::RunNeeds;
-use gro_runtime::confine::plan::{DirFlag, GrantedFlagDir, RunWriteDir};
+use gro_runtime::confine::plan::{DirFlag, GrantedFlagDir, RunWriteDir, is_left_out};
 use gro_runtime::engine::{EngineOptions, init_engine};
 use gro_runtime::file_id::FileId;
 use gro_runtime::phases::{self, Phase};
@@ -865,8 +865,8 @@ fn leaves_project(path: &Path, real: &Path, root: &Path) -> bool {
 
 /// The path beneath the project's `root` (a real path) that `real`, the
 /// real path of `path`, a directory typed for a grant flag, lies at, when
-/// its first component is a dot-entry or `node_modules` (the entries the
-/// box's per-entry rules leave out) and the text `path` names, beneath
+/// its first component is an entry the box leaves out ([`is_left_out`]: a
+/// dot-entry or `node_modules`) and the text `path` names, beneath
 /// the root, doesn't start with that same entry: it leads there through a
 /// symlink, like `src/fixtures -> ../.git`. The text beneath the root is
 /// the path with its `.` and `..` resolved as written, or, reached through
@@ -880,7 +880,7 @@ fn leaves_project(path: &Path, real: &Path, root: &Path) -> bool {
 fn into_unnamed_entry(path: &Path, real: &Path, root: &Path) -> Option<PathBuf> {
     let beneath = real.strip_prefix(root).ok()?;
     let entry = beneath.components().next()?.as_os_str();
-    if !(entry.as_encoded_bytes().starts_with(b".") || entry == "node_modules") {
+    if !is_left_out(entry) {
         return None;
     }
     let text = normalize(path);

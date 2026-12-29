@@ -1120,6 +1120,10 @@ impl SourceTree for FailingOnce {
     fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
         self.tree.is_world_writable(dir)
     }
+
+    fn check_read(&self, path: &Path) -> io::Result<()> {
+        self.tree.check_read(path)
+    }
 }
 
 /// A package Gro's library imports whose resolution failed to read is

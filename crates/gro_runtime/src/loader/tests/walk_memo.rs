@@ -3,7 +3,7 @@
 //! gives, a failure is asked again each time, and a package's holders are
 //! checked per importer.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::*;
 use crate::bootstrap::Instances;
@@ -316,6 +316,10 @@ impl SourceTree for Failing {
         }
         self.tree.is_world_writable(dir)
     }
+
+    fn check_read(&self, path: &Path) -> io::Result<()> {
+        self.tree.check_read(path)
+    }
 }
 
 /// A lookup or a mode read that fails is refused as a fresh search
@@ -372,6 +376,65 @@ fn a_failed_lookup_or_mode_is_refused_each_time_never_kept() {
     )));
 }
 
+/// `tree`, refusing every read once `refusing` is set.
+struct Gated {
+    tree: MemoryTree,
+    refusing: Cell<bool>,
+}
+
+impl SourceTree for Gated {
+    fn lookup(&self, path: &Path) -> io::Result<Option<Entry>> {
+        self.tree.lookup(path)
+    }
+
+    fn read(&self, path: &Path, id: FileId) -> io::Result<Vec<u8>> {
+        self.check_read(path)?;
+        self.tree.read(path, id)
+    }
+
+    fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
+        self.tree.is_world_writable(dir)
+    }
+
+    fn check_read(&self, _path: &Path) -> io::Result<()> {
+        if self.refusing.get() {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        Ok(())
+    }
+}
+
+/// A `package.json` the graph parsed for one importer is served to another
+/// through the memo only once the tree's own check admits it, refused as a
+/// fresh search refuses it.
+#[test]
+fn a_kept_parse_is_checked_through_the_memo() {
+    let tree = Gated {
+        tree: project_tree(),
+        refusing: Cell::new(false),
+    };
+    let project = Root {
+        dir: PathBuf::from("/p"),
+        origin: Origin::Project,
+    };
+    let importers = [("/p/a/m.js", &project), ("/p/b/m.js", &project)];
+    let mut graph = walk_graph("/p", "/p/main.js", &importers);
+    let memo = WalkMemo::default();
+    answer(&mut graph, Some(&memo), &tree, "lib", "/p/a/m.js").unwrap();
+    tree.refusing.set(true);
+    let mut fresh_graph = walk_graph("/p", "/p/main.js", &importers);
+    let kept = answer(&mut graph, Some(&memo), &tree, "lib", "/p/b/m.js");
+    let fresh = answer(&mut fresh_graph, None, &tree, "lib", "/p/b/m.js");
+    assert_eq!(kept, fresh);
+    assert!(
+        matches!(
+            kept,
+            Err(FailureReason::Resolve(ResolveErrorKind::Io { .. }))
+        ),
+        "{kept:?}"
+    );
+}
+
 /// The disk, each lookup logged.
 struct Asked(RefCell<Vec<PathBuf>>);
 
@@ -387,6 +450,10 @@ impl SourceTree for Asked {
 
     fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
         DiskTree.is_world_writable(dir)
+    }
+
+    fn check_read(&self, path: &Path) -> io::Result<()> {
+        DiskTree.check_read(path)
     }
 }
 

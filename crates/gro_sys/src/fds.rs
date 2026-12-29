@@ -141,14 +141,7 @@ fn cloexec_range_above_stderr() -> io::Result<()> {
 /// descriptor closed since the listing (its own handle among them) is
 /// passed over.
 fn cloexec_listed() -> io::Result<()> {
-    let names = std::fs::read_dir("/proc/self/fd")
-        .and_then(|listing| {
-            listing
-                .map(|entry| entry.map(|entry| entry.file_name()))
-                .collect::<io::Result<Vec<_>>>()
-        })
-        .map_err(|error| context("failed to list /proc/self/fd", &error))?;
-    for fd in above_stderr(names)? {
+    for fd in above_stderr(own_fd_names()?)? {
         match set_cloexec(fd) {
             Err(error) if error.raw_os_error() != Some(libc::EBADF) => {
                 return Err(context(
@@ -216,15 +209,8 @@ fn close_range_above_stderr() -> io::Result<()> {
 /// else opens or closes a descriptor between the listing and the closes, and
 /// one `EBADF` is expected and a second is an error.
 fn close_listed() -> io::Result<()> {
-    let names = std::fs::read_dir("/proc/self/fd")
-        .and_then(|listing| {
-            listing
-                .map(|entry| entry.map(|entry| entry.file_name()))
-                .collect::<io::Result<Vec<_>>>()
-        })
-        .map_err(|error| context("failed to list /proc/self/fd", &error))?;
     let mut listing_closed = false;
-    for fd in above_stderr(names)? {
+    for fd in above_stderr(own_fd_names()?)? {
         match close(fd) {
             Ok(()) => {}
             Err(error) if error.raw_os_error() == Some(libc::EINTR) => {}
@@ -347,14 +333,7 @@ pub struct WritableFile {
 /// other than a descriptor, or a read of a descriptor fails other than for
 /// one closed by then.
 pub fn unboxed_descriptors() -> io::Result<UnboxedDescriptors> {
-    let names = std::fs::read_dir("/proc/self/fd")
-        .and_then(|listing| {
-            listing
-                .map(|entry| entry.map(|entry| entry.file_name()))
-                .collect::<io::Result<Vec<_>>>()
-        })
-        .map_err(|error| context("failed to list /proc/self/fd", &error))?;
-    let mut fds = listed(names)?;
+    let mut fds = listed(own_fd_names()?)?;
     fds.sort_unstable();
     let mut unboxed = UnboxedDescriptors::default();
     let gone = |error: &io::Error| matches!(error.raw_os_error(), Some(libc::EBADF | libc::ENOENT));
@@ -584,6 +563,18 @@ pub fn stat(fd: libc::c_int) -> io::Result<libc::stat> {
         return Err(io::Error::last_os_error());
     }
     Ok(stat)
+}
+
+/// The names of `/proc/self/fd`'s entries, one for each descriptor the process
+/// holds, the listing's own among them, closed by the time this returns.
+fn own_fd_names() -> io::Result<Vec<OsString>> {
+    std::fs::read_dir("/proc/self/fd")
+        .and_then(|listing| {
+            listing
+                .map(|entry| entry.map(|entry| entry.file_name()))
+                .collect()
+        })
+        .map_err(|error| context("failed to list /proc/self/fd", &error))
 }
 
 /// The descriptors above stderr among `names`, the names of `/proc/self/fd`'s

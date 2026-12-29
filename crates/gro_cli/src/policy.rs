@@ -302,17 +302,7 @@ pub fn render(listing: &PolicyListing, census: Option<&Census>, root: &Path, fil
     if !accepted_unnamed.is_empty() {
         out.push_str("accepted, named by no file read:\n");
         for (listed, why) in accepted_unnamed {
-            let why = match why {
-                Unnamed::Read => String::new(),
-                Unnamed::NotInstalled => " (not installed)".to_owned(),
-                Unnamed::Unread(kind) => {
-                    format!(
-                        " (not found, because {})",
-                        escape_controls(&resolve_reason(kind, root))
-                    )
-                }
-            };
-            push_listed(&mut out, listed, &why);
+            push_listed(&mut out, listed, &unnamed_suffix(why, root));
         }
     }
     if !named_unaccepted.is_empty() {
@@ -415,6 +405,20 @@ fn push_listed(out: &mut String, listed: &Listed, suffix: &str) {
         escape_controls(&listed.name),
         names(listed.capabilities).join(", ")
     );
+}
+
+/// What follows a package the policy file accepts and nothing names, as
+/// [`push_listed`]'s `suffix`: why it wasn't found, or nothing for one
+/// installed.
+fn unnamed_suffix(why: &Unnamed, root: &Path) -> String {
+    match why {
+        Unnamed::Read => String::new(),
+        Unnamed::NotInstalled => " (not installed)".to_owned(),
+        Unnamed::Unread(kind) => format!(
+            " (not found, because {})",
+            escape_controls(&resolve_reason(kind, root))
+        ),
+    }
 }
 
 /// The names of `capabilities`, in order.

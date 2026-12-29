@@ -74,6 +74,10 @@ impl SourceTree for MemoryTree {
     fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
         Ok(self.world_writable.contains(&dir.to_str().unwrap()))
     }
+
+    fn check_read(&self, _path: &Path) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 impl MemoryTree {
@@ -247,5 +251,9 @@ impl SourceTree for LoggingTree {
             .get()
             .is_some_and(|extra| dir == Path::new(extra))
             || self.tree.is_world_writable(dir)?)
+    }
+
+    fn check_read(&self, path: &Path) -> io::Result<()> {
+        self.tree.check_read(path)
     }
 }

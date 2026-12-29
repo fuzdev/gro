@@ -152,16 +152,14 @@ pub trait SourceTree {
     /// any read of it is served. A tree that applies a rule runs it at the
     /// start of its `read`, and a tree that serves a read from bytes it
     /// kept, without reading its inner tree again, runs its inner tree's
-    /// check first, so the rule holds however a read is served. The default
-    /// admits every path.
+    /// check first, so the rule holds however a read is served. It has no
+    /// default, so a tree that wraps another can't drop its rule by leaving
+    /// the check out.
     ///
     /// # Errors
     ///
     /// Returns an error when `path` may not be read.
-    fn check_read(&self, path: &Path) -> io::Result<()> {
-        let _ = path;
-        Ok(())
-    }
+    fn check_read(&self, path: &Path) -> io::Result<()>;
 
     /// The `package.json` files parsed earlier in the run, which a
     /// resolution parses again only when its lookup finds another file at
@@ -273,6 +271,10 @@ impl SourceTree for DiskTree {
         use std::os::unix::fs::PermissionsExt as _;
         let metadata = std::fs::metadata(dir)?;
         Ok(metadata.permissions().mode() & 0o002 != 0)
+    }
+
+    fn check_read(&self, _path: &Path) -> io::Result<()> {
+        Ok(())
     }
 }
 

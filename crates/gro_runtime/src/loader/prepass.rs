@@ -467,6 +467,10 @@ impl SourceTree for Recorder {
     fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
         DiskTree.is_world_writable(dir)
     }
+
+    fn check_read(&self, path: &Path) -> io::Result<()> {
+        DiskTree.check_read(path)
+    }
 }
 
 /// A read graph as a run's loader serves it, with the directories it reads

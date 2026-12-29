@@ -8,14 +8,13 @@ use std::path::Path;
 use gro_runtime::policy::inference::diff::{NeedsAcceptance, PolicyDiff};
 use gro_runtime::policy::inference::{
     Chain, EntryKind, EntryRefusal, Holder, Hop, Inference, InferredEntry, Link, Need, Needs,
-    RefusalWhy, RunEntries, json_quoted, resolve_reason, unbuilt_name,
+    RefusalWhy, RunEntries, json_quoted, unbuilt_name,
 };
-use gro_runtime::policy::listing::Unnamed;
 use gro_runtime::policy::{POLICY_FILE, Unnameable, is_acceptable};
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::GRO_PACKAGE;
 
-use super::{count, push_listed, shown_path, unnameable_reason};
+use super::{count, push_listed, shown_path, unnameable_reason, unnamed_suffix};
 use crate::print::escape_controls;
 
 /// What the diff prints, each line ending in a newline: `file` is whether
@@ -141,17 +140,7 @@ pub(super) fn push_file_sections(out: &mut String, policy_diff: &PolicyDiff, roo
     if !policy_diff.unneeded.is_empty() || !policy_diff.gone_tasks.is_empty() {
         out.push_str("accepted, needed by nothing gro runs:\n");
         for (listed, why) in &policy_diff.unneeded {
-            let why = match why {
-                Unnamed::Read => String::new(),
-                Unnamed::NotInstalled => " (not installed)".to_owned(),
-                Unnamed::Unread(kind) => {
-                    format!(
-                        " (not found, because {})",
-                        escape_controls(&resolve_reason(kind, root))
-                    )
-                }
-            };
-            push_listed(out, listed, &why);
+            push_listed(out, listed, &unnamed_suffix(why, root));
         }
         for task in &policy_diff.gone_tasks {
             let _ = writeln!(

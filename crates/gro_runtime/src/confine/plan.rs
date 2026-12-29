@@ -423,8 +423,9 @@ pub struct BoxPlan {
     /// The top-level entries a run that writes the root's leaves out of them,
     /// by absolute path ([`BoxPlan::left_out`]).
     left_out: Vec<PathBuf>,
-    /// Where the project's `node_modules` leads, when it's a symlink.
-    node_modules_link: Option<PathBuf>,
+    /// What the project's `node_modules` leads to, when it's a symlink the
+    /// box follows: never beside an entry in no project.
+    linked_node_modules: Option<LinkedNodeModules>,
     /// Whether the box reads its root and its link closure: but for an
     /// entry in no project.
     bounded: bool,
@@ -444,12 +445,17 @@ pub struct BoxPlan {
     /// call for, which a tool writing one needs `--allow-run-write=` to
     /// name where a symlinked `node_modules` leads.
     declared_in_node_modules: ToolDirs,
-    /// The tool directories in `node_modules` that are directories where a
-    /// symlinked one leads.
-    linked_present: ToolDirs,
-    /// Whether a symlinked `node_modules` leads into a checkout, a
-    /// `package.json` beside it.
-    linked_checkout: bool,
+}
+
+/// What a `node_modules` that is a symlink leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LinkedNodeModules {
+    /// Its real path.
+    real: PathBuf,
+    /// The tool directories in it that are directories.
+    present: ToolDirs,
+    /// Whether it's a checkout's, a `package.json` beside it.
+    checkout: bool,
 }
 
 /// A rule the plan opens.
@@ -811,8 +817,17 @@ impl BoxPlan {
             spawns: inputs.spawns,
             skipped: Vec::new(),
             left_out: Vec::new(),
-            node_modules_link: match &facts.node_modules {
-                NodeModules::Link { real, .. } if !inputs.unbounded => Some(real.clone()),
+            linked_node_modules: match &facts.node_modules {
+                NodeModules::Link {
+                    real,
+                    present,
+                    checkout,
+                    ..
+                } if !inputs.unbounded => Some(LinkedNodeModules {
+                    real: real.clone(),
+                    present: *present,
+                    checkout: *checkout,
+                }),
                 NodeModules::Link { .. } | NodeModules::Absent | NodeModules::Directory => None,
             },
             bounded: !inputs.unbounded,
@@ -821,14 +836,6 @@ impl BoxPlan {
             tools: inputs.tools.clone(),
             flag_programs: inputs.flag_programs,
             declared_in_node_modules: declared_in_node_modules(inputs),
-            linked_present: match &facts.node_modules {
-                NodeModules::Link { present, .. } if !inputs.unbounded => *present,
-                NodeModules::Link { .. } | NodeModules::Absent | NodeModules::Directory => {
-                    ToolDirs::EMPTY
-                }
-            },
-            linked_checkout: !inputs.unbounded
-                && matches!(facts.node_modules, NodeModules::Link { checkout: true, .. }),
         };
         let read_maybe_execute = if inputs.spawns {
             RealRights::ReadExecute
@@ -845,9 +852,9 @@ impl BoxPlan {
         if !inputs.unbounded || writes_root_by_flag(inputs) || run_writes_root(inputs) {
             plan.beneath(Anchor::Project, ".", Rights::READ, root_source);
         }
-        if let Some(real) = plan.node_modules_link.clone() {
+        if let Some(linked) = plan.linked_node_modules.clone() {
             plan.real(
-                &real,
+                &linked.real,
                 read_maybe_execute,
                 Need::Required,
                 RuleSource::NodeModules,
@@ -1148,7 +1155,9 @@ impl BoxPlan {
 
     /// Where the project's `node_modules` leads, when it's a symlink.
     pub fn node_modules_link(&self) -> Option<&Path> {
-        self.node_modules_link.as_deref()
+        self.linked_node_modules
+            .as_ref()
+            .map(|linked| linked.real.as_path())
     }
 
     /// The note a run prints for what the plan followed: a `node_modules`
@@ -1168,13 +1177,14 @@ impl BoxPlan {
     /// it (adversary: a committed `node_modules` link; asset: that
     /// checkout), so it says that beside them.
     pub fn note(&self, command: impl FnOnce(&[String]) -> Option<String>) -> Option<String> {
-        self.node_modules_link.as_ref().map(|real| {
+        self.linked_node_modules.as_ref().map(|linked| {
+            let real = &linked.real;
             let link = format!("note: node_modules is a symlink to {}", real.display());
             if !self.spawns {
                 return format!("{link}, which the box follows to read");
             }
             let writers = self.run_writers_in(real);
-            let flags = self.linked_flags(real).and_then(|flags| command(&flags));
+            let flags = self.linked_flags(linked).and_then(|flags| command(&flags));
             let tools = match (writers.is_empty(), flags) {
                 (true, None) => "no tool writes in it: --allow-run-write=<program>:<dirs> naming \
                                  where it leads lets that tool write there"
@@ -1207,19 +1217,19 @@ impl BoxPlan {
     }
 
     /// The `--allow-run-write=` flags, each quoted for a shell, that let
-    /// each of the command's tools no flag lets write in `real`, where a
+    /// each of the command's tools no flag lets write in `linked`, where a
     /// symlinked `node_modules` leads, write its tool directories there:
-    /// each directory where it's there, else `real` itself, which a flag
-    /// can name only once it exists. None when no such tool is left, when
-    /// `real` isn't a checkout's, a `package.json` beside it, or when
-    /// `real` isn't a path a shell passes as printed in single quotes and
-    /// the flag lists as one directory ([`is_quotable`]).
-    fn linked_flags(&self, real: &Path) -> Option<Vec<String>> {
-        if !self.linked_checkout {
+    /// each directory where it's there, else its real path itself, which a
+    /// flag can name only once it exists. None when no such tool is left, when
+    /// it isn't a checkout's, or when its real path isn't one a shell passes
+    /// as printed in single quotes and the flag lists as one directory
+    /// ([`is_quotable`]).
+    fn linked_flags(&self, linked: &LinkedNodeModules) -> Option<Vec<String>> {
+        if !linked.checkout {
             return None;
         }
-        let target = real.to_str().filter(|target| is_quotable(target))?;
-        let writing = self.run_writing_in(real);
+        let target = linked.real.to_str().filter(|target| is_quotable(target))?;
+        let writing = self.run_writing_in(&linked.real);
         let mut tools: BTreeMap<&str, ToolDirs> = BTreeMap::new();
         for (program, tool) in &self.tools {
             let dirs: ToolDirs = tool
@@ -1235,8 +1245,7 @@ impl BoxPlan {
         let flags: Vec<String> = tools
             .iter()
             .map(|(name, dirs)| {
-                let dirs: Vec<String> = if dirs.iter().all(|dir| self.linked_present.contains(dir))
-                {
+                let dirs: Vec<String> = if dirs.iter().all(|dir| linked.present.contains(dir)) {
                     dirs.iter()
                         .map(|dir| format!("{target}/{}", dir.path_in_node_modules()))
                         .collect()
@@ -1366,7 +1375,7 @@ impl BoxPlan {
     /// [module doc](self) leaves out.
     fn entries(&mut self, facts: &BoxFacts) {
         for entry in &facts.entries {
-            if entry.name.as_encoded_bytes().starts_with(b".") || entry.name == "node_modules" {
+            if is_left_out(&entry.name) {
                 continue;
             }
             let path = self.root.join(&entry.name);
@@ -1552,8 +1561,7 @@ impl BoxPlan {
             .map(|dir| self.root.join(dir.path()))
             .any(|dir| holds(&dir, real) || holds(real, &dir))
             || self
-                .node_modules_link
-                .as_deref()
+                .node_modules_link()
                 .is_some_and(|dir| holds(dir, real) || holds(real, dir))
     }
 }
@@ -1610,17 +1618,35 @@ fn root_writer(inputs: &BoxInputs) -> Option<RootWriter> {
         .map(|flag| RootWriter::Flag(flag.dir.clone()))
 }
 
-/// Whether `real`, a real path, lies under a top-level dot-entry or
-/// `node_modules` of the project at `root`: by its first component
-/// beneath the root, the holes in the per-entry rules that are directories.
-fn under_excluded_entry(real: &Path, root: &Path) -> bool {
+/// Whether the box leaves the project's top-level entry `name` out of what a
+/// run that writes the root writes, by its name alone.
+///
+/// Left out are every dot-entry, where `.git` holds the hooks and config the
+/// next unconfined git command runs, and where tools keep their settings and
+/// secrets; and `node_modules`, whose code later unconfined commands run. The
+/// one rule for it, so what the box leaves unwritten, the plan's refusal of a
+/// program's directory there, and `gro`'s of a flag that leads there through a
+/// symlink are of the same entries.
+///
+/// What the plan leaves out for more than a name, the policy file among it, is
+/// [`Skip`]'s.
+///
+/// Kind: a boundary's rule, since the kernel holds what [`BoxPlan::for_run`]
+/// makes of it (adversary: the run's code and its tools; asset: those
+/// entries); defeated by a flag that names the entry, the command line's own
+/// choice, and by such an entry nested under one the run writes.
+pub fn is_left_out(name: &OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(b".") || name == "node_modules"
+}
+
+/// Whether `real`, a real path, lies at or under a top-level entry of the
+/// project at `root` that the box leaves out ([`is_left_out`]): by its first
+/// component beneath the root.
+fn under_left_out_entry(real: &Path, root: &Path) -> bool {
     real.strip_prefix(root)
         .ok()
         .and_then(|beneath| beneath.components().next())
-        .is_some_and(|first| {
-            let name = first.as_os_str();
-            name.as_encoded_bytes().starts_with(b".") || name == "node_modules"
-        })
+        .is_some_and(|first| is_left_out(first.as_os_str()))
 }
 
 /// The refusals the [module doc](self) lists, the first met.
@@ -1648,7 +1674,7 @@ fn refuse(inputs: &BoxInputs, facts: &BoxFacts) -> Result<(), PlanRefusal> {
     }
     if let Some(cause) = root_writer(inputs)
         && let Some(dir) = run_write_dirs(inputs).find(|dir| {
-            under_excluded_entry(&dir.real, &inputs.root)
+            under_left_out_entry(&dir.real, &inputs.root)
                 && !inputs.flags.iter().any(|flag| {
                     flag.flag == DirFlag::Write
                         && flag.real != inputs.root

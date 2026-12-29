@@ -827,6 +827,10 @@ impl SourceTree for FailingTree {
         }
         self.tree.is_world_writable(dir)
     }
+
+    fn check_read(&self, path: &Path) -> io::Result<()> {
+        self.tree.check_read(path)
+    }
 }
 
 /// A `package.json` that is a link to a pipe, through `/proc`, is no regular

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Failure, Root, SpawnNeed, array, checked_text, element, env_name, own_option, plain};
 use crate::host::copied::word_of;
-use crate::host::own_data;
+use crate::host::{own_data, own_names};
 use crate::prose::{Conjunction, prose_list};
 use crate::{CHILD_BASE_ENV, EnvPattern, EnvPatternFault, EnvVars, PassEnvGrant, ProgramGrant};
 
@@ -139,18 +139,7 @@ fn read_env_values(
     if record.is_proxy() {
         return Err(plain("env"));
     }
-    let keys = record
-        .get_own_property_names(
-            scope,
-            v8::GetPropertyNamesArgs {
-                mode: v8::KeyCollectionMode::OwnOnly,
-                property_filter: v8::PropertyFilter::ONLY_ENUMERABLE
-                    | v8::PropertyFilter::SKIP_SYMBOLS,
-                index_filter: v8::IndexFilter::IncludeIndices,
-                key_conversion: v8::KeyConversionMode::ConvertToString,
-            },
-        )
-        .ok_or(Failure::Thrown)?;
+    let keys = own_names(scope, record).ok_or(Failure::Thrown)?;
     let mut values = Vec::new();
     for index in 0..keys.length() {
         let key = keys.get_index(scope, index).ok_or(Failure::Thrown)?;

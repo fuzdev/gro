@@ -76,6 +76,10 @@ impl SourceTree for Replaced {
     fn is_world_writable(&self, dir: &Path) -> io::Result<bool> {
         self.0.is_world_writable(dir)
     }
+
+    fn check_read(&self, path: &Path) -> io::Result<()> {
+        self.0.check_read(path)
+    }
 }
 
 /// A resolution whose `package.json` read is refused by its identity fails
