@@ -176,7 +176,7 @@ pub fn materialize_project(
     let root = work_dir.join("projects").join(workload);
     remove_existing(&root)?;
     fs::create_dir_all(&root).map_err(write_error(&root))?;
-    let mut files = copy_tree(workload, &source, &root)?;
+    let mut files = copy_tree(workload, Tree::Project, &source, &root)?;
     // the copy, before anything is generated into it, holds exactly the files copied
     let found = project_blake3(workload, &root)?;
     if found != project.blake3 {
@@ -266,14 +266,14 @@ pub fn resolve_packages<'a>(
 /// Writes `node_modules` at `root`, returning the regular files written:
 /// `stub_packages` stubs, each a directory holding only a `package.json`;
 /// each of `packages` copied from its installed directory, its regular
-/// files and directories, as a real install lays one out; and each of
-/// `links` a symlink to its checkout.
+/// files and directories, a `node_modules` nested in it among them, as a real
+/// install lays one out; and each of `links` a symlink to its checkout.
 ///
 /// # Errors
 ///
 /// Fails with [`BenchError::ProjectEntry`] (naming `workload`) when a
-/// package holds a symlink or another special file, or a `node_modules` of
-/// its own, and otherwise when a read or write fails.
+/// package holds a symlink or another special file, and otherwise when a read
+/// or write fails.
 pub(crate) fn write_node_modules(
     workload: &str,
     root: &Path,
@@ -305,7 +305,7 @@ pub(crate) fn write_node_modules(
             fs::create_dir_all(parent).map_err(write_error(parent))?;
         }
         fs::create_dir(&to).map_err(write_error(&to))?;
-        files.extend(copy_tree(workload, from, &to)?);
+        files.extend(copy_tree(workload, Tree::Package, from, &to)?);
     }
     for (package, target) in links {
         let link = node_modules.join(package);
@@ -335,6 +335,7 @@ pub fn project_blake3(workload: &str, dir: &Path) -> Result<String, BenchError> 
     let mut files = Vec::new();
     walk_tree(
         workload,
+        Tree::Project,
         dir,
         |_| Ok(()),
         |relative| {
@@ -357,13 +358,28 @@ pub fn project_blake3(workload: &str, dir: &Path) -> Result<String, BenchError> 
     Ok(hasher.finalize().to_hex().to_string())
 }
 
-/// Copies the regular files and directories under `source` into `dest`,
-/// returning the files written, and refuses anything else, and a
-/// `node_modules` at the root.
-fn copy_tree(workload: &str, source: &Path, dest: &Path) -> Result<Vec<PathBuf>, BenchError> {
+/// What a walked directory is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tree {
+    /// A project's committed directory, whose `node_modules` the run writes, so
+    /// one at its root is refused.
+    Project,
+    /// An installed package, which may have a `node_modules` nested in it.
+    Package,
+}
+
+/// Copies the regular files and directories under `source`, a `tree`, into
+/// `dest`, returning the files written, and refuses what [`walk_tree`] does.
+fn copy_tree(
+    workload: &str,
+    tree: Tree,
+    source: &Path,
+    dest: &Path,
+) -> Result<Vec<PathBuf>, BenchError> {
     let mut files = Vec::new();
     walk_tree(
         workload,
+        tree,
         source,
         |relative| {
             let to = dest.join(relative);
@@ -385,9 +401,10 @@ fn copy_tree(workload: &str, source: &Path, dest: &Path) -> Result<Vec<PathBuf>,
 /// Walks the regular files and directories under `source`, each directory
 /// before what it holds, siblings in name order, calling `on_dir` or
 /// `on_file` with each one's path relative to `source`, and refuses anything
-/// else, and a `node_modules` at the root.
+/// else, and a `node_modules` at the root of a [`Tree::Project`].
 fn walk_tree(
     workload: &str,
+    tree: Tree,
     source: &Path,
     mut on_dir: impl FnMut(&Path) -> Result<(), BenchError>,
     mut on_file: impl FnMut(&Path) -> Result<(), BenchError>,
@@ -412,7 +429,7 @@ fn walk_tree(
         for entry in entries {
             let relative = relative.join(entry.file_name());
             let from = source.join(&relative);
-            if relative == Path::new("node_modules") {
+            if tree == Tree::Project && relative == Path::new("node_modules") {
                 return Err(refused(
                     &from,
                     "the run writes the project's `node_modules`",
@@ -481,6 +498,10 @@ mod tests {
         fs::create_dir_all(base.join("installed/copied/dist")).unwrap();
         fs::write(base.join("installed/copied/package.json"), "{}\n").unwrap();
         fs::write(base.join("installed/copied/dist/a.js"), "export {};\n").unwrap();
+        // a dependency of its own, nested as npm nests one at another version
+        let nested = base.join("installed/copied/node_modules/dep");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("package.json"), "{}\n").unwrap();
         let installed_dir = base.join("installed/copied").canonicalize().unwrap();
         let mut project = Project {
             dir: PathBuf::from("p"),
@@ -556,6 +577,9 @@ mod tests {
                 "node_modules/@s/copied",
                 "node_modules/@s/copied/dist",
                 "node_modules/@s/copied/dist/a.js",
+                "node_modules/@s/copied/node_modules",
+                "node_modules/@s/copied/node_modules/dep",
+                "node_modules/@s/copied/node_modules/dep/package.json",
                 "node_modules/@s/copied/package.json",
                 "node_modules/@s/linked",
                 "node_modules/stub_0000",
@@ -569,7 +593,7 @@ mod tests {
         );
         // the copied files, the generated one, the stubs' manifests, and
         // the copied package's files, not the link
-        assert_eq!(copy.files.len(), 9);
+        assert_eq!(copy.files.len(), 10);
         assert!(copied.is_dir(), "{copied:?}");
         assert_eq!(copied_file, "export {};\n");
         assert_eq!(copy.packages, [("@s/copied".to_owned(), installed_dir)]);

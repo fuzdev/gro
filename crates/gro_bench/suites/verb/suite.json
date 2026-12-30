@@ -142,8 +142,6 @@
 				"packages": {
 					"@fuzdev/fuz_schema": "../../../../node_modules/@fuzdev/fuz_schema",
 					"@fuzdev/fuz_util": "../../../../node_modules/@fuzdev/fuz_util",
-					"clsx": "../../../../node_modules/clsx",
-					"devalue": "../../../../node_modules/devalue",
 					"esm-env": "../../../../node_modules/esm-env",
 					"svelte": "../../../../node_modules/svelte"
 				}
@@ -170,8 +168,6 @@
 				"packages": {
 					"@fuzdev/fuz_schema": "../../../../node_modules/@fuzdev/fuz_schema",
 					"@fuzdev/fuz_util": "../../../../node_modules/@fuzdev/fuz_util",
-					"clsx": "../../../../node_modules/clsx",
-					"devalue": "../../../../node_modules/devalue",
 					"esm-env": "../../../../node_modules/esm-env",
 					"svelte": "../../../../node_modules/svelte"
 				}
