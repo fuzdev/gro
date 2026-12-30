@@ -1,9 +1,10 @@
 //! `make_private_dir` from inside a child process started under a umask of
 //! its own: each case runs this binary again, the child, which makes its
-//! private directory in a scratch directory, or is refused one where an
-//! entry is planted at its name, and reports what it then finds, the name
-//! read from `/proc/self/stat` here, not by the crate. A umask is the whole
-//! process's, so none is set in this one, nor under libtest's harness.
+//! private directory in a scratch directory, at the next name where an entry
+//! is planted at one, or is refused where one is at each, and reports what it
+//! then finds, the name read from `/proc/self/stat` here, not by the crate. A
+//! umask is the whole process's, so none is set in this one, nor under
+//! libtest's harness.
 
 #![expect(clippy::unwrap_used, reason = "a test's setup and its failures panic")]
 #![expect(clippy::panic, reason = "a test fails by panicking")]
@@ -31,36 +32,42 @@ fn parent() {
             "makes",
             "022",
             "name: gro-<pid>-<start>\nkind: directory\nmode: 700\nowner: the process's\nlocked: true\nagain: \
-             exists\n",
+             gro-<pid>-<start>-1\n",
         ),
         // a umask taking the owner's own bits off, set back
         (
             "makes",
             "777",
-            "name: gro-<pid>-<start>\nkind: directory\nmode: 700\nowner: the process's\nlocked: true\nagain: exists\n",
+            "name: gro-<pid>-<start>\nkind: directory\nmode: 700\nowner: the process's\nlocked: true\nagain: \
+             gro-<pid>-<start>-1\n",
         ),
         (
             "symlink",
             "022",
-            "refused: exists\nthe link: kept\nits target: empty\n",
+            "made: gro-<pid>-<start>-1\nthe link: kept\nits target: empty\n",
         ),
         (
             "dangling",
             "022",
-            "refused: exists\nthe link: kept\nits target: missing\n",
+            "made: gro-<pid>-<start>-1\nthe link: kept\nits target: missing\n",
         ),
-        ("file", "022", "refused: exists\nthe file: kept\n"),
+        ("file", "022", "made: gro-<pid>-<start>-1\nthe file: kept\n"),
         (
             "directory",
             "022",
-            "refused: exists\nthe directory: empty\n",
+            "made: gro-<pid>-<start>-1\nthe directory: empty\n",
+        ),
+        (
+            "taken",
+            "022",
+            "one left: gro-<pid>-<start>-255\nnone left: gro-<pid>-<start> exists already\n",
         ),
         (
             "sweep",
             "022",
-            "removed: gro-4194305-1, gro-<pid>-<start + 1>\nfailed: none\nleft: gro-, \
-             gro-4194306-1, gro-4194307-1, gro-4194308-1, gro-4194310-1, gro-42x, \
-             gro-<pid>-<start>, gro-\u{fffd}\nthe inner link's target: kept\nthe \
+            "removed: gro-4194305-1, gro-4194305-1-255, gro-<pid>-<start + 1>\nfailed: \
+             none\nleft: gro-, gro-4194305-1-256, gro-4194306-1, gro-4194307-1, gro-4194308-1, gro-4194310-1, gro-42x, \
+             gro-<pid>-<start>, gro-<pid>-<start>-1, gro-\u{fffd}\nthe inner link's target: kept\nthe \
              planted link's target: kept\n",
         ),
     ] {
@@ -113,13 +120,17 @@ fn child(case: &str) {
                     "another"
                 }
             );
-            // its shared lock held: an exclusive one, a sweep's, waits
+            // its lock held against every other, a shared one too
             let other = File::open(&at).unwrap();
             println!(
                 "locked: {}",
-                matches!(other.try_lock(), Err(fs::TryLockError::WouldBlock))
+                matches!(other.try_lock_shared(), Err(fs::TryLockError::WouldBlock))
             );
-            print_refused("again", private_dir::make_private_dir(parent.as_fd()));
+            print_made(
+                "again",
+                &name,
+                private_dir::make_private_dir(parent.as_fd()),
+            );
         }
         "symlink" | "dangling" => {
             let target = scratch.join("outside").join("target");
@@ -127,7 +138,7 @@ fn child(case: &str) {
                 fs::create_dir(&target).unwrap();
             }
             symlink(&target, &at).unwrap();
-            print_refused("refused", private_dir::make_private_dir(parent.as_fd()));
+            print_made("made", &name, private_dir::make_private_dir(parent.as_fd()));
             println!(
                 "the link: {}",
                 if fs::read_link(&at).unwrap() == target {
@@ -147,7 +158,7 @@ fn child(case: &str) {
         }
         "file" => {
             fs::write(&at, "planted").unwrap();
-            print_refused("refused", private_dir::make_private_dir(parent.as_fd()));
+            print_made("made", &name, private_dir::make_private_dir(parent.as_fd()));
             println!(
                 "the file: {}",
                 if fs::read_to_string(&at).unwrap() == "planted" {
@@ -159,7 +170,7 @@ fn child(case: &str) {
         }
         "directory" => {
             fs::create_dir(&at).unwrap();
-            print_refused("refused", private_dir::make_private_dir(parent.as_fd()));
+            print_made("made", &name, private_dir::make_private_dir(parent.as_fd()));
             println!(
                 "the directory: {}",
                 if fs::read_dir(&at).unwrap().next().is_none() {
@@ -169,23 +180,46 @@ fn child(case: &str) {
                 }
             );
         }
+        "taken" => {
+            fs::create_dir(&at).unwrap();
+            for next in 1..255 {
+                fs::create_dir(scratch.join("parent").join(format!("{name}-{next}"))).unwrap();
+            }
+            let last = private_dir::make_private_dir(parent.as_fd());
+            print_made("one left", &name, last);
+            // the directory made stays, its lock gone
+            print_made(
+                "none left",
+                &name,
+                private_dir::make_private_dir(parent.as_fd()),
+            );
+        }
         "sweep" => sweep(&scratch, parent.as_fd(), &name),
         _ => unreachable!("no case {case}"),
     }
 }
 
-/// Sweeps a parent holding this process's own directory, kept; one named
-/// for a process id no kernel gives (above 2 ** 22) with a symlink inside
-/// to a file outside, and one named for this process's id with another
-/// start time, a reused id, both removed, the file kept; and a name of
-/// another shape, a symlink at a gone process's name to a directory
-/// outside and one to a directory beside it, a file at one, and a
-/// directory at one that a live process holds locked, all left.
+/// Sweeps a parent holding this process's own directories, at its first name
+/// and the next, kept; two named for a process id no kernel gives (above
+/// 2 ** 22), at its first name with a symlink inside to a file outside and at
+/// its last, and one named for this process's id with another start time, a
+/// reused id, all removed, the file kept; and a name of another shape, a
+/// symlink at a gone process's name to a directory outside and one to a
+/// directory beside it, a file at one, and a directory at one that a live
+/// process holds locked, all left.
 fn sweep(scratch: &std::path::Path, parent: BorrowedFd<'_>, name: &str) {
     let at = |entry: &str| scratch.join("parent").join(entry);
     let (prefix, start) = name.rsplit_once('-').unwrap();
     let reused = format!("{prefix}-{}", start.parse::<u64>().unwrap() + 1);
-    for dir in [name, "gro-4194305-1", reused.as_str(), "gro-42x"] {
+    for dir in [
+        name,
+        &format!("{name}-1"),
+        "gro-4194305-1",
+        "gro-4194305-1-255",
+        "gro-4194305-1-256",
+        &reused,
+        "gro-42x",
+    ] {
         fs::create_dir(at(dir)).unwrap();
     }
     // named by the prefix alone, and past it by no text
@@ -209,7 +243,7 @@ fn sweep(scratch: &std::path::Path, parent: BorrowedFd<'_>, name: &str) {
     // another pid namespace), named for a gone id, holding its lock
     fs::create_dir(at("gro-4194310-1")).unwrap();
     let held = File::open(at("gro-4194310-1")).unwrap();
-    held.lock_shared().unwrap();
+    held.lock().unwrap();
     let swept = private_dir::sweep_private_dirs(parent).unwrap();
     drop(held);
     let shown = |entry: &str| {
@@ -248,13 +282,15 @@ fn sweep(scratch: &std::path::Path, parent: BorrowedFd<'_>, name: &str) {
     );
 }
 
-/// Prints `label` and that the make was refused for an entry at the name;
-/// anything else fails.
-fn print_refused(label: &str, result: Result<private_dir::PrivateDir, PrivateDirError>) {
-    match result {
-        Err(PrivateDirError::Exists { .. }) => println!("{label}: exists"),
-        other => panic!("{label}: not refused as existing: {other:?}"),
-    }
+/// Prints `label` and the name made, or that the names were all taken, with
+/// `name`, this process's first, as `gro-<pid>-<start>`; anything else fails.
+fn print_made(label: &str, name: &str, made: Result<private_dir::PrivateDir, PrivateDirError>) {
+    let shown = match made {
+        Ok(made) => made.name().to_owned(),
+        Err(error @ PrivateDirError::Exists { .. }) => error.to_string(),
+        Err(error) => panic!("{label}: {error:?}"),
+    };
+    println!("{label}: {}", shown.replace(name, "gro-<pid>-<start>"));
 }
 
 /// `gro-<pid>-<start>`, the start the 22nd field of `/proc/self/stat`.

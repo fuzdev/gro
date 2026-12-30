@@ -4,42 +4,48 @@
 //!
 //! [`make_private_dir`] names it [`PRIVATE_DIR_PREFIX`] then
 //! `<pid>-<start>`: the process's id and its start time, in clock ticks
-//! since boot, as `/proc/self/stat` gives it. The two name one process
-//! while the machine runs, a reused id never with the same start, so a
-//! sweep of stale directories can tell a live owner from a gone one by
-//! `/proc/<pid>/stat`.
+//! since boot, as `/proc/self/stat` gives it. No other process of its pid
+//! namespace has the two while the machine runs, so a sweep of stale
+//! directories can tell a live owner it can see from a gone one by
+//! `/proc/<pid>/stat`. A process of another pid namespace sharing the
+//! parent can have them, as two containers' first processes started in one
+//! tick do, and so can one of an earlier boot. So a name that's taken is
+//! passed over for the next of a few, `<pid>-<start>-1` and on. That's
+//! availability, not a wall: whoever can write the parent can take every
+//! name, and the make fails.
 //!
-//! The directory is made by `mkdirat` beneath the descriptor, which refuses
-//! any entry already at the name, a symlink, dangling or not, among them,
-//! then opened by that one name with no symlink followed, held by its
+//! The directory is made by `mkdirat` beneath the descriptor, which takes
+//! no name with any entry already at it, a symlink, dangling or not, among
+//! them, then opened by that one name with no symlink followed, held by its
 //! descriptor, checked to be a directory the process's effective user
 //! owns, and set to mode `0700` whatever the umask left, through the
 //! descriptor's `/proc/self/fd` link, so `/proc` must be reachable. In a
 //! shared directory with the sticky bit (`/tmp`), another user can neither
-//! plant the name unseen (the make fails) nor move the directory once
-//! made.
+//! have an entry of theirs used (its name is passed over) nor move the
+//! directory once made.
 //!
-//! The made directory is held, for as long as its [`PrivateDir`] is, by a
-//! shared `flock` on a descriptor reopened to read it (`O_RDONLY`, which an
+//! The made directory is held, for as long as its [`PrivateDir`] is, by an
+//! exclusive `flock` on a descriptor reopened to read it (`O_RDONLY`, which an
 //! `O_PATH` one can't be locked through), close-on-exec, so it's the
-//! process's alone and goes when the process ends however it ends. Once
-//! locked, the directory is checked to still have a link: one a sweep
-//! removed between the make and the lock fails the make
-//! ([`PrivateDirError::SweptBeforeLock`]) rather than leaving the process
-//! a directory with no name.
+//! process's alone and goes when the process ends however it ends. Until
+//! it's locked, a sweep that can't see the process, from another pid
+//! namespace, takes it for a gone one's, and another process that makes its
+//! own at the name once it's swept can have that one opened here in its
+//! place. The lock leaves each directory one process: one removed or locked
+//! first is given up for the next name, with no wait.
 //!
 //! [`sweep_private_dirs`] removes the directories of processes gone: each
 //! entry named as one is, a directory the process's effective user owns,
 //! whose `/proc/<pid>/stat` is missing or names another start time (a
-//! reused id), and which it can lock exclusively without waiting; removed
-//! by [`Last::remove_tree`] while locked, which follows no symlink, so a
-//! symlink a gone run left inside leads nowhere the sweep acts. A
-//! directory its process still holds is kept whatever `/proc` shows, as it
-//! shows nothing of a process `hidepid` hides or of one in another pid
-//! namespace sharing the parent; so is another user's, a symlink, and
-//! anything whose owner can't be read. It's availability, keeping a run's
-//! leftovers from piling up, not a wall; that it follows no planted
-//! symlink is part of the box's boundary.
+//! reused id, or another namespace's), and which it can lock exclusively
+//! without waiting; removed by [`Last::remove_tree`] while locked, which
+//! follows no symlink, so a symlink a gone run left inside leads nowhere
+//! the sweep acts. A directory its process still holds is kept whatever
+//! `/proc` shows, as it shows nothing of a process `hidepid` hides or of
+//! one in another pid namespace sharing the parent; so is another user's, a
+//! symlink, and anything whose owner can't be read. It's availability,
+//! keeping a run's leftovers from piling up, not a wall; that it follows no
+//! planted symlink is part of the box's boundary.
 
 use std::fs::{File, Permissions};
 use std::io;
@@ -52,6 +58,11 @@ use crate::beneath::{self, Last, Links, OpenAs};
 /// What the name of a directory [`make_private_dir`] makes starts with.
 pub const PRIVATE_DIR_PREFIX: &str = "gro-";
 
+/// How many names [`make_private_dir`] tries: enough for a burst of runs
+/// started in one clock tick, each the first process of its own pid
+/// namespace, and few enough that finding all of them taken is quick.
+const NAME_LIMIT: u32 = 256;
+
 /// The mode a private directory has: its owner's alone.
 const PRIVATE_DIR_MODE: u32 = 0o700;
 
@@ -63,7 +74,7 @@ pub struct PrivateDir {
     dir: OwnedFd,
     /// Its name in the directory it was made in.
     name: String,
-    /// The directory, opened to read, holding its shared lock.
+    /// The directory, opened to read, holding its lock.
     _lock: File,
     /// Its device and inode numbers as made.
     id: (u64, u64),
@@ -94,7 +105,8 @@ pub enum PrivateDirError {
     /// nothing was made.
     #[error("failed to read the process's start time")]
     StartUnread(#[source] io::Error),
-    /// An entry of any kind is at the name already; nothing was made.
+    /// An entry of any kind is at the name already, and none of the names
+    /// after it could be had.
     #[error("{name} exists already")]
     Exists {
         /// The name.
@@ -128,7 +140,10 @@ pub enum PrivateDirError {
         #[source]
         source: io::Error,
     },
-    /// A sweep removed the directory between its make and its lock.
+    /// The directory was lost between its make and its lock, and none of the
+    /// names after it could be had. A sweep removed it, or locked it to, or
+    /// another process locked what's at the name: one it made there since, or
+    /// this one, opened there once a sweep removed its own.
     #[error("{name} was swept before it was locked")]
     SweptBeforeLock {
         /// The name.
@@ -152,35 +167,61 @@ pub enum PrivateDirError {
     },
 }
 
+impl PrivateDirError {
+    /// Whether only the name was lost, so another may be had.
+    const fn is_name_lost(&self) -> bool {
+        matches!(self, Self::Exists { .. } | Self::SweptBeforeLock { .. })
+    }
+}
+
 /// Makes a directory private to the process beneath `parent`, as the
 /// [module doc](self) says, and returns it held by its descriptor.
 ///
 /// # Errors
 ///
-/// Returns the step that failed ([`PrivateDirError`]):
-/// [`PrivateDirError::Exists`] when any entry is at the name, nothing
-/// made. Once made, a later step's failure leaves the empty directory
-/// there.
+/// Returns the step that failed ([`PrivateDirError`]). Where every name was
+/// lost, it's how the first was: [`PrivateDirError::Exists`] or
+/// [`PrivateDirError::SweptBeforeLock`]. Once made, a later step's failure
+/// leaves the empty directory there.
 pub fn make_private_dir(parent: BorrowedFd<'_>) -> Result<PrivateDir, PrivateDirError> {
     let start = start_time().map_err(PrivateDirError::StartUnread)?;
-    let name = format!("{PRIVATE_DIR_PREFIX}{}-{start}", std::process::id());
-    let path = Path::new(&name);
-    // a name without a `/`, acted on in `parent` itself
-    match Last::open(parent, path).and_then(|last| last.mkdir(PRIVATE_DIR_MODE)) {
-        Ok(()) => {}
-        Err(error) if error.raw_os_error() == Some(libc::EEXIST) => {
-            return Err(PrivateDirError::Exists { name });
+    let named = format!("{PRIVATE_DIR_PREFIX}{}-{start}", std::process::id());
+    let first = match make_named(parent, named.clone()) {
+        Err(error) if error.is_name_lost() => error,
+        made => return made,
+    };
+    for next in 1..NAME_LIMIT {
+        match make_named(parent, format!("{named}-{next}")) {
+            Err(error) if error.is_name_lost() => {}
+            made => return made,
         }
-        Err(source) => return Err(PrivateDirError::Make { name, source }),
     }
+    Err(first)
+}
+
+/// Makes the directory at `name`, a name without a `/`, in `parent` itself,
+/// and holds it.
+fn make_named(parent: BorrowedFd<'_>, name: String) -> Result<PrivateDir, PrivateDirError> {
+    match Last::open(parent, Path::new(&name)).and_then(|last| last.mkdir(PRIVATE_DIR_MODE)) {
+        Ok(()) => hold(parent, name),
+        Err(error) if error.raw_os_error() == Some(libc::EEXIST) => {
+            Err(PrivateDirError::Exists { name })
+        }
+        Err(source) => Err(PrivateDirError::Make { name, source }),
+    }
+}
+
+/// Opens, checks, and locks the directory just made at `name` in `parent`.
+fn hold(parent: BorrowedFd<'_>, name: String) -> Result<PrivateDir, PrivateDirError> {
     // opened as a path only, which takes no permission on the directory, so
     // a umask that took the owner's bits off doesn't refuse it
-    let dir = beneath::open(parent, path, OpenAs::Directory, Links::Refused)
-        .map(File::from)
-        .map_err(|source| PrivateDirError::Open {
-            name: name.clone(),
-            source,
-        })?;
+    let dir = match beneath::open(parent, Path::new(&name), OpenAs::Directory, Links::Refused) {
+        Ok(dir) => File::from(dir),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(PrivateDirError::SweptBeforeLock { name });
+        }
+        Err(source) => return Err(PrivateDirError::Open { name, source }),
+    };
     let metadata = dir.metadata().map_err(|source| PrivateDirError::Mode {
         name: name.clone(),
         source,
@@ -198,37 +239,38 @@ pub fn make_private_dir(parent: BorrowedFd<'_>) -> Result<PrivateDir, PrivateDir
         name: name.clone(),
         source,
     })?;
-    let lock = lock(dir.as_fd(), false).map_err(|source| PrivateDirError::Lock {
-        name: name.clone(),
-        source,
-    })?;
-    let links = lock
-        .metadata()
-        .map_err(|source| PrivateDirError::Lock {
-            name: name.clone(),
-            source,
-        })?
-        .nlink();
-    if links == 0 {
-        return Err(PrivateDirError::SweptBeforeLock { name });
+    match lock(dir.as_fd()) {
+        Ok(lock) => Ok(PrivateDir {
+            dir: dir.into(),
+            name,
+            _lock: lock,
+            id: (metadata.dev(), metadata.ino()),
+        }),
+        // removed by a sweep, or locked by one or by another process at the
+        // same name
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::WouldBlock
+            ) =>
+        {
+            Err(PrivateDirError::SweptBeforeLock { name })
+        }
+        Err(source) => Err(PrivateDirError::Lock { name, source }),
     }
-    Ok(PrivateDir {
-        dir: dir.into(),
-        name,
-        _lock: lock,
-        id: (metadata.dev(), metadata.ino()),
-    })
 }
 
 /// The directory `dir` names, reopened to read through its `/proc/self/fd`
-/// link (`O_RDONLY | O_DIRECTORY`), then locked: shared, waiting for an
-/// exclusive lock to go, or `exclusive`, without waiting.
+/// link (`O_RDONLY | O_DIRECTORY`), then locked exclusively, without
+/// waiting, by its process for as long as it has it or by a sweep to remove
+/// it. While it's locked its name is its own, since a sweep removes only
+/// what it has locked.
 ///
 /// # Errors
 ///
-/// Returns the reopen's error, or the lock's: `WouldBlock` for an exclusive
-/// lock another holds a lock against.
-fn lock(dir: BorrowedFd<'_>, exclusive: bool) -> io::Result<File> {
+/// Returns the reopen's error, or the lock's: `WouldBlock` where another
+/// has it locked, and `NotFound` for a directory already removed.
+fn lock(dir: BorrowedFd<'_>) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt as _;
     let file = beneath::through_proc(dir, |link| {
         std::fs::OpenOptions::new()
@@ -236,13 +278,12 @@ fn lock(dir: BorrowedFd<'_>, exclusive: bool) -> io::Result<File> {
             .custom_flags(libc::O_DIRECTORY)
             .open(link)
     })?;
-    if exclusive {
-        file.try_lock().map_err(|error| match error {
-            std::fs::TryLockError::WouldBlock => io::Error::from(io::ErrorKind::WouldBlock),
-            std::fs::TryLockError::Error(error) => error,
-        })?;
-    } else {
-        file.lock_shared()?;
+    file.try_lock().map_err(|error| match error {
+        std::fs::TryLockError::WouldBlock => io::Error::from(io::ErrorKind::WouldBlock),
+        std::fs::TryLockError::Error(error) => error,
+    })?;
+    if file.metadata()?.nlink() == 0 {
+        return Err(io::ErrorKind::NotFound.into());
     }
     Ok(file)
 }
@@ -291,8 +332,9 @@ pub fn sweep_private_dirs(parent: BorrowedFd<'_>) -> io::Result<Swept> {
         if !sweeps(owner.is_dir(), owner.uid(), user, start, running(pid)) {
             continue;
         }
-        // held by its run, whatever `/proc` shows
-        let Ok(_held) = lock(handle.as_fd(), true) else {
+        // held by its run, whatever `/proc` shows, or removed by another sweep,
+        // so its name may be another run's by now
+        let Ok(_held) = lock(handle.as_fd()) else {
             continue;
         };
         match Last::open(parent, path).and_then(|last| last.remove_tree()) {
@@ -309,10 +351,20 @@ pub fn sweep_private_dirs(parent: BorrowedFd<'_>) -> io::Result<Swept> {
 /// it's named as [`make_private_dir`] names one, each number as Rust
 /// writes it, so `gro-007-5` names none.
 fn parse_name(name: &str) -> Option<(u32, u64)> {
-    let (pid, start) = name.strip_prefix(PRIVATE_DIR_PREFIX)?.split_once('-')?;
-    let (pid_number, start_number) = (pid.parse::<u32>().ok()?, start.parse::<u64>().ok()?);
-    (pid_number.to_string() == pid && start_number.to_string() == start)
-        .then_some((pid_number, start_number))
+    let mut parts = name.strip_prefix(PRIVATE_DIR_PREFIX)?.splitn(3, '-');
+    let pid = parse_number(parts.next()?)?;
+    let start = parse_number(parts.next()?)?;
+    if let Some(next) = parts.next() {
+        parse_number(next).filter(|next| (1..NAME_LIMIT).contains(next))?;
+    }
+    Some((pid, start))
+}
+
+/// The number `text` holds, when it's as Rust writes it.
+fn parse_number<N: std::str::FromStr + ToString>(text: &str) -> Option<N> {
+    text.parse()
+        .ok()
+        .filter(|number: &N| number.to_string() == text)
 }
 
 /// Whether a process with an id is running, and since when.
@@ -393,7 +445,9 @@ mod tests {
     /// one.
     #[test]
     fn only_a_private_directory_s_name_parses() {
-        assert_eq!(super::parse_name("gro-42-7"), Some((42, 7)));
+        for name in ["gro-42-7", "gro-42-7-1", "gro-42-7-255"] {
+            assert_eq!(super::parse_name(name), Some((42, 7)), "{name}");
+        }
         for name in [
             "gro-42",
             "gro-007-7",
@@ -401,10 +455,61 @@ mod tests {
             "gro-4-",
             "gro--4-7",
             "x-4-7",
-            "gro-4-7-8",
+            "gro-4-7-",
+            "gro-4-7-0",
+            "gro-4-7-01",
+            "gro-4-7-256",
+            "gro-4-7-1-1",
         ] {
             assert_eq!(super::parse_name(name), None, "{name}");
         }
+    }
+
+    /// A directory a sweep removed or locked before its process locked it, or
+    /// that another process has since, is lost with its name alone, whichever
+    /// step finds that, and none already removed is locked.
+    #[test]
+    fn a_swept_directory_is_given_up() {
+        use super::{Links, OpenAs, PrivateDir, PrivateDirError, beneath, hold, lock};
+        use std::fs::File;
+        use std::os::fd::AsFd as _;
+        let scratch =
+            std::env::temp_dir().join(format!("gro_sys_private_dir_swept_{}", std::process::id()));
+        std::fs::create_dir(&scratch).unwrap();
+        let parent = File::open(&scratch).unwrap();
+        let held = || hold(parent.as_fd(), "made".to_owned());
+        let is_lost = |made: Result<_, PrivateDirError>| {
+            made.is_err_and(|error| {
+                matches!(error, PrivateDirError::SweptBeforeLock { .. }) && error.is_name_lost()
+            })
+        };
+        assert!(is_lost(held()), "removed before it was opened");
+        std::fs::create_dir(scratch.join("made")).unwrap();
+        let sweep = File::open(scratch.join("made")).unwrap();
+        sweep.try_lock().unwrap();
+        assert!(is_lost(held()), "locked by a sweep");
+        // unlocked, not only closed: a test beside this one that starts a program
+        // holds a copy of each descriptor until it execs, and the lock with it
+        sweep.unlock().unwrap();
+        let other = held().unwrap();
+        assert!(is_lost(held()), "another process's");
+        let PrivateDir {
+            _lock: lock_held, ..
+        } = other;
+        lock_held.unlock().unwrap();
+        let made = beneath::open(
+            parent.as_fd(),
+            "made".as_ref(),
+            OpenAs::Directory,
+            Links::Refused,
+        )
+        .unwrap();
+        std::fs::remove_dir(scratch.join("made")).unwrap();
+        assert_eq!(
+            lock(made.as_fd()).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        std::fs::remove_dir(&scratch).unwrap();
     }
 
     /// The start time is the 22nd field, counted past a name holding

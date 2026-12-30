@@ -287,7 +287,7 @@ beside the project's root, which `fs` reads with neither (but [an entry's in no 
 `--allow-temp` grants `fs.temp_dir` making fresh directories under the OS's temporary directory,
 each a root the run reads and writes, added as the run goes, and nothing else of the temporary directory, which the run neither reads nor writes.
 
-- In the run's box each is made in the run's private directory there (`$TMPDIR/gro-<pid>-<start>/`), which `TMPDIR` names to the run,
+- In the run's box each is made in the run's private directory there (`$TMPDIR/gro-<pid>-<start>/`, or with `-1` and on after it where that name is taken), which `TMPDIR` names to the run,
   and one never disposed of stays until a later run that makes its own private directory sweeps it
   ([fs](fs.md#case-by-case) has the directory's lifecycle).
 - It takes no value: `--allow-temp=` with anything after it is a usage error, its value never echoed.

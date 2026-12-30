@@ -700,7 +700,7 @@ impl RunNetworked {
 /// [`RunHardened::prepare`] opens the private directory's rule beneath.
 #[derive(Debug)]
 pub struct RunPrivateDir {
-    /// The directory, held by its shared lock.
+    /// The directory, held by its lock.
     dir: PrivateDir,
     /// Its absolute path, for messages.
     path: PathBuf,
