@@ -328,6 +328,61 @@ fn a_request_waits_for_room_alone() {
     });
 }
 
+/// One given up as it waits for room leaves nothing waiting.
+#[test]
+fn a_request_given_up_as_it_waits_for_room_leaves() {
+    block_on(async {
+        let (link, script, stream, _server, _slot) = connected().await;
+        drop(stream);
+        let endpoint = endpoint(80);
+        let waiting = || link.0.shared.table().awaiting_room.len();
+        tokio::select! {
+            biased;
+            _ = link.connect(&endpoint, Scheme::Http) => unreachable!("answered"),
+            () = async {
+                let slot = script.request().await.slot;
+                script.finish(slot, &Reply::Refused(ConnectFailure::Unmade(libc::EMFILE)));
+                assert!(timeout(MOMENT, script.request()).await.is_err());
+                assert_eq!(waiting(), 1);
+            } => {}
+        }
+        assert_eq!(waiting(), 0);
+    });
+}
+
+/// Every one that waits for room is woken, by the task that polled it last alone.
+#[test]
+fn all_that_wait_for_room_are_woken_where_last_polled() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Woken(AtomicUsize);
+    impl std::task::Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    block_on(async {
+        let (link, _script) = linked(WAIT_LIMIT);
+        let tasks = [(), (), ()].map(|()| Arc::new(Woken(AtomicUsize::new(0))));
+        let woken = || tasks.each_ref().map(|task| task.0.load(Ordering::Relaxed));
+        {
+            let mut first = pin!(link.room_past(0));
+            let mut second = pin!(link.room_past(0));
+            let poll = |waiting: Pin<&mut dyn Future<Output = u64>>, task: usize| {
+                let waker = Waker::from(Arc::clone(&tasks[task]));
+                assert!(waiting.poll(&mut Context::from_waker(&waker)).is_pending());
+            };
+            poll(first.as_mut(), 0);
+            poll(second.as_mut(), 1);
+            poll(first.as_mut(), 2);
+            link.0.shared.table().wake_awaiting_room();
+            assert_eq!(woken(), [0, 1, 1]);
+        }
+        // given up once woken, they leave nothing either
+        link.0.shared.table().wake_awaiting_room();
+        assert_eq!(woken(), [0, 1, 1]);
+    });
+}
+
 /// What waits fails as the helper ends, and everything after.
 #[test]
 fn a_helper_that_ends_fails_what_waits() {

@@ -108,8 +108,8 @@ struct Table {
     last_freed: Instant,
     /// How many connections the helper has let go of after the run did.
     let_go: u64,
-    /// Those waiting for one more of them.
-    awaiting_room: Vec<Waker>,
+    /// Those waiting for one more of them, by ticket.
+    awaiting_room: BTreeMap<u64, Waker>,
     /// Whether nothing more comes from the helper.
     has_ended: bool,
 }
@@ -196,7 +196,7 @@ impl Table {
         }
         if !place.is_held && place.phase == Phase::Over {
             self.let_go += 1;
-            self.awaiting_room.drain(..).for_each(Waker::wake);
+            self.wake_awaiting_room();
         }
         self.settle(slot);
         Some(())
@@ -209,19 +209,25 @@ impl Table {
         self.slots.iter().flatten().filter(leaving).count() as u64
     }
 
-    /// [`Self::let_go`], once it's past `seen` or the helper has ended.
-    fn poll_let_go(&mut self, seen: u64, cx: &Context<'_>) -> Poll<u64> {
+    /// [`Self::let_go`], once it's past `seen` or the helper has ended, for the
+    /// one waiting with `ticket`.
+    fn poll_let_go(&mut self, ticket: u64, seen: u64, cx: &Context<'_>) -> Poll<u64> {
         if self.let_go > seen || self.has_ended {
             return Poll::Ready(self.let_go);
         }
-        if !self
-            .awaiting_room
-            .iter()
-            .any(|waker| waker.will_wake(cx.waker()))
-        {
-            self.awaiting_room.push(cx.waker().clone());
-        }
+        self.awaiting_room.insert(ticket, cx.waker().clone());
         Poll::Pending
+    }
+
+    fn wake_awaiting_room(&mut self) {
+        while let Some((_, waker)) = self.awaiting_room.pop_first() {
+            waker.wake();
+        }
+    }
+
+    const fn take_ticket(&mut self) -> u64 {
+        self.next_ticket += 1;
+        self.next_ticket
     }
 
     /// Frees `slot` where both sides are through with it.
@@ -256,7 +262,7 @@ impl Table {
         for waker in self.waiting.values() {
             waker.wake_by_ref();
         }
-        self.awaiting_room.drain(..).for_each(Waker::wake);
+        self.wake_awaiting_room();
     }
 
     /// A free slot for the one waiting with `ticket`, once there's one that no
@@ -305,7 +311,7 @@ impl Link {
                 next_ticket: 0,
                 last_freed: Instant::now(),
                 let_go: 0,
-                awaiting_room: Vec::new(),
+                awaiting_room: BTreeMap::new(),
                 has_ended: false,
             }),
         });
@@ -343,7 +349,7 @@ impl Link {
         loop {
             match self.ask(entry, endpoint, scheme).await? {
                 Err(ConnectFailure::Unmade(libc::EMFILE)) if let_go < all_let_go => {
-                    let_go = poll_fn(|cx| self.0.shared.table().poll_let_go(let_go, cx)).await;
+                    let_go = self.room_past(let_go).await;
                     entry = self.enter().await?;
                 }
                 answer => return answer.map_err(|failure| failed(endpoint, failure)),
@@ -396,13 +402,20 @@ impl Link {
         }))
     }
 
+    /// [`Table::let_go`], once it's past `seen` or the helper has ended.
+    async fn room_past(&self, seen: u64) -> u64 {
+        let ticket = self.0.shared.table().take_ticket();
+        let awaiting = AwaitingRoom { link: self, ticket };
+        poll_fn(|cx| {
+            let mut table = self.0.shared.table();
+            table.poll_let_go(awaiting.ticket, seen, cx)
+        })
+        .await
+    }
+
     /// A slot, once one is free, for as long as others go on being freed.
     async fn enter(&self) -> Result<Entry, LinkError> {
-        let ticket = {
-            let mut table = self.0.shared.table();
-            table.next_ticket += 1;
-            table.next_ticket
-        };
+        let ticket = self.0.shared.table().take_ticket();
         let waiting = Waiting { link: self, ticket };
         let limit = self.0.wait_limit;
         let mut given_up = pin!(sleep(limit));
@@ -460,6 +473,24 @@ impl Drop for Waiting<'_> {
         if table.waiting.remove(&self.ticket).is_some() {
             table.wake_waiting();
         }
+    }
+}
+
+/// A place among those waiting for the helper to let go of one more connection,
+/// left as this is dropped.
+struct AwaitingRoom<'a> {
+    link: &'a Link,
+    ticket: u64,
+}
+
+impl Drop for AwaitingRoom<'_> {
+    fn drop(&mut self) {
+        self.link
+            .0
+            .shared
+            .table()
+            .awaiting_room
+            .remove(&self.ticket);
     }
 }
 
