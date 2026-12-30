@@ -119,6 +119,17 @@ pub fn receive_message(socket: BorrowedFd<'_>, bytes: &mut [u8]) -> io::Result<u
     Ok(length)
 }
 
+/// Reads into `bytes` the start of the message [`receive_message`] would give next,
+/// leaving it there, and gives the message's own length, 0 at the peer's end. It
+/// never waits.
+///
+/// # Errors
+///
+/// As [`receive`]'s.
+pub fn peek_message(socket: BorrowedFd<'_>, bytes: &mut [u8]) -> io::Result<usize> {
+    receive_flagged(socket, bytes, libc::MSG_PEEK | libc::MSG_TRUNC)
+}
+
 #[expect(
     unsafe_code,
     reason = "std receives over no socket by a borrowed descriptor, and only as the socket's \
@@ -173,6 +184,13 @@ pub fn shut_down(socket: BorrowedFd<'_>, how: Shutdown) -> io::Result<()> {
 /// holder of the same end is reading it.
 pub fn is_connected_stream(fd: BorrowedFd<'_>) -> bool {
     crate::fds::is_connected_unix(fd.as_raw_fd(), &[libc::SOCK_STREAM])
+        .is_ok_and(|is_connected| is_connected)
+}
+
+/// Whether `fd` is one end of a [`control_pair`], or another connected
+/// sequenced-packet unix socket: a stream isn't one.
+pub fn is_control_end(fd: BorrowedFd<'_>) -> bool {
+    crate::fds::is_connected_unix(fd.as_raw_fd(), &[libc::SOCK_SEQPACKET])
         .is_ok_and(|is_connected| is_connected)
 }
 
@@ -535,6 +553,37 @@ mod tests {
         assert_eq!((&kept).read(&mut [0]).unwrap(), 0);
         end(left);
         assert_eq!(receive_message(right.as_fd(), &mut bytes).unwrap(), 0);
+    }
+
+    /// A message looked at is still there, whole, and nothing is waited for.
+    #[test]
+    fn a_message_looked_at_is_still_to_be_received() {
+        let (left, right) = control_pair().unwrap();
+        let mut bytes = [0; 3];
+        let none = peek_message(right.as_fd(), &mut bytes).unwrap_err();
+        assert_eq!(none.kind(), ErrorKind::WouldBlock);
+        send(left.as_fd(), b"message").unwrap();
+        for _ in 0..2 {
+            assert_eq!(peek_message(right.as_fd(), &mut bytes).unwrap(), 7);
+            assert_eq!(&bytes, b"mes");
+        }
+        let mut whole = [0; 7];
+        assert_eq!(receive_message(right.as_fd(), &mut whole).unwrap(), 7);
+        assert_eq!(&whole, b"message");
+        end(left);
+        assert_eq!(peek_message(right.as_fd(), &mut bytes).unwrap(), 0);
+    }
+
+    #[test]
+    fn only_a_sequenced_packet_pair_has_control_ends() {
+        let (left, _right) = control_pair().unwrap();
+        assert!(is_control_end(left.as_fd()));
+        let (stream, _peer) = UnixStream::pair().unwrap();
+        let (datagram, _other) = UnixDatagram::pair().unwrap();
+        let file = std::fs::File::open("/dev/null").unwrap();
+        for other in [stream.as_fd(), datagram.as_fd(), file.as_fd()] {
+            assert!(!is_control_end(other), "{other:?}");
+        }
     }
 
     /// No call waits on a stream whose flags say to.

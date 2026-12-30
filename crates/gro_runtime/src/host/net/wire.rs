@@ -19,7 +19,10 @@
 //! nothing said was cut. How it was cut is the helper's word too, since a run
 //! relayed `https:`'s plaintext can't tell one TLS end from another.
 //!
-//! What the run sends is hostile. A request is a slot, a scheme, a port, and a
+//! The run's first message is no request but its [`Grant`], sent before the helper
+//! is started and before any of the run's code runs, so it's gro's own word.
+//!
+//! What the run sends after it is hostile. A request is a slot, a scheme, a port, and a
 //! host, nothing in it is allocated by a length it declares, and bytes that
 //! aren't one are no request, for which the helper ends. A host needn't be
 //! spelled as `url` would: the bytes checked against the grant are the bytes
@@ -62,6 +65,29 @@ impl Slot {
 
     pub fn index(self) -> usize {
         self.0.into()
+    }
+}
+
+/// The run's first message: the hosts it was granted.
+///
+/// It's what tells a helper a run started from a process someone gave the same
+/// argument and a socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant(pub Vec<String>);
+
+impl Grant {
+    /// What it starts with, and nothing else's first message is likely to.
+    pub const START: &[u8] = b"gro net-helper\0";
+
+    /// Its bytes. No host has a NUL in it, which no argument can hold.
+    pub fn encode(hosts: &[String]) -> Vec<u8> {
+        [Self::START, hosts.join("\0").as_bytes()].concat()
+    }
+
+    /// The grant `bytes` are, if they're one.
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let hosts = std::str::from_utf8(bytes.strip_prefix(Self::START)?).ok()?;
+        Some(Self(hosts.split('\0').map(str::to_owned).collect()))
     }
 }
 

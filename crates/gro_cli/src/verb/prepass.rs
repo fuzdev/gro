@@ -871,6 +871,7 @@ pub fn plan(
             temp,
             mut run,
             run_env,
+            net,
         }) => {
             env.extend(closure.grants.env.iter().cloned());
             run.extend(programs.keys().cloned());
@@ -879,6 +880,7 @@ pub fn plan(
                 temp,
                 run,
                 run_env,
+                net,
             })
         }
     };

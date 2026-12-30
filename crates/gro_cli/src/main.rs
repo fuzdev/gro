@@ -48,6 +48,11 @@
 //!   (`listing`); the reference is
 //!   `src/docs/task.md` (§a command on gro)
 //!
+//! A run granted hosts starts this binary again as its network helper, told by its
+//! first argument and by the message the run leaves on its stdin
+//! (`gro_runtime::net_helper`). It's no command: without that message the argument is
+//! a command of Gro's that doesn't exist.
+//!
 //! Every command but `eval` and the steps a command of Gro's or `gro run`
 //! takes before its runtime runs on one thread with
 //! [`gro_runtime::STACK_SIZE`] reserved, not on the main thread, so a debug
@@ -143,6 +148,7 @@ mod version;
 
 use std::ffi::OsString;
 
+use gro_runtime::net_helper::{self, HELPER_ARG};
 use gro_runtime::{phases, prices};
 
 use crate::cli::{Invocation, Task};
@@ -206,6 +212,13 @@ fn end(code: u8) -> ! {
 
 /// [`main`]'s work, returning the exit code.
 fn main_code() -> u8 {
+    // the network helper of a run, which started it as its box went up; asked for
+    // by anyone else, it's a command of Gro's like any other
+    if std::env::args_os().nth(1).as_deref() == Some(HELPER_ARG.as_ref())
+        && let Some(asked) = net_helper::Asked::of_this_process()
+    {
+        return net_helper::serve(asked);
+    }
     match invocation() {
         // eval's process must keep one thread until it is confined, so it
         // runs here and starts its own

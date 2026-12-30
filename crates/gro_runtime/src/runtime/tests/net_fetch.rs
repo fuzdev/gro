@@ -13,7 +13,7 @@ use crate::host::later::testing::{
 };
 use crate::host::net::client::testing::site::Site;
 use crate::host::net::client::testing::tls_server::{Certificate, Serving, accept};
-use crate::host::net::client::testing::{cases, define, grant, install};
+use crate::host::net::client::testing::{cases, define, install};
 use crate::host::net::client::{Reached, child_net};
 use crate::host::net::connect::{Connector, TIME_LIMITS, TimeLimits};
 use crate::host::net::dial::Dialer;
@@ -1394,7 +1394,10 @@ fn no_root_is_made_without_its_grant_or_a_way_to_connect() {
         });
         assert_eq!(
             refused.as_deref(),
-            Some("Error: net's root is made only in a run that grants net")
+            Some(
+                "Error: net can't connect: the gro process that reaches the network for the run \
+                 wasn't started, which is a bug of Gro's"
+            )
         );
     }
 }
@@ -1406,7 +1409,7 @@ fn a_child_s_net_is_held_to_the_run_s_grant() {
     let made = [Site::start().unwrap(), Site::start().unwrap()];
     let [a, b] = made.each_ref().map(|site| site.host.clone());
     let authority = Authority::confined(Grants {
-        net: Some(grant([&*a]).unwrap()),
+        net: Some(NetGrant::of([&*a]).unwrap()),
         spawn: Some(SpawnGrant {
             programs: BTreeMap::new(),
             exec_roots: BTreeMap::new(),

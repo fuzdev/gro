@@ -18,6 +18,7 @@ use argh::{CommandInfo, EarlyExit, FromArgs, SubCommand};
 use gro_runtime::code_cache::scripts::ScriptEngine;
 use gro_runtime::confine::Jit;
 use gro_runtime::confine::plan::DirFlag;
+use gro_runtime::net_helper::hosts_of_a_test;
 use gro_runtime::{BINARY_NAME, EnvPattern};
 
 use crate::error::CliError;
@@ -394,6 +395,8 @@ pub struct NamedGrant {
     pub run: BTreeSet<String>,
     /// The variables each program granted may be passed.
     pub run_env: BTreeSet<EnvPattern>,
+    /// The hosts granted, each as written. No flag names one yet.
+    pub net: BTreeSet<String>,
 }
 
 impl NamedGrant {
@@ -610,6 +613,7 @@ impl RunGrantBuilder {
                 temp: self.temp,
                 run: self.run,
                 run_env: self.run_env,
+                net: hosts_of_a_test(),
             })
         };
         (grant, self.dirs)

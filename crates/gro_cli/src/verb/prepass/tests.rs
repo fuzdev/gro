@@ -112,6 +112,7 @@ fn named(env: &[&str], run: &[&str]) -> RunGrant {
         temp: false,
         run: set(run),
         run_env: BTreeSet::new(),
+        net: BTreeSet::new(),
     })
 }
 
@@ -258,12 +259,14 @@ fn the_flags_join_the_closure_s_grants() {
         temp,
         run: run_names,
         run_env,
+        net,
     }) = &check.grant
     else {
         panic!("confined");
     };
     assert_eq!(*env, set(&["CI", "HOME", "X"]));
     assert!(*temp);
+    assert!(net.is_empty());
     assert!(
         run_names.contains("cargo")
             && run_names.contains("git")

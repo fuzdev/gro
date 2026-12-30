@@ -146,8 +146,9 @@
 //! reads no environment variable (but the `phases` feature's file,
 //! [`phases::PHASES_FILE_ENV`], the `prices` feature's switches,
 //! [`prices::PRICES_OFF_ENV`], and the `testing` feature's code cache
-//! report): what a runtime decides per run, such as the
-//! console's color and streams ([`ConsoleOptions`]), comes in through
+//! report and hosts granted, `net_helper::TEST_NET_ENV`): what a runtime
+//! decides per run, such as the console's color and streams
+//! ([`ConsoleOptions`]), comes in through
 //! [`RuntimeOptions`] from the embedder. Its dependencies do read some:
 //! `deno_core`'s diagnostics (`DENO_STARTUP_PHASES` and `DENO_LOG_LAZY_LOAD`,
 //! printed to stderr) and its import graph file (`DENO_SNAPSHOT_IMPORT_GRAPH`,
@@ -238,7 +239,7 @@ pub use crate::loader::refused::{
 };
 pub use crate::report::Report;
 pub use crate::run::{
-    ChildFailure, FileEntry, GENERATED_ENTRY_URL, GeneratedEntry, PreparedEntry, RunError,
+    ChildFailure, FileEntry, GENERATED_ENTRY_URL, GeneratedEntry, PastBox, PreparedEntry, RunError,
     RunOutcome, StartError, resolve_file_entry, run_file, run_file_unboxed, run_generated,
     run_main,
 };
@@ -567,6 +568,15 @@ pub struct EnvGrant {
 pub struct NetGrant {
     /// The hosts granted.
     pub(crate) hosts: host::net::hosts::Hosts,
+}
+
+impl NetGrant {
+    /// A grant of `hosts`, each spelled as [`net_helper::start`] takes it, or `None`
+    /// where one isn't a host.
+    pub fn of<'a>(hosts: impl IntoIterator<Item = &'a str>) -> Option<Self> {
+        let hosts = host::net::hosts::Hosts::granted(hosts).ok()?;
+        Some(Self { hosts })
+    }
 }
 
 /// The fs host module's grant: the directories it reads and writes beside

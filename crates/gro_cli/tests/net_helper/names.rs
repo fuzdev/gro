@@ -6,8 +6,8 @@
 
 use std::process::Command;
 
-use crate::support::Scratch;
-use crate::{HELPER_ARG, Spoken, has_namespaces, processes, project, shown, stat};
+use crate::support::{Scratch, processes, stat};
+use crate::{HELPER_ARG, Spoken, has_namespaces, project, shown};
 
 /// A public address, which this namespace has.
 const PUBLIC: &str = "93.184.215.14";
@@ -115,10 +115,12 @@ const CONFIGS: [(&str, &str); 4] = [
     ("nameserver fe80::53%lo\n", "udp"),
     ("nameserver 127.0.0.1\noptions use-vc\n", "tcp"),
     // one nothing listens at, one that never answers, and options that have to do
-    // with how questions are asked
+    // with how questions are asked. `timeout:1` gives up on the one that answers as
+    // soon as on the silent one, so it's asked more often than the default twice, or
+    // a machine that stalls for a few seconds fails a lookup
     (
         "nameserver 127.0.0.2\nnameserver 127.0.0.3\nnameserver 127.0.0.1\n\
-         options timeout:1 rotate edns0 trust-ad single-request-reopen\n",
+         options timeout:1 attempts:4 rotate edns0 trust-ad single-request-reopen\n",
         "udp",
     ),
 ];

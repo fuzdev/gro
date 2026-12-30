@@ -530,18 +530,22 @@ impl RunClosed {
         })
     }
 
-    /// Makes the control pair of the run's network helper, and has `start` start
-    /// the helper with the other end, which it gives no other process.
+    /// Makes the control pair of the run's network helper, sends `first` over it,
+    /// and has `start` start the helper with the other end, which it gives no other
+    /// process. So the helper finds `first` there from its first instruction.
     ///
     /// # Errors
     ///
-    /// Returns why the pair couldn't be made, or `start`'s own error.
+    /// Returns why the pair couldn't be made, that `first` is longer than the
+    /// kernel sends as one message, or `start`'s own error.
     pub fn start_helper(
         mut self,
+        first: &[u8],
         start: impl FnOnce(OwnedFd) -> io::Result<()>,
     ) -> io::Result<Self> {
         let (ours, theirs) = gro_sys::helper::control_pair()?;
         let helper = HelperEnd::new(ours)?;
+        gro_sys::helper::send(helper.end.as_fd(), first)?;
         start(theirs)?;
         self.helper = Some(helper);
         Ok(self)

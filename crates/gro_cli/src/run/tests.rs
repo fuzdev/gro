@@ -1574,6 +1574,7 @@ fn a_verb_s_run_grants_its_closure_s_programs_by_their_policies() {
                 .chain(["cargo".to_owned()])
                 .collect(),
             run_env: BTreeSet::new(),
+            net: BTreeSet::new(),
         }),
         dirs: FlagDirs::default(),
         flag_dirs: FlagDirs::default(),

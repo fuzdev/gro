@@ -1,22 +1,28 @@
 //! A program's `net.fetch` in a run's box, by the helper beside it. No program
-//! can import the module yet, so the run is given its handle as a global
-//! (`gro_runtime::net_testing`).
+//! can import the module yet, so the run is given its handle as a global, by the
+//! variable its process is started with (`gro_runtime::net_testing`).
 
 use std::path::Path;
 use std::process::Command;
 
 use gro_runtime::code_cache::scripts::ScriptCaches;
 use gro_runtime::confine::Confinement;
-use gro_runtime::engine::{EngineOptions, init_engine};
-use gro_runtime::net_helper::await_ready;
+use gro_runtime::confine::run::{RunClosed, RunConfined, probe_floor};
+use gro_runtime::engine::{EngineOptions, init_engine, init_run_engine};
+use gro_runtime::net_helper::{ReadyHelper, TEST_NET_ENV};
+use gro_runtime::net_testing::cases;
 use gro_runtime::net_testing::site::Site;
 use gro_runtime::net_testing::tls_server::{AUTHORITY, Serving};
-use gro_runtime::net_testing::{Way, cases, give_next_run, grant};
 use gro_runtime::snapshot::{SNAPSHOT_FILE, StartupSnapshot, WebScripts};
-use gro_runtime::{Authority, Grants, RuntimeOptions, STACK_SIZE, run_main};
+use gro_runtime::{
+    Authority, Grants, NetGrant, PastBox, RunPins, RuntimeOptions, STACK_SIZE, resolve_file_entry,
+    run_file, run_main,
+};
 use serde_json::Value;
 
-use super::{Spoken, TRUSTS_OURS, again, confined, has_namespaces, project, say, shown};
+use super::{
+    Spoken, TRUSTS_OURS, again, confine_as_is, confined, has_namespaces, project, ready, say, shown,
+};
 use crate::support::{KillOnDrop, Scratch, wait_bounded};
 
 /// The snapshot's residual scripts, beside it.
@@ -74,7 +80,7 @@ fn on_engine_stack(run: impl FnOnce() + Send + 'static) {
 /// The authority of a run granted `hosts` and nothing else.
 fn granted(hosts: &str) -> Authority {
     Authority::confined(Grants {
-        net: Some(grant(hosts.split(',')).unwrap()),
+        net: Some(NetGrant::of(hosts.split(',')).unwrap()),
         ..Grants::default()
     })
 }
@@ -90,7 +96,6 @@ pub fn run_unboxed(project: &str, hosts: &str) {
             web_scripts: Some(web_scripts()),
             ..RuntimeOptions::default()
         };
-        give_next_run(Way::InProcess);
         let outcome = run_main(engine, &options, Path::new("main.mjs"), &project);
         outcome.result.unwrap();
         say("ok");
@@ -105,18 +110,42 @@ pub fn run_unboxed(project: &str, hosts: &str) {
 pub fn run(snapshot: &Path, project: &str, hosts: &str) {
     let snapshot = read_snapshot(snapshot);
     let mut confined = confined("namespace", project, hosts).unwrap();
-    let helper = await_ready(confined.take_helper().unwrap()).unwrap();
+    let helper = ready(&mut confined);
+    run_confined(snapshot, confined, Some(helper), project, hosts);
+}
+
+/// [`run`], granted a host and started with no helper, as gro starts no run.
+pub fn run_unhelped(snapshot: &Path, project: &str) {
+    let snapshot = read_snapshot(snapshot);
+    let closed = RunClosed::close_inherited(probe_floor().unwrap()).unwrap();
+    let confined = confine_as_is(closed, "namespace", project).unwrap();
+    run_confined(snapshot, confined, None, project, "localhost");
+}
+
+fn run_confined(
+    snapshot: StartupSnapshot,
+    confined: RunConfined,
+    helper: Option<ReadyHelper>,
+    project: &str,
+    hosts: &str,
+) {
     let authority = granted(hosts);
     let project = std::fs::canonicalize(project).unwrap();
     on_engine_stack(move || {
-        let engine = init_engine(Confinement::Run(confined), &EngineOptions::default()).unwrap();
+        let engine = init_run_engine(confined, &EngineOptions::default()).unwrap();
         let options = RuntimeOptions {
             snapshot: Some(snapshot),
             authority,
             ..RuntimeOptions::default()
         };
-        give_next_run(Way::Helper(helper));
-        let outcome = run_main(engine, &options, Path::new("main.mjs"), &project);
+        let entry = resolve_file_entry(Path::new("main.mjs"), &project).unwrap();
+        let pins = RunPins::pin(&options.authority, None, entry.root());
+        let entry = entry.prepare(&options.authority, options.conditions);
+        let past = PastBox {
+            programs: None,
+            helper,
+        };
+        let outcome = run_file(engine, &options, entry, pins, past, &project);
         say(&match &outcome.result {
             Ok(()) => "ok".to_owned(),
             Err(error) => format!("{error}").replace('\n', " "),
@@ -175,7 +204,7 @@ console.log(JSON.stringify(got));",
     // the last two for what a case names and nothing answers
     let hosts = format!("{},127.0.0.1,b.test,{TRUSTS_OURS}", sites.hosts().join(","));
     let args = ["fetches", shown(snapshot), shown(&project), &hosts];
-    let run = Spoken::start(again(&args));
+    let run = Spoken::start(asking(&args));
     let got = sites.named(&run.hear());
     let got: Value =
         serde_json::from_str(&got).unwrap_or_else(|_| panic!("{case}: {got}: {}", run.hear()));
@@ -210,6 +239,7 @@ console.log(await net.fetch('{}/ok').then((response) => response.text(), said));
         for name in ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"] {
             command.env(name, AUTHORITY);
         }
+        command.env(TEST_NET_ENV, "");
         let run = Spoken::start(command);
         let said = run.hear();
         assert_eq!(run.hear(), "ok");
@@ -220,7 +250,7 @@ console.log(await net.fetch('{}/ok').then((response) => response.text(), said));
     let is_there = Path::new("/etc/ssl/certs/ca-certificates.crt").exists();
     if is_there {
         assert_eq!(
-            said(again(&args)),
+            said(asking(&args)),
             "127.0.0.1's certificate isn't from an authority this machine trusts, or the server \
              left out a certificate between them"
         );
@@ -256,11 +286,35 @@ console.log(await net.fetch('http://{a}/ok').then((response) => response.text(),
 console.log(await net.fetch('http://{b}/ok').then((response) => response.text(), said));"
     );
     let project = with_program("fetch_unboxed", &program);
-    let run = Spoken::start(again(&["unboxed", shown(&project), a]));
+    let run = Spoken::start(asking(&["unboxed", shown(&project), a]));
     assert_eq!(run.hear(), "ok");
     assert_eq!(run.hear(), format!("not_granted: {b}"));
     assert_eq!(run.hear(), "ok");
     run.end();
+}
+
+/// A boxed run granted a host and given no helper is told so, and connects by no
+/// other way.
+pub fn unhelped() {
+    let snapshot = snapshot("unhelped_snapshot");
+    let project = with_program("fetch_unhelped", "console.log(net.message);");
+    let run = Spoken::start(asking(&["unhelped", shown(&snapshot), shown(&project)]));
+    assert_eq!(
+        run.hear(),
+        "net can't connect: the gro process that reaches the network for the run wasn't started, \
+         which is a bug of Gro's"
+    );
+    assert_eq!(run.hear(), "ok");
+    run.hear();
+    run.end();
+}
+
+/// This binary, run again with `args` as a run whose program finds its root handle
+/// as the global `net`.
+pub fn asking(args: &[&str]) -> Command {
+    let mut command = again(args);
+    command.env(TEST_NET_ENV, "");
+    command
 }
 
 /// The rest of a request is sent whole though its response is let go of and
@@ -307,7 +361,7 @@ console.log(JSON.stringify(seen));",
     );
     let project = with_program("fetch_let_go", &program);
     let args = ["fetches", shown(&snapshot), shown(&project), &site.host];
-    let run = Spoken::start(again(&args));
+    let run = Spoken::start(asking(&args));
     assert_eq!(run.hear(), r#"{"pulls_after":5,"held":true}"#);
     assert_eq!(run.hear(), "ok");
     run.hear();
@@ -329,7 +383,7 @@ await net.fetch('http://uncaught.test/');"
     );
     let project = with_program("fetch_refusals", &program);
     let args = ["fetches", shown(&snapshot), shown(&project), a];
-    let run = Spoken::start(again(&args));
+    let run = Spoken::start(asking(&args));
     assert_eq!(run.hear(), format!("not_granted: {b}"));
     assert_eq!(run.hear(), "not_granted: named.test:80");
     assert_eq!(run.hear(), "not_granted: data:");

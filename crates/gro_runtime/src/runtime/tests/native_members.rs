@@ -1,8 +1,8 @@
 //! Tests of the native members: each row's namespace, functions, values, and hashers.
 
 use super::*;
+use crate::NetGrant;
 use crate::host::native::Holder;
-use crate::host::net::client::testing::grant;
 
 /// Gives `runtime` the state of a run that grants nothing.
 fn put_native_state(runtime: &mut JsRuntime) {
@@ -73,7 +73,7 @@ fn every_grant() -> Authority {
     let Authority::Confined { mut project, .. } = crate::test_support::run_authority() else {
         unreachable!("it's confined");
     };
-    project.net = grant(["example.com"]);
+    project.net = NetGrant::of(["example.com"]);
     Authority::confined(project)
 }
 

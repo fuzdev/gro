@@ -601,6 +601,7 @@ mod tests {
                 temp: true,
                 run: BTreeSet::new(),
                 run_env: BTreeSet::from([EnvPattern::Prefix("GIT_".to_owned())]),
+                net: BTreeSet::new(),
             })
         );
         assert_eq!(

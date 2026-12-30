@@ -17,6 +17,8 @@ use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
+use gro_runtime::net_helper::HELPER_ARG;
+
 /// The binary under test.
 pub const FGRO: &str = env!("CARGO_BIN_EXE_fgro");
 
@@ -316,7 +318,7 @@ pub struct FirstProcess {
     /// `unshare`, which `fgro` is the child of.
     child: KillOnDrop,
     /// `fgro`'s pid.
-    pid: u32,
+    pub pid: u32,
     /// The lines it prints on stdout.
     pub stdout: Receiver<String>,
     /// The lines it prints on stderr, past its pid's.
@@ -746,6 +748,68 @@ impl Drop for KillOnDrop {
         // an exited child is only reaped
         let _ = self.0.kill();
         let _ = self.0.wait();
+    }
+}
+
+/// The fields of `/proc/<pid>/stat` from the state on, after the name.
+pub fn stat(pid: u32) -> Option<Vec<String>> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = stat.rsplit_once(") ")?;
+    Some(rest.split(' ').map(str::to_owned).collect())
+}
+
+/// The pid of the one network helper `run` started.
+pub fn helper_of(run: u32) -> u32 {
+    let found = helpers_of(run);
+    let [helper] = found[..] else {
+        panic!("{found:?}");
+    };
+    helper
+}
+
+/// The pids of every network helper `run` started and hasn't outlived.
+pub fn helpers_of(run: u32) -> Vec<u32> {
+    let run = run.to_string();
+    processes(|pid, args| {
+        args.get(1) == Some(&HELPER_ARG.as_bytes()) && stat(pid).is_some_and(|stat| stat[1] == run)
+    })
+}
+
+/// The processes that `is_one` of, by their pids and arguments.
+pub fn processes(is_one: impl Fn(u32, &[&[u8]]) -> bool) -> Vec<u32> {
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|entry| entry.unwrap().file_name().to_str()?.parse().ok())
+        .filter(|pid| {
+            std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|args| {
+                let args: Vec<&[u8]> = args.split(|byte| *byte == 0).collect();
+                is_one(*pid, &args)
+            })
+        })
+        .collect()
+}
+
+/// Whether `pid` is a process still running.
+pub fn runs(pid: u32) -> bool {
+    stat(pid).is_some_and(|stat| stat[0] != "Z" && stat[0] != "X")
+}
+
+/// Sends `pid` the signal `kill` takes as `signal`.
+pub fn signal(signal: &str, pid: u32) {
+    let mut kill = Command::new("kill");
+    let sent = kill.args([signal, &pid.to_string()]).status();
+    assert!(sent.unwrap().success());
+}
+
+/// Waits until `is_so`, failing with `what` once that has taken far longer than a
+/// loaded machine does.
+pub fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+    // less than the program that holds the pair's end lives for
+    let limit = DEADLINE / 4;
+    let start = Instant::now();
+    while !is_so() {
+        assert!(start.elapsed() < limit, "{what}");
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

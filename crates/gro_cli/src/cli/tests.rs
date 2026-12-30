@@ -96,6 +96,7 @@ fn env(names: &[&str]) -> RunGrant {
         temp: false,
         run: BTreeSet::new(),
         run_env: BTreeSet::new(),
+        net: BTreeSet::new(),
     })
 }
 
@@ -564,6 +565,7 @@ fn run_s_grant_options_name_what_they_grant() {
             temp: false,
             run: BTreeSet::new(),
             run_env: BTreeSet::new(),
+            net: BTreeSet::new(),
         })
     );
     assert_eq!(
@@ -573,6 +575,7 @@ fn run_s_grant_options_name_what_they_grant() {
             temp: true,
             run: BTreeSet::new(),
             run_env: BTreeSet::new(),
+            net: BTreeSet::new(),
         })
     );
     for args in [
@@ -603,6 +606,7 @@ fn the_run_flags_name_the_programs_and_variables_they_grant() {
         RunGrant::Named(NamedGrant {
             env: BTreeSet::new(),
             temp: false,
+            net: BTreeSet::new(),
             run: BTreeSet::from(["./bin/tool", "cargo", "git"].map(ToOwned::to_owned)),
             run_env: BTreeSet::from([
                 EnvPattern::Prefix("CARGO_".to_owned()),
@@ -647,6 +651,7 @@ fn the_directory_flags_list_their_directories() {
                 temp: false,
                 run: BTreeSet::new(),
                 run_env: BTreeSet::new(),
+                net: BTreeSet::new(),
             }),
             FlagDirs {
                 read: set(&["/a", " d", "./c", "b"]),

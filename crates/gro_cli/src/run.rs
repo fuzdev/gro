@@ -85,7 +85,7 @@ use gro_runtime::resolver::{
 use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{
     ArgsGrant, Authority, BINARY_NAME, CHILD_BASE_ENV, ChildFailure, EnvGrant, EnvPattern, EnvVars,
-    ExecRootGrant, Exit, ExitGrant, FileEntry, FsGrant, GrantedDir, Grants, PassEnvGrant,
+    ExecRootGrant, Exit, ExitGrant, FileEntry, FsGrant, GrantedDir, Grants, NetGrant, PassEnvGrant,
     ProgramGrant, RunError, RunOutcome, RunPins, RuntimeOptions, SpawnGrant, StderrGrant,
     StdoutGrant, env_name_fault, resolve_file_entry,
 };
@@ -1027,7 +1027,8 @@ pub fn runtime_options(
 /// each by the table's policy where `spec.programs` holds one, else
 /// forwarded what `--allow-run-env=` lists and what its program-needs rows
 /// pass (`spec.needs`), and exec roots, each forwarded
-/// what `--allow-run-env=` lists; with the packages the project's policy file
+/// what `--allow-run-env=` lists; and, when the grant names any host, the net
+/// host module with those hosts; with the packages the project's policy file
 /// accepts, whose grants are none of the run's.
 pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
     let GrantedDirs { fs, exec_roots } = dirs;
@@ -1038,6 +1039,7 @@ pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
             temp,
             run,
             run_env,
+            net,
         }) => Authority::Confined {
             project: Grants {
                 args: Some(ArgsGrant {}),
@@ -1070,7 +1072,11 @@ pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
                             .collect(),
                     }
                 }),
-                net: None,
+                // one that's no host grants none, and in the box the helper
+                // refuses the start
+                net: (!net.is_empty())
+                    .then(|| NetGrant::of(net.iter().map(String::as_str)))
+                    .flatten(),
             },
             packages: spec.packages.to_vec(),
         },

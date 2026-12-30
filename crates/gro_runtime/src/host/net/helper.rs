@@ -40,13 +40,18 @@
 //! Its life:
 //!
 //! 1. [`start`] runs this binary again, before the run takes any wall, with an
-//!    environment of one variable, the grant as its arguments, and one descriptor,
-//!    the pair's other end, on its stdin. The grant never crosses the pair.
-//! 2. [`serve`] leaves the run's session, opens the run's pidfd and the file of the
+//!    environment of one variable, one argument, and one descriptor, the pair's
+//!    other end, on its stdin. The grant is the pair's first message, sent before
+//!    the process is made: any process of the machine may read another's arguments.
+//! 2. [`Asked::of_this_process`] tells it from a process someone gave the same
+//!    argument, which goes on as any other command. That's a guardrail, since
+//!    whoever starts a process can send the message too: such a helper is granted
+//!    what its starter names, and reaches nothing its starter couldn't.
+//! 3. [`serve`] leaves the run's session, opens the run's pidfd and the file of the
 //!    system's certificate authorities, goes in its box, says so, and takes
 //!    requests. The file is read at the first request for `https:`, by the
 //!    descriptor, so the box has no rule for it.
-//! 3. It ends as the run does, however that ends, by the pidfd: the run could
+//! 4. It ends as the run does, however that ends, by the pidfd: the run could
 //!    have handed its end of the pair to a program that outlives it. A thread of
 //!    its own waits for that, since the run can stall the other: closing a
 //!    descriptor it sent can wait, as a TCP socket's does by `SO_LINGER`. It ends
@@ -60,10 +65,10 @@
 #[cfg(feature = "testing")]
 pub mod testing;
 
-use std::ffi::OsString;
+use std::collections::BTreeSet;
 use std::future::poll_fn;
 use std::io::{self, Read as _};
-use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
@@ -74,7 +79,10 @@ use std::task::Poll;
 use std::time::Duration;
 
 use gro_sys::child::Pidfd;
-use gro_sys::helper::{WatchedFd, is_connected_stream, leave_terminal, receive_with_fd, send};
+use gro_sys::helper::{
+    WatchedFd, is_connected_stream, is_control_end, leave_terminal, peek_message, receive_message,
+    receive_with_fd, send,
+};
 use tokio::io::Interest;
 use tokio::task::JoinSet;
 
@@ -82,14 +90,14 @@ use super::connect::{ConnectFailure, Connector, Server, TIME_LIMITS, errno};
 use super::hosts::Hosts;
 use super::relay::{DRAIN_LIMIT, RunStream, relay};
 use super::tls::Tls;
-use super::wire::{CONNECTION_LIMIT, MESSAGE_LIMIT, Reply, Request, Slot, Started};
+use super::wire::{CONNECTION_LIMIT, Grant, MESSAGE_LIMIT, Reply, Request, Slot, Started};
 use crate::BINARY_NAME;
 use crate::confine::net_helper::{HelperBoxError, confine_helper};
 use crate::confine::run::{HelperEnd, RunClosed};
 use crate::error_chain::with_causes;
 
-/// The first argument of the process [`serve`] is to be called in, the rest its
-/// own.
+/// The one argument of the process [`serve`] is to be called in, once
+/// [`Asked::of_this_process`] says a run started it.
 pub const HELPER_ARG: &str = "net-helper";
 
 /// The stack of the thread that waits for the run's end.
@@ -120,12 +128,11 @@ pub struct HelperStartError(String);
 /// Returns why the process couldn't be started.
 pub fn start(closed: RunClosed, hosts: &[String]) -> Result<RunClosed, HelperStartError> {
     closed
-        .start_helper(|control| {
+        .start_helper(&Grant::encode(hosts), |control| {
             // this process's own file, whatever its path names by now
             Command::new("/proc/self/exe")
                 .arg0(BINARY_NAME)
                 .arg(HELPER_ARG)
-                .args(hosts)
                 .env_clear()
                 .env(RESOLVER_OPTIONS.0, RESOLVER_OPTIONS.1)
                 .current_dir(Path::new("/"))
@@ -179,21 +186,50 @@ fn started(end: UnixStream, limit: Duration) -> Result<ReadyHelper, HelperStartE
     Err(HelperStartError(why))
 }
 
-/// The network helper's process, whole, from its one thread, given `hosts`, its
-/// arguments after [`HELPER_ARG`]. Returns its exit code.
-///
-/// It fails with nothing connected in a process [`start`] didn't make: one with
-/// no connected unix socket on its stdin.
-pub fn serve(hosts: impl IntoIterator<Item = OsString>) -> u8 {
-    serve_by(Tls::system(), hosts)
+/// What a run that started this process as its network helper asked of it: its
+/// first message, taken from the pair on stdin.
+#[derive(Debug)]
+pub struct Asked {
+    /// `None` for a message that starts as a grant and isn't one.
+    grant: Option<Grant>,
+}
+
+impl Asked {
+    /// What this process was asked, or `None` where no run started it, its stdin
+    /// left as it was. It never waits: a run sends the message before it starts
+    /// the process.
+    pub fn of_this_process() -> Option<Self> {
+        let stdin = io::stdin();
+        let stdin = stdin.as_fd();
+        if !is_control_end(stdin) {
+            return None;
+        }
+        let mut start = [0; Grant::START.len()];
+        let length = peek_message(stdin, &mut start).ok()?;
+        // a shorter one leaves zeros after it, and the start ends in one
+        if length < start.len() || start != *Grant::START {
+            return None;
+        }
+        let mut message = vec![0; length];
+        let received = receive_message(stdin, &mut message);
+        Some(Self {
+            grant: received.ok().and_then(|_| Grant::decode(&message)),
+        })
+    }
+}
+
+/// The network helper's process, whole, from its one thread, doing what it was
+/// `asked`. Returns its exit code.
+pub fn serve(asked: Asked) -> u8 {
+    serve_by(Tls::system(), asked)
 }
 
 /// [`serve`], its `https:` made by `tls`.
-fn serve_by(tls: Tls, hosts: impl IntoIterator<Item = OsString>) -> u8 {
+fn serve_by(tls: Tls, asked: Asked) -> u8 {
     let Ok(control) = control_end() else {
         return 1;
     };
-    let ready = prepare(&control, &tls, hosts).map(|hosts| {
+    let ready = prepare(&control, &tls, asked).map(|hosts| {
         let connector = Connector::new(hosts, tls, TIME_LIMITS);
         // before it says it's ready, so that where this process's user comes to
         // have as many threads as it may, a lookup waits, its limit running
@@ -216,13 +252,9 @@ fn serve_by(tls: Tls, hosts: impl IntoIterator<Item = OsString>) -> u8 {
 /// The pair's end on stdin, on a descriptor of its own, with every other above
 /// stderr closed.
 fn control_end() -> io::Result<OwnedFd> {
-    let stdin = io::stdin();
-    if !gro_sys::socket_is_connected_unix_stream(stdin.as_fd().as_raw_fd())? {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
     // nothing here has opened one yet
     gro_sys::close_inherited_fds()?;
-    stdin.as_fd().try_clone_to_owned()
+    io::stdin().as_fd().try_clone_to_owned()
 }
 
 /// Why the helper can't serve.
@@ -240,16 +272,10 @@ enum PrepareError {
 
 /// Reads the grant, opens what `tls` reads, goes in the box, and has the process
 /// end as the run does.
-fn prepare(
-    control: &OwnedFd,
-    tls: &Tls,
-    hosts: impl IntoIterator<Item = OsString>,
-) -> Result<Hosts, PrepareError> {
-    let hosts = hosts
-        .into_iter()
-        .map(OsString::into_string)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| PrepareError::Grant)?;
+fn prepare(control: &OwnedFd, tls: &Tls, asked: Asked) -> Result<Hosts, PrepareError> {
+    // `ps` would show the name of the link it was run by, `exe`
+    let _ = std::fs::write("/proc/self/comm", BINARY_NAME);
+    let Grant(hosts) = asked.grant.ok_or(PrepareError::Grant)?;
     let hosts =
         Hosts::granted(hosts.iter().map(String::as_str)).map_err(|_| PrepareError::Grant)?;
     leave_terminal().map_err(PrepareError::Terminal)?;
@@ -417,6 +443,29 @@ async fn answer(
         }
     };
     control.finish(slot, &last).await;
+}
+
+/// The variable that names the hosts a test grants a run, comma-separated, and has
+/// the run find its root handle as the global `net`.
+///
+/// Kind: a test's way in, while no flag grants a host and no program can import the
+/// module. Only a build with the `testing` feature reads it, so the binary that
+/// ships doesn't hold its name, which `cargo xtask build --verify` checks.
+#[cfg(feature = "testing")]
+pub const TEST_NET_ENV: &str = "GRO_TEST_NET";
+
+/// The hosts a test grants the run this process starts ([`TEST_NET_ENV`]).
+#[cfg(feature = "testing")]
+pub fn hosts_of_a_test() -> BTreeSet<String> {
+    let named = std::env::var(TEST_NET_ENV).unwrap_or_default();
+    let hosts = named.split(',').filter(|host| !host.is_empty());
+    hosts.map(str::to_owned).collect()
+}
+
+/// None: this build has no `testing` feature.
+#[cfg(not(feature = "testing"))]
+pub const fn hosts_of_a_test() -> BTreeSet<String> {
+    BTreeSet::new()
 }
 
 #[cfg(test)]

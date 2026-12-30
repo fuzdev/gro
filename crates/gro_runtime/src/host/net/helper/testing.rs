@@ -1,7 +1,6 @@
 //! A blocking client of the network helper, for a test whose process is the
 //! run: the run's own side of the link, on a runtime this holds.
 
-use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -14,12 +13,25 @@ use super::super::connect::{ConnectFailure, Scheme};
 use super::super::hosts::Endpoint;
 use super::super::link::{Link, LinkError, LinkStream, WAIT_LIMIT};
 use super::super::tls::Tls;
-use super::{ReadyHelper, serve_by};
+use super::super::wire::Grant;
+use super::{Asked, ReadyHelper, serve_by};
 
 /// [`serve`](super::serve), trusting the certificate authorities in `bundle` and
 /// none of the system's.
-pub fn serve_trusting(bundle: PathBuf, hosts: impl IntoIterator<Item = OsString>) -> u8 {
-    serve_by(Tls::trusting(bundle), hosts)
+pub fn serve_trusting(bundle: PathBuf, asked: Asked) -> u8 {
+    serve_by(Tls::trusting(bundle), asked)
+}
+
+/// The first message of a run granted `hosts`.
+pub fn first_message(hosts: &[&str]) -> Vec<u8> {
+    let hosts: Vec<String> = hosts.iter().map(|host| (*host).to_owned()).collect();
+    Grant::encode(&hosts)
+}
+
+/// Whether `asked` grants `host`, spelled so.
+pub fn grants(asked: &Asked, host: &str) -> bool {
+    let grant = asked.grant.as_ref();
+    grant.is_some_and(|Grant(hosts)| hosts.iter().any(|granted| granted == host))
 }
 
 /// The run's link to its helper.

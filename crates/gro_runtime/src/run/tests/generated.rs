@@ -13,7 +13,8 @@ use crate::resolver::ParsedPackages;
 use crate::run::run_generated_on;
 use crate::test_support::{TestDir, never_exits};
 use crate::{
-    Authority, GENERATED_ENTRY_URL, GeneratedEntry, RunError, RunPins, RuntimeOptions, STACK_SIZE,
+    Authority, GENERATED_ENTRY_URL, GeneratedEntry, PastBox, RunError, RunPins, RuntimeOptions,
+    STACK_SIZE,
 };
 
 /// Runs `source` as a generated entry whose root is `root`, started in
@@ -50,7 +51,8 @@ fn run_flagged(
         .stack_size(STACK_SIZE)
         .spawn(move || {
             let pins = RunPins::pin(&options.authority, None, &entry.root);
-            let outcome = run_generated_on(engine, &options, &entry, pins, None, &cwd);
+            let outcome =
+                run_generated_on(engine, &options, &entry, pins, PastBox::default(), &cwd);
             (outcome.result, outcome.node_builtin_refused)
         })
         .unwrap()

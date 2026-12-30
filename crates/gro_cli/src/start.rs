@@ -31,7 +31,10 @@
 //!    command's pre-pass or `gro run`'s front end, in either form of a run
 //!    that goes on on gro.
 //! 4. The inherited descriptors closed: the first change, after which
-//!    nothing execs in place of the run.
+//!    nothing execs in place of the run. Then, for a run granted hosts, its
+//!    network helper started ([`start_net_helper`]), a process that must stand
+//!    outside every step below: in the host's network, and under none of the
+//!    run's walls.
 //! 5. A phases build's file opened, which the close would have taken.
 //! 6. The run's network and mounts: for a run that may start a program, its
 //!    own user, network, and mount namespace, or the host's with every
@@ -93,7 +96,9 @@
 //!     set.
 //! 13. The box's rules opened from its plan, then the run's mounts made,
 //!     every file no rule writes read-only to it, and the last capability
-//!     dropped, then the box installed; where the kernel refused the
+//!     dropped, then the box installed; then, for a run granted hosts, its
+//!     helper waited for ([`await_net_helper`]), which refuses the run if it
+//!     didn't start; where the kernel refused the
 //!     namespaces of a run that may start a program, a note says the run
 //!     binds no internet socket and doesn't hold the mode and times of what
 //!     it doesn't write, and one that starts none says nothing; for a run
@@ -195,7 +200,7 @@ use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RuleSource,
     RunWriteDir, RunWriteGrant, Skip,
 };
-use gro_runtime::confine::program::{ProgramRules, REDIRECTED, Redirect};
+use gro_runtime::confine::program::{REDIRECTED, Redirect};
 use gro_runtime::confine::rules::RuleError;
 use gro_runtime::confine::run::{
     LandlockFloor, RunClosed, RunConfined, RunNetwork, RunPrivateDir, RunStepError, check_stdio,
@@ -209,6 +214,7 @@ use gro_runtime::confine::trust::{
 use gro_runtime::engine::{EngineOptions, init_run_engine};
 use gro_runtime::error_chain::with_causes;
 use gro_runtime::file_id::FileId;
+use gro_runtime::net_helper::{self, HelperStartError, ReadyHelper};
 use gro_runtime::phases::{self, Phase};
 use gro_runtime::policy::{AcceptedPackage, POLICY_FILE, Policy, PolicyError, accepted_packages};
 use gro_runtime::prices::{self, RunDefault};
@@ -216,7 +222,8 @@ use gro_runtime::resolver::{Conditions, DiskTree, ParsedPackages};
 use gro_runtime::trust_store::{real_store_dir, store_dir};
 use gro_runtime::verb::closure::CHECK_COMMAND;
 use gro_runtime::{
-    Authority, BINARY_NAME, FileEntry, FsGrant, GeneratedEntry, GrantedDir, PreparedEntry, RunPins,
+    Authority, BINARY_NAME, FileEntry, FsGrant, GeneratedEntry, GrantedDir, PastBox, PreparedEntry,
+    RunPins,
 };
 use gro_sys::private_dir::PrivateDirError;
 use thiserror::Error;
@@ -408,6 +415,9 @@ pub enum BoxStartError {
     /// A step before the box failed.
     #[error("{}", with_causes(.0))]
     Step(RunStepError),
+    /// The run's network helper didn't start.
+    #[error("{}", escape_controls(&.0.to_string()))]
+    NetHelper(HelperStartError),
     /// The OS's temporary directory couldn't be opened for the run's
     /// private directory.
     #[error(
@@ -595,6 +605,7 @@ impl BoxStartError {
             | Self::Trust { .. }
             | Self::Confine(_)
             | Self::Step(_)
+            | Self::NetHelper(_)
             | Self::TempDir { .. }
             | Self::Facts { .. }
             | Self::LinkedNodeModules { .. }
@@ -956,9 +967,9 @@ struct Boxed<'a> {
     options: gro_runtime::RuntimeOptions,
     /// The pins of the programs it grants, which the box grants too.
     pins: RunPins,
-    /// The rules its programs' boxes are built from, for a run that may
-    /// start a program.
-    programs: Option<ProgramRules>,
+    /// What the box left the run: the rules its programs' boxes are built from,
+    /// and its network helper.
+    past: PastBox,
     /// The note it prints when it fails after a tool did ([`walls_note`]).
     walls: String,
     /// The line it prints in the walls note's place when a tool it started
@@ -1021,6 +1032,7 @@ fn boxed<'a>(
 ) -> Result<Boxed<'a>, Stopped> {
     let ProbedRun { floor, grant } = probed;
     let closed = RunClosed::close_inherited(floor).map_err(BoxStartError::Step)?;
+    let closed = start_net_helper(closed, grant).map_err(BoxStartError::NetHelper)?;
     phases::open();
     // a run that starts no program takes no network namespace of its own
     let networked = if grant.grants_programs(&run.dirs) {
@@ -1166,6 +1178,7 @@ fn boxed<'a>(
         .map_err(BoxStartError::Mount)?;
     phases::mark(Phase::Mounts);
     let mut confined = mounted.confine().map_err(BoxStartError::Confine)?;
+    let helper = await_net_helper(&mut confined).map_err(BoxStartError::NetHelper)?;
     phases::mark(Phase::Confine);
     let programs = confined.take_program_rules();
     if plan.spawns() && programs.is_none() {
@@ -1214,11 +1227,36 @@ fn boxed<'a>(
         confined,
         options,
         pins,
-        programs,
+        past: PastBox { programs, helper },
         walls,
         interrupted,
         entry,
     })
+}
+
+/// Starts the network helper of a run granted hosts, and nothing for one granted
+/// none.
+///
+/// It and [`await_net_helper`] are the whole of how a run comes by its helper. The
+/// helper ends with the process that calls this, which it watches by the pair's
+/// maker (`gro_runtime::net_helper`), so that has to be the process the run is.
+fn start_net_helper(closed: RunClosed, grant: &NamedGrant) -> Result<RunClosed, HelperStartError> {
+    if grant.net.is_empty() {
+        return Ok(closed);
+    }
+    let hosts: Vec<String> = grant.net.iter().cloned().collect();
+    net_helper::start(closed, &hosts)
+}
+
+/// Waits until the helper of `confined`'s run, if it has one, is in its own box.
+///
+/// After the run's box and before any of its code: whatever else a start does, it
+/// does while the helper starts.
+fn await_net_helper(confined: &mut RunConfined) -> Result<Option<ReadyHelper>, HelperStartError> {
+    confined
+        .take_helper()
+        .map(net_helper::await_ready)
+        .transpose()
 }
 
 /// Step 9's machine trust (`gro_runtime::confine::trust`), for
@@ -1474,7 +1512,7 @@ fn run_on_thread(
         confined,
         options,
         pins,
-        programs,
+        past,
         walls,
         interrupted,
         entry,
@@ -1528,12 +1566,12 @@ fn run_on_thread(
                                 parsed,
                             },
                             pins,
-                            programs,
+                            past,
                             &cwd,
                         )
                     }
                     BoxedEntry::File(file) => {
-                        gro_runtime::run_file(engine, &options, *file, pins, programs, &cwd)
+                        gro_runtime::run_file(engine, &options, *file, pins, past, &cwd)
                     }
                 }
             });

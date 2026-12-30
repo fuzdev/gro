@@ -21,7 +21,8 @@
 //!   runtimes run, through the helper alone, and what a refused one is listed as,
 //!   by `http:` and `https:`; and by the authorities of the system's own bundle,
 //!   which `unshare` puts this test's in place of, where it can. Beside them, one from
-//!   a run in no box, which has no helper.
+//!   a run in no box, which has no helper, and what a boxed run that was given none
+//!   is told.
 //! - The web-platform-tests of `fetch`, by the program's `net.fetch` from inside
 //!   the box, against upstream's own server on loopback (`served.rs`), which needs
 //!   `python3` and the files `cargo xtask fetch-wpt` puts in `target/wpt/`.
@@ -52,23 +53,25 @@ use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan};
 use gro_runtime::confine::run::{RunClosed, RunConfined, RunNetwork, probe_floor};
-use gro_runtime::net_helper::testing::{Client, serve_trusting};
-use gro_runtime::net_helper::{HELPER_ARG, ReadyHelper, await_ready, serve, start};
+use gro_runtime::net_helper::testing::{Client, first_message, grants, serve_trusting};
+use gro_runtime::net_helper::{Asked, HELPER_ARG, ReadyHelper, await_ready, serve, start};
 use gro_runtime::net_testing::tls_server::AUTHORITY;
-use gro_sys::helper::{control_pair, receive_message, send, send_with_fd};
+use gro_sys::helper::{control_pair, peek_message, receive_message, send, send_with_fd};
 
-use support::{DEADLINE, KillOnDrop, Scratch, say, wait_bounded};
+use support::{
+    DEADLINE, KillOnDrop, Scratch, helper_of, runs, say, signal, stat, wait_bounded, wait_until,
+};
 
 /// The host whose grant has a run's helper trust the authority of this test's
 /// servers, and none of the system's. Nothing connects to it.
 const TRUSTS_OURS: &str = "ours.test";
 
 /// The cases, by name.
-const CASES: [(&str, fn()); 17] = [
+const CASES: [(&str, fn()); 18] = [
     ("box", attacks::case),
     ("run_namespace", || run_reaches_its_grant("namespace")),
     ("run_host_network", || run_reaches_its_grant("host")),
@@ -85,6 +88,7 @@ const CASES: [(&str, fn()); 17] = [
     ("fetch_refusals", fetches::refusals),
     ("fetch_let_go", fetches::let_go),
     ("fetch_unboxed", fetches::unboxed),
+    ("fetch_unhelped", fetches::unhelped),
     ("web_platform_tests", served::case),
 ];
 
@@ -92,16 +96,18 @@ fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
     if first.as_deref() == Some(HELPER_ARG.as_ref()) {
-        // it's given nothing of the run's but its grant, or no case has a helper
+        // it's told nothing of the run's but its grant, by the pair, or no case has a
+        // helper
         let env: Vec<_> = std::env::vars_os().collect();
         assert_eq!(env, [("RES_OPTIONS".into(), "single-request".into())]);
         assert_eq!(std::env::current_dir().unwrap(), Path::new("/"));
-        let args: Vec<_> = args.collect();
+        assert_eq!(args.count(), 0);
+        let asked = Asked::of_this_process().unwrap();
         // the helper is told nothing but its grant, so what it trusts is said there
-        let code = if args.iter().any(|host| host == TRUSTS_OURS) {
-            serve_trusting(AUTHORITY.into(), args)
+        let code = if grants(&asked, TRUSTS_OURS) {
+            serve_trusting(AUTHORITY.into(), asked)
         } else {
-            serve(args)
+            serve(asked)
         };
         return ExitCode::from(code);
     }
@@ -127,7 +133,8 @@ fn main() -> ExitCode {
         ["stall", project] => stall(project),
         ["wait"] => wait_for_helper(),
         ["late"] => late_helper(),
-        ["serve", host] => return ExitCode::from(serve([host.into()])),
+        ["serve"] => return ExitCode::from(serve(Asked::of_this_process().unwrap())),
+        ["unhelped", snapshot, project] => fetches::run_unhelped(Path::new(snapshot), project),
         _ => {
             let exact = words
                 .iter()
@@ -204,14 +211,18 @@ fn confine(
     project: &str,
     hosts: &str,
 ) -> Result<RunConfined, String> {
+    let hosts: Vec<String> = hosts.split(',').map(str::to_owned).collect();
+    confine_as_is(start(closed, &hosts).unwrap(), network, project)
+}
+
+/// [`confine`]'s steps past the helper's start.
+fn confine_as_is(closed: RunClosed, network: &str, project: &str) -> Result<RunConfined, String> {
     let inputs = BoxInputs {
         root: std::fs::canonicalize(project).unwrap(),
         writes_root: true,
         ..BoxInputs::default()
     };
     let plan = BoxPlan::for_run(&inputs, &BoxFacts::read(&inputs).unwrap()).unwrap();
-    let hosts: Vec<String> = hosts.split(',').map(str::to_owned).collect();
-    let closed = start(closed, &hosts).unwrap();
     let networked = match network {
         "host" => closed.host_network().unwrap(),
         _ => closed.enter_network().unwrap(),
@@ -222,7 +233,7 @@ fn confine(
 }
 
 /// The helper of a run in its box, taken once.
-fn ready(mut confined: RunConfined) -> ReadyHelper {
+fn ready(confined: &mut RunConfined) -> ReadyHelper {
     let helper = confined.take_helper().unwrap();
     assert!(confined.take_helper().is_none());
     await_ready(helper).unwrap()
@@ -240,12 +251,12 @@ fn ready(mut confined: RunConfined) -> ReadyHelper {
 /// - `connect <port>`: a socket of this process's own, to loopback
 /// - `descriptors`: those of a program it starts
 fn run(network: &str, project: &str, hosts: &str) {
-    let confined = confined(network, project, hosts).unwrap();
+    let mut confined = confined(network, project, hosts).unwrap();
     let form = match confined.network() {
         RunNetwork::Namespace => "namespace",
         _ => "host",
     };
-    let client = Client::new(ready(confined)).unwrap();
+    let client = Client::new(ready(&mut confined)).unwrap();
     say(form);
     let mut open = None;
     for line in std::io::stdin().lock().lines() {
@@ -438,52 +449,8 @@ fn hold(end: OwnedFd, other: Stdio) {
     program.wait().unwrap();
 }
 
-/// The fields of `/proc/<pid>/stat` from the state on, after the name.
-fn stat(pid: u32) -> Option<Vec<String>> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let (_, rest) = stat.rsplit_once(") ")?;
-    Some(rest.split(' ').map(str::to_owned).collect())
-}
-
-/// The pid of the one helper `run` started.
-fn helper_of(run: u32) -> u32 {
-    let run = run.to_string();
-    let found = processes(|pid, args| {
-        args.contains(&HELPER_ARG.as_bytes()) && stat(pid).is_some_and(|stat| stat[1] == run)
-    });
-    let [helper] = found[..] else {
-        panic!("{found:?}");
-    };
-    helper
-}
-
-/// The processes that `is_one` of, by their pids and arguments.
-fn processes(is_one: impl Fn(u32, &[&[u8]]) -> bool) -> Vec<u32> {
-    std::fs::read_dir("/proc")
-        .unwrap()
-        .filter_map(|entry| entry.unwrap().file_name().to_str()?.parse().ok())
-        .filter(|pid| {
-            std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|args| {
-                let args: Vec<&[u8]> = args.split(|byte| *byte == 0).collect();
-                is_one(*pid, &args)
-            })
-        })
-        .collect()
-}
-
-/// Whether `pid` is a process still running.
-fn runs(pid: u32) -> bool {
-    stat(pid).is_some_and(|stat| stat[0] != "Z" && stat[0] != "X")
-}
-
 fn kill(pid: u32) {
     signal("-KILL", pid);
-}
-
-fn signal(signal: &str, pid: u32) {
-    let mut kill = Command::new("kill");
-    let sent = kill.args([signal, &pid.to_string()]).status();
-    assert!(sent.unwrap().success());
 }
 
 /// The helper ends with a run that's killed, by the run's pidfd alone: its end
@@ -562,7 +529,11 @@ fn limited(limit: &str, args: &[&str]) -> Command {
 fn wait_for_helper() {
     let mut closed = RunClosed::close_inherited(probe_floor().unwrap()).unwrap();
     closed = closed
-        .start_helper(|control| {
+        .start_helper(b"first", |control| {
+            // there before anything is started that could look for it
+            let mut first = [0; 5];
+            assert_eq!(peek_message(control.as_fd(), &mut first).unwrap(), 5);
+            assert_eq!(&first, b"first");
             let mut late = again(&["late"]);
             late.stdin(Stdio::from(control)).spawn().map(drop)
         })
@@ -642,9 +613,10 @@ fn no_room() {
 /// The helper closes every descriptor it inherits but its own.
 fn inherited() {
     let (ours, theirs) = control_pair().unwrap();
+    send(ours.as_fd(), &first_message(&["localhost"])).unwrap();
     let mut helper = Command::new("sh");
     helper
-        .args(["-c", "exec \"$0\" serve localhost 3>&1 >/dev/null"])
+        .args(["-c", "exec \"$0\" serve 3>&1 >/dev/null"])
         .arg(std::env::current_exe().unwrap())
         .stdin(Stdio::from(theirs))
         .stdout(Stdio::piped());
@@ -663,16 +635,6 @@ fn inherited() {
 /// Whether this process may read `pid`'s memory, by its environment there.
 fn is_readable(pid: u32) -> bool {
     std::fs::read(format!("/proc/{pid}/environ")).is_ok()
-}
-
-fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
-    // less than the program that holds the pair's end lives for
-    let limit = DEADLINE / 4;
-    let start = Instant::now();
-    while !is_so() {
-        assert!(start.elapsed() < limit, "{what}");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 /// A run whose helper is killed has its connection cut, fails to make another,

@@ -52,6 +52,29 @@ fn a_request_comes_back_as_it_was_sent() {
     assert_eq!(too_long.encode(), None);
 }
 
+/// Every host comes back as it was spelled, and what doesn't start as a grant, a
+/// request among it, is none.
+#[test]
+fn a_grant_comes_back_as_it_was_sent() {
+    for hosts in [
+        &["example.com"][..],
+        &["*", "localhost:3000", "[::1]:80", "bücher.example"],
+    ] {
+        let hosts: Vec<String> = hosts.iter().map(|host| (*host).to_owned()).collect();
+        let bytes = Grant::encode(&hosts);
+        assert_eq!(Grant::decode(&bytes), Some(Grant(hosts)));
+    }
+    for bytes in [
+        &b""[..],
+        b"gro net-helper",
+        b"gro net-helpers\0a.test",
+        b"gro net-helper\0\xff",
+        &[0, 0, 80, 0, NAME, b'a'],
+    ] {
+        assert_eq!(Grant::decode(bytes), None, "{bytes:?}");
+    }
+}
+
 #[test]
 fn bytes_that_are_no_request_are_refused() {
     let name = |name: &[u8]| [&[0, 0, 80, 0, NAME], name].concat();

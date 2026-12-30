@@ -52,14 +52,17 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
+use deno_core::JsRuntime;
 use url::Url;
 
 use super::code;
 use super::connect::{Connector, TIME_LIMITS};
 use super::dial::{Connection, Dialer};
+use super::helper::ReadyHelper;
 use super::hosts::{HostFault, Hosts, NarrowRefusal};
 use super::http1::exchange::{ChunkSource, ExchangeError, RequestBody, ResponseBody, SourceFailed};
 use super::http1::waiting::{WAIT_LIMITS, WaitLimits};
+use super::link::{Link, WAIT_LIMIT};
 use super::loopback::ProgramLoopback;
 use super::redirects::{Body, Hop, RedirectMode, RequestHead};
 use super::referrer::Referrer;
@@ -89,9 +92,10 @@ const NOT_A_HANDLE: &str = "net's methods are called on a net handle, not anothe
 /// What `narrow` throws for options that aren't its own.
 const NOT_OPTIONS: &str = "net.narrow takes `{hosts: [...]}`";
 
-/// What making the root throws in a run that has no way to connect, a boxed one
-/// given no dialer. One granted no host is refused by the member's own check first.
-const NO_NET: &str = "net's root is made only in a run that grants net";
+/// What making the root throws in a boxed run that was given no helper, which gro
+/// never starts. One granted no host is refused by the member's own check first.
+const NO_HELPER: &str = "net can't connect: the gro process that reaches the network for the run \
+                         wasn't started, which is a bug of Gro's";
 
 /// The message of a fetch that failed, its `cause` saying why, as Fetch has it.
 const FAILED: &str = "fetch failed";
@@ -196,7 +200,6 @@ struct Script {
 
 impl NetState {
     /// Has the run's root connect by `dialer`, once, before it's made.
-    #[cfg(any(test, feature = "testing"))]
     pub fn dial_by(&self, dialer: Arc<Dialer>) {
         let _ = self.dialer.set(dialer);
     }
@@ -236,6 +239,23 @@ impl NetState {
     fn take_upload(&self, id: FetchId) -> Option<Upload> {
         self.fetches.borrow_mut().get_mut(&id)?.upload.take()
     }
+}
+
+/// Has `runtime`'s run, started and with none of its program run, connect by its
+/// `helper`. Called in the event loop's runtime, which watches the pair.
+///
+/// # Errors
+///
+/// Returns why the pair can't be watched.
+pub fn connect_by(runtime: &mut JsRuntime, helper: ReadyHelper) -> std::io::Result<()> {
+    let link = Link::new(helper, WAIT_LIMIT)?;
+    if let Some(run) = state_of(runtime.v8_isolate())
+        .as_deref()
+        .and_then(|state| state.run.as_ref())
+    {
+        run.net.dial_by(Arc::new(Dialer::Helper(link)));
+    }
+    Ok(())
 }
 
 /// The hosts `authority` grants the run's root, `None` where it grants none.
@@ -290,7 +310,7 @@ pub fn root<'s>(
     prototype: v8::Local<'s, v8::Object>,
 ) -> Option<v8::Local<'s, v8::Object>> {
     if root_reached(state).is_none() {
-        throw_error(scope, NO_NET);
+        throw_error(scope, NO_HELPER);
         return None;
     }
     make(scope, &NET, prototype, v8::null(scope).into())
@@ -439,7 +459,7 @@ pub fn fetch<'s>(
     errors: DeclaredFamily,
 ) -> Option<Deferred<'s>> {
     let Some(Reached { hosts, dialer }) = reached_by(state, scope, held) else {
-        throw_error(scope, NO_NET);
+        throw_error(scope, NO_HELPER);
         return None;
     };
     let script = script(state, scope)?;

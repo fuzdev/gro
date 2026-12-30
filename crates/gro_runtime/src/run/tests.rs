@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use super::{RunError, file_main, resolve_file_entry, run_main, run_resolved};
+use super::{PastBox, RunError, file_main, resolve_file_entry, run_main, run_resolved};
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
 use crate::loader::graph::Recording;
@@ -127,7 +127,7 @@ fn loader_shares(name: &str, end: fn(crate::SpentRuntime)) -> (usize, usize, boo
                 &cwd,
                 &loader,
                 RunPins::default(),
-                None,
+                PastBox::default(),
                 false,
             );
             outcome.result.unwrap();

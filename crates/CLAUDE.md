@@ -120,7 +120,9 @@ break without noticing, each with the file that owns it.
     binary gives a case something else, and why. A case shows no header each
     runtime sends of its own, and of a failed fetch's `cause` its `code` alone, where
     the system named the error. No program can import the module yet: the tests give a
-    run its handle by `host/net/client/testing.rs`, which no release build has
+    run its handle by `host/net/client/testing.rs`, and a run `gro` starts its grant
+    by `GRO_TEST_NET`, which no release build has: `--verify` fails on a binary that
+    holds the name of any `GRO_TEST*` variable
   - `gro_cli/tests/host/patched.rs` exercises every function of a row in a realm of
     trapped intrinsics, and fails on one `patched/use.js` has no entry for
 
@@ -172,12 +174,16 @@ break without noticing, each with the file that owns it.
   `gro_cli`'s `boxed_launch` test injects signals between the steps.
 - A boxed run's connections to the hosts it's granted are its network helper's
   (`host/net/helper.rs`), a process outside the run's box and in its own
-  (`confine/net_helper.rs`), which only tests start so far. A child's `net`
+  (`confine/net_helper.rs`), started and waited for by `start_net_helper` and
+  `await_net_helper` in `gro_cli/src/start.rs`. No flag grants a host yet, so only
+  tests have a run with one. A child's `net`
   connects in the run's own process, to the run's own loopback alone
   (`host/net/loopback.rs`). The helper checks every host, port, and address
   itself, and takes nothing the run sends but a request and the stream to relay
   over, whose flags the run can change, so no call on it may wait
-  (`relay::RunStream`); its grant is its arguments. It makes `https:`'s TLS too
+  (`relay::RunStream`). Its grant is the pair's first message, sent before it's
+  started and never in its arguments, which any program can read, and that message
+  is what tells its start from `gro net-helper` typed by hand. It makes `https:`'s TLS too
   (`host/net/tls.rs`), against the system's certificate authorities, opened
   before its box goes up. Of that a request says only its scheme: no option,
   variable, or request changes what's trusted. It sends the run no descriptor,
@@ -215,7 +221,7 @@ Most suites' module docs have what they hold and what they need. What a plain
   `gro run` in its box run only from one, so those tests are ignored in a plain
   `cargo test`, or print that they skipped (`tests/confine.rs`), and run from
   `cargo xtask build --verify`: most of `gro_cli`'s `eval/`, `verb*`, and
-  `run_boxed.rs`, `start_refused.rs`, the escape suite's rows in the box, and
+  `run_boxed.rs`, `run_net.rs`, `start_refused.rs`, the escape suite's rows in the box, and
   single cases elsewhere, each naming the reason in its `ignore`. Under a plain
   build `gro run` is refused but under `GRO_FALLBACK=all`, or for a test under
   `GRO_TEST_UNBOXED=1`, which only a plain build reads and which prints no note,

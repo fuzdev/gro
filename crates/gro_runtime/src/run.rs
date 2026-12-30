@@ -17,6 +17,8 @@ use crate::confine::program::ProgramRules;
 use crate::engine::{Engine, RunEngine};
 use crate::free_global::FreeGlobal;
 use crate::host::HostData;
+use crate::host::net::client;
+use crate::host::net::helper::ReadyHelper;
 use crate::host::net::loopback::ProgramLoopback;
 use crate::host::spawn::{RunPins, SpawnRun};
 use crate::loader::Loader;
@@ -31,8 +33,7 @@ use crate::resolver::{
     self, Conditions, DiskTree, EntryBound, ParsedPackages, Resolution, ResolveError, Roots,
 };
 use crate::runtime::{HostState, SpentRuntime, start_runtime};
-use crate::snapshot::{StartupSnapshot, WebScripts};
-use crate::{Authority, ConsoleOptions, Grants, RuntimeOptions};
+use crate::{Authority, BINARY_NAME, Grants, RuntimeOptions};
 
 /// Why a run failed.
 #[derive(Debug, thiserror::Error)]
@@ -56,6 +57,9 @@ pub enum StartError {
     /// tokio's runtime, which drives the event loop, couldn't be built.
     #[error("failed to build the event loop's runtime: {0}")]
     EventLoop(#[source] std::io::Error),
+    /// The event loop can't watch the pair of the run's network helper.
+    #[error("failed to watch the {BINARY_NAME} process that reaches the network for the run: {0}")]
+    Helper(#[source] std::io::Error),
     /// The JS runtime couldn't be made, or its bootstrap failed. The report
     /// is printable as is.
     #[error("{0}")]
@@ -64,6 +68,17 @@ pub enum StartError {
     /// process by ([`RuntimeOptions::exit_step`]).
     #[error("the run grants `exit`, and the embedder gave no step to end the process by")]
     NoExitStep,
+}
+
+/// What a run's box left the run, each taken from it once it was up
+/// (`confine::run::RunConfined`). A run in no box has none of it.
+#[derive(Debug, Default)]
+pub struct PastBox {
+    /// The rules its programs' boxes are built from, which a run that may start a
+    /// program has.
+    pub programs: Option<ProgramRules>,
+    /// The process that connects for it, which a run granted a host has.
+    pub helper: Option<ReadyHelper>,
 }
 
 /// The URL of an entry the embedder generates ([`GeneratedEntry`]): a
@@ -418,7 +433,7 @@ pub fn run_file_unboxed(
 ) -> RunOutcome {
     let pins = pins_of(options, &entry);
     let entry = entry.prepare(&options.authority, options.conditions);
-    run_file_on(engine, options, entry, pins, None, cwd)
+    run_file_on(engine, options, entry, pins, PastBox::default(), cwd)
 }
 
 /// The pins of the programs a run as `options` says grants, made once its
@@ -436,9 +451,9 @@ fn pins_of(options: &RuntimeOptions, entry: &FileEntry) -> RunPins {
 /// ([`resolve_file_entry`]), as [`run_main`] runs one, its granted programs
 /// held by `pins`.
 ///
-/// Each program it starts starts in a box of its own built from
-/// `programs`, the rules the run's box held for them, which a run that may
-/// start a program has.
+/// `past` is what the run's box left it: each program it starts starts in a
+/// box of its own built from the rules there, and it connects to the hosts it's
+/// granted by the helper there.
 ///
 /// The embedder made `pins` for the run's authority beneath
 /// [`FileEntry::root`] before the run ([`RunPins::pin`]), so a box it made
@@ -452,10 +467,10 @@ pub fn run_file(
     options: &RuntimeOptions,
     entry: PreparedEntry,
     pins: RunPins,
-    programs: Option<ProgramRules>,
+    past: PastBox,
     cwd: &Path,
 ) -> RunOutcome {
-    run_file_on(engine.engine(), options, entry, pins, programs, cwd)
+    run_file_on(engine.engine(), options, entry, pins, past, cwd)
 }
 
 /// Runs `entry` as [`run_file`] does, on any engine: what that and
@@ -465,14 +480,12 @@ fn run_file_on(
     options: &RuntimeOptions,
     entry: PreparedEntry,
     pins: RunPins,
-    programs: Option<ProgramRules>,
+    past: PastBox,
     cwd: &Path,
 ) -> RunOutcome {
     let unbounded = entry.entry.is_unbounded();
     let (url, loader) = file_main(options, entry, Recording::Off);
-    run_resolved(
-        engine, options, &url, cwd, &loader, pins, programs, unbounded,
-    )
+    run_resolved(engine, options, &url, cwd, &loader, pins, past, unbounded)
 }
 
 /// The URL of the prepared `entry` and the loader of its graph, which
@@ -517,9 +530,9 @@ fn read_dirs(authority: &Authority) -> Vec<PathBuf> {
 /// Runs `entry`, an entry module the embedder generated, as [`run_main`]
 /// runs one from a file, its granted programs held by `pins`.
 ///
-/// Each program it starts starts in a box of its own built from
-/// `programs`, the rules the run's box held for them, which a run that may
-/// start a program has.
+/// `past` is what the run's box left it: each program it starts starts in a
+/// box of its own built from the rules there, and it connects to the hosts it's
+/// granted by the helper there.
 ///
 /// The embedder made `pins` for the run's authority beneath `entry.root`
 /// before the run ([`RunPins::pin`]), so a box it made for the run's
@@ -537,10 +550,10 @@ pub fn run_generated(
     options: &RuntimeOptions,
     entry: &GeneratedEntry,
     pins: RunPins,
-    programs: Option<ProgramRules>,
+    past: PastBox,
     cwd: &Path,
 ) -> RunOutcome {
-    run_generated_on(engine.engine(), options, entry, pins, programs, cwd)
+    run_generated_on(engine.engine(), options, entry, pins, past, cwd)
 }
 
 /// Runs `entry` as [`run_generated`] does, on any engine: what that runs,
@@ -550,11 +563,11 @@ fn run_generated_on(
     options: &RuntimeOptions,
     entry: &GeneratedEntry,
     pins: RunPins,
-    programs: Option<ProgramRules>,
+    past: PastBox,
     cwd: &Path,
 ) -> RunOutcome {
     let (url, loader) = generated_main(options, entry, Recording::Off);
-    run_resolved(engine, options, &url, cwd, &loader, pins, programs, false)
+    run_resolved(engine, options, &url, cwd, &loader, pins, past, false)
 }
 
 /// The URL of the generated `entry` and the loader of its graph, which
@@ -629,15 +642,22 @@ fn run_recorded(
     // the runtime is torn down here, so its share of the loader is gone
     // and the graph is taken whole
     let ended = Ended::from(run_resolved(
-        engine, options, &entry, cwd, &loader, pins, None, unbounded,
+        engine,
+        options,
+        &entry,
+        cwd,
+        &loader,
+        pins,
+        PastBox::default(),
+        unbounded,
     ));
     (ended, Some(loader.take_graph()))
 }
 
 /// Runs the resolved `entry` with `loader`, started in `cwd`, its granted
-/// programs held by `pins`, each started in a box built from `programs`
-/// where given, its project's root `unbounded` when it's the entry's own
-/// directory with no project's `package.json` at or above it
+/// programs held by `pins`, `past` what its box left it, if it has one, its
+/// project's root `unbounded` when it's the entry's own directory with no
+/// project's `package.json` at or above it
 /// ([`FileEntry::is_unbounded`]), returning the result with the
 /// `import()`s refused by rule and the spent runtime.
 #[expect(
@@ -651,9 +671,10 @@ fn run_resolved(
     cwd: &Path,
     loader: &Rc<Loader>,
     pins: RunPins,
-    programs: Option<ProgramRules>,
+    past: PastBox,
     unbounded: bool,
 ) -> RunOutcome {
+    let PastBox { programs, helper } = past;
     let project = loader.graph().roots().project().dir.clone();
     let spawn = SpawnRun::start(
         &options.authority,
@@ -681,15 +702,7 @@ fn run_resolved(
         },
         exit_step: options.exit_step,
     };
-    let (result, mut runtime) = run_loaded(
-        engine,
-        options.snapshot,
-        options.web_scripts,
-        options.console,
-        host,
-        entry,
-        Rc::clone(loader),
-    );
+    let (result, mut runtime) = run_loaded(engine, options, host, helper, entry, Rc::clone(loader));
     // the event loop has returned, however the run ended: no child it
     // launched outlives it
     let child_failed = children.as_ref().and_then(|spawn| spawn.child_failure());
@@ -773,17 +786,16 @@ fn outcome(
 }
 
 /// Runs the entry at `entry`, resolved into `loader`'s graph, on a runtime
-/// started from `snapshot` when there is one, else from the sources with
-/// `deno_web`'s read from `web_scripts`, its console as `console` says,
-/// its native members holding `host`, returning the result with the runtime, once
-/// one was made. `_engine` is the proof the engine was set up before V8
-/// initializes.
+/// started from `options`' snapshot when there is one, else from the sources with
+/// `deno_web`'s read from its `web_scripts`, its console as they say, its native
+/// members holding `host`, its `net` connecting by `helper` where given,
+/// returning the result with the runtime, once one was made. `_engine` is
+/// the proof the engine was set up before V8 initializes.
 fn run_loaded(
     _engine: Engine,
-    snapshot: Option<StartupSnapshot>,
-    web_scripts: Option<WebScripts>,
-    console: ConsoleOptions,
+    options: &RuntimeOptions,
     host: HostState,
+    helper: Option<ReadyHelper>,
     entry: &Url,
     loader: Rc<Loader>,
 ) -> (Result<(), Box<Failed>>, Option<SpentRuntime>) {
@@ -796,9 +808,18 @@ fn run_loaded(
     };
     let mut started = None;
     let result = event_loop.block_on(async {
-        let runtime = started.insert(start_runtime(snapshot, web_scripts, console, host, loader)?);
+        let runtime = started.insert(start_runtime(
+            options.snapshot,
+            options.web_scripts,
+            options.console,
+            host,
+            loader,
+        )?);
+        if let Some(helper) = helper {
+            client::connect_by(runtime, helper).map_err(StartError::Helper)?;
+        }
         #[cfg(feature = "testing")]
-        crate::host::net::client::testing::install_next(runtime);
+        client::testing::define_if_asked(runtime);
         let id = runtime
             .load_main_es_module(entry)
             .await
