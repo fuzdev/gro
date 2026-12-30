@@ -191,6 +191,17 @@ describe('git over a real repo', () => {
 			kind: 'gone',
 			branch: 'main'
 		});
+		// as in a `--single-branch` clone, whose refspec leaves the upstream out
+		await run_ok(work, ['config', 'branch.main.merge', 'refs/heads/other']);
+		await run_ok(work, [
+			'config',
+			'remote.origin.fetch',
+			'+refs/heads/main:refs/remotes/origin/main'
+		]);
+		assert.deepEqual(await git_check_upstream(git, { cwd: work }), {
+			kind: 'gone',
+			branch: 'main'
+		});
 		await run_ok(work, ['branch', '-q', 'base']);
 		await run_ok(work, ['branch', '-q', '--set-upstream-to=base']);
 		assert.deepEqual(await git_check_upstream(git, { cwd: work }), {

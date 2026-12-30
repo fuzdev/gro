@@ -390,8 +390,9 @@ export const git_check_clean_workspace = async (
  * Only `tracking` has a remote's branch to count against, so every other case is its own kind
  * rather than a count a caller could misread as zero: a detached `HEAD`, a branch with no
  * upstream, one whose upstream is `gone` (configured, but with no remote-tracking ref, as after
- * the remote's branch was deleted and pruned or before a first fetch), and one whose upstream
- * is another local branch, whose commits say nothing of what a remote has.
+ * the remote's branch was deleted and pruned, before a first fetch, or in a `--single-branch`
+ * clone that doesn't fetch it), and one whose upstream is another local branch, whose commits
+ * say nothing of what a remote has.
  * `ahead` counts the commits `HEAD` has that `upstream` lacks, `0` when all are on it.
  * Branch names are short, without `refs/heads/`, and `upstream` is without `refs/remotes/`.
  */
@@ -442,7 +443,12 @@ export const git_check_upstream = async (
 		if (/^fatal: no upstream configured/m.test(upstream.stderr)) {
 			return { kind: 'no_upstream', branch };
 		}
-		if (/^fatal: ambiguous argument '@\{upstream\}': unknown revision/m.test(upstream.stderr)) {
+		// the second is an upstream the remote's fetch refspec leaves out, as a `--single-branch` clone's does
+		if (
+			/^fatal: (?:ambiguous argument '@\{upstream\}': unknown revision|upstream branch '.*' not stored as a remote-tracking branch$)/m.test(
+				upstream.stderr
+			)
+		) {
 			return { kind: 'gone', branch };
 		}
 		if (/^fatal: no such branch/m.test(upstream.stderr)) {

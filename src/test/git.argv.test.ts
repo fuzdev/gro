@@ -610,17 +610,19 @@ describe('git_check_upstream', () => {
 	});
 
 	test('an upstream with no remote-tracking ref reads as gone, without counting', async () => {
-		const { program, calls } = create_scripted_program([
-			to_output(EXITED_OK, 'refs/heads/main\n'),
-			failed(
-				128,
-				"fatal: ambiguous argument '@{upstream}': unknown revision or path not in the working tree.\n"
-			)
-		]);
-		const status = await git_check_upstream(program);
-		assert.deepEqual(status, { kind: 'gone', branch: 'main' });
-		assert.isFalse(git_head_is_on_upstream(status!));
-		assert.strictEqual(calls.length, 2);
+		for (const stderr of [
+			"fatal: ambiguous argument '@{upstream}': unknown revision or path not in the working tree.\n",
+			"fatal: upstream branch 'refs/heads/main' not stored as a remote-tracking branch\n"
+		]) {
+			const { program, calls } = create_scripted_program([
+				to_output(EXITED_OK, 'refs/heads/main\n'),
+				failed(128, stderr)
+			]);
+			const status = await git_check_upstream(program);
+			assert.deepEqual(status, { kind: 'gone', branch: 'main' });
+			assert.isFalse(git_head_is_on_upstream(status!));
+			assert.strictEqual(calls.length, 2);
+		}
 	});
 
 	test('a local branch as the upstream is not on a remote, without counting', async () => {
@@ -637,10 +639,7 @@ describe('git_check_upstream', () => {
 	test('any other upstream failure throws, an unborn branch named as one', async () => {
 		const cases: Array<[string, string]> = [
 			["fatal: no such branch: 'main'\n", 'unborn'],
-			[
-				"fatal: upstream branch 'refs/heads/main' not stored as a remote-tracking branch\n",
-				'not stored as a remote-tracking branch'
-			]
+			['fatal: bad config line 1 in file .git/config\n', 'bad config line 1']
 		];
 		for (const [stderr, expected] of cases) {
 			const { program } = create_scripted_program([
