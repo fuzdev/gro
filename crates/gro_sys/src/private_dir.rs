@@ -144,8 +144,8 @@ pub enum PrivateDirError {
     /// names after it could be had. A sweep removed it, or locked it to, or
     /// another process locked what's at the name: one it made there since, or
     /// this one, opened there once a sweep removed its own.
-    #[error("{name} was swept before it was locked")]
-    SweptBeforeLock {
+    #[error("{name} was lost before it was locked")]
+    LostBeforeLock {
         /// The name.
         name: String,
     },
@@ -170,7 +170,7 @@ pub enum PrivateDirError {
 impl PrivateDirError {
     /// Whether only the name was lost, so another may be had.
     const fn is_name_lost(&self) -> bool {
-        matches!(self, Self::Exists { .. } | Self::SweptBeforeLock { .. })
+        matches!(self, Self::Exists { .. } | Self::LostBeforeLock { .. })
     }
 }
 
@@ -181,7 +181,7 @@ impl PrivateDirError {
 ///
 /// Returns the step that failed ([`PrivateDirError`]). Where every name was
 /// lost, it's how the first was: [`PrivateDirError::Exists`] or
-/// [`PrivateDirError::SweptBeforeLock`]. Once made, a later step's failure
+/// [`PrivateDirError::LostBeforeLock`]. Once made, a later step's failure
 /// leaves the empty directory there.
 pub fn make_private_dir(parent: BorrowedFd<'_>) -> Result<PrivateDir, PrivateDirError> {
     let start = start_time().map_err(PrivateDirError::StartUnread)?;
@@ -218,7 +218,7 @@ fn hold(parent: BorrowedFd<'_>, name: String) -> Result<PrivateDir, PrivateDirEr
     let dir = match beneath::open(parent, Path::new(&name), OpenAs::Directory, Links::Refused) {
         Ok(dir) => File::from(dir),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(PrivateDirError::SweptBeforeLock { name });
+            return Err(PrivateDirError::LostBeforeLock { name });
         }
         Err(source) => return Err(PrivateDirError::Open { name, source }),
     };
@@ -254,7 +254,7 @@ fn hold(parent: BorrowedFd<'_>, name: String) -> Result<PrivateDir, PrivateDirEr
                 io::ErrorKind::NotFound | io::ErrorKind::WouldBlock
             ) =>
         {
-            Err(PrivateDirError::SweptBeforeLock { name })
+            Err(PrivateDirError::LostBeforeLock { name })
         }
         Err(source) => Err(PrivateDirError::Lock { name, source }),
     }
@@ -480,7 +480,7 @@ mod tests {
         let held = || hold(parent.as_fd(), "made".to_owned());
         let is_lost = |made: Result<_, PrivateDirError>| {
             made.is_err_and(|error| {
-                matches!(error, PrivateDirError::SweptBeforeLock { .. }) && error.is_name_lost()
+                matches!(error, PrivateDirError::LostBeforeLock { .. }) && error.is_name_lost()
             })
         };
         assert!(is_lost(held()), "removed before it was opened");
