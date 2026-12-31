@@ -45,7 +45,7 @@ Before any JS runs it diffs the [policy file](authority.md#in-gro-check) against
 Grant flags go right after the command word, before any other arg, and widen the box for one run.
 
 - **A test that reaches a database or a server on the host** fails, its connection refused or its network unreachable.
-  Nothing widens the network past the run's own loopback, so that suite runs on the Node gro, `node_modules/.bin/gro test`, which confines nothing.
+  Nothing widens a tool's network past the run's own loopback, `--allow-net=` included, so that suite runs on the Node gro, `node_modules/.bin/gro test`, which confines nothing.
 - **A tool's own write to the sources**, like a test updating its snapshots or `eslint --fix`, fails with `EROFS` ("Read-only file system"), or `EACCES` where the run writes the place or user namespaces are restricted.
   It takes `--allow-run-write=<program>:<dirs>`, like `gro test --allow-run-write=vitest:src -- -u`, which lets that one tool write there.
 - **A tool's config or cache under the home directory** is unreadable, so the tool fails with `EACCES` or runs as though it has none.
@@ -57,7 +57,8 @@ Grant flags go right after the command word, before any other arg, and widen the
 - **A genfile that makes a new top-level entry** is refused, since the box holds a rule for each entry the project had as the run started.
   Make the entry before the run.
 - **A config or genfile that imports a Node built-in** fails to load, since gro has no Node compat:
-  it reaches files and the environment through Gro's [host modules](host_modules.md), like `@fuzdev/gro/fs.ts`.
+  it reaches files, the environment, and the network through Gro's [host modules](host_modules.md), like `@fuzdev/gro/fs.ts`.
+  One that fetches takes `--allow-net=<hosts>`.
 - **A genfile or config that imports Gro's `library_load.ts`**, like a library's API docs genfile, or a package with no `exports` or one that's CommonJS, like `typescript`,
   fails to load, the error naming the Node gro ([differences](task.md#differences-from-the-node-gro)).
 - **A project task** runs on gro only when the policy file lists it ([its tasks](authority.md#its-tasks)).

@@ -54,8 +54,8 @@ It can't read memory, so it never sees a path, an address, a hostname, or a stri
 That's why the two layers pair: seccomp closes the gaps Landlock has by family, as each box needs
 (unix sockets, UDP where no namespace holds the network, netlink, forking and executable mappings in eval's, injecting terminal input),
 and Landlock does the per-hierarchy and per-port work seccomp can't see.
-Neither can tell one remote host from another, so host scoping is the runtime's own check alone,
-and the run's box holds the network whole, by a namespace with only loopback or by refusing every internet socket, never by host ([below](#namespaces)).
+Neither can tell one remote host from another, so the run's box holds the network whole, by a namespace with only loopback or by refusing every internet socket ([below](#namespaces)),
+and hosts are held by a process outside it, which connects for a run that `--allow-net=` grants any ([network](#network)).
 
 `gro eval`'s filters are the built example: a kill tripwire on the calls nothing in the runtime makes,
 then an allowlist from a census of what it does make, with every other call returning `ENOSYS` ([eval](eval.md#the-box)).
@@ -86,7 +86,7 @@ Before its box goes up the run enters a private user namespace of its own, keepi
   and it holds each tool to its own directories among what the run writes, none of which the mounts do.
 - **a network namespace**, for a run that may start a program, since nothing else closes Landlock's port-only rule.
   It has only a loopback interface, which the run brings up,
-  so a test that binds and connects to `127.0.0.1` passes and nothing outside the run is reached, in or out.
+  so a test that binds and connects to `127.0.0.1` passes and nothing outside the run is reached, in or out, by any program it starts.
   The run's own code reaches that loopback by a child's `net` ([spawn](spawn.md#a-childs-net)), over HTTP.
   A run that starts no program stays in the host's network with every internet socket refused, since only a program could listen on a loopback of its own,
   but one that reads `/proc`, by a grant flag or in a project whose root is `/`, takes a network of its own with its process list, since `/proc` shows the network the run is in.
@@ -111,6 +111,15 @@ A grant flag that reaches `/proc`, by naming it, a directory in it, or one holdi
 So where the run gets no process list of its own, for either reason, such a flag is refused, exit 2, before any of the run's code:
 `error: --allow-read=/proc reaches /proc, which needs a process list of the run's own, and this machine refuses one (<why>): -A runs it in no box, where /proc is the machine's`,
 or, for a command of Gro's, which takes no `-A`, how to run it on the project's Node gro.
+What lifts each `<why>` is [below](#how-a-machine-allows-the-list).
+
+`--allow-net=` beside a grant of a program is refused there the same way, exit 2, since such a program could read the command line of every process your user can see, for the run to send:
+`error: --allow-net beside a grant of a program needs a process list of the run's own, and this machine refuses one (<why>)`, and the ways on.
+Every command of Gro's that may start a program counts as granted one, and its refusal names the command, like `--allow-net beside the programs gro gen starts`.
+In a project whose root is `/`, whose own code reads those command lines with no other flag, `--allow-net=` is refused there with no program too:
+`error: --allow-net in a project whose root is / needs a process list of the run's own, and this machine refuses one (<why>)`.
+Both say to have this machine allow the list, which [its own section](#how-a-machine-allows-the-list) says how to do for each `<why>`.
+Any other run takes the flag on any machine.
 
 ### The run's process list
 
@@ -143,6 +152,29 @@ It's no wall between the run and its programs, which see each other's processes;
   for a run in the background your shell is, though `fg` had brought the run forward, not stopped, whose Ctrl-C then doesn't reach it, or though you had started another job.
   And a program that takes the terminal the moment a stopped run goes on in the background may take it before that look: the foreground is then given to the run, which holds it from your shell.
   It's a guard against an accident, not a wall: a program can hold the foreground for as long as it runs.
+
+### How a machine allows the list
+
+A refusal that needs the run's process list says why the machine makes none, and so does the `note:` line of a run that may start a program and goes on without one.
+The cause is the likeliest one the machine's settings show, so with one lifted another can show.
+
+These are the machine's to change:
+
+- **`AppArmor restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns is 1)`**, as Ubuntu does by default:
+  `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` lifts it until the machine restarts, as Gro's own CI does, for every program on the machine, not for gro alone.
+  An AppArmor profile for gro's binary that allows `userns` is the narrower way. It's not tested with gro.
+- **`unprivileged user namespaces are off (kernel.unprivileged_userns_clone is 0)`**, a Debian kernel's switch: set it to 1, which also lifts it for every program on the machine.
+- **`no namespace is left to make (…)`**: raise whichever of `user.max_user_namespaces`, `user.max_net_namespaces`, `user.max_mnt_namespaces`, and `user.max_pid_namespaces` is 0 or used up.
+  Each limits how many your user may have. Nested 32 deep, the kernel makes no more whatever they say, so start the run from fewer levels down.
+- **`/proc/self can't be read to write the namespace's maps`**: mount a `/proc` where the run starts.
+
+No setting of the machine lifts these. What started the process decided them, most often a container's runtime, so change how it starts the container, or run gro outside it:
+
+- **`a seccomp filter on the process refuses new namespaces or the mount calls`**: a process can't take off a filter it was started under. The runtime's seccomp profile has to allow them.
+- **`a new /proc is refused, as in a container that masks its own`**: the kernel makes no new `/proc` where the one in place is masked in part, or a filter refuses the mount. The runtime has to leave `/proc` unmasked.
+- **`the process is root without CAP_SETFCAP, which a user namespace that maps root takes`**: start it with that capability, or as a user who isn't root.
+
+`the kernel refused the namespaces` is what's said where none of these shows, so gro can't say what lifts it.
 
 ## The box for runs and children
 
@@ -441,6 +473,15 @@ The run's own namespace, whose only interface is its loopback,
 or where user namespaces are restricted the host's network with every internet socket refused ([namespaces](#namespaces)).
 So a test that connects to a service outside the run, like a database on the host, fails, its connection refused or its network unreachable.
 
+`--allow-net=` changes none of that. It gives the project's modules, and Gro's own code under a command, `net.fetch`, whose connections the [network helper](glossary.md#network-helper) makes ([net](host_modules.md#net-on-gro)):
+
+- It's a second process of gro's, started before the run's box goes up and only for a run granted a host, and it ends with the run.
+- The run asks it for a connection to a host over one socket pair and sends it an end of another to relay over. The helper checks the host and each address itself, and its box can send the run no descriptor.
+- Its own box reads the files a name's lookup reads, with the certificate authorities opened before it goes up. It writes nothing, starts nothing, binds nothing, and connects by TCP only to the ports the grant names and DNS's, or to any port where a host is granted with none.
+- Both are [boundaries](glossary.md#boundary), the helper's checks against code that has taken over the run, and its box, the kernel's, against code that has taken over the helper.
+  A port is all that box knows of where TCP goes, so it leaves such code every address on those ports, and UDP to anywhere ([what a server that takes it over reaches](host_modules.md#net-on-gro)).
+- A run's socket to the helper is one of the host's network, so it still tells whether the machine has an interface of a guessed name ([seccomp](#seccomp)).
+
 #### The run's mounts
 
 Where the host allows the run user namespaces, no process in the run changes the mode, times, or attribute flags of a file outside what the run writes, but for the cases below, a [boundary](glossary.md#boundary), the kernel's:
@@ -716,7 +757,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
    and puts `SIGCHLD` back at its default, so each tool it starts is reaped by its own handle.
 10. It opens the rules from the same plan, so a rule and the pin it admits can't name different files,
     makes [the run's mounts](#the-runs-mounts) from them, drops the last capability, and opens a terminal on stdin, stdout, or stderr again on those mounts,
-    refuses, exit 1, a process holding a socket above stderr, an `io_uring`, or a file above stderr open for writing, which would stay writable past the walls since Landlock checks a file only when it's opened (a correct run holds none of them),
+    refuses, exit 1, a process holding a socket above stderr, an `io_uring`, or a file above stderr open for writing, which would stay writable past the walls since Landlock checks a file only when it's opened (a correct run holds none of them but a socket, its end of the pair it asks the [network helper](#network) by),
     installs Landlock and the denylist, prints the `note:` line when a run that may start a program got no namespaces, or no process list of its own, and starts V8 on a thread of its own.
 
 A bare `gro` and `gro -v`, which gro answers natively, running no JS ([task](task.md#a-command-on-gro)),
@@ -786,7 +827,7 @@ and a recursive `mkdir` or copy through a symlink on the way.
 When a run exits nonzero and a tool it started ended other than by exiting 0 (not by the run's own signal), the run ends with a `note:` line naming the box's network, writes, and what each tool may run, as in
 
 ```
-note: a tool the run started ended other than by exiting 0, which may be its own failure and not a wall; gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback, write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src), and run only the system's programs, the programs the run grants, and what node_modules and their temporary directory hold: a tool that hits a wall fails with EROFS ("Read-only file system") for a write anywhere else (ENOENT from Node's recursive mkdir), or with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code writes
+note: a tool the run started ended other than by exiting 0, which may be its own failure and not a wall; gro test's tools each ran in a kernel box of their own inside the run's, which lets them reach no network but the run's own loopback, write only to a temporary directory of their own and to their own directories (svelte-kit: .svelte-kit, node_modules/$app, node_modules/.vite-temp; vitest: .svelte-kit/generated/dev, .svelte-kit/types, node_modules/.vite-temp, node_modules/.vite/vitest, src), and run only the system's programs, the programs the run grants, and what node_modules and their temporary directory hold: a tool that hits a wall fails with EROFS ("Read-only file system") for a write anywhere else (ENOENT from Node's recursive mkdir), or with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> lets one of them (svelte-kit or vitest) write more, --allow-read=, --allow-run=, and --allow-run-in= widen every box, --allow-write= widens only what Gro's own code writes, and --allow-net= only what it reaches
 ```
 
 The note can't tell a wall from the tool's own failure, since a tool that exits nonzero by design (`git diff --quiet`, a `grep` that finds nothing) ends as one at a wall does, so it says the failure may be the tool's own.
@@ -816,13 +857,14 @@ The grant flags, right after the command word, widen the box for one run:
 - a write of Gro's own code outside the write roots takes `--allow-write=<dir>`, naming the directory itself, never one that holds the project root
 - a tool's own write, like a test updating its snapshots or `eslint --fix`, takes `--allow-run-write=<program>:<dirs>`, like `gro test --allow-run-write=vitest:src -- -u`
 - a program run from a directory outside `node_modules` and the system's takes `--allow-run-in=<dir>`
+- a host the project's config or a genfile fetches through `net` takes `--allow-net=<hosts>`, like `gro gen --allow-net=api.example.com`
 
 No flag gives a new top-level entry a rule, since `--allow-write=.` adds one for each entry the project has as the run starts,
 so make the entry before the run.
 A dot-entry stays read-only made or not, unless it's a directory a flag names, like `--allow-write=.github`.
 An atomic `write` makes its fresh file beside the one it replaces, so it replaces no top-level file, only one in a directory the box writes.
 No flag gives the policy file one: a flag names a directory, and one naming the root leaves the file out.
-Nothing widens the network past the run's own loopback.
+Nothing widens a tool's network past the run's own loopback: `--allow-net=` widens only what Gro's own code and the project's modules reach.
 What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.
 
 ### A box for each tool
@@ -891,10 +933,6 @@ Designed for [resource limits](#resource-limits): a heap cap, a wall clock, and 
 
 An unconfined phase ([runtime](runtime.md#gros-workflow-on-the-runtime)), like Gro's `publish` and `deploy`, unboxes the whole invocation, including the build it runs;
 confining the build and unboxing only the pinned git and npm commands is the lean.
-The network for a run granted hosts: no flag or policy entry grants a host yet.
-Such a run's connections are to be made by a helper, a process of gro's outside the run's box and in a box of its own,
-which looks each name up, checks the address against the grant, connects, and relays the bytes.
-The programs the run starts get none of it: they keep the run's own loopback, or no internet socket where user namespaces are restricted.
 
 ### Open
 

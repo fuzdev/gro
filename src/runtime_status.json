@@ -90,21 +90,21 @@
 					]
 				},
 				{
-					"what": "the grant flags `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, and `-A`",
+					"what": "the grant flags `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-net=`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, and `-A`",
 					"state": "built",
 					"docs": [
 						"run.md#usage"
 					]
 				},
 				{
-					"what": "`--allow-net=` and the grant flags of the host modules to come",
+					"what": "the grant flags of the host modules to come",
 					"state": "designed",
 					"docs": [
 						"authority.md#how-grants-are-proposed-and-accepted"
 					]
 				},
 				{
-					"what": "a refused `import()`, and a call `env`, `fs`, `spawn`, or a child's `net` refuses `not_granted`, but for what a redirect asked, failing the run caught or not",
+					"what": "a refused `import()`, and a call `env`, `fs`, `spawn`, or `net` refuses `not_granted`, but for what a server's answer brought, failing the run caught or not",
 					"state": "built",
 					"docs": [
 						"run.md#errors-and-exit-codes"
@@ -125,7 +125,7 @@
 					]
 				},
 				{
-					"what": "the policy file's `packages`, accepting a package `env` and `spawn`",
+					"what": "the policy file's `packages`, accepting a package `env`, `net`, and `spawn`",
 					"state": "designed",
 					"docs": [
 						"authority.md#the-policy-file"

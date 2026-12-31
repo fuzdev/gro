@@ -118,7 +118,7 @@ it's refused naming the package and the module, by a static import, `import()`, 
 The project importing itself, by self-reference or through a link to its own directory, is unaffected, as is a package's self-reference.
 This refuses a workspace sibling or a tool package that imports the app by name;
 admitting one waits on workspace support ([designed](#designed)).
-`gro run` grants the project's modules `args`, `exit`, `stdout`, `stderr`, and `fs`, `env` with the variables `--allow-env=` names, and `spawn` with the programs `--allow-run=` and `--allow-run-in=` name ([run](run.md#what-a-run-reaches)),
+`gro run` grants the project's modules `args`, `exit`, `stdout`, `stderr`, and `fs`, `env` with the variables `--allow-env=` names, `net` with the hosts `--allow-net=` names, and `spawn` with the programs `--allow-run=` and `--allow-run-in=` name ([run](run.md#what-a-run-reaches)),
 and `gro eval` imports no builtin module, a grant-free one included,
 refused with a message that names no grant ([eval](eval.md)).
 `import.meta.resolve` returns a builtin module's URL to any importer, granted or not, since it imports nothing.
@@ -159,7 +159,7 @@ and a package whose holder turns world-writable isn't refused there.
 ### A Node built-in's refusal
 
 The refusal's fix is for its importer. The project's own module is told Gro's host module for it, by the table in [host modules](host_modules.md#where-to-import-them)
-(`@fuzdev/gro/fs.ts` for `node:fs`, the process modules for `node:process`), that the module isn't on gro yet, or that Gro has none.
+(`@fuzdev/gro/fs.ts` for `node:fs`, `@fuzdev/gro/net.ts` with its flag, `--allow-net`, for `node:https`, the process modules for `node:process`), or that Gro has none.
 A package's module is told to use a version of the package that doesn't import it, or to run unconfined on the Node gro (`node_modules/.bin/gro <args>`),
 and a module of Gro's own checkout, whose source is written for Node, to run unconfined on the checkout's Node gro (`./dist/gro.js <args>`).
 In a run of a task the [policy file](authority.md#its-tasks) lists, in a project with a Node gro, a fix that is to run on the Node gro names the task's entry to drop instead of a command,
@@ -197,7 +197,7 @@ Where the file accepts the package but it wasn't installed as the run started, t
 ### Reserved specifiers
 
 The `.js` spelling of a builtin module's specifier (`@fuzdev/gro/args.js`), and the specifier of a host module not built on gro yet
-(like `@fuzdev/gro/net.ts`, each one [host modules](host_modules.md#the-modules) marks not yet,
+(like `@fuzdev/gro/watch.ts`, each one [host modules](host_modules.md#the-modules) marks not yet,
 with its `.js` spelling), are refused by the builtin table, as a builtin module is found by it, naming the one to import
 or that the module isn't on gro yet, never looked up as a package, so none of them changes meaning when its builtin module lands.
 `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`, each with its `.js` spelling, are refused the same way:

@@ -7,7 +7,7 @@
 > Built today are the omissions (no runtime namespace, no Node compat, no remote imports, no authority globals), the link-time grant check by origin,
 > the grant flags [run](run.md#usage) lists, the policy file for what [it accepts so far](#the-policy-file), with `gro policy` and `gro check`'s diff of it,
 > and the kernel [box](box.md) under `gro eval`, every `gro run` but `-A`, and every command of Gro's that gro runs, where the box can go up.
-> Not built are `net`, `watch`, and `stdin`, a package's `env` and `spawn`, a task's or a script's own grants, this machine's acceptance of anything but linked directories, the command that accepts a package, the deny overlays, the seal, and lockdown,
+> Not built are `watch` and `stdin`, a package's `env`, `net`, and `spawn`, a task's or a script's own grants, this machine's acceptance of anything but linked directories, the command that accepts a package, the deny overlays, the seal, and lockdown,
 > each marked where this doc states it.
 
 These terms carry this doc, and the [glossary](glossary.md) defines them and the others:
@@ -54,7 +54,7 @@ As designed, a run gets:
   (built for a package's `args`, `exit`, `stdout`, `stderr`, and `fs`)
 - **once this machine accepts it too**, since a cloned repo's file can't vouch for itself: reads and writes outside the project,
   writes into `.git`, `node_modules`, or another top-level dot-entry, every other env name,
-  and the network, by named hosts (a blanket grant is designed too, accepted the same way and shown as the widest class).
+  and the network, by named hosts (accepting a blanket grant is designed too, the same way and shown as the widest class).
   One case is built: the directories outside the project its boxed runs read through links ([machine trust](box.md#machine-trust))
 - **denied by default inside what a run may reach:** `.env*` files except through the host's env reader,
   credential files (`~/.ssh`, `.git/config`), and writes under `.git` or `node_modules`,
@@ -82,16 +82,16 @@ so a dependency bump that newly imports a host module the package's entry in the
 the same shape as a lockfile change.
 `gro check` on gro fails on that bump before any JS runs, for a kind a package can be accepted (`args`, `exit`, `stdout`, `stderr`, and `fs`),
 and only where what it runs from the project reaches the package (the config, the genfiles, and the listed tasks, never a `gro run` script);
-a package's new `env` or `spawn`, which no entry accepts yet, prints without failing it ([in `gro check`](#in-gro-check)).
+a package's new `env`, `net`, or `spawn`, which no entry accepts yet, prints without failing it ([in `gro check`](#in-gro-check)).
 An entry is written into the file by hand, since the command that accepts a package isn't built.
 Inference proposes and the loader enforces: every edge, literal or computed, is checked against the importer's accepted grants when it links,
 so the policy holds even where a static walk can't see an `import()` whose specifier is computed,
 and an `import()` in code compiled from a string, which has no importer of its own, is refused ([run](run.md#code-compiled-from-a-string)).
 A run outside any project, or one that needs a grant just once, takes it by flag instead,
-in Deno's spelling (`--allow-read=.`, `--allow-env=A,B`; `--allow-net=api.example.com` once `net` is built), for that run only and recorded nowhere,
+in Deno's spelling (`--allow-read=.`, `--allow-env=A,B`, `--allow-net=api.example.com`), for that run only and recorded nowhere,
 and `-A` is the same flag at its widest.
 A bare `--allow-env` is a usage error, not Deno's grant of every name.
-As designed, the network is included: `fetch` arrives by import, as `net.fetch`,
+The network is included: `fetch` arrives by import, as `net.fetch`,
 so a dependency that starts fetching is a new edge in the graph, and the diff names the package.
 
 Against the code agents write, a widening of the policy file is a [review signal](glossary.md#review-signal), a diff someone has to read,
@@ -119,7 +119,7 @@ A project's policy file, `gro.policy.json` beside its `package.json`, accepts pa
 
 Built so far are the package grants that scope nothing (`args`, `exit`, `stdout`, and `stderr`, each `true`)
 and `fs`, an object whose `read` and `write` are each a list of the project's directories and whose `temp` is `true`.
-`env`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
+`env`, `net`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
 No package is known to need an entry yet: a package that takes its capabilities as parameters needs no entry.
 
 A package holds only what's both accepted and granted to the run, so what `packages` accepts widens no run.
@@ -172,7 +172,7 @@ today `gro eval` is the hermetic one and `gro run` is confined, or unconfined un
 `gro eval` is hermetic (with the gaps [eval](eval.md#the-graph) lists), as Gro's gen files are designed to be.
 A grant is always a grant of something specific, so granting individually,
 even a blanket network grant, keeps a run confined, with a wider reach shown in the diff.
-A net grant names hosts, or is a blanket grant.
+A net grant names hosts, or is a blanket grant, `'*'`, which is every host at a public address.
 A hermetic run also gets no storage and no by-name channels, since persistence and cross-run channels break replay.
 Only `-A` and the named unconfined phases below run unconfined.
 Every spawn grant is shown in the diff as bounded by its [box](glossary.md#box) alone,
@@ -324,8 +324,8 @@ The link check holds a package to what it obtains by import, and a package hande
 | tokens in git's and cargo's config files | git's global config read by a command that may start any program, cargo's config files by one granted `cargo` | git's read by a run granted `git`, cargo's by one granted `cargo` | [box](box.md#what-git-cargo-and-rustup-read) |
 | the project's files, as code a later command runs | a check-mode command, `test`, `typecheck`, and `lint` write only their tools' tool directories (`format --check` none); a writing command, a task listed with one, or `--allow-write=.` every top-level entry but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file, and what any `--allow-write=` names, an entry the box leaves out included when the flag names it; a tool also what `--allow-run-write=` names for it | the project's modules write only where `--allow-write=` names, the box keeping a write on the root off the same entries; a program writes only where `--allow-run-write=` names | [checks](checks.md#what-a-command-reads-and-writes), [the time-shifted write](#the-time-shifted-write), [box](box.md#gro-run) |
 | your other files | unreadable but what a flag names, the directories this machine trusts, the programs the run pins, and what git reads there, a linked worktree's main checkout's `.git` among it, for a command that may start a program, and what cargo and rustup read there for a command granted them; unwritable but what a write flag names and the run's temp directory | the same, git's reads only for a run granted `git`, cargo's and rustup's only for their programs | [box](box.md#what-a-commands-box-admits) |
-| the network | the run's own loopback for a command that may start a program, where unprivileged user namespaces are allowed, and otherwise no internet socket at all | the same for a run that may start a program; the script reaches that loopback alone, over HTTP by a child's `net`, `net` itself being unbuilt | [box](box.md#namespaces) |
-| other processes | the command line and status of the run's other processes read through `/proc`, and of every process of the machine's where the run gets no process list of its own; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same for a run that may start a program; the script reads `/proc` only as `--allow-read=` names it, which shows the run's own processes and is refused where the run gets no list of its own | [box](box.md#proc) |
+| the network | the run's own loopback for a command that may start a program, where unprivileged user namespaces are allowed, and otherwise no internet socket at all; the project's config and genfiles also the hosts `--allow-net=` names, through a process outside the box | the same for a run that may start a program; the script reaches that loopback over HTTP by a child's `net`, and through a process outside the box the hosts `--allow-net=` names, at public addresses but where it names the address or `localhost` | [box](box.md#network), [net](host_modules.md#net-on-gro) |
+| other processes | the command line and status of the run's other processes read through `/proc`, and of every process of the machine's where the run gets no process list of its own; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same for a run that may start a program; the script reads `/proc` only as a flag names it, which shows the run's own processes and is refused where the run gets no list of its own, or, in a project whose root is `/`, whole, which shows the machine's where the run gets none | [box](box.md#proc) |
 | the terminal | output written unescaped, to the terminal and to the logs that keep it, CI's public ones included; a child that inherits the terminal writes to it raw but can't inject input or set it exclusive | the same | [box](box.md#the-terminal) |
 
 In either run's box a path's metadata stays readable everywhere,
@@ -400,6 +400,7 @@ covering Gro's code, the project's config and genfiles, a task the policy file l
 and each tool it spawns runs in a narrower box of its own inside it (built), writing only its own directories and what `--allow-run-write=` names for it.
 The project is read-only but for the command's write roots, which never hold the policy file, nothing under the home directory is readable but the project's own trees, the directories outside it this machine trusts for it ([box](box.md#machine-trust)), what git reads there, what cargo and rustup read there when a flag grants them, the programs the run pins, the run's temp directory where `TMPDIR` puts it there, and what a grant flag names,
 and the network is a private one with only loopback, or, where unprivileged user namespaces are restricted, the host's with every internet socket refused.
+The hosts `--allow-net=` names are reached by Gro's code and the project's alone, through a process outside the box ([box](box.md#network)).
 Where they're allowed the run's mounts also hold the mode, times, and attribute flags of the files it doesn't write ([box](box.md#the-runs-mounts)).
 Inside the box the per-builtin grants are guardrails.
 [box](box.md#what-a-commands-box-admits) has the box's exact rules, and [a box for each tool](box.md#a-box-for-each-tool) each tool's.
@@ -415,7 +416,8 @@ every `gro run` but `-A` runs in the run's kernel box (built).
   - the programs it pins, and, when it grants git, cargo, or a program of rustup's, what each reads there
   - its private directory, where `TMPDIR` puts it there
 - It writes only what `--allow-write=` and `--allow-run-write=` name and its private directory.
-- It reaches no network but its own loopback when it may start a program, as a command does, and otherwise opens no internet socket at all.
+- Its box reaches no network but its own loopback when it may start a program, as a command's does, and otherwise opens no internet socket at all.
+  The script reaches the hosts `--allow-net=` names through a process outside that box, and the programs it starts don't ([box](box.md#network)).
 - Each program it grants runs in a narrower box of its own (built), writing only its own temporary directory and what `--allow-run-write=` names for it.
 
 Inside the box the run's native checks are boundaries against the run's own code; `gro run` on the Node gro confines nothing.
@@ -435,7 +437,8 @@ What the release leaves, most with their rule in [box](box.md):
   and an inotify watch tells the names of entries made, changed, and removed in any directory your user can reach
 - `.env*` files in the project stay readable to every process in the box, and so does any other secret kept in the tree,
   since `dev` and `build` read them unconfined anyway; the read-deny overlay is designed, not part of the release,
-  and as a check of the runtime's own `fs` it would refuse them to Gro's own code and the project's beside it, never to a tool, which opens a file itself
+  and as a check of the runtime's own `fs` it would refuse them to Gro's own code and the project's beside it, never to a tool, which opens a file itself.
+  So a run granted a host can send it those files, no other flag needed: `--allow-net=` trusts each host it names with whatever the run reads ([run](run.md#the-grant-flags))
 - a package linked into the project from outside, or another checkout's `node_modules` it links, is readable whole, its `.env*` and `.git` included, once this machine trusts it ([machine trust](box.md#machine-trust));
   a linked worktree's own main checkout's `node_modules` needs none.
   Git keeps symlinks, so a cloned repo can commit a link to any package on your disk.
@@ -500,14 +503,14 @@ Both columns describe code that doesn't patch shared prototypes;
 against a dependency that does, the [threat model](#threat-model) says where the bound is.
 
 The host's net module exports a `net` handle (`net.fetch`, with `net.WebSocket` and `net.EventSource` when a consumer brings them,
-bound to the accepted hosts) that's narrowed and passed down like any other capability,
+bound to the granted hosts) that's narrowed and passed down like any other capability,
 so authority is visible at every use site.
 There's no global `fetch` to fall back to: a free `fetch` is a `ReferenceError`, which, uncaught, ends the run's report with a hint naming the import (built, [run](run.md#a-hint-for-another-runtimes-global)).
-As designed, the net grant is inferred from the graph like a filesystem one, and the hosts it reaches are declared; `net` isn't on gro yet.
+The hosts it reaches are named by `--allow-net=`; as designed, the grant is inferred from the graph like a filesystem one, and its hosts are declared.
 Pure globals (`URL`, `TextEncoder`, streams, `console`) are always there,
 and the scoped checks inside a grant (a variable outside a handle's names, a path outside a root, a host not accepted) are the host's, at the call.
 An `import()` refused by rule, an ungranted host module's and a Node built-in's among them, fails a `gro run` even when caught, and is listed after it
-([run](run.md#a-refusal-fails-the-run)), and so does a host function's `not_granted`, built for `env`, `fs`, `spawn`, and what the code itself asks of a child's `net`, listed beside it, so a `try/catch` can't hide either;
+([run](run.md#a-refusal-fails-the-run)), and so does a host function's `not_granted`, built for `env`, `fs`, `spawn`, and what the code itself asks of `net`, listed beside it, so a `try/catch` can't hide either;
 the other scoped checks are designed to do the same as their modules land.
 
 Where the import happens matters: at the [composition root](glossary.md#composition-root),
@@ -663,7 +666,7 @@ With no file, a line says so first, and the diff reads it as one that accepts no
 It prints:
 
 - by package and kind of grant with each kind's chain, what needs acceptance, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name
-- apart, what needs what the file can't accept: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why
+- apart, what needs what the file can't accept: `env`, `net`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why
 - what's accepted and needed by nothing gro runs (a package not installed, and a listed task with no file there, included)
 - each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone, with a short reason and no fix.
   Each specifier is quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals print per entry, with a count of the rest
@@ -702,7 +705,7 @@ so no JS has run, not the config's, and the strip reads the project's and its pa
 It prints the file's sections of the diff to stderr, what needs acceptance, what needs what the file can't accept, and what's accepted and needed by nothing gro runs,
 and fails, exit 1, when a package needs what an entry of the file could accept, with no file as with one, ending on a line that says so and names `gro policy`.
 What needs what no edit to the file accepts, and what it accepts that nothing needs, print without failing it, ending on a `note:` that it goes on:
-`env` and `spawn` already fail a run that imports them statically, at link, and an acceptance needed by nothing gro runs is the reader's to prune, once no `gro run` script needs it, since the diff walks none.
+`env`, `net`, and `spawn` already fail a run that imports them statically, at link, and an acceptance needed by nothing gro runs is the reader's to prune, once no `gro run` script needs it, since the diff walks none.
 A need reached only by an `import()` fails it as a static one does, since a later run can take that `import()`.
 It prints nothing when the file matches, and nothing of the entries that fail on gro, which the commands that run them report themselves, or of the listing, or of the `import()`s of a computed name.
 `--no-policy_diff` skips it, given directly or in a forwarded `-- gro check` section, and `check` says so in one line where the project has a file;
@@ -774,7 +777,7 @@ The design doesn't have every answer, and these are the ones it knows it's missi
   bounds that package only where its import yields a handle bound to that scope,
   an instance of the host module per origin, where one shared instance would hold the run's union.
   Built for `fs` ([the policy file's rules](#the-policy-files-rules)), a guardrail until the intrinsics are frozen;
-  `env` and `spawn` wait, and how a host call is attributed more finely than its entry is open.
+  `env`, `net`, and `spawn` wait, and how a host call is attributed more finely than its entry is open.
 - **Keeping an agent out of the policy file.** Review, harness rules, and a push gate cover the
   normal case, and a signed acceptance that needs a person's presence is designed, built only if
   the measured widening rate makes its friction worth it.

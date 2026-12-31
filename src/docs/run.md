@@ -18,6 +18,8 @@ gro run <file> [args...]   # a .js, .mjs, .ts, or .mts module, relative to the w
 gro run --allow-env=HOME,NO_COLOR <file>   # the env host module, with these two variables
 gro run --allow-read=../data --allow-write=out <file>   # fs reads ../data, and out/ is a write root
 gro run --allow-temp <file>   # fs.temp_dir makes fresh directories under the OS's temporary directory
+gro run --allow-net=api.example.com,localhost:3000 <file>   # net.fetch reaches these hosts, the second the machine's own port 3000
+gro run --allow-net='*' <file>   # net.fetch reaches every host at a public address
 gro run --allow-run=git,node --allow-run-env='APP_*' <file>   # spawn makes these programs, each may be passed what APP_* covers when its pass_env names it
 gro run --allow-write=target --allow-run-in=target <file>   # spawn.program_in runs what the run builds in target/
 gro run --allow-run=cargo --allow-run-write=cargo:target <file>   # cargo writes target/, and runs what it builds there, from a kernel box of its own
@@ -54,7 +56,8 @@ and ends the run or sets its exit code with `exit` and `set_exit_code`, from `@f
 User code can't read stdin (there is no `process` global, `Deno`, or `Bun`) and reads the environment only through `@fuzdev/gro/env.ts`, the variables `--allow-env=` or `-A` grants;
 it reads the filesystem only through `@fuzdev/gro/fs.ts`, beneath the project's root, the directories `--allow-read=` names, and those `fs.temp_dir` makes under `--allow-temp` (everything under `-A`),
 and writes only beneath the directories `--allow-write=` names and those `fs.temp_dir` makes under `--allow-temp`;
-it starts only the programs `--allow-run=` names and those found beneath what `--allow-run-in=` names, through `@fuzdev/gro/spawn.ts` (any under `-A`), and no module gives it the network past the loopback its programs listen on, which a child's `net` reaches ([spawn](spawn.md#a-childs-net)): the run's own, or under `-A` the machine's.
+it starts only the programs `--allow-run=` names and those found beneath what `--allow-run-in=` names, through `@fuzdev/gro/spawn.ts` (any under `-A`);
+and it reaches the network only through `@fuzdev/gro/net.ts`, the hosts `--allow-net=` names (any under `-A`), and the loopback its programs listen on through a child's `net` ([spawn](spawn.md#a-childs-net)): the run's own, or under `-A` the machine's.
 Its packages match the `development` condition unless `NODE_ENV` is `production` ([resolver](resolver.md#specifiers)),
 which gro reads as the run starts and grants to no code, so the script learns only which file loaded.
 
@@ -103,7 +106,7 @@ one of which, in a run in no box, names a file the process writes outside every 
   and [roots and origins](resolver.md#roots-and-origins) an entry inside `node_modules`).
   A module's `import.meta.url` is its real path, after symlinks.
 - The [builtin modules](glossary.md#builtin-module), `@fuzdev/gro/<name>.ts`, which gro resolves ahead of package lookup:
-  `args`, `exit`, `stdout`, `stderr`, and `fs`, granted to the project's own modules by every run, `env` and `spawn`, granted only by a flag,
+  `args`, `exit`, `stdout`, `stderr`, and `fs`, granted to the project's own modules by every run, `env`, `net`, and `spawn`, granted only by a flag,
   and `cwd`, `pid`, `runtime_version`, `blake3`, `tsv`, and the error modules, which need no grant.
   A package's import of one that needs a grant is refused when the graph links, unless the run is under `-A` or the [policy file](authority.md#the-policy-file) accepts it,
   which it can for `args`, `exit`, `stdout`, `stderr`, and `fs` alone.
@@ -273,7 +276,7 @@ beside the project's root, which `fs` reads with neither (but [an entry's in no 
   Every symlink is noted, a symlinked home's included.
   The working directory is read as its real path, so a relative path through no symlink notes nothing, and `-A` notes nothing.
 - **`/proc` is the run's own.** `--allow-read=/proc`, or of a directory in it or holding it like `/`, gives the run a [process list of its own](box.md#the-runs-process-list), which is what `/proc` then shows.
-  Where the machine refuses it one, the flag is refused, exit 2; `-A` reads the machine's.
+  Where the machine refuses it one, the flag is refused, exit 2 ([how a machine allows it](box.md#how-a-machine-allows-the-list)); `-A` reads the machine's.
 - `fs` opens each, by the real path it had as the run started, when the run first imports `fs`,
   and every op through one moved or replaced before then fails ([fs](fs.md#on-gro)).
 - **Write doesn't imply read.** A directory only written is read by no read op, though `fs.open_dir`, `dir()`, and a write can still tell whether something is there,
@@ -297,6 +300,31 @@ each a root the run reads and writes, added as the run goes, and nothing else of
 - `gro` reads the temporary directory as Node's `os.tmpdir()` names it, the first of `TMPDIR`, `TMP`, and `TEMP` set and not empty, else `/tmp`,
   once as the run starts and only for a run that grants it, so a run that doesn't learns nothing of where it is.
   `gro` holds that directory to the real path it had then, so a symlink a run makes on its way is refused, never followed.
+
+#### --allow-net
+
+`--allow-net=api.example.com,localhost:3000` grants `@fuzdev/gro/net.ts` to the project's modules, its root handle reaching exactly these hosts ([net](host_modules.md#net-on-gro)).
+
+- **A host** is a hostname, which is every port of it, or `hostname:port`, and grants `http:` and `https:` alike.
+  It's exact, so `example.com` doesn't cover `www.example.com`, and it's normalized as a URL's is (case, IDNA, the forms of an IP address, one trailing dot).
+  An IPv6 address goes in brackets, `[::1]:3000`.
+- **A name reaches public addresses only**, whatever it resolves to: loopback, private networks like `10.0.0.0/8`, link-local ones, a cloud's `169.254.169.254` among them, and every other range that isn't globally routable are refused.
+  `localhost` is the exception, and reaches loopback alone.
+  Any other address is reached only as itself, named in the flag, like `--allow-net=192.168.1.20:8080`.
+- **`localhost` is the machine's loopback**, never the run's own, so it doesn't reach a server the run started: that takes the child's `net` ([spawn](spawn.md#a-childs-net)).
+  It doesn't cover `127.0.0.1` or `[::1]`, which are hosts of their own.
+- **`'*'`** is every host at a public address, on every port. Quote it, since some shells expand it or refuse it bare.
+  It joins with what else is named: `--allow-net='*',localhost:3000` adds one port of the machine's loopback.
+  A refusal's `cause` says what a name resolved to, so a run granted `'*'` can learn which names your network's DNS gives a private address, and which address.
+  A `*` within a host, like `*.example.com`, is a usage error.
+- A host given with a scheme, a path, or credentials is a usage error, and so are one holding a `=` and a port the Fetch standard blocks, like 25.
+- **A host it names can be sent whatever the run reads**, and a run in a project reads all of it, its `.env*` files included, with no other flag. So name only hosts you'd trust with those.
+  Beside a program, that's also whatever the program prints, and it reads more than the run does: `/etc`, and `git` your git config with any token in it ([box](box.md#what-a-commands-box-admits)).
+- **A server the run asks can send it to any other host named**, by a redirect, and the run reads the answer: under `--allow-net='*',localhost:3000` any server it asks can have it ask that port.
+  `net.narrow` holds a fetch and its redirects to fewer hosts.
+- **Beside a program**, by `--allow-run=` or `--allow-run-in=`, and in a project whose root is `/`, it needs the run's own process list, and is refused, exit 2, on a machine that makes none ([box](box.md#namespaces) has when, and [how a machine allows it](box.md#how-a-machine-allows-the-list)). `-A` asks for none.
+- **The programs the run starts get none of it**: each still reaches the run's own loopback at most ([box](box.md#namespaces)).
+- **A package's modules get none of it either**: no flag but `-A` grants a package `net`, and the [policy file](authority.md#the-policy-file) can't yet, so the project's code hands one a narrowed handle or its `fetch`.
 
 #### --allow-run
 
@@ -382,6 +410,7 @@ every builtin module to every module of the run, a package's included, and every
 - `env`'s root handle reads every variable gro started with
   (each whose name is UTF-8 and holds no `=`, each value read as `--allow-env=` reads one).
 - `fs` reads and writes every directory under it, one root at `/` that resolves an absolute path as the kernel does, and makes temporary directories.
+- `net`'s root reaches every host at any address, private ones and the machine's own among them.
 - `spawn`'s root makes any program, found when it's asked for, as Node's does, passed any variable, `pass_env: 'all'` included.
 - Names, directories, and `--allow-temp` given beside it are still checked, and add nothing.
 - It lifts no rule but a grant: a host module not built yet, a reserved specifier, a package's import of the project,
@@ -412,12 +441,12 @@ and each child inherits the raised limit; a raise the kernel refuses leaves the 
   A module of an installed or linked package is refused it when the graph links, the message naming the grant and the package,
   unless the project's [policy file](authority.md#the-policy-file) accepts it for that package or the run is under `-A` ([resolver](resolver.md#builtin-modules)).
   A package's module importing the project's own modules by name is refused too, so it can't reach the grant through one.
-- **Granted to the project's own modules only by a flag:** `env` by `--allow-env=`, and `spawn` by `--allow-run=` and `--allow-run-in=`. Under `-A` every module has both.
+- **Granted to the project's own modules only by a flag:** `env` by `--allow-env=`, `net` by `--allow-net=`, and `spawn` by `--allow-run=` and `--allow-run-in=`. Under `-A` every module has all three.
 - **Needing no grant, so a package's modules import them as the project's do:** `cwd`, `pid`, `runtime_version`, `blake3`, `tsv`,
   and the error modules, `@fuzdev/gro/env_error.ts`, `@fuzdev/gro/fs_error.ts`, `@fuzdev/gro/spawn_error.ts`, `@fuzdev/gro/stdio_error.ts`, and `@fuzdev/gro/net_error.ts`,
   each a class and its guard, made by the runtime ([error classes](host_modules.md#error-classes-on-gro)).
 - **A call past the grant fails the run, caught or not**: a name outside an `env` handle's set (`EnvError`), a path outside every root or an op the handle's scope lacks (`FsError`),
-  and a program, a directory, or a `pass_env` variable the root isn't granted (`SpawnError`), each `not_granted`.
+  a program, a directory, or a `pass_env` variable the root isn't granted (`SpawnError`), and a host outside a `net` handle's (`NetError`), each `not_granted`.
   A handle's reach outside its own directory is `outside_root`, which doesn't ([a refusal fails the run](#a-refusal-fails-the-run)).
 - **The console isn't gated**, so the `stdout` and `stderr` grants bound raw writes, not what reaches the terminal.
   Both write through the path the console writes by, so output keeps program order ([the process modules](process_modules.md#stdout-and-stderr)).
@@ -431,7 +460,7 @@ Some specifiers of `@fuzdev/gro` are refused ahead of package lookup, naming the
 and never loaded from the npm package's Node implementation:
 
 - a builtin module's `.js` spelling (`@fuzdev/gro/args.js`)
-- the host modules not on gro yet (`@fuzdev/gro/net.ts`, `watch`, and `stdin`, either spelling)
+- the host modules not on gro yet (`@fuzdev/gro/watch.ts` and `stdin`, either spelling)
 - `@fuzdev/gro/process.ts` and `process_error.ts`, which Gro has none of (either spelling)
 - a respelling of these or of a builtin module's specifier (`@fuzdev/gro/arg%73.ts`)
 
@@ -486,7 +515,7 @@ Each row is held by the test it names, in the file of `gro_cli`'s `tests/` or `g
 | `Set-Cookie` in a `Response`'s headers | an ordinary header, where the web's `Response` drops it: a server sets cookies with it, as on Node | the same |
 | a relative URL given to `Response.redirect` or `new Request` | refused, with no base URL to resolve it against, as on Node | `the_fetch_classes_are_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`), `a_request_is_nodes_but_where_it_says` (`tests/run/fetch_request.rs`) |
 | a `Request`'s fields | `method`, `url`, `headers`, `body`, `bodyUsed`, `redirect`, and `signal`, and none of those that tell a browser how to fetch: `mode`, `credentials`, `cache`, `referrer`, `referrerPolicy`, `integrity`, `keepalive`, `destination`, `duplex`, `isReloadNavigation`, and `isHistoryNavigation` are `undefined` | `a_request_is_nodes_but_where_it_says` (`tests/run/fetch_request.rs`) |
-| one of those in a `Request`'s `init` | ignored once its type is checked, but for the values that ask for a check gro doesn't make, each a `TypeError`: a non-empty `integrity`, a `mode` of `same-origin`, and a `cache` of `only-if-cached`; a `mode` of `navigate`, a `window` that isn't `null`, and a `referrer` that's no absolute URL are too, the last as on Node. So `no-cors` limits neither the method nor the headers | the same, with `the_web_platform_tests_pass_but_the_ones_listed` (`tests/wpt.rs`) for `no-cors` |
+| one of those in a `Request`'s `init` | ignored once its type is checked, but for `cache`, `referrer`, and `referrerPolicy`, which `net.fetch` sends its headers by, and for the values that ask for a check gro doesn't make, each a `TypeError`: a non-empty `integrity`, a `mode` of `same-origin`, and a `cache` of `only-if-cached`; a `mode` of `navigate`, a `window` that isn't `null`, and a `referrer` that's no absolute URL are too, the last as on Node. So `no-cors` limits neither the method nor the headers | the same, with `the_web_platform_tests_pass_but_the_ones_listed` (`tests/wpt.rs`) for `no-cors` |
 | a `Request`'s headers | none is refused or dropped, where the web's `Request` drops the ones a page can't set, such as `Cookie` and `Host`; Node keeps them too | the same |
 | a URL a `Request` or `Response.redirect` refuses, or a value that's none of a `Request`'s `init` member's | the error prints none of it, since it can hold a credential, where Node prints it whole | the same, with `the_fetch_classes_are_nodes_but_where_it_says` (`tests/run/fetch_classes.rs`) for `redirect` |
 | a URL `new URL` or a `URL`'s `href` setter refuses | a `TypeError` that says `Invalid URL` and nothing else, since the text and its base can each hold a credential, where Node's error has the same message, a `code` of `ERR_INVALID_URL`, and the text and the base as `input` and `base`, which its console prints | `an_invalid_url_s_error_prints_none_of_it` (`tests/run/fetch_classes.rs`) |
@@ -625,7 +654,7 @@ for a global a script ported from Node, Deno, or Bun reaches for, ends the repor
 the process modules for `process`, Gro's host modules for `Deno` and `Bun`,
 `import` for `require`, `import.meta.dirname` and `import.meta.filename` for `__dirname` and `__filename`,
 `globalThis` for `global`, `Uint8Array` with `TextEncoder` and `TextDecoder` for `Buffer`,
-and `net.fetch` from `@fuzdev/gro/net.ts` for `fetch`, saying it isn't on `gro` yet.
+and `net.fetch` from `@fuzdev/gro/net.ts` for `fetch`.
 It reads only the uncaught error's class and message, so a caught one prints none, nor does a `TypeError` like `globalThis.process.env`'s,
 and a program can print it by throwing that `ReferenceError` itself: a [review signal](glossary.md#review-signal).
 
@@ -676,8 +705,12 @@ So does a call a builtin module refused for a grant its handle doesn't hold, cau
   - an absolute name or one climbing above the project
   - what a narrowed root refuses
   - a directory no exec root of the root's scope holds, the run's root's being the ones `--allow-run-in=` granted
-- **`net`:** a host the program asks of a child's `net` that isn't one of the handle's, or that `narrow` is asked for, and a scheme but `http:` and `https:`,
-  which throws `NetError` `not_granted`. A host or scheme a server's redirect names rejects the same way and doesn't fail the run
+- **`net`:** what the program itself asks a `net` handle for, a child's among them, each a `NetError` `not_granted`:
+  - a host that isn't one of the handle's, or that `narrow` is asked for, the root's being the ones `--allow-net=` granted
+  - an address the grant doesn't reach, asked for as itself or as `localhost`
+  - a scheme but `http:` and `https:`
+
+  What someone else decides rejects the same way and doesn't fail the run: a host, an address, or a scheme a server's redirect names, and a granted name that resolves to an address that isn't public
 
 After the run's own error, if it has one, stderr lists the first 8 distinct refusals of either kind in the order they happened,
 `error: import() refused: <its message>` for an import and `error: env refused: not_granted: <name>`, `error: fs refused <need>: not_granted: <path>`, `error: spawn refused: not_granted: <program>`, or `error: net refused: not_granted: <host or scheme>` for a call, never a value,
@@ -693,7 +726,7 @@ and once any refusal was counted, the uncaught one may be among the counted, so 
 Last come the hints, each saying what would let a refused call through:
 
 - **a flag to add**, like `hint: add --allow-env=A,B to grant what env refused`, for what the project's own code was refused:
-  a builtin module it imported, a variable, a program, a variable forwarded to a program, or a directory.
+  a builtin module it imported, a variable, a program, a variable forwarded to a program, a directory, or a host.
 - **an entry to add to the [policy file](authority.md#the-policy-file)**, for what it could accept of a package's, like
   `hint: set packages["a"].stdout and packages["b"].exit to true in the project's gro.policy.json to grant what packages imported`.
   Where the run lacks the grant too, the flag's hint prints beside it, as a package needs both.
@@ -703,16 +736,20 @@ Last come the hints, each saying what would let a refused call through:
   or open the target's directory by its own path, under a flag naming it where no root already holds it.
   A new entry at the project's top level stays read-only in the run's box: create it before the run, or write in a directory a flag names.
   A top-level dot-name, like `.env.production`, stays read-only made or not, but for a directory a flag names, so a write of the name itself hints writing it outside the run.
+  A granted name that resolved to an address that isn't public is fetched by the address itself, under a flag naming it.
+  A redirect to a host the run isn't granted hints at the flag, but not one to `localhost` or to an address that isn't public, since a grant would let any server the run asks send it there.
+  And `localhost`, or its address, refused by `net` in a run in its box that has started a program by `start`, also hints at that [child's `net`](spawn.md#a-childs-net), since the program listens on the run's own loopback.
 
 The refused names are the program's choice, so pasting a hint runs nothing beyond the command, but it grants what the program asked for: read the names first.
 It names only variables, programs, and packages of plain characters, quotes a glob, leaves out a glob wider than one namespace (`A*` holds `AWS_SECRET_ACCESS_KEY`) or over cargo's registry tokens,
-and never names a path the program chose, which could grant another directory than it seems to:
-it names only the directory of an entry in no project, which gro resolved.
+and never names a host, which the list above it has, or a path the program chose, which could grant another directory than it seems to:
+the one path it names is the directory of an entry in no project, which gro resolved.
 A hint names the first 8, says `some of what` when it leaves any out, and prints no line when it can name none.
 When a hint names a flag, a last one says that grant flags go right after the command word, since one after the entry's path is the program's arg.
 
 A call the kernel or the box refuses isn't a refusal in this sense, so a caught `permission_denied` prints nothing and fails nothing,
 though an `import()` past what the run's box reads is one (the table above).
+Neither is a `not_granted` a server's answer brought to `net`, whose hint prints only when it's the run's uncaught error.
 Neither is an `outside_root`, like `fs.project.read_text('../x/f')`,
 but an uncaught one's report ends with the same advice to open the directory, when the run already grants it.
 Under `--allow-write=.` a new top-level entry isn't refused but fails `permission_denied`, its cause naming the box's rule,
@@ -822,8 +859,7 @@ Where a child was alive, a run in its box then prints `note: interrupted; a boxe
 
 What `gro run` doesn't have yet. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
 
-`fetch` is `net.fetch` on the `net` host module (built as its Node implementation, a builtin module on gro once `net` lands),
-`WebSocket` and `EventSource` would join it there when a consumer needs them,
+`WebSocket` and `EventSource` would join `fetch` on the `net` host module when a consumer needs them,
 and any other web API that carries authority is an import too, if Gro implements it.
 
 The seal on the global object is designed ([authority](authority.md#by-construction-or-by-default)).
@@ -832,4 +868,4 @@ The seal on the global object is designed ([authority](authority.md#by-construct
 The rest of Web Crypto is later.
 
 Caps on a run's heap, time, and output and its console output escaped for the terminal ([box](box.md#designed)),
-and `--allow-net=` with the grant flags of the host modules to come ([authority](authority.md#how-grants-are-proposed-and-accepted)) are designed too.
+and the grant flags of the host modules to come ([authority](authority.md#how-grants-are-proposed-and-accepted)) are designed too.

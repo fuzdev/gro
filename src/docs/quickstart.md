@@ -185,7 +185,7 @@ hint: add the directory to packages["reader"].fs.read in the project's gro.polic
 ```
 
 A package can be accepted `args`, `exit`, `stdout`, `stderr`, and `fs` so far.
-`env` and `spawn` can't be accepted for a package yet, so a package that imports either fails to link on gro, short of `gro run -A`.
+`env`, `net`, and `spawn` can't be accepted for a package yet, so a package that imports one fails to link on gro, short of `gro run -A`.
 The refusal names the ways through: the project's code can hand the package what it needs, or the project can use a version that doesn't import it
 ([the policy file](authority.md#the-policy-file)).
 
@@ -196,7 +196,7 @@ in a kernel box with every tool it starts.
 The project installs the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside `@fuzdev/gro`,
 and installs `@fuzdev/gro` at the binary's version or not at all; another version is refused, exit 2, unless `GRO_FALLBACK=all` ([task](task.md#commands-left-to-the-node-gro)).
 `gro check`'s typecheck runs `tsc`, so the project installs TypeScript, as above, and has a `tsconfig.json` too.
-In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), and there's no network but the run's own loopback.
+In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), and there's no network but the run's own loopback, short of the hosts `--allow-net=` gives the project's own modules.
 Under your home directory the run reads only the project's own trees, the directories outside it that this machine trusts for it, the programs the run pins,
 what git reads there, what cargo and rustup read there when a flag grants them, what a grant flag names, and its temp directory where `TMPDIR` puts it there ([box](box.md#what-a-commands-box-admits)).
 A project whose `node_modules` links a directory outside it, like a sibling checkout, is refused until you trust that directory with `gro trust` ([box](box.md#machine-trust)).
@@ -268,7 +268,7 @@ named, not accepted:
 …
 ```
 
-A need the file can't accept yet, like a package's `env` or `spawn`, prints without failing the check ([in `gro check`](authority.md#in-gro-check)).
+A need the file can't accept yet, like a package's `env`, `net`, or `spawn`, prints without failing the check ([in `gro check`](authority.md#in-gro-check)).
 
 Some commands run on the project's Node gro, which confines nothing, after a `note:` line that says why:
 `dev`, `build`, `clean`, `check --build`, a command that installs, `task`'s listing, and a project task the policy file doesn't list
@@ -294,7 +294,7 @@ TypeScript is stripped, not compiled, so only erasable syntax loads ([typescript
 ## What it doesn't hold
 
 - The box reads the whole project, so `.env*` files and any other secret kept in the tree are readable to every process in a run
-  ([box](box.md#open)).
+  ([box](box.md#open)). With `--allow-net=`, the project's code can send them to the hosts it names, no other flag needed.
 - The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing a host module.
   A package's `fs` view, the directories its entry names, is a [guardrail](glossary.md#guardrail) until the intrinsics are frozen:
   a package granted nothing can patch a shared prototype and catch a handle the project passes through it,

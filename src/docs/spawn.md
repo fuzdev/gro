@@ -171,6 +171,7 @@ for await (const chunk of server.stdout!) {
   Any other host is `not_granted`, a redirect to one too, and `https:` is a `TypeError`.
   On gro asking for another host fails the run, as [any refusal](run.md#a-refusal-fails-the-run) does, and a server's redirect to one doesn't.
   `child.net.narrow({hosts: ['localhost:3000']})` is a handle limited to that server.
+- It's the way to a server the run started. `localhost` in `--allow-net=` is the machine's loopback, so `net.fetch` in the run's box finds no such server there, or finds another on the same port.
 - **Whatever listens there answers**, not the child alone.
   For a run in gro's box that's this run's programs, whichever started them.
   Under `gro run -A`, and on Node, it's every server on the machine's loopback.
@@ -202,7 +203,7 @@ for await (const chunk of server.stdout!) {
 - What holds it to the run is the box's network namespace, a [boundary](glossary.md#boundary) against what the run's code and its programs reach.
   The list of hosts is a clear error there, and on Node and under `-A` a [guardrail](glossary.md#guardrail).
   Where the box could make no namespace ([box](box.md#namespaces)) no program can listen, and every fetch rejects with a `TypeError` saying so.
-  Where `gro run` is in no box by `GRO_FALLBACK=all`, every host is `not_granted`, since the loopback is the machine's, and the refusal fails the run.
+  Where `gro run` is in no box by `GRO_FALLBACK=all`, the loopback is the machine's, so a host there is `not_granted` unless `--allow-net=` names it, and the refusal fails the run.
 
 ## Groups and stops
 

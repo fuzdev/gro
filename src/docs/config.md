@@ -325,8 +325,9 @@ export default {
 } satisfies RawGroConfig;
 ```
 
-`gro` has no global `fetch`, and its `net` module isn't built yet, so a config that fetches runs only on the Node gro,
-there through `net.fetch` from `@fuzdev/gro/net.ts`. Accepting a host in the policy file is designed.
+gro has no global `fetch`, so a config fetches through `net.fetch` from `@fuzdev/gro/net.ts`.
+One that fetches as it loads takes the host by flag on gro, like `gro check --allow-net=api.fuz.dev`,
+while a function here runs only in a build, on the Node gro, and takes none. Accepting a host in the policy file is designed.
 
 ### security considerations
 

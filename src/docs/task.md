@@ -105,7 +105,7 @@ Flags go after the path: `gro task --a src/lib/foo.task.ts` is an error,
 since `--a` would take the path as its value.
 
 Grant flags, gro's (`-A`, `--allow-temp`, and `--allow-env`, `--allow-read`,
-`--allow-write`, `--allow-run`, `--allow-run-in`, `--allow-run-env`, and `--allow-run-write` with `=` and a list),
+`--allow-write`, `--allow-net`, `--allow-run`, `--allow-run-in`, `--allow-run-env`, and `--allow-run-write` with `=` and a list),
 go in a run right after the command word, before the task's own args or path:
 `gro check --allow-run=node --allow-run-env='APP_*' --watch`, `gro task --allow-read=. src/lib/foo.task.ts`.
 [run](run.md#the-grant-flags) has what each grants.

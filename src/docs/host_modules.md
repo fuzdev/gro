@@ -75,7 +75,9 @@ There's no bare `fetch` export, so a module using the network shows `net` in its
 but for the loopback a program it starts listens on, which a module holding a `SpawnChild` reaches by [`child.net`](spawn.md#a-childs-net), the same handle over fewer hosts and built on gro.
 That loopback is the run's own in gro's box, and the machine's on Node and under `gro run -A`.
 
-- Any `dispatcher` given in `init` or carried on a `Request` is replaced, so it can't send a request around the check.
+What follows holds on both, but where it names one; [on gro](#net-on-gro) has the rest of gro's.
+
+- On Node, any `dispatcher` given in `init` or carried on a `Request` is replaced, so it can't send a request around the check.
   undici's versioned global dispatcher still runs every send, so a proxy from `setGlobalDispatcher` keeps working.
 - `net.fetch(input, init?)` takes what `fetch` takes, `string | URL | Request` and an init,
   and is assignable to `typeof globalThis.fetch`.
@@ -85,7 +87,7 @@ That loopback is the run's own in gro's box, and the machine's on Node and under
   so a stateful `toString` can't differ between the check and the send.
 - `net.narrow({hosts})` is a handle limited to `hosts`, and it only shrinks,
   as [`env.narrow`](process_modules.md) limits names.
-  The root handle allows every host, as the root `Env` allows every name.
+  The root handle allows every host on Node, as the root `Env` allows every name, and on gro the ones [`--allow-net=`](run.md#the-grant-flags) names.
   An empty list reaches nothing.
 - A host is `hostname`, any port, or `hostname:port`, normalized through `URL`
   (lowercase, IDNA, the IPv4 and IPv6 forms) with one trailing dot dropped, so `example.com.` is `example.com`
@@ -97,8 +99,7 @@ That loopback is the run's own in gro's box, and the machine's on Node and under
   The ports the Fetch standard blocks, like 25, are a `TypeError`, as from any `fetch`, whatever the handle allows.
 - Errors are `NetError`, of kind `not_granted`, its `target` the refused host, with its port unless `narrow` was given none, or scheme, and never a whole URL, which can carry a token.
   Match one with `is_net_error(error, kind?)`, in `@fuzdev/gro/net_error.ts`, apart from the host module,
-  so matching one grants nothing; on gro it's a builtin module that grants nothing, built ahead of `net`,
-  so code that only makes or matches a `NetError` runs there.
+  so matching one grants nothing, and on gro takes no grant.
   A network failure stays a `TypeError`, as from any `fetch`, a server that says nothing for 300 seconds included ([spawn](spawn.md) has what's counted).
 - A request's URL that's invalid or holds credentials is a `TypeError` that leaves the URL out, and so is an invalid `referrer`.
   Any other fault in the input or `init` has `Request`'s own error, which can repeat the value at fault, an invalid header value included.
@@ -133,6 +134,42 @@ A second process of gro's, the [network helper](glossary.md#network-helper), loo
 - It looks names up in the hosts file and by DNS alone, so a name only another service answers, like some `.local` ones, fails to look up. In a run in no box a name resolves as the system resolves it.
 - It isn't started again. A run whose helper ended goes on, and each fetch after rejects.
 - Where `/etc/resolv.conf` is a file of its own rather than a link into `/run`, and something replaces it during a run, lookups fail until the run is started again.
+
+**`localhost`** is the machine's loopback, not the run's own.
+In a boxed run granted a program, a fetch that finds nothing listening on it says so in its `cause`: `failed to connect to localhost:3000 at 127.0.0.1: Connection refused (os error 111), on the machine's loopback, not the run's own`.
+A server the run started is reached by [its child's `net`](spawn.md#a-childs-net).
+
+**What a server that takes over the helper reaches.** The helper parses DNS answers and TLS, so a flaw there is what a hostile server would use, and its box, the kernel's, is what's left to hold it. It reaches:
+
+- TCP to any address, your network's and the machine's own among them, on the ports the grant names and on 53, or on every port where a host is granted with none, as `'*'` is
+- UDP to any address and port, which a lookup takes
+- whether a path exists, with its size, owner, and times
+
+It reads no file but the ones a lookup reads and the certificate authorities, writes nothing, starts no program, listens on nothing, and signals no process.
+Naming a port, like `--allow-net=api.example.com:443`, narrows the first of these.
+
+**Requests and responses** differ from Node's as [a child's `net`](spawn.md#a-childs-net) says, its 300-second waits, codings, headers, and what keeps a run open among them. Beyond those:
+
+- A request has `accept: */*` and `accept-encoding: gzip, deflate, br` unless `headers` has its own, a `referer` when the program gives a `referrer`, and what the `cache` modes `no-store`, `reload`, and `no-cache` ask of caches on the way. gro keeps no cache.
+- A stream given as a body gives `Uint8Array` chunks alone. A string or another view in one fails the fetch, where Node sends it.
+- It's HTTP/1.1, over a connection of its own, and no proxy is used, whatever the environment names.
+- A body that declares no length ends as the server closes. Over `https:` the server must close with TLS's `close_notify`, or the read rejects, since a cut would look the same.
+- A whole read, like `text()` or `json()`, stops at 1 GiB. A stream has no limit.
+- A 421 is given to the program and not retried, where the Fetch standard lets a client try again over a new connection.
+
+**`https:`.** The server is known by its certificate, which must name the host asked for, be in date, and come from an authority in the system's bundle:
+
+- Nothing turns that off or adds an authority: `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` aren't read.
+- A certificate's `keyUsage` isn't checked, where Node refuses one that leaves out signing, and neither is whether it was revoked.
+- A failure is a `TypeError` whose `cause` says what was wrong and has no `code`. On a machine with no bundle every `https:` fetch fails.
+- It needs a CPU with AVX2, ADX, and AES-NI, and fails saying so on one without.
+
+**Limits:**
+
+- Looking up, connecting, and the TLS handshake have 10 seconds together. When a name has several addresses, the next is tried 250 ms after the last.
+- A boxed run has at most 256 connections open, a body not read to its end holding one. The next fetch waits for one to end, and rejects when none has for 60 seconds.
+  In a run in no box nothing caps them but the limit on open descriptors, which the program's files and children share.
+- The helper ends with the run, so a run that exits while a request's last bytes are on the way can lose them. Await the response before exiting.
 
 ## watch
 
@@ -377,7 +414,7 @@ How Gro's own `src/lib` follows these rules, module by module.
 
 ## Hardening
 
-What the Node implementation of `net` and `watch` keeps; neither is importable on gro yet. [fs](fs.md#invariants), [spawn](spawn.md#invariants), and [the process modules](process_modules.md#invariants) have theirs on their pages.
+What the Node implementation of `net` and `watch` keeps. gro's `net` is its own ([above](#net-on-gro)), and `watch` isn't on gro yet. [fs](fs.md#invariants), [spawn](spawn.md#invariants), and [the process modules](process_modules.md#invariants) have theirs on their pages.
 
 ### net's invariants
 
@@ -532,18 +569,12 @@ The guard is frozen, as every function of a builtin is, its `length` and `name` 
 ## Designed
 
 What the runtime's host modules don't have yet. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
-The [policy file](authority.md#the-policy-file) accepting `env` and `spawn` for a package is designed too.
+The [policy file](authority.md#the-policy-file) accepting `env`, `net`, and `spawn` for a package is designed too.
 
 ### net
 
-gro's own `net.fetch` is built, and a program reaches it today only as [a child's `net`](spawn.md#a-childs-net).
-The root isn't importable yet: `@fuzdev/gro/net.ts` isn't a builtin module on gro, and no flag grants a host.
-What the root is to do for a run in its box is built and tested ahead of that: it holds only the granted hosts,
-a name is resolved where the connection is made, by a helper process outside the run's box ([box](box.md#designed)),
-and each address checked against a written list of the ranges that aren't publicly routable, one of which is reached only where the grant names the address itself, or `localhost`,
-each redirect is checked the same way before anything is sent, no JS object is read for connection options, and no `HTTP(S)_PROXY` is read.
-
-- Make `net` importable, its hosts granted by `--allow-net=`.
+- Accept `net` for a package in the [policy file](authority.md#the-policy-file), by host.
+- Name the address a host is reached at in the flag, so a machine on the local network is reached by its name with nothing looked up.
 - Take a wildcard host grant like `*.github.com`, shown as the blanket class, since a multi-tenant domain makes it one.
 
 ### watch

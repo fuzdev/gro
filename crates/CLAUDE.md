@@ -119,10 +119,9 @@ break without noticing, each with the file that owns it.
     (`GRO_UPDATE_NET_FETCH=1`), and `net_fetch_differences.json` says where the
     binary gives a case something else, and why. A case shows no header each
     runtime sends of its own, and of a failed fetch's `cause` its `code` alone, where
-    the system named the error. No program can import the module yet: the tests give a
-    run its handle by `host/net/client/testing.rs`, and a run `gro` starts its grant
-    by `GRO_TEST_NET`, which no release build has: `--verify` fails on a binary that
-    holds the name of any `GRO_TEST*` variable
+    the system named the error. `gro_cli/tests/run_net.rs` holds the flag, its
+    refusals, and its hints on `gro` itself. `--verify` fails on a binary that holds
+    the name of any `GRO_TEST*` variable
   - `gro_cli/tests/host/patched.rs` exercises every function of a row in a realm of
     trapped intrinsics, and fails on one `patched/use.js` has no entry for
 
@@ -175,8 +174,10 @@ break without noticing, each with the file that owns it.
 - A boxed run's connections to the hosts it's granted are its network helper's
   (`host/net/helper.rs`), a process outside the run's box and in its own
   (`confine/net_helper.rs`), started and waited for by `start_net_helper` and
-  `await_net_helper` in `gro_cli/src/start.rs`. No flag grants a host yet, so only
-  tests have a run with one. A child's `net`
+  `await_net_helper` in `gro_cli/src/start.rs`. Only a
+  run `--allow-net=` grants a host has one, and one that may start a program, or
+  whose project's root is `/`, is refused the flag where the machine makes it no
+  process list (`net_has_a_process_list`). A child's `net`
   connects in the run's own process, to the run's own loopback alone
   (`host/net/loopback.rs`). The helper checks every host, port, and address
   itself, and takes nothing the run sends but a request and the stream to relay

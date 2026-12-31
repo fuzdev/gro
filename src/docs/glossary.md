@@ -137,10 +137,10 @@ the value, or an error with its kind, which a caller branches on.
 ## escape hatch
 
 `-A` (Deno's `--allow-all`, which `gro run` spells only `-A`), which makes a run [unconfined](#unconfined):
-built on `gro run`, where it grants every builtin module to every module of the run, `env` with every variable, `fs` with every directory, `spawn` with any program.
+built on `gro run`, where it grants every builtin module to every module of the run, `env` with every variable, `fs` with every directory, `net` with every host at any address, `spawn` with any program.
 `gro <command>` refuses it before the command word, and after it for every command gro runs itself, since that run is always boxed (a command left to Node passes it to the Node gro), so a command of Gro's runs unconfined only on the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout).
 It's the one flag that widens every default at once, the [deny overlays](#deny-overlays) included as designed, and never a default itself; some grants are as strong (a child's whole environment) and are shown that way.
-Narrower ways to widen sit beside each default, like a blanket net grant and the JIT flag for `gro eval`.
+Narrower ways to widen sit beside each default, like a blanket net grant (`--allow-net='*'`) and the JIT flag for `gro eval`.
 
 ## exec root
 
@@ -171,7 +171,7 @@ since its arguments are code ([run](run.md#the-grant-flags)).
 
 ## grant flags
 
-The flags that widen one run, `-A` and the `--allow-*` family (`--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`,
+The flags that widen one run, `-A` and the `--allow-*` family (`--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-net=`,
 `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`), in Deno's spelling and recorded nowhere.
 `gro run` reads them as its file's grants, and `gro <command>` joins them to the [command's closure](#commands-closure);
 before one of gro's own words but `run` they're refused, and `gro eval` takes none.
@@ -332,7 +332,7 @@ The committed record of the grants accepted in review, `gro.policy.json` at a pr
 Built so far, it accepts a package the grants that scope nothing and `fs`, the directories it reads and writes, each held to what the run grants, and its packages widen no run ([authority](authority.md#the-policy-file)).
 It also lists the tasks `gro task <path>` runs on gro, each with the builtins it may invoke, whose grants its run holds ([authority](authority.md#its-tasks)).
 The project's check on gro (`gro check`) diffs it like a lockfile, failing on a widening an entry could accept until a person accepts it ([authority](authority.md#in-gro-check)).
-Designed, it also accepts packages `env` and `spawn`, which then fail the check too,
+Designed, it also accepts packages `env`, `net`, and `spawn`, which then fail the check too,
 and it names a spawn grant's programs, while each one's pin, a real path that differs per machine, lives in a local file that isn't committed.
 
 ## pre-pass
