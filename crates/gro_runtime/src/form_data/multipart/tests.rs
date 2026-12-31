@@ -308,19 +308,51 @@ fn a_boundary_is_any_ascii() {
     );
 }
 
+/// How many entries `body` has.
+fn count(body: &str) -> Result<usize, Refused> {
+    parse(body.as_bytes(), "B").map(|entries| entries.len())
+}
+
+/// What a `body` that was misread holds now: the first part that isn't what it was
+/// made of, `one` for each of the most entries and then `end`, and what it's read
+/// as. One that's whole and reads right was misread for a reason outside it, or
+/// for a change to it that's gone.
+fn misread(body: &str, one: &str, end: &str) -> String {
+    let parts = std::iter::repeat_n(one, MAX_ENTRIES).chain([end]);
+    let changed = parts.enumerate().find_map(|(index, part)| {
+        let at = index * one.len();
+        let rest = body.as_bytes().get(at..).unwrap_or_default();
+        let found = &rest[..rest.len().min(one.len())];
+        (found != part.as_bytes()).then(|| format!("\"{}\" at {at}", found.escape_ascii()))
+    });
+    let changed = changed.unwrap_or_else(|| "nothing".to_owned());
+    format!(
+        "changed in the body: {changed}; read again: {:?}",
+        count(body)
+    )
+}
+
 /// The limit is on entries, and one more is refused before the rest is read.
 #[test]
 fn a_form_has_a_most_of_entries() {
     let one = "--B\r\nContent-Disposition: form-data; name=\"\"\r\n\r\n\r\n";
+    let [last, one_more] = ["--B--", "--B\r\nno header"];
     let mut body = one.repeat(MAX_ENTRIES);
-    body.push_str("--B--");
+    body.push_str(last);
     assert_eq!(
-        parse(body.as_bytes(), "B").map(|entries| entries.len()),
-        Ok(MAX_ENTRIES)
+        count(&body),
+        Ok(MAX_ENTRIES),
+        "{}",
+        misread(&body, one, last)
     );
-    body.truncate(body.len() - 2);
-    body.push_str("\r\nno header");
-    assert_eq!(parse(body.as_bytes(), "B"), Err(Refused::TooManyEntries));
+    body.truncate(body.len() - last.len());
+    body.push_str(one_more);
+    assert_eq!(
+        count(&body),
+        Err(Refused::TooManyEntries),
+        "{}",
+        misread(&body, one, one_more)
+    );
     let limit = MAX_ENTRIES.to_string();
     assert!(Refused::TooManyEntries.reason().contains(&limit));
 }

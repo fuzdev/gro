@@ -378,20 +378,25 @@ fn only_a_system_error_has_a_code() {
 fn a_program_s_localhost_is_tried_over_ipv4_first() {
     let v6 = IpAddr::V6(std::net::Ipv6Addr::LOCALHOST);
     // a port free on both
-    let (v4_listener, _v6_listener, port) = (0..100)
+    let (v4_socket, _v6_listener, port) = (0..100)
         .find_map(|_| {
-            let (v4_listener, port) = listener();
+            let v4_socket = TcpSocket::new_v4().unwrap();
+            v4_socket.bind(SocketAddr::new(LOOPBACK, 0)).unwrap();
+            let port = v4_socket.local_addr().unwrap().port();
             let v6_listener = TcpListener::bind((v6, port)).ok()?;
-            Some((v4_listener, v6_listener, port))
+            Some((v4_socket, v6_listener, port))
         })
         .unwrap();
     let own = Hosts::loopback(LoopbackGrant::Whole);
     let connect = |hosts| connect(hosts, TIME_LIMITS, &[], "localhost", port);
-    assert_eq!(connect(own.clone()), Ok(SocketAddr::new(LOOPBACK, port)));
+    // refused over IPv4, where nothing listens yet. Closing a listener wouldn't do:
+    // a program another test starts holds a copy of it until its `execve`, and the
+    // port answers until then
+    assert_eq!(connect(own.clone()), Ok(SocketAddr::new(v6, port)));
+    let _v4_listener = block_on(async { v4_socket.listen(8) }).unwrap();
+    assert_eq!(connect(own), Ok(SocketAddr::new(LOOPBACK, port)));
     assert_eq!(
         connect(granted(&["localhost"])),
         Ok(SocketAddr::new(v6, port))
     );
-    drop(v4_listener);
-    assert_eq!(connect(own), Ok(SocketAddr::new(v6, port)));
 }
