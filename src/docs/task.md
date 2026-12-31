@@ -19,8 +19,9 @@ and defers composition to the user in regular TypeScript modules.
 
 > Tasks are a special Gro construct.
 > If you want to simply execute regular TypeScript files,
-> use the `gro run` task, which works like the normal `node` CLI
-> but uses the Gro loader to support `.ts`.
+> use `gro run`. On the Node gro it works like the normal `node` CLI
+> but uses the Gro loader to support `.ts`, and on gro it runs the file
+> in a kernel box by default, with no Node API ([run](run.md)).
 
 - tasks are defined by naming files with the `.task.ts` and `.task.js` suffixes
 - [Gro's builtin tasks](./tasks.md) run by name (`gro check`),

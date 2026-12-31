@@ -33,6 +33,7 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | the grant flags `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, and `-A` | built | [run](run.md#usage) |
 | `--allow-net=` and the grant flags of the host modules to come | designed | [authority](authority.md#how-grants-are-proposed-and-accepted) |
 | a refused `import()`, and a call `env`, `fs`, `spawn`, or a child's `net` refuses `not_granted`, but for what a redirect asked, failing the run caught or not | built | [run](run.md#errors-and-exit-codes) |
+| a child's `net`, HTTP over loopback to the servers a run starts, with no grant past the one that started the child, in a run with a network of its own or under `-A` | built | [spawn](spawn.md#a-childs-net) |
 | the policy file's `packages`, accepting a package `args`, `exit`, `stdout`, `stderr`, and `fs` | built | [authority](authority.md#the-policy-file) |
 | the policy file's `packages`, accepting a package `env` and `spawn` | designed | [authority](authority.md#the-policy-file) |
 | the policy file's `tasks`, the project tasks `gro task <path>` runs on gro, each with the builtins it may invoke | built | [authority](authority.md#its-tasks) |
@@ -53,6 +54,7 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | the run's own mounts, read-only but where it writes, which also hold the mode and times of the files it doesn't write, where user namespaces allow them | built | [box](box.md#the-runs-mounts) |
 | machine trust of the directories outside a project its box reads | built | [box](box.md#machine-trust) |
 | caps on a run's heap, time, and output | designed | [box](box.md#designed) |
+| the terminal of a run in its box: nothing in the run injects input into it or sets it exclusive, nor changes the mode or times of its file where the run has mounts of its own and gro could open the terminal again on them | built | [box](box.md#seccomp), [box](box.md#the-runs-mounts) |
 | a run's console output escaped for the terminal | designed | [box](box.md#designed) |
 | the security gate, escape probes under every grant set, the authority map its oracle | in part | [runtime](runtime.md#the-runtime), [authority](authority.md#the-authority-map) |
 

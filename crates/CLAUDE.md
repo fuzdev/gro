@@ -231,8 +231,10 @@ Most suites' module docs have what they hold and what they need. What a plain
   that is no version manager's shim. A plain `cargo test` needs the first
   too, with `python3`, a `node` on `PATH`, and git at `/usr/bin/git`, which a
   modeled case pins (`tests/run_box/`, `tests/boxed_launch.rs`,
-  `gro_runtime/tests/denylist.rs`). `tests/net_helper/` needs `python3` too,
-  and where a process may make namespaces, `ip` and `unshare`.
+  `gro_runtime/tests/denylist.rs`). Suites of `gro_sys` and `gro_cli` start
+  util-linux's `unshare`, `setpriv`, and `prlimit`, a plain `cargo test`'s
+  among them. `tests/net_helper/` needs `python3` too, and where a process may
+  make namespaces, `ip`.
   `tests/start_refused.rs` alone needs `strace`, 6.6 or later, with tracing a
   child allowed. A test of what a mode refuses needs a user the modes bind,
   neither root nor one holding

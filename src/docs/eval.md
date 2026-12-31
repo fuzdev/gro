@@ -36,8 +36,7 @@ It runs only on Linux, with Landlock ABI 6 or later (Linux 6.12), from a build w
   `--jit` turns the JIT on, and `WebAssembly` is present.
   The box is installed for the same choice: jitless, it refuses new executable mappings ([the box](#the-box)).
 - **No code generation from strings**, with or without the JIT:
-  `eval`, `new Function`, the async and generator function constructors,
-  and a string passed to `setTimeout` throw an `EvalError`.
+  `eval`, `new Function`, and the async and generator function constructors throw an `EvalError`.
 - **The locale is `en-US`**, whatever the host's `LC_ALL` or `LANG`, so `Intl` formats the same everywhere.
 - **The console** writes every level to stderr, uncolored, whatever `FORCE_COLOR` says,
   leaving stdout to the envelope.
@@ -257,6 +256,7 @@ a module refused at resolution, or one that isn't a project's own, exits 2 with 
   `commit` and `dirty` are null for a build that embedded no commit.
 - `entry.id` is the module's canonical path, or the path as given when it didn't resolve.
   `export` is null with a driver, and `driver_blake3` is the BLAKE3 of the driver's bytes, in hex, or null.
+  A failure before the driver is read names `export` as `default` and has a null `driver_blake3`, though `--driver` was passed.
 - `value` is present when `ok` is true; `error` takes its place when it's false:
   `{kind, message, at?, specifier?, importer?, hint?}`.
   `at` is the JS path the serializer refused, or the `url:line:column` of a load failure:
@@ -395,7 +395,7 @@ Each `package.json` the run's resolutions read is read once, as [resolver](resol
 ### The box's roots
 
 The closure of the packages linked into the project:
-every entry of the project's `node_modules` (and of each `@scope` directory in it) whose real path is a directory outside the roots so far,
+every entry of the project's `node_modules` (and of each `@scope` directory in it) whose name doesn't begin with a dot and whose real path is a directory outside the roots so far,
 with a `package.json` file of its own (not a symlink), becomes a root,
 and its own `node_modules` is read the same way, until nothing new is found.
 A package installed in the project's `node_modules` is under the project root already.

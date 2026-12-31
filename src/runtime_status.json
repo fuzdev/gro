@@ -111,6 +111,13 @@
 					]
 				},
 				{
+					"what": "a child's `net`, HTTP over loopback to the servers a run starts, with no grant past the one that started the child, in a run with a network of its own or under `-A`",
+					"state": "built",
+					"docs": [
+						"spawn.md#a-childs-net"
+					]
+				},
+				{
 					"what": "the policy file's `packages`, accepting a package `args`, `exit`, `stdout`, `stderr`, and `fs`",
 					"state": "built",
 					"docs": [
@@ -218,6 +225,14 @@
 					"state": "designed",
 					"docs": [
 						"box.md#designed"
+					]
+				},
+				{
+					"what": "the terminal of a run in its box: nothing in the run injects input into it or sets it exclusive, nor changes the mode or times of its file where the run has mounts of its own and gro could open the terminal again on them",
+					"state": "built",
+					"docs": [
+						"box.md#seccomp",
+						"box.md#the-runs-mounts"
 					]
 				},
 				{

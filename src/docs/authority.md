@@ -326,7 +326,7 @@ The link check holds a package to what it obtains by import, and a package hande
 | your other files | unreadable but what a flag names, the directories this machine trusts, the programs the run pins, and what git reads there, a linked worktree's main checkout's `.git` among it, for a command that may start a program, and what cargo and rustup read there for a command granted them; unwritable but what a write flag names and the run's temp directory | the same, git's reads only for a run granted `git`, cargo's and rustup's only for their programs | [box](box.md#what-a-commands-box-admits) |
 | the network | the run's own loopback for a command that may start a program, where unprivileged user namespaces are allowed, and otherwise no internet socket at all | the same for a run that may start a program; the script reaches that loopback alone, over HTTP by a child's `net`, `net` itself being unbuilt | [box](box.md#namespaces) |
 | other processes | every process's command line and status read through `/proc`; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same, the script reading `/proc` only as `--allow-read=` names it | [box](box.md#proc) |
-| the terminal | output written unescaped, to the terminal and to the logs that keep it, CI's public ones included; a child that inherits the terminal writes to it raw but can't inject input | the same | [box](box.md#the-terminal) |
+| the terminal | output written unescaped, to the terminal and to the logs that keep it, CI's public ones included; a child that inherits the terminal writes to it raw but can't inject input or set it exclusive | the same | [box](box.md#the-terminal) |
 
 In either run's box a path's metadata stays readable everywhere,
 the mode, times, and attribute flags of a file your user owns stay changeable where the host refuses the run user namespaces, and elsewhere only what [the run's mounts](box.md#the-runs-mounts) leave open,
@@ -726,6 +726,9 @@ and error a stream through its own `Symbol.for('nodejs.webstream.controllerError
 The brand webidl checks an object for is one of those keys, readable on any object that carries it,
 so a plain object carrying it on a class's prototype passes that class's brand checks;
 a member that checks its receiver another way, as `crypto.subtle` does, or that reads state the object lacks, still fails.
+`Headers`, `Request`, `Response`, and `FormData` are gro's own: their state is in private fields, which no holder can list or write, they carry no brand,
+and their own scripts read no descriptor through `Object.prototype` as they load.
+The stream a `Request`'s or a `Response`'s `body` gives, and a `Request`'s `signal`, are web classes like the others, so whoever holds the object can change those as above.
 
 The console prints a `Proxy` as its target, and runs a value's inspection method (`Symbol.for('Deno.privateCustomInspect')` or `Symbol.for('Deno.customInspect')`)
 and its class's `Symbol.toStringTag` getter with the target as `this`, past a membrane's traps, in every kind of run,

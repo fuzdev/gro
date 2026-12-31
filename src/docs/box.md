@@ -55,7 +55,7 @@ That's why the two layers pair: seccomp closes the gaps Landlock has by family, 
 (unix sockets, UDP where no namespace holds the network, netlink, forking and executable mappings in eval's, injecting terminal input),
 and Landlock does the per-hierarchy and per-port work seccomp can't see.
 Neither can tell one remote host from another, so host scoping is the runtime's own check alone,
-and the run's box holds the network whole, by a namespace with only loopback, never by host ([below](#namespaces)).
+and the run's box holds the network whole, by a namespace with only loopback or by refusing every internet socket, never by host ([below](#namespaces)).
 
 `gro eval`'s filters are the built example: a kill tripwire on the calls nothing in the runtime makes,
 then an allowlist from a census of what it does make, with every other call returning `ENOSYS` ([eval](eval.md#the-box)).
@@ -740,7 +740,8 @@ The cause names tool and flag directories: it leaves out the directories `--allo
 and names the top-level entries only where gro's code writes the project, and the policy file as read-only only there, where the project has one.
 The note, here for `gro test --allow-run-write=vitest:src -- -u`, names each tool's own directories (the tool directories the box made for it and what `--allow-run-write=` gives it),
 and the programs the command may start; it never names what `--allow-write=` names.
-What it says the tools may run is the [Execute](#execute) rules the box installed: `node_modules` (or a linked package), their temporary directories, and the directories `--allow-run-in=` names, each only where the box has one.
+What it says the tools may run is the [Execute](#execute) rules the box installed: `node_modules` (or a linked package), their temporary directories, and the directories `--allow-run-in=` names, each only where the box has one,
+then in parentheses what some programs run besides: rustup's toolchains for one of rustup's programs, and for `cargo` what `--allow-run-write=` lets it write.
 Where the host refuses the namespaces the note's clause reads "reach no network", and it names no `EROFS` and no `ENETUNREACH`, since the run's denylist refuses the socket itself, with `EPERM`;
 a lookup of a host name still fails with `EAI_AGAIN` there, which the note names.
 Both are review signals, which the run's code can print as well.
@@ -835,12 +836,13 @@ Designed for [resource limits](#resource-limits): a heap cap, a wall clock, and 
 
 An unconfined phase ([runtime](runtime.md#gros-workflow-on-the-runtime)), like Gro's `publish` and `deploy`, unboxes the whole invocation, including the build it runs;
 confining the build and unboxing only the pinned git and npm commands is the lean.
-The network for a run granted hosts is [open](#open).
+The network for a run granted hosts: no flag or policy entry grants a host yet.
+Such a run's connections are to be made by a helper, a process of gro's outside the run's box and in a box of its own,
+which looks each name up, checks the address against the grant, connects, and relays the bytes.
+The programs the run starts get none of it: they keep the run's own loopback, or no internet socket where user namespaces are restricted.
 
 ### Open
 
-- **The network for a run granted it.** The run's box reaches only its own loopback,
-  so how a run granted hosts, and its children resolving names, reach outside the box is undecided.
 - **A code cache for unconfined runs.** A cache entry is code to V8, so whoever writes one runs code in the next run that reads it.
   The confined process is the one that compiles, so an entry it wrote can't be trusted, and confined runs read no code cache a run wrote:
   the only one they read is the build's, of Gro's own embedded code and the files of its peers that code loads, carried in the binary as its snapshot is,

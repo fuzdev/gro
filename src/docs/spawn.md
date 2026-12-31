@@ -186,6 +186,10 @@ for await (const chunk of server.stdout!) {
   Either wait also starts again there at each part of the request the server takes, where on Node one big chunk has 300 seconds in all, and an early answer's body has them however the request goes,
   and once the request is sent, time your code takes to read the body isn't counted, where Node counts it until it has read ahead all it has room for.
 - On gro a request has no `User-Agent` unless its `headers` give one, where Node's `fetch` sends `node`.
+- A `host` header the program gives is never sent, and `expect`, `keep-alive`, `transfer-encoding`, or `upgrade` fails the fetch, on Node as on gro, since `net.fetch` manages the connection.
+  So does a `content-length` that isn't the length of the body given, a stream's found as it's sent. On a request with no body one is dropped, unless it's no number, which fails the fetch.
+  On gro a `connection` header is dropped too.
+- On gro a redirect's own `Referrer-Policy` is applied to the requests after it, where Node's module leaves it unread.
 - A body in gzip, deflate, or brotli is decoded, and its response's `Content-Encoding` and `Content-Length` stay as the server sent them.
   On gro a body cut short of its coding's end rejects its read with a `TypeError`, where Node gives what came as if it were whole,
   one in zstd is given as it came, where Node decodes it,
@@ -483,7 +487,7 @@ The runtime's, call by call.
   so a native child's process name, which `ps` and `pkill` read, is that descriptor's number, where Node's is the binary's name;
   its working directory by a descriptor too, the `cwd` handle's directory opened beneath its root, or the project's, opened as the run started,
   and its environment exactly the program's.
-  A run that grants a program also raises its soft limit on open descriptors to the hard one, as Node does as it starts, and a child inherits the raised limit; a raise the kernel refuses leaves the limit as it was, as on Node.
+  A run in its box, or one in no box that may start a program, raises its soft limit on open descriptors to the hard one, as Node does as it starts, and a child inherits the raised limit; a raise the kernel refuses leaves the limit as it was, as on Node.
   A child inherits the signals gro was started ignoring, as `nohup` leaves `SIGHUP`, but `SIGPIPE`, which the launch resets to its default,
   and the launching thread's signal mask, the one gro was started with;
   in a box, signals 32 and 33, the two the C library keeps below `SIGRTMIN`, start ignored too, since the box refuses `clone3` and the C library's `clone` fallback ignores them in the child.

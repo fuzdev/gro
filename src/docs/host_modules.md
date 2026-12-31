@@ -107,14 +107,15 @@ That loopback is the run's own in gro's box, and the machine's on Node and under
   and a refused host rejects with `not_granted`, its `cause` saying a redirect led there, no request sent to it.
   A caller's `redirect: 'manual'` or `'error'` passes through unchanged, so a `manual` caller sees the response and decides.
 - Following does what `fetch` does on a redirect, compared against native follow case by case:
-  `authorization`, `cookie`, `proxy-authorization`, and `host` are dropped when the origin changes;
+  `authorization`, `cookie`, and `proxy-authorization` are dropped when the origin changes, and a `host` header the caller gives is never sent, on any request;
   a 301 or 302 POST and any non-GET/HEAD 303 become GET, losing the body and its `content-*` headers;
   a 307 or 308 replays the body, its length kept, and a body given as a stream is a `TypeError` on any status but 303;
   at most 20 redirects are followed; a missing `Location` returns the 3xx response as-is;
   an invalid one is a `TypeError`, as is one holding credentials; `signal`, `credentials`, `mode`, `cache`, and `referrer` carry across hops.
   The final response has its own `url`, and `redirected` is `true` on it and any `clone()` of it.
-- An `https` to `http` redirect follows when the host is granted, as `fetch` does:
+- An `https` to `http` redirect follows on Node when the host is granted, as `fetch` does:
   a grant is by host and port, not scheme, and the origin changing drops the credentials above.
+  gro's own `net.fetch` refuses one, a `TypeError`, since anyone on the way can read what it sends.
 
 The module's TSDoc has each op's contract.
 
@@ -520,17 +521,15 @@ The [policy file](authority.md#the-policy-file) accepting `env` and `spawn` for 
 
 ### net
 
-- Resolve a name inside the connector and check the connected address against a written range list
-  (everything that isn't globally routable: loopback, private networks like `10.0.0.0/8`, link-local including `169.254.169.254`,
-  CGNAT, ULA, IPv4-mapped IPv6, `0.0.0.0`), never the hostname alone,
-  with loopback an explicit grant for dev servers and tests.
-- Resolve and connect in the op, reading no JS object for connection options, so nothing on `Object.prototype` reaches the connection.
-- Hold only the accepted hosts on the root, a host outside them throwing `not_granted`.
-- Follow redirects in the op, each hop's host and connected address checked before anything is sent,
-  with this module's header stripping, method rewrite, cap, and refused schemes.
-- Apply the Fetch forbidden-header list, so `Host` and SNI can't be steered.
-- Ignore ambient `HTTP(S)_PROXY`.
-- Show a wildcard host grant like `*.github.com` as the blanket class, since a multi-tenant domain makes it one.
+gro's own `net.fetch` is built, and a program reaches it today only as [a child's `net`](spawn.md#a-childs-net).
+The root isn't importable yet: `@fuzdev/gro/net.ts` isn't a builtin module on gro, and no flag grants a host.
+What the root is to do for a run in its box is built and tested ahead of that: it holds only the granted hosts,
+a name is resolved where the connection is made, by a helper process outside the run's box ([box](box.md#designed)),
+and each address checked against a written list of the ranges that aren't publicly routable, one of which is reached only where the grant names the address itself, or `localhost`,
+each redirect is checked the same way before anything is sent, no JS object is read for connection options, and no `HTTP(S)_PROXY` is read.
+
+- Make `net` importable, its hosts granted by `--allow-net=`.
+- Take a wildcard host grant like `*.github.com`, shown as the blanket class, since a multi-tenant domain makes it one.
 
 ### watch
 

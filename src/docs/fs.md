@@ -196,7 +196,7 @@ A package the [policy file](authority.md#the-policy-files-rules) accepts `fs` ge
 - A package's handles take the scope its accepted directories have there instead, and act as the package wherever they go;
   its `dir()` on a handle above every one of them reaches none outside them ([the policy file](authority.md#the-policy-files-rules)).
 - A read op (`stat`, `exists`, the reads, `read_link`, `list`, and `sync`, whose kernel call opens the directory to read) through a handle that doesn't read is `not_granted`, after its path is checked and before anything is looked up.
-  So is a write op through one that doesn't write, after its paths are checked, and a built one's other arguments; `set_times`, `set_mode`, and `symlink` each write.
+  So is a write op through one that doesn't write, after its paths and its other arguments are checked; `set_times`, `set_mode`, and `symlink` each write.
   A `copy` reads its `from`, so a handle that doesn't read is refused it naming `from`, before the write is judged.
 - `dir()` and `readonly()` work on any handle, so a handle that only writes still narrows to a subdirectory.
 
@@ -392,6 +392,7 @@ The runtime's, op by op.
   A mount inside the tree is emptied as any directory is.
 - A `rename` takes the way to `from`, then the way to `to`, then the entries, and a `copy` opens `from` before the way to `to`, the kernel's order,
   so where both ends are refused the error is the source's, a missing source of a `rename` found after the way to `to`, as on Node.
+  A `copy` without `recursive` whose source is there but can't be read, with the way to `to` refused too, names `from`, where the Node module's names `to`; with `recursive` both name `to`.
   A `rename` from a directory the run can't search is `permission_denied` naming `from`, as the kernel's walk of the source's directory meets it first, when the destination's directory is missing, a directory, or a file named with no symlink on the way;
   a file reached through a symlink, or a non-directory before it, is `not_a_directory` naming `from`, and any other failure on the way to it, a loop among them, names `to`, as Node's confinement of the destination refuses first.
 - A `rename` the kernel refuses between two directories (`EXDEV`, which two mounts make, as two directories a run in its box writes separately are, and so can a sandbox the process inherited) is `io_error`, its cause the kernel's words, where Node's is the same kind.

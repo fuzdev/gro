@@ -71,7 +71,7 @@ Where the box can't go up, the run is refused, exit 2, before anything runs:
 `error: gro run refuses to run in no kernel box, where only the runtime's own checks hold its grants, unless GRO_FALLBACK=all: <why>`
 
 Under `GRO_FALLBACK=all` it runs in no box after a `note:` that says why, and the programs it starts run in none either.
-A `GRO_FALLBACK` naming no policy is refused, as for a command of Gro's.
+A `GRO_FALLBACK` naming no policy is refused, as for a command of Gro's, except under `-A`, which doesn't read it.
 
 There are no resource limits, the JIT is on,
 and console output reaches the terminal unescaped: it's the program's own, and can imitate gro's lines, an `error:` or a `hint:` among them.
@@ -397,7 +397,7 @@ The vendored `deno_core` reads three diagnostic variables of its own, which a ru
 and `DENO_SNAPSHOT_IMPORT_GRAPH` names a file every module's static imports and each lazy load are appended to, a write outside every grant,
 the process ending on a panic at the first one when the file can't be opened.
 
-A run that grants a program (`--allow-run=`, `--allow-run-in=`, or `-A`) raises its soft limit on open descriptors to the hard one as it starts, as Node does, so many children with their pipes fit,
+A run in its box, or one in no box that may start a program, raises its soft limit on open descriptors to the hard one as it starts, as Node does, so many children with their pipes fit,
 and each child inherits the raised limit; a raise the kernel refuses leaves the limit as it was and the run going, as on Node.
 
 ### The builtin modules and Gro's library
@@ -779,7 +779,7 @@ colored only when both are, since a styled string can't know which stream it's w
 
 Exit 2 is one of:
 
-- **a refusal before anything runs:** `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, a run in no kernel box without `GRO_FALLBACK=all`, a [policy file](authority.md#the-policy-files-rules) it doesn't take, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)), a directory outside the project it would read that this machine doesn't trust for the project among them ([box](box.md#machine-trust))
+- **a refusal before anything runs**, none of which `gro run -A` makes: `GRO_FALLBACK` naming no policy, a project root that is or holds the home directory, a run in no kernel box without `GRO_FALLBACK=all`, a [policy file](authority.md#the-policy-files-rules) it doesn't take, what the run's box refuses before anything runs ([box](box.md#how-it-goes-up)), a directory outside the project it would read that this machine doesn't trust for the project among them ([box](box.md#machine-trust))
 - **a usage error**, any of:
   - an unknown flag of `eval`, or one after `--version`, `--help`, or `help`
   - a flag before `run`'s file other than `--help` and [the grant flags](#the-grant-flags), one that takes a list given bare, one given what it can't take, or one without the flag it needs
