@@ -105,6 +105,19 @@ pub fn unbounded(scratch: &Path) {
         "read a file in what --allow-read= names: {}",
         outcome(std::fs::read(root.join("sub/y.txt")))
     ));
+    say(&format!(
+        "read its own process in /proc: {}",
+        outcome(std::fs::read("/proc/self/status"))
+    ));
+    // the first process of the run's list, or of the machine's
+    say(&format!(
+        "read another process there: {}",
+        outcome(std::fs::read("/proc/1/status"))
+    ));
+    say(&format!(
+        "list /proc: {}",
+        outcome(std::fs::read_dir("/proc"))
+    ));
 }
 
 /// What a make of tool directories refused, by kind.

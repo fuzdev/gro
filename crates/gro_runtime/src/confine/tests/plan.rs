@@ -147,6 +147,10 @@ fn line(rule: &PlannedRule) -> String {
             };
             format!("real {} {rights}", path.display())
         }
+        Opening::OwnProc => {
+            assert_eq!(rule.rights(), Rights::READ);
+            format!("own {} r", rule.opening.path().display())
+        }
         Opening::Beneath {
             anchor,
             path,
@@ -188,7 +192,7 @@ const SYSTEM: &[&str] = &[
     "real /dev/urandom r opt Device",
     "real /dev/random r opt Device",
     "/ dev/null rw req Device",
-    "real /proc r req Proc",
+    "PROC r req Proc",
 ];
 
 /// The per-entry write set of [`facts`].
@@ -217,12 +221,16 @@ const SKIPPED: &[&str] = &[
 ];
 
 /// `lines` joined from parts, the system's with the linked package's
-/// rights filled in.
+/// rights filled in, and what of `/proc` the run reads.
 fn expected(spawns: bool, parts: &[&[&str]]) -> Vec<String> {
-    let linked = if spawns { "rx" } else { "r" };
+    let (linked, proc) = if spawns {
+        ("rx", "real /proc")
+    } else {
+        ("r", "own /proc/self")
+    };
     let mut lines: Vec<String> = SYSTEM
         .iter()
-        .map(|line| line.replace("LINKED", linked))
+        .map(|line| line.replace("LINKED", linked).replace("PROC", proc))
         .collect();
     for part in parts {
         lines.extend(part.iter().map(|&line| line.to_owned()));

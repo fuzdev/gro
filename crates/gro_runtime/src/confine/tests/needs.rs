@@ -861,6 +861,7 @@ fn what_is_readable_under_home_is_there_for_a_listed_reason() {
     for rule in plan.rules() {
         let path = match &rule.opening {
             Opening::Real { path, .. } => path.clone(),
+            Opening::OwnProc => rule.opening.path().to_owned(),
             Opening::Beneath {
                 anchor: Anchor::Slash,
                 path,

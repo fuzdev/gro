@@ -521,8 +521,18 @@
 			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
 			"expect": "exact missing reads (run) /proc/cpuinfo:",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
-			"old": "        self.real(\n            Path::new(\"/proc\"),\n            RealRights::Read,\n            Need::Required,\n            RuleSource::Proc,\n        );\n",
+			"old": "        plan.proc(inputs.spawns);\n",
 			"new": ""
+		},
+		{
+			"name": "plan_proc_whole_with_no_program",
+			"promise": null,
+			"what": "a run that starts no program reads all of `/proc`, not its own process's directory alone",
+			"test": "crates/gro_runtime/src/confine/tests/properties.rs::the_plan_holds_its_promises_over_every_instance",
+			"expect": "exact unlisted reads (run) /proc/cpuinfo:",
+			"file": "crates/gro_runtime/src/confine/plan.rs",
+			"old": "        plan.proc(inputs.spawns);\n",
+			"new": "        plan.proc(true);\n"
 		},
 		{
 			"name": "plan_listed_task_first_invoke_alone",

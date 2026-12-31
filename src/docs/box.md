@@ -162,7 +162,7 @@ The network is the run's own loopback (or no internet socket at all where user n
 [What a command's box admits](#what-a-commands-box-admits) has the plan the rules come from and each rule in turn:
 the reads, the writes on the project, the tool directories, the run's temp directory, what executes, the system files, the grant flags, `--allow-run-write=`,
 a `node_modules` that's a symlink, the network, the seccomp denylist, `/proc`, the core limit, and the environment.
-`/proc` is readable whole: a program sees the command line and status of every process in the run, or, where the run has no process list of its own, of every process the user can see,
+`/proc` is readable whole by a run that may start a program: a program sees the command line and status of every process in the run, or, where the run has no process list of its own, of every process the user can see,
 while the environment, memory, and working directory of a process outside its own box stay refused.
 A secret kept in an environment variable reaches the tools a command passes its whole environment, svelte-kit, vitest, eslint, svelte-check, and tsc ([task](task.md#a-command-on-gro)).
 
@@ -493,9 +493,9 @@ and each fails with an error or ends the process with `SIGILL` when code in the 
 
 #### /proc
 
-Readable, whole and read-only, so Node's process APIs (like `process.memoryUsage()`) behave as they do on Node.
-A rule can't name `/proc/self` for a child, since the handle names whichever process opened it, so the choice is all of `/proc` or none.
-In a run that may start a program it's the `/proc` of [the run's process list](#the-runs-process-list), which shows no process outside the run.
+Readable, whole and read-only, in a run that may start a program, so Node's process APIs (like `process.memoryUsage()`) behave as they do on Node.
+A rule can't name `/proc/self` for a child, since the handle names whichever process opened it, so for one the choice is all of `/proc` or none.
+It's the `/proc` of [the run's process list](#the-runs-process-list), which shows no process outside the run.
 Boxed code sees the command line and status of every process in the run.
 The run marks itself not dumpable before its box goes up, so no program in the box reads the run's own environment or memory either,
 and attaching to the run (`perf -p`, `gdb -p`) is refused, while starting the binary under `perf` or `gdb` works.
@@ -508,7 +508,9 @@ but the environment, memory, and working directory of a process outside the box 
 It also shows the machine's own network, though the box reaches none of it: `/proc/<pid>/net` is the network of the process it names,
 so for one outside the box it lists the machine's interfaces, addresses, routes, neighbors, and open connections.
 The run's own code reads `/proc` only as a grant flag names it, which gives the run a process list of its own or is refused ([namespaces](#namespaces)).
-A run that starts no program and has no such grant has the machine's `/proc`, which only an engine exploit reads.
+A run that starts no program can read its own process's directory there and nothing else of `/proc`, but what such a flag names, or, in a project whose root is `/`, the whole of it, the machine's where the run gets no process list of its own.
+That directory's `net` is the machine's network state, interfaces, addresses, routes, neighbors, and open connections, since such a run stays in the host's network.
+No host module reads it, so only an engine exploit would.
 
 #### The core limit
 

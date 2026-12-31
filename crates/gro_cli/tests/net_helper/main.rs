@@ -56,7 +56,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan};
+use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan, DirFlag, GrantedFlagDir};
 use gro_runtime::confine::run::{RunClosed, RunConfined, RunNetwork, probe_floor};
 use gro_runtime::net_helper::testing::{Client, first_message, grants, serve_trusting};
 use gro_runtime::net_helper::{Asked, HELPER_ARG, ReadyHelper, await_ready, serve, start};
@@ -228,6 +228,13 @@ fn confine_as_is(closed: RunClosed, network: &str, project: &str) -> Result<RunC
     let inputs = BoxInputs {
         root: std::fs::canonicalize(project).unwrap(),
         writes_root: true,
+        // the box of a run that starts no program reads only its own process there,
+        // and `descriptors` starts one
+        flags: vec![GrantedFlagDir {
+            flag: DirFlag::Read,
+            dir: "/proc".to_owned(),
+            real: "/proc".into(),
+        }],
         ..BoxInputs::default()
     };
     let plan = BoxPlan::for_run(&inputs, &BoxFacts::read(&inputs).unwrap()).unwrap();

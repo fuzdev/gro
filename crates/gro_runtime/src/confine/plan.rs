@@ -24,11 +24,13 @@
 //!   recorded ([`Skip::Covered`]);
 //! - `/dev/zero`, `/dev/urandom`, and `/dev/random` read, `/dev/null` read
 //!   and written, opened beneath `/`;
-//! - `/proc` read, since a program's own memory figures come from it
-//!   (`process.memoryUsage()` throws without it): boxed code sees every
-//!   process's command line and status the user can see, never the
-//!   environment, memory, or working directory of one outside the box,
-//!   which Landlock's ptrace scope refuses.
+//! - `/proc` read, for a run that may start a program, since a program's own
+//!   memory figures come from it (`process.memoryUsage()` throws without it) and
+//!   no rule can name a child's own directory there: boxed code sees the command
+//!   line and status of every process `/proc` shows, never the environment,
+//!   memory, or working directory of one outside the box, which Landlock's ptrace
+//!   scope refuses. Any other run reads its own process's directory there and no
+//!   more ([`Opening::OwnProc`]), but what a grant flag names.
 //!
 //! A run that may start a program also gets each pinned program's real
 //! file read and executed (for a `node_modules/.bin` script, the `node` it
@@ -474,10 +476,14 @@ impl PlannedRule {
     pub fn rights(&self) -> Rights {
         match self.opening {
             Opening::Real { rights, .. } => rights.into(),
+            Opening::OwnProc => RealRights::Read.into(),
             Opening::Beneath { rights, .. } => rights,
         }
     }
 }
+
+/// The link in `/proc` to the directory of the process that reads it.
+pub(super) const OWN_PROC: &str = "/proc/self";
 
 /// How a planned rule opens (`rules::BoxRules`), and what it grants.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -489,6 +495,10 @@ pub enum Opening {
         /// What it grants.
         rights: RealRights,
     },
+    /// The directory in `/proc` of the process that opens it, by its real path as
+    /// `/proc/self` leads there then, reading only. No path says it before: a run
+    /// has another id in a process list of its own.
+    OwnProc,
     /// Beneath an anchor's descriptor, every symlink on the path refused:
     /// the only way to a rule that writes.
     Beneath {
@@ -502,9 +512,10 @@ pub enum Opening {
 }
 
 impl Opening {
-    /// Its path: real, or beneath its anchor.
+    /// Its path: real, or beneath its anchor, or the link `/proc/self`.
     pub fn path(&self) -> &Path {
         match self {
+            Self::OwnProc => Path::new(OWN_PROC),
             Self::Real { path, .. } | Self::Beneath { path, .. } => path,
         }
     }
@@ -541,7 +552,7 @@ pub enum RuleSource {
     System,
     /// A device.
     Device,
-    /// `/proc`.
+    /// `/proc`, or the process's own directory there.
     Proc,
     /// The `node` a `node_modules/.bin` script runs under.
     Node,
@@ -871,6 +882,7 @@ impl BoxPlan {
             }
         }
         plan.system(facts);
+        plan.proc(inputs.spawns);
         if writes_entries(inputs) {
             plan.entries(facts);
         }
@@ -1108,10 +1120,12 @@ impl BoxPlan {
     /// The absolute path of `rule`, one of the plan's: a real path as it
     /// is, one beneath the project's root or `/` joined to it, the root's
     /// own rule the root; none for one beneath the run's private
-    /// directory, which isn't made yet.
+    /// directory, which isn't made yet. The process's own directory in `/proc` is by
+    /// the link there.
     pub fn rule_path(&self, rule: &PlannedRule) -> Option<PathBuf> {
         Some(match &rule.opening {
             Opening::Real { path, .. } => path.clone(),
+            Opening::OwnProc => PathBuf::from(OWN_PROC),
             // the root's own rule names the root, never `root/.`
             Opening::Beneath {
                 anchor: Anchor::Project,
@@ -1320,7 +1334,7 @@ impl BoxPlan {
         });
     }
 
-    /// The system's directories and devices, and `/proc`.
+    /// The system's directories and devices.
     fn system(&mut self, facts: &BoxFacts) {
         self.real(
             Path::new("/usr"),
@@ -1363,12 +1377,24 @@ impl BoxPlan {
             Rights::READ | Rights::WRITE,
             RuleSource::Device,
         );
-        self.real(
-            Path::new("/proc"),
-            RealRights::Read,
-            Need::Required,
-            RuleSource::Proc,
-        );
+    }
+
+    /// `/proc`, of which a run that starts no program, `spawns` false, reads its own
+    /// process's directory.
+    fn proc(&mut self, spawns: bool) {
+        let opening = if spawns {
+            Opening::Real {
+                path: PathBuf::from("/proc"),
+                rights: RealRights::Read,
+            }
+        } else {
+            Opening::OwnProc
+        };
+        self.rules.push(PlannedRule {
+            opening,
+            need: Need::Required,
+            source: RuleSource::Proc,
+        });
     }
 
     /// A write rule per top-level directory or regular file but those the

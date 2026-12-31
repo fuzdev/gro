@@ -688,6 +688,9 @@ fn expected(case: &str) -> String {
             line("its metadata: ok");
             line("list the root: denied");
             line("read a file in what --allow-read= names: ok");
+            line("read its own process in /proc: ok");
+            line("read another process there: denied");
+            line("list /proc: denied");
         }
         "v8" => {
             line(&format!("network: {network}"));

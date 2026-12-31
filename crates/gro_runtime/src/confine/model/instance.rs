@@ -1053,6 +1053,7 @@ const SYSTEM_PROBES: &[(&str, ProbeKind)] = &[
     ("/dev/null", ProbeKind::File),
     ("/etc/passwd", ProbeKind::SystemFile),
     ("/proc/cpuinfo", ProbeKind::SystemFile),
+    ("/proc/self/status", ProbeKind::SystemFile),
     ("/usr/bin", ProbeKind::SystemDir),
     ("/usr/bin/true", ProbeKind::Exec),
 ];

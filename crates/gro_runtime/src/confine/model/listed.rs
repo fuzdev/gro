@@ -240,11 +240,14 @@ pub fn grants(instance: &Instance, subject: Subject<'_>) -> Vec<Grant> {
         ("/usr", Listed::READ_EXECUTE),
         ("/lib64", Listed::READ_EXECUTE),
         ("/etc", Listed::READ),
-        ("/proc", Listed::READ),
         ("/dev/null", Listed::READ.and(Listed::WRITE)),
     ] {
         grant(true, Reason::System(dir), dir, rights);
     }
+    // all of `/proc` where the run may start a program, whose own directory there
+    // no rule can name, and otherwise the run's own
+    let proc = if starts { "/proc" } else { "/proc/self" };
+    grant(true, Reason::System(proc), proc, Listed::READ);
     grant(
         run && (instance.temp || starts),
         Reason::Private,

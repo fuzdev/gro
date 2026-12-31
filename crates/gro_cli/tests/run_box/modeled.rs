@@ -132,12 +132,14 @@ fn probe(subject: &str, instance: &Instance, places: &Places, grants: &[Grant]) 
     let mut misplaced = Vec::new();
     for probe in probes() {
         let path = places.of(&probe.at);
-        // there, and reached through no link
+        // there, and reached through no link, but the machine's own, as
+        // `/proc/self` is
         let there = std::fs::symlink_metadata(&path)
             .is_ok_and(|meta| !meta.file_type().is_symlink())
-            && path
-                .parent()
-                .is_none_or(|parent| std::fs::canonicalize(parent).ok().as_deref() == Some(parent));
+            && (matches!(probe.at, At::System(_))
+                || path.parent().is_none_or(|parent| {
+                    std::fs::canonicalize(parent).ok().as_deref() == Some(parent)
+                }));
         let laid_out = instance.on_disk(&probe);
         if there != laid_out && probe.kind != ProbeKind::ModelOnly {
             misplaced.push(format!(

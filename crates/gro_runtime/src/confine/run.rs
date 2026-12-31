@@ -188,9 +188,9 @@ use gro_sys::process_list::{self, ProcessList, Terminal};
 
 use super::landlock::{self, TcpWall};
 use super::mounts::{self, MountError, RunMounts};
-use super::plan::{Anchor, BoxPlan, Opening};
+use super::plan::{Anchor, BoxPlan, OWN_PROC, Opening};
 use super::program::{ProgramRules, ProgramWrites};
-use super::rules::{BoxRules, InstalledRule, RuleError};
+use super::rules::{BoxRules, InstalledRule, RealRights, RuleError};
 use super::{ConfineError, NetForm, Threads, alone};
 use crate::phases;
 use crate::prices::{self, RunDefault};
@@ -949,6 +949,15 @@ impl RunHardened {
             match &rule.opening {
                 Opening::Real { path, rights } => {
                     rules.real(path, *rights, rule.need, rule.source)?;
+                }
+                Opening::OwnProc => {
+                    let link = Path::new(OWN_PROC);
+                    let own = std::fs::read_link(link).map_err(|source| RuleError::Open {
+                        path: link.to_owned(),
+                        source,
+                    })?;
+                    let own = link.with_file_name(own);
+                    rules.real(&own, RealRights::Read, rule.need, rule.source)?;
                 }
                 Opening::Beneath {
                     anchor,
