@@ -97,6 +97,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gro_sys::process_list::Terminal;
+
 use super::copied::{TextFault, Unallocated, nul_free_of};
 use super::error_class::DeclaredFamily;
 use super::fs::{FsFault, HandleDirFault};
@@ -298,14 +300,17 @@ impl SpawnRun {
     /// ([`ExecRoot::open`]); for an unconfined one, `/` its exec root. A run
     /// held in a box passes `programs`, the rules its programs' boxes are
     /// built from, so every program it starts starts in a box of its own.
-    /// `loopback` is whose the run's programs listen on, by how the process is
-    /// held.
+    /// `terminal` is the one it was started in where it has a process list of its
+    /// own, which it asks for again once a program that shared its streams has
+    /// ended ([`Children::terminal`]). `loopback` is whose the run's programs
+    /// listen on, by how the process is held.
     pub fn start(
         authority: &Authority,
         env: &EnvVars,
         project: &Path,
         mut pinned: RunPins,
         programs: Option<ProgramRules>,
+        terminal: Option<Terminal>,
         loopback: ProgramLoopback,
     ) -> Option<Self> {
         let grant = match authority {
@@ -365,7 +370,7 @@ impl SpawnRun {
         };
         Some(Self {
             project_dir,
-            children: Arc::default(),
+            children: Arc::new(Children::new(terminal)),
             guarded: Cell::new(false),
             env: env.clone(),
             project,

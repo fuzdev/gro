@@ -19,21 +19,28 @@
 //!    ([`RunClosed::start_helper`]), while the process is still in the host's
 //!    network and outside every wall.
 //! 2. [`RunClosed::enter_network`]: for a run that may start a program,
-//!    the run's own user, network, and mount namespace entered, its
+//!    the run's own user, pid, network, and mount namespace entered, its
 //!    loopback brought up, and user namespaces nested in it refused
 //!    (`gro_sys::namespace`), so a test binds and connects to `127.0.0.1`
-//!    and reaches nothing outside the run ([`RunNetwork::Namespace`]), and
-//!    its mounts are its own to set (step 5). A run that starts no program
+//!    and reaches nothing outside the run ([`RunNetwork::Namespace`]), it and
+//!    its programs see no process outside the run ([`RunProcesses::Own`]), and
+//!    its mounts are its own to set (step 5). A process enters no pid
+//!    namespace itself, so what returns is a new process, and the one that
+//!    called waits outside the box for it to end
+//!    (`gro_sys::process_list`). A run that starts no program
 //!    enters a user and mount namespace alone and stays in the host's
 //!    network with every internet socket refused
 //!    ([`RunClosed::host_network`], [`RunNetwork::Host`]): its realm has no
 //!    socket of its own to bind, and the walls refuse one to an exploit
-//!    either way. The namespaces are entered all or none. Where the kernel
-//!    refuses them with nothing changed, the run takes the host's network
-//!    with every internet socket refused, a run that may start a program
-//!    keeping the refusal's cause ([`RunNetwork::InetRefused`]), and the
-//!    host's mounts ([`RunMounts::Host`]); a process left in a namespace
-//!    whose ids weren't all mapped fails ([`RunStepError::Stranded`]).
+//!    either way. Where the kernel refuses the process list with nothing
+//!    changed, as where a container masks its `/proc`, the run keeps the
+//!    machine's and the refusal's cause ([`RunProcesses::Refused`]), and
+//!    enters the others without it, all or none. Where it refuses those too,
+//!    the run takes the host's network with every internet socket refused, a
+//!    run that may start a program keeping that refusal's cause
+//!    ([`RunNetwork::InetRefused`]), and the host's mounts
+//!    ([`RunMounts::Host`]); a process left in a namespace whose ids weren't
+//!    all mapped fails ([`RunStepError::Stranded`]).
 //! 3. [`RunNetworked::harden`]: every capability dropped
 //!    (`gro_sys::capabilities`) but `CAP_SYS_ADMIN` where the run's mounts
 //!    are still to be made, after the loopback and the nested refusal,
@@ -70,7 +77,8 @@
 //!
 //! A priced build (`crate::prices`, `RunDefault`) can leave out the second
 //! step's namespaces, its box then built for the run's own network form, the
-//! mount namespace among them with the fifth's mounts, and
+//! pid namespace among them alone, the mount namespace among them with the
+//! fifth's mounts, and
 //! the sixth's Landlock or denylist, each to be timed; without the `prices`
 //! feature nothing reads the switches and every step is taken.
 //!
@@ -88,7 +96,9 @@
 //! with. So [`RunMounted::confine`] refuses a process holding what the walls
 //! would miss: a socket above stderr, which keeps the network it was made in,
 //! but for the run's end of its helper's control pair ([`HelperEnd`]), which
-//! reaches the helper alone; a socket on stdin, stdout, or stderr unless it's a
+//! reaches the helper alone, and of the pair it asks for its terminal over
+//! ([`TerminalEnd`]), which reaches the process outside that waits for it and
+//! has it do that one thing; a socket on stdin, stdout, or stderr unless it's a
 //! connected unix stream, which reaches only its peer (a connected internet
 //! stream can be disconnected, then connect elsewhere or listen); a directory on one of
 //! those three, opened as a path alone among them, beneath which every path
@@ -121,9 +131,11 @@
 //! engine. Landlock holds the user's files outside the rules (the home
 //! directory among them, and `.git` or `node_modules` where the rules leave
 //! them out), and the run's mounts the mode, times, and attribute flags of
-//! each and hold a write there a second time; the namespace and, in the
+//! each and hold a write there a second time; the namespaces and, in the
 //! host's network, Landlock's TCP wall
-//! with the denylist hold the network; the denylist holds the kernel
+//! with the denylist hold the network; the pid namespace, with a `/proc` that
+//! shows it alone, holds what every process outside the run would tell of
+//! itself, its command line among them; the denylist holds the kernel
 //! surface no rule reaches (unix sockets by path, nested user namespaces,
 //! the keyrings, System V IPC and message queues, ownership and
 //! extended-attribute changes, other processes' memory and limits). Each is
@@ -160,7 +172,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd as _, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
@@ -168,8 +180,11 @@ use gro_sys::UnboxedStdio;
 use gro_sys::beneath;
 use gro_sys::capabilities::{self, CapabilityError};
 use gro_sys::mounts::MountNamespace;
-use gro_sys::namespace::{self, MapStep, NamespaceError, NamespaceRefused, Refusal};
+use gro_sys::namespace::{
+    self, MapStep, NamespaceError, NamespaceRefused, Refusal, UserNetNamespace,
+};
 use gro_sys::private_dir::{self, PrivateDir, PrivateDirError};
+use gro_sys::process_list::{self, ProcessList, Terminal};
 
 use super::landlock::{self, TcpWall};
 use super::mounts::{self, MountError, RunMounts};
@@ -242,36 +257,51 @@ fn refuse_stdio(stdio: UnboxedStdio) -> Result<(), ConfineError> {
 pub struct RunClosed {
     /// The floor probed before it, carried so a value is the proof of both.
     _floor: LandlockFloor,
-    /// The run's end of its network helper's control pair, if it has one.
-    helper: Option<HelperEnd>,
+    /// The run's ends of the pairs it has with processes outside its box.
+    ends: Ends,
 }
 
-/// The run's end of the control pair of its network helper: the one socket
-/// above stderr the box goes up with.
+/// The run's end of a socket pair whose other end is a process of Gro's outside
+/// the box, held by `T`: a socket above stderr the box goes up with.
 ///
-/// Its box passes over the descriptor this owns, and no number a caller names.
-/// Only [`RunClosed::start_helper`] makes one, of a pair it made. It's read back
+/// Its box passes over the descriptor this owns, and no number a caller names,
+/// and only the steps here make one, of a pair made for it. It's read back
 /// as the box goes up: still the socket made, and connected to its peer, which
-/// it can't be disconnected from. The run takes it with
-/// [`RunConfined::take_helper`].
+/// it can't be disconnected from. It's close-on-exec, so no program the run
+/// starts has it.
 #[derive(Debug)]
-pub struct HelperEnd {
-    end: OwnedFd,
+pub struct PairEnd<T> {
+    end: T,
     /// The device and inode numbers of the socket made, which no other has
     /// while it's open.
     id: (u64, u64),
 }
 
-impl HelperEnd {
-    fn new(end: OwnedFd) -> io::Result<Self> {
+/// The run's end of the control pair of its network helper, which
+/// [`RunClosed::start_helper`] makes and the run takes with
+/// [`RunConfined::take_helper`].
+pub type HelperEnd = PairEnd<OwnedFd>;
+
+/// The terminal the run was started in, with the run's end of the pair it asks to
+/// have it back over.
+///
+/// [`RunClosed::enter_network`] makes it (`gro_sys::process_list`), and the run
+/// takes it with [`RunConfined::take_terminal`].
+pub type TerminalEnd = PairEnd<Terminal>;
+
+impl<T: AsFd> PairEnd<T> {
+    fn new(end: T) -> io::Result<Self> {
         let id = file_id(end.as_fd())?;
         Ok(Self { end, id })
     }
 
-    /// Whether the descriptor is still the socket made, connected to its peer.
-    fn is_as_made(&self) -> io::Result<bool> {
-        Ok(file_id(self.end.as_fd())? == self.id
-            && gro_sys::socket_is_connected_unix_stream(self.end.as_raw_fd())?)
+    /// The descriptor's number, while it's still the socket made, connected to
+    /// its peer.
+    fn as_made(&self) -> io::Result<Option<RawFd>> {
+        let fd = self.end.as_fd();
+        let is_as_made =
+            file_id(fd)? == self.id && gro_sys::socket_is_connected_unix_stream(fd.as_raw_fd())?;
+        Ok(is_as_made.then(|| fd.as_raw_fd()))
     }
 }
 
@@ -281,14 +311,40 @@ impl From<HelperEnd> for OwnedFd {
     }
 }
 
+impl From<TerminalEnd> for Terminal {
+    fn from(terminal: TerminalEnd) -> Self {
+        terminal.end
+    }
+}
+
 /// Equal as the same socket.
-impl PartialEq for HelperEnd {
+impl<T> PartialEq for PairEnd<T> {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
     }
 }
 
-impl Eq for HelperEnd {}
+impl<T> Eq for PairEnd<T> {}
+
+/// The ends of the pairs the box goes up with, the only sockets above stderr it
+/// does.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Ends {
+    /// Its network helper's, if it has one.
+    helper: Option<HelperEnd>,
+    /// Its terminal's, for a run with a process list of its own that was started
+    /// in one.
+    terminal: Option<TerminalEnd>,
+}
+
+impl Ends {
+    /// The number of each that's still as it was made.
+    fn as_made(&self) -> io::Result<[Option<RawFd>; 2]> {
+        let helper = self.helper.as_ref().map(PairEnd::as_made).transpose()?;
+        let terminal = self.terminal.as_ref().map(PairEnd::as_made).transpose()?;
+        Ok([helper.flatten(), terminal.flatten()])
+    }
+}
 
 /// The device and inode numbers of what `fd` names.
 fn file_id(fd: BorrowedFd<'_>) -> io::Result<(u64, u64)> {
@@ -301,10 +357,12 @@ fn file_id(fd: BorrowedFd<'_>) -> io::Result<(u64, u64)> {
 /// [`RunClosed::host_network`].
 #[derive(Debug)]
 pub struct RunNetworked {
-    /// As [`RunClosed::helper`].
-    helper: Option<HelperEnd>,
+    /// As [`RunClosed::ends`].
+    ends: Ends,
     /// The network it's in.
     network: RunNetwork,
+    /// Whose processes it sees.
+    processes: RunProcesses,
     /// The mount namespace of its own, none in the host's mounts.
     mounts: Option<MountNamespace>,
 }
@@ -314,10 +372,12 @@ pub struct RunNetworked {
 /// Made only by [`RunNetworked::harden`].
 #[derive(Debug)]
 pub struct RunHardened {
-    /// As [`RunClosed::helper`].
-    helper: Option<HelperEnd>,
+    /// As [`RunClosed::ends`].
+    ends: Ends,
     /// The network it's in.
     network: RunNetwork,
+    /// Whose processes it sees.
+    processes: RunProcesses,
     /// The mount namespace of its own, none in the host's mounts.
     mounts: Option<MountNamespace>,
 }
@@ -326,8 +386,8 @@ pub struct RunHardened {
 /// for. Made only by [`RunHardened::prepare`].
 #[derive(Debug)]
 pub struct RunPrepared {
-    /// As [`RunClosed::helper`].
-    helper: Option<HelperEnd>,
+    /// As [`RunClosed::ends`].
+    ends: Ends,
     /// Landlock's rules.
     rules: BoxRules,
     /// What each program the run may start writes, none for a run that
@@ -339,6 +399,8 @@ pub struct RunPrepared {
     writes: BTreeMap<String, ProgramWrites>,
     /// The network the box is for.
     network: RunNetwork,
+    /// Whose processes the run sees.
+    processes: RunProcesses,
     /// The run's private directory, if it has one, held, its lock with it,
     /// as long as the box is.
     private: Option<RunPrivateDir>,
@@ -360,8 +422,8 @@ pub struct RunPrepared {
 /// refused. Made only by [`RunPrepared::mount`].
 #[derive(Debug)]
 pub struct RunMounted {
-    /// As [`RunClosed::helper`].
-    helper: Option<HelperEnd>,
+    /// As [`RunClosed::ends`].
+    ends: Ends,
     /// Landlock's rules.
     rules: BoxRules,
     /// As [`RunPrepared::programs`].
@@ -370,6 +432,8 @@ pub struct RunMounted {
     writes: BTreeMap<String, ProgramWrites>,
     /// The network the box is for.
     network: RunNetwork,
+    /// Whose processes the run sees.
+    processes: RunProcesses,
     /// As [`RunPrepared::private`].
     private: Option<RunPrivateDir>,
     /// Whose mounts it's in.
@@ -380,14 +444,16 @@ pub struct RunMounted {
 /// it. Made only by [`RunMounted::confine`].
 #[derive(Debug, PartialEq, Eq)]
 pub struct RunConfined {
-    /// As [`RunClosed::helper`].
-    helper: Option<HelperEnd>,
+    /// As [`RunClosed::ends`].
+    ends: Ends,
     /// The rules the box installed, in order, for messages.
     rules: Vec<InstalledRule>,
     /// The paths of the optional rules that had nothing to name.
     absent: Vec<PathBuf>,
     /// The network it's in.
     network: RunNetwork,
+    /// Whose processes it sees.
+    processes: RunProcesses,
     /// Whose mounts it's in.
     mounts: RunMounts,
     /// The run's private directory, if it has one, held, its lock with it,
@@ -434,6 +500,27 @@ impl RunNetwork {
             Self::InetRefused { .. } | Self::Host => NetForm::InetRefused,
         }
     }
+}
+
+/// Whose processes a run sees, and its programs: what `/proc` shows them, and
+/// what a call that takes a pid reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunProcesses {
+    /// The run's own and its programs', in a process list of the run's own.
+    Own,
+    /// The machine's, since it refused the run a list of its own with nothing
+    /// changed: why, and the refused call's error number, if one was made, as
+    /// [`RunNetwork::InetRefused`] has them. The run may hold its other
+    /// namespaces all the same, which [`RunConfined::network`] says.
+    Refused {
+        /// The likely cause.
+        cause: Refusal,
+        /// The error number the refusal carries.
+        errno: Option<i32>,
+    },
+    /// The machine's, since the run takes no list, as one that starts no program
+    /// takes none.
+    Machine,
 }
 
 /// The host's network, for the namespaces `refused` with nothing changed.
@@ -536,7 +623,7 @@ impl RunClosed {
         gro_sys::close_inherited_fds().map_err(RunStepError::Descriptors)?;
         Ok(Self {
             _floor: floor,
-            helper: None,
+            ends: Ends::default(),
         })
     }
 
@@ -557,19 +644,25 @@ impl RunClosed {
         let helper = HelperEnd::new(ours)?;
         gro_sys::helper::send(helper.end.as_fd(), first)?;
         start(theirs)?;
-        self.helper = Some(helper);
+        self.ends.helper = Some(helper);
         Ok(self)
     }
 
-    /// Enters the run's network and mounts, as the [module doc](self) says:
-    /// its own user, network, and mount namespace with loopback up and nested
-    /// user namespaces refused, or where the kernel refuses the namespaces,
-    /// the host's, with internet sockets refused.
+    /// Enters the run's network, mounts, and process list, as the
+    /// [module doc](self) says: its own user, pid, network, and mount namespace
+    /// with loopback up and nested user namespaces refused; or where the kernel
+    /// refuses the list, the others without it; or where it refuses those, the
+    /// host's, with internet sockets refused.
+    ///
+    /// Where it makes the list, this returns in a new process, the run, and the
+    /// one that called ends as the run ends and never returns
+    /// (`gro_sys::process_list::enter`).
     ///
     /// # Errors
     ///
     /// Returns [`RunStepError::Threads`] for another thread, with nothing
-    /// changed; [`RunStepError::Stranded`] for a namespace entered whose
+    /// changed; [`RunStepError::ProcessList`] for a list made that couldn't be
+    /// finished; [`RunStepError::Stranded`] for a namespace entered whose
     /// maps failed; [`RunStepError::Loopback`] or
     /// [`RunStepError::NestedNamespaces`] for a namespace entered whose
     /// next step failed.
@@ -578,11 +671,27 @@ impl RunClosed {
         // for the run's own network all the same (`prices`)
         if prices::off(RunDefault::Namespace) {
             return Ok(RunNetworked {
-                helper: self.helper,
+                ends: self.ends,
                 network: RunNetwork::Priced,
+                processes: RunProcesses::Machine,
                 mounts: None,
             });
         }
+        // or in the machine's process list
+        let processes = if prices::off(RunDefault::ProcessList) {
+            RunProcesses::Machine
+        } else {
+            match process_list::enter() {
+                Ok(list) => return self.with_list(list),
+                Err(error) => {
+                    let refused = refused(error)?;
+                    RunProcesses::Refused {
+                        cause: refused.cause(),
+                        errno: refused.errno(),
+                    }
+                }
+            }
+        };
         // or in the host's mounts
         let entered = if prices::off(RunDefault::Mounts) {
             namespace::enter_user_net_namespace().map(|network| (network, None))
@@ -592,22 +701,49 @@ impl RunClosed {
         };
         match entered {
             Ok((network, mounts)) => {
-                network.loopback_up().map_err(RunStepError::Loopback)?;
-                network
-                    .refuse_nested_user_namespaces()
-                    .map_err(RunStepError::NestedNamespaces)?;
+                set_up(&network)?;
                 Ok(RunNetworked {
-                    helper: self.helper,
+                    ends: self.ends,
                     network: RunNetwork::Namespace,
+                    processes,
                     mounts,
                 })
             }
             Err(error) => Ok(RunNetworked {
-                helper: self.helper,
+                ends: self.ends,
                 network: network_refused(error)?,
+                processes,
                 mounts: None,
             }),
         }
+    }
+
+    /// The process in `list`, its own process list and namespaces.
+    fn with_list(self, list: ProcessList) -> Result<RunNetworked, RunStepError> {
+        let ProcessList {
+            network,
+            mounts,
+            terminal,
+        } = list;
+        set_up(&network)?;
+        let terminal =
+            terminal
+                .map(PairEnd::new)
+                .transpose()
+                .map_err(|source| RunStepError::ProcessList {
+                    step: "identify a socket made",
+                    source,
+                })?;
+        Ok(RunNetworked {
+            ends: Ends {
+                terminal,
+                ..self.ends
+            },
+            network: RunNetwork::Namespace,
+            processes: RunProcesses::Own,
+            // a priced build can leave them as they are, writable
+            mounts: (!prices::off(RunDefault::Mounts)).then_some(mounts),
+        })
     }
 
     /// Stays in the host's network, every internet socket refused, as a
@@ -642,18 +778,33 @@ impl RunClosed {
             }
         };
         Ok(RunNetworked {
-            helper: self.helper,
+            ends: self.ends,
             network: RunNetwork::Host,
+            processes: RunProcesses::Machine,
             mounts,
         })
     }
 }
 
+/// Brings the loopback of `network`, just entered, up and refuses user namespaces
+/// nested in it.
+fn set_up(network: &UserNetNamespace) -> Result<(), RunStepError> {
+    network.loopback_up().map_err(RunStepError::Loopback)?;
+    network
+        .refuse_nested_user_namespaces()
+        .map_err(RunStepError::NestedNamespaces)
+}
+
 /// The network a run takes when the namespaces failed with `error`: the
 /// host's for a refusal, which changed nothing, and none otherwise.
 pub(super) fn network_refused(error: NamespaceError) -> Result<RunNetwork, RunStepError> {
+    refused(error).map(|refused| inet_refused(&refused))
+}
+
+/// The refusal `error` is, which changed nothing, or the step it failed at.
+fn refused(error: NamespaceError) -> Result<NamespaceRefused, RunStepError> {
     match error {
-        NamespaceError::Refused(refused) => Ok(inet_refused(&refused)),
+        NamespaceError::Refused(refused) => Ok(refused),
         NamespaceError::Threads { count } => Err(Threads {
             count,
             first_step: false,
@@ -668,6 +819,11 @@ impl RunNetworked {
     /// The network the process is in.
     pub const fn network(&self) -> &RunNetwork {
         &self.network
+    }
+
+    /// Whose processes the process sees.
+    pub const fn processes(&self) -> RunProcesses {
+        self.processes
     }
 
     /// Hardens the process, as the [module doc](self) says: every
@@ -701,8 +857,9 @@ impl RunNetworked {
         // with the limit it was given, as under Node
         let _ = gro_sys::raise_open_files_limit();
         Ok(RunHardened {
-            helper: self.helper,
+            ends: self.ends,
             network: self.network,
+            processes: self.processes,
             mounts: self.mounts,
         })
     }
@@ -813,11 +970,12 @@ impl RunHardened {
             }
         }
         Ok(RunPrepared {
-            helper: self.helper,
+            ends: self.ends,
             rules,
             programs: plan.program_writes(),
             writes: plan.writes_by_name(),
             network: self.network,
+            processes: self.processes,
             private,
             mounts: self.mounts,
             root: plan.root().to_owned(),
@@ -882,11 +1040,12 @@ impl RunPrepared {
             RunMounts::Host
         };
         Ok(RunMounted {
-            helper: self.helper,
+            ends: self.ends,
             rules: self.rules,
             programs: self.programs,
             writes: self.writes,
             network: self.network,
+            processes: self.processes,
             private: self.private,
             mounts,
         })
@@ -941,14 +1100,9 @@ impl RunMounted {
         alone()?;
         let mut unboxed =
             gro_sys::unboxed_descriptors().map_err(ConfineError::DescriptorsUnread)?;
-        if let Some(helper) = &self.helper
-            && helper
-                .is_as_made()
-                .map_err(ConfineError::DescriptorsUnread)?
-        {
-            let end = helper.end.as_raw_fd();
-            unboxed.sockets.retain(|fd| *fd != end);
-        }
+        let ends = self.ends.as_made();
+        let ends = ends.map_err(ConfineError::DescriptorsUnread)?;
+        unboxed.sockets.retain(|fd| !ends.contains(&Some(*fd)));
         if !unboxed.sockets.is_empty() {
             return Err(ConfineError::SocketHeld {
                 fds: unboxed.sockets,
@@ -986,10 +1140,11 @@ impl RunMounted {
         let (rules, programs) = ProgramRules::hold(rules, &self.programs, self.writes);
         let programs = programs.map(Box::new);
         Ok(RunConfined {
-            helper: self.helper,
+            ends: self.ends,
             rules,
             absent,
             network: self.network,
+            processes: self.processes,
             mounts: self.mounts,
             private: self.private,
             programs,
@@ -1015,7 +1170,13 @@ impl RunConfined {
     /// The run's end of its network helper's control pair, for a run that has
     /// one, once, and none after.
     pub const fn take_helper(&mut self) -> Option<HelperEnd> {
-        self.helper.take()
+        self.ends.helper.take()
+    }
+
+    /// The terminal the run was started in, for a run with a process list of its
+    /// own that was started in one, once, and none after.
+    pub const fn take_terminal(&mut self) -> Option<TerminalEnd> {
+        self.ends.terminal.take()
     }
 
     /// The run's private directory, if it has one.
@@ -1036,6 +1197,11 @@ impl RunConfined {
     /// The network the box holds the process in.
     pub const fn network(&self) -> &RunNetwork {
         &self.network
+    }
+
+    /// Whose processes the process sees.
+    pub const fn processes(&self) -> RunProcesses {
+        self.processes
     }
 
     /// Whose mounts the process is in: the run's own, read-only but where

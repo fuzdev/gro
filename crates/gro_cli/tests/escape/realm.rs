@@ -239,7 +239,7 @@ fn walled(scratch: &Scratch, held: &[&str]) -> BTreeMap<PathBuf, Vec<u8>> {
 
 /// Runs the writes by `gro <args>` in a fresh tree, where `under` runs them
 /// if anything does but `gro run`'s entry, in this host's `network` or, where
-/// that's [`Network::InetRefused`], one whose `unshare` a filter refuses,
+/// that's [`Network::InetRefused`], one whose namespaces a filter refuses,
 /// held to `outcome` of each row, by the sentence that lets it through and the
 /// box's answer, and to the exit `code`, with the tree's walled part
 /// unchanged where the run is boxed, holding the tool directories `held`,

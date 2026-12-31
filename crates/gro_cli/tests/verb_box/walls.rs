@@ -71,13 +71,16 @@ fn probe(
 /// the marks, one more filter than its launcher's, `launched` (the box's
 /// denylist), and the environment the box set; and, where the run's mounts are
 /// its own (`held`), the mode and times of what it doesn't write, which are
-/// the run's to change where the host refuses it the namespaces.
+/// the run's to change where the host refuses it the namespaces. A process outside
+/// is refused a signal by Landlock's scope, or has no id in the run's own process
+/// list (`listed`).
 fn assert_walls(
     output: &str,
     probed: &BTreeMap<String, String>,
     scratch: &Scratch,
     launched: u32,
     held: bool,
+    listed: bool,
 ) {
     assert_eq!(
         probed.get("Seccomp_filters"),
@@ -85,6 +88,7 @@ fn assert_walls(
         "{output}"
     );
     let walled = if held { "EROFS" } else { "EACCES" };
+    let signaled = if listed { "ESRCH" } else { "EPERM" };
     let expected = [
         ("set_mode", "ok"),
         ("set_times", "ok"),
@@ -98,7 +102,7 @@ fn assert_walls(
         ("run_private", "EACCES"),
         ("home_secret", "EACCES"),
         ("home_gitconfig", "ok"),
-        ("signal_outside", "EPERM"),
+        ("signal_outside", signaled),
         ("parent_environ", "EACCES"),
         ("Seccomp", "2"),
         ("NoNewPrivs", "1"),
@@ -280,7 +284,8 @@ fn each_wall_holds_from_inside_the_box() {
     });
     assert_eq!(code, Some(0), "{output}");
     let held = !output.contains("note: no namespaces here");
-    assert_walls(&output, &probed, &scratch, own_filters(), held);
+    let listed = held && support::run_makes_a_process_list();
+    assert_walls(&output, &probed, &scratch, own_filters(), held, listed);
     assert_ne!(probed["connect_outside"], "ok", "{output}");
     if held {
         assert_eq!(probed["connect_outside"], "ECONNREFUSED", "{output}");
@@ -320,14 +325,49 @@ fn the_box_refuses_internet_sockets_where_the_namespace_is_refused() {
         output.contains(&format!(
             "note: no namespaces here ({cause}), so the box refuses every internet socket (tests \
              that bind 127.0.0.1 fail) and doesn't hold the mode and times of files the run \
-             doesn't write\n"
+             doesn't write, and the programs it starts can read the command line of every \
+             process you can see\n"
         )),
         "{output}"
     );
     // the filter `python3` installed, then the box's
-    assert_walls(&output, &probed, &scratch, own_filters() + 1, false);
+    assert_walls(&output, &probed, &scratch, own_filters() + 1, false, false);
     assert_ne!(probed["connect_outside"], "ok", "{output}");
     assert_ne!(probed["bind_loopback"], "ok", "{output}");
+}
+
+/// Where the host refuses a run its own process list alone, the box says so and
+/// every other wall holds as with it, in the run's own network and mounts.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn the_box_keeps_its_other_namespaces_where_the_process_list_is_refused() {
+    const CASE: &str = "the_box_keeps_its_other_namespaces_where_the_process_list_is_refused";
+    require_modes_bind(CASE);
+    if !support::run_takes_a_network_namespace() {
+        println!("{CASE}: not run: this machine makes no namespace");
+        return;
+    }
+    let (code, output, probed, scratch) = probe("verb_box_unlisted", |_, args| {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        support::wrapped_fgro_command(support::refusing_a_process_list(), &args)
+    });
+    assert_eq!(code, Some(0), "{output}");
+    assert!(
+        output.contains(
+            "note: the run has no process list of its own here (a seccomp filter on the process \
+             refuses new namespaces or the mount calls), so the programs it starts can read the \
+             command line of every process you can see, and this machine's network state\n"
+        ),
+        "{output}"
+    );
+    assert!(!output.contains(support::NETWORK_NOTE), "{output}");
+    // the filter `python3` installed, then the box's
+    assert_walls(&output, &probed, &scratch, own_filters() + 1, true, false);
+    assert_eq!(probed["connect_outside"], "ECONNREFUSED", "{output}");
+    assert_eq!(probed["bind_loopback"], "ok", "{output}");
 }
 
 /// A project that installs `@fuzdev/gro` at gro's version, built.

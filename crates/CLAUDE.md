@@ -187,8 +187,10 @@ break without noticing, each with the file that owns it.
   (`host/net/tls.rs`), against the system's certificate authorities, opened
   before its box goes up. Of that a request says only its scheme: no option,
   variable, or request changes what's trusted. It sends the run no descriptor,
-  and its box holds no call that could. The run's end of the pair is the one
-  socket above stderr the run's box goes up with (`HelperEnd`). A change to
+  and its box holds no call that could. The run's end of the pair (`HelperEnd`)
+  is one of the two sockets above stderr the run's box may go up with; the other
+  is its end of the one to the process that waits outside its process list and
+  gives the terminal's foreground back (`TerminalEnd`). A change to
   what the helper calls reruns `gro_cli`'s `net_helper` test, whose cases its
   allowlist (`confine/seccomp/net_helper.rs`) was read from.
 - The run's seccomp denylist (`confine/seccomp/denylist.rs`) classifies every
@@ -207,7 +209,9 @@ break without noticing, each with the file that owns it.
   `run::exit_code` alone decides a run's exit code. A host module that buffered
   stdout or stderr would have to write it before the runtime is handed back and
   before `exit`; none buffers (`host/stdio.rs`). No in-process test grants an
-  exit step that returns.
+  exit step that returns. A run with a process list of its own goes on in a new
+  process: the one it started as ends inside `gro_sys` (`process_list.rs`), by the
+  run's code or signal, never through `end`.
 - A refusal by rule, or for a grant a handle lacks, fails the run caught or
   not, and is recorded (`loader/refused.rs`) with the grant that would have
   allowed it, from which the binary prints its hints.
@@ -228,18 +232,20 @@ Most suites' module docs have what they hold and what they need. What a plain
   so a case that runs in both takes that (`support::take_unboxed`).
 - **Needs of the host**, by suite: Landlock ABI 6, unprivileged user and mount
   namespaces, `python3`, the checkout's `node_modules`, and a `node` on `PATH`
-  that is no version manager's shim. A plain `cargo test` needs the first
-  too, with `python3`, a `node` on `PATH`, and git at `/usr/bin/git`, which a
+  that is no version manager's shim. A plain `cargo test` needs the first too,
+  with `python3`, a `node` on `PATH`, and git at `/usr/bin/git`, which a
   modeled case pins (`tests/run_box/`, `tests/boxed_launch.rs`,
-  `gro_runtime/tests/denylist.rs`). Suites of `gro_sys` and `gro_cli` start
-  util-linux's `unshare`, `setpriv`, and `prlimit`, a plain `cargo test`'s
-  among them. `tests/net_helper/` needs `python3` too, and where a process may
-  make namespaces, `ip`.
-  `tests/start_refused.rs` alone needs `strace`, 6.6 or later, with tracing a
-  child allowed. A test of what a mode refuses needs a user the modes bind,
-  neither root nor one holding
-  `CAP_DAC_OVERRIDE` or `CAP_DAC_READ_SEARCH`; one that calls its crate's
-  `require_modes_bind` fails first for any other user, naming why.
+  `gro_runtime/tests/denylist.rs`), and pid namespaces with an unmasked
+  `/proc`, which a container's often isn't: `gro_sys`'s `process_list` test
+  fails without them, and `gro_cli`'s cases that need them say on stderr that
+  they aren't run. Suites of `gro_sys` and `gro_cli` start util-linux's
+  `unshare`, `setpriv`, and `prlimit`, a plain `cargo test`'s among them.
+  `tests/net_helper/` needs `python3` too, and where a process may make
+  namespaces, `ip`. `tests/start_refused.rs` alone needs `strace`, 6.6 or
+  later, with tracing a child allowed. A test of what a mode refuses needs a
+  user the modes bind, neither root nor one holding `CAP_DAC_OVERRIDE` or
+  `CAP_DAC_READ_SEARCH`; one that calls its crate's `require_modes_bind` fails
+  first for any other user, naming why.
 - `--verify` names each of `gro_cli`'s integration tests (`INTEGRATION_TESTS`
   in `crates/xtask/src/snapshot.rs`), and an xtask test fails on a file of
   `gro_cli/tests/` no run names.

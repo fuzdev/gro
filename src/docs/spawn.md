@@ -221,7 +221,8 @@ for await (const chunk of server.stdout!) {
 - **The drain bound.** After the direct child exits, a call waits a bounded time for its pipes to close, then kills the group, if it leads one,
   and stops reading, so a background process still holding a pipe can't hang the call.
   `out` and `out_bytes` report that with `truncated: true`, whether or not the child led a group, since output may be missing from the end.
-  A background process that redirected its pipes holds nothing the call waits on, so unless a stop has begun, it outlives the call.
+  A background process that redirected its pipes holds nothing the call waits on, so unless a stop has begun, it outlives the call,
+  and on Node the host. On gro, in a run that has a process list of its own, it's killed as the run ends by itself, and lives on after a signal that ends the run ([box](box.md#the-runs-process-list)).
   On a `SpawnChild`, a stream nobody reads ends at the bound, its buffered output still readable.
   A reader behind at the bound can read everything buffered:
   the stream stays paused at its limit, keeping an otherwise idle host alive only until the bound, and ends a bounded time after the reader catches up.
@@ -498,6 +499,7 @@ The runtime's, call by call.
   and so is a `SIGINT` or `SIGHUP` a process sent, by `kill`, `sigqueue`, or `tgkill`, where Node passes neither on;
   the kernel's, a terminal's Ctrl-C or hangup, reaches those children from the terminal already, so passing it on would send it twice, which some programs take as a force quit.
   A process that signals the run's whole group, as a shell's `kill -INT %1` does, reaches those children itself, and the run, which can't tell that from a signal of the run alone, passes it on too, so they may get it twice.
+  No other process the run's programs left is sent one, like a daemon in a group of its own: it lives on after the run, though a run that ends by itself and has a process list of its own ends it too ([box](box.md#the-runs-process-list)).
   A `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or it comes once those children are reached;
   a `SIGINT` or `SIGHUP` that arrives then isn't, since what sent it can't be read without taking it.
   The signal's handler waits, for up to a second, for a launch between its child's start and the slot that names the child, so a signal during a burst of launches misses none that arms in time,

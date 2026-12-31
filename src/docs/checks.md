@@ -63,7 +63,7 @@ Grant flags go right after the command word, before any other arg, and widen the
 - **A project task** runs on gro only when the policy file lists it ([its tasks](authority.md#its-tasks)).
   One it doesn't list runs on the Node gro, unconfined, after a `note:` line.
 
-Where user namespaces are restricted, as on Ubuntu by default, the box has no loopback either and doesn't hold the mode and times of files the run doesn't write,
+Where user namespaces are restricted, as on Ubuntu by default, the box has no loopback either, doesn't hold the mode and times of files the run doesn't write, and leaves the command line of every process you can see readable to the tools,
 and a `note:` line says so, naming a test that binds `127.0.0.1` ([box](box.md#namespaces)).
 
 ## When a command fails in the box

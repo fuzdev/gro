@@ -325,7 +325,7 @@ The link check holds a package to what it obtains by import, and a package hande
 | the project's files, as code a later command runs | a check-mode command, `test`, `typecheck`, and `lint` write only their tools' tool directories (`format --check` none); a writing command, a task listed with one, or `--allow-write=.` every top-level entry but `.git`, `node_modules`, the dot-entries, symlinks, hard-linked files, and the policy file, and what any `--allow-write=` names, an entry the box leaves out included when the flag names it; a tool also what `--allow-run-write=` names for it | the project's modules write only where `--allow-write=` names, the box keeping a write on the root off the same entries; a program writes only where `--allow-run-write=` names | [checks](checks.md#what-a-command-reads-and-writes), [the time-shifted write](#the-time-shifted-write), [box](box.md#gro-run) |
 | your other files | unreadable but what a flag names, the directories this machine trusts, the programs the run pins, and what git reads there, a linked worktree's main checkout's `.git` among it, for a command that may start a program, and what cargo and rustup read there for a command granted them; unwritable but what a write flag names and the run's temp directory | the same, git's reads only for a run granted `git`, cargo's and rustup's only for their programs | [box](box.md#what-a-commands-box-admits) |
 | the network | the run's own loopback for a command that may start a program, where unprivileged user namespaces are allowed, and otherwise no internet socket at all | the same for a run that may start a program; the script reaches that loopback alone, over HTTP by a child's `net`, `net` itself being unbuilt | [box](box.md#namespaces) |
-| other processes | every process's command line and status read through `/proc`; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same, the script reading `/proc` only as `--allow-read=` names it | [box](box.md#proc) |
+| other processes | the command line and status of the run's other processes read through `/proc`, and of every process of the machine's where the run gets no process list of its own; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same for a run that may start a program; the script reads `/proc` only as `--allow-read=` names it | [box](box.md#proc) |
 | the terminal | output written unescaped, to the terminal and to the logs that keep it, CI's public ones included; a child that inherits the terminal writes to it raw but can't inject input or set it exclusive | the same | [box](box.md#the-terminal) |
 
 In either run's box a path's metadata stays readable everywhere,
@@ -441,8 +441,9 @@ What the release leaves, most with their rule in [box](box.md):
   Git keeps symlinks, so a cloned repo can commit a link to any package on your disk.
   The check is a [boundary](glossary.md#boundary), but gro can't tell an agent from a person.
   To stop an agent accepting one, deny it the command, a guardrail, since a command run outside the box can write the store
-- `/proc` stays readable, so boxed code sees the command line and status of every process your user can see,
-  the machine's network interfaces, addresses, and open connections,
+- `/proc` stays readable, so a program sees the command line and status of the run and its other programs,
+  and where the machine refuses the run a [process list of its own](box.md#the-runs-process-list), of every process your user can see,
+  with the machine's network interfaces, addresses, and open connections;
   and the tools see the run's whole environment, as on Node
 - git's global config stays readable to every tool, with any credential or token kept in it, and so do cargo's config files in a run a flag grants cargo
 - a write root is code the next unconfined command may run, as above, and what one tool writes in a directory it shares, another reads;

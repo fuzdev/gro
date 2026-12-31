@@ -31,8 +31,9 @@
 //!   can take a name in the host's abstract namespace, where nothing connects to
 //!   it, and by `ioctl` it tells whether the machine has an interface of a guessed
 //!   name. The run's denylist refuses the requests that list the interfaces or give
-//!   an address (`confine/seccomp/denylist.rs`), which the run still reads in
-//!   `/proc/<pid>/net` of any process in the host's network
+//!   an address (`confine/seccomp/denylist.rs`), which a run with no process list
+//!   of its own still reads in `/proc/<pid>/net` of any process in the host's
+//!   network
 //! - code that takes over the helper, which only its box holds, by port and not
 //!   by host. That code relays for a run taken over with it to any address the box
 //!   leaves (`confine/net_helper.rs`), and can hand it no descriptor

@@ -223,11 +223,11 @@
 			"new": "let _ = seccompiler::apply_filter(denylist);"
 		},
 		{
-			"name": "P11_no_namespace_leaves_internet_sockets_open",
-			"promise": "P11",
+			"name": "P13_no_namespace_leaves_internet_sockets_open",
+			"promise": "P13",
 			"what": "a run that can't make its network namespace takes the host's network with internet sockets open",
-			"test": "crates/gro_cli/tests/start_refused.rs::a_run_s_start_fails_closed_at_each_call",
-			"expect": "EPERM for unshare(",
+			"test": "crates/gro_cli/tests/escape/kernel.rs::a_run_s_programs_reach_no_network_where_the_namespace_is_refused",
+			"expect": "net_udp: EPERM expected, ok",
 			"file": "crates/gro_runtime/src/confine/run.rs",
 			"old": "Some(denylist(form)?)",
 			"new": "{\n                let _ = form;\n                Some(denylist(NetForm::Namespace)?)\n            }"
@@ -343,6 +343,16 @@
 			"file": "crates/gro_sys/src/terminal.rs",
 			"old": "    if !busy || !is_exclusive(old)? {",
 			"new": "    if true || !busy || !is_exclusive(old)? {"
+		},
+		{
+			"name": "P17_the_machine_s_proc_kept",
+			"promise": "P17",
+			"what": "a run with a process list of its own keeps the machine's `/proc`, so a program reads every process's command line",
+			"test": "crates/gro_cli/tests/escape/kernel.rs::a_run_s_programs_reach_only_what_the_docs_state",
+			"expect": "outside_cmdline: ENOENT expected, ok",
+			"file": "crates/gro_sys/src/process_list.rs",
+			"old": "        mount_proc().map_err(at(Step::Proc))?;\n",
+			"new": "        let _ = mount_proc;\n"
 		},
 		{
 			"name": "plan_refuses_a_write_flag_naming_the_root",

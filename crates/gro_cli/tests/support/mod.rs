@@ -586,17 +586,17 @@ fn spawn_bounded(mut command: Command, stdin: &[u8], stdout: Stdio) -> (u32, Out
     (child.id(), output)
 }
 
-/// Python defining `enter_namespace()`, which `unshare`s a user, a network,
+/// Python defining `enter_namespace(more)`, which `unshare`s a user, a network,
 /// and a mount namespace, then writes their maps, with no check first, and
 /// returns `None` once entered, else `refused` and the error's name, or
 /// `stranded at` the map file whose write failed and the error's name. Each
 /// probe of a namespace of a process's own enters it so, as the box does.
 pub const ENTER_NAMESPACE: &str = r"
 import ctypes, errno, os
-def enter_namespace():
-    libc = ctypes.CDLL(None, use_errno=True)
+libc = ctypes.CDLL(None, use_errno=True)
+def enter_namespace(more=0):
     uid, gid = os.geteuid(), os.getegid()
-    if libc.unshare(0x10000000 | 0x40000000 | 0x20000) != 0:
+    if libc.unshare(0x10000000 | 0x40000000 | 0x20000 | more) != 0:
         return 'refused ' + errno.errorcode[ctypes.get_errno()]
     for name, text in (('setgroups', 'deny'), ('uid_map', f'{uid} {uid} 1'), ('gid_map', f'{gid} {gid} 1')):
         try:
@@ -646,6 +646,81 @@ pub fn run_takes_a_network_namespace() -> bool {
     cfg!(feature = "snapshot") && *ENTERED.get_or_init(|| host_namespace_probe() == "entered")
 }
 
+/// Whether a run that may start a program has a process list of its own here, as a
+/// snapshot build's box does where the host makes one ([`host_makes_a_process_list`]).
+/// Elsewhere it sees the machine's processes and says so, and a build with no
+/// snapshot runs in no box and says nothing.
+pub fn run_makes_a_process_list() -> bool {
+    cfg!(feature = "snapshot") && host_makes_a_process_list()
+}
+
+/// [`run_makes_a_process_list`] for `case`, which needs one and says it isn't run
+/// elsewhere ([`says_not_run`]).
+pub fn needs_a_process_list(case: &str) -> bool {
+    let makes = run_makes_a_process_list();
+    if !makes {
+        says_not_run(case, "a run has no process list of its own here");
+    }
+    makes
+}
+
+/// Says that `case`, or a row of it, isn't run and `why`, on stderr itself: libtest
+/// keeps what a passing case prints by `println!` and `eprintln!` to itself.
+fn says_not_run(case: &str, why: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "{case}: not run: {why}");
+}
+
+/// Whether a pid namespace is entered here with the others ([`ENTER_NAMESPACE`])
+/// and a new `/proc` mounted in it, which a container that masks its own refuses.
+pub fn host_makes_a_process_list() -> bool {
+    static MADE: OnceLock<bool> = OnceLock::new();
+    *MADE.get_or_init(|| {
+        let script = format!(
+            "{ENTER_NAMESPACE}
+def make_process_list():
+    failed = enter_namespace(0x20000000)
+    if failed:
+        return failed
+    child = os.fork()
+    if child == 0:
+        # every mount private, then a /proc with no setuid, device, or program
+        libc.mount(None, b'/', None, 0x4000 | 0x40000, None)
+        made = libc.mount(b'proc', b'/proc', b'proc', 2 | 4 | 8, None) == 0
+        os._exit(0 if made else ctypes.get_errno())
+    status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+    return 'refused ' + errno.errorcode[status] if status else 'made'
+print(make_process_list())
+"
+        );
+        let output = Command::new("python3").args(["-I", "-c", &script]).output();
+        output.is_ok_and(|output| output.stdout == b"made\n")
+    })
+}
+
+/// The process the run is, `started` the one this process started for it: that one,
+/// or where it waits outside the run's own process list, the first child of the
+/// list's first process, which is its child.
+pub fn the_run(started: u32) -> u32 {
+    let namespaces = |pid: u32| {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+        let ids = status.lines().find_map(|line| line.strip_prefix("NSpid:"));
+        ids.unwrap().split_whitespace().count()
+    };
+    let children = |pid: u32| -> Vec<u32> {
+        let children = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).unwrap();
+        children
+            .split_whitespace()
+            .map(|child| child.parse().unwrap())
+            .collect()
+    };
+    let own = namespaces(started);
+    children(started)
+        .into_iter()
+        .find(|child| namespaces(*child) > own)
+        .map_or(started, |first| children(first)[0])
+}
+
 /// The error a write beneath no directory a boxed run writes fails with, by
 /// name: its own mounts' where the host gives it the namespaces, as
 /// [`run_takes_a_network_namespace`] has it, else Landlock's.
@@ -661,6 +736,10 @@ pub fn write_refused_outside() -> &'static str {
 /// the host refuses its box the namespaces, before the cause.
 pub const NETWORK_NOTE: &str = "note: no namespaces here (";
 
+/// How the note starts that it prints in that one's place where the host refuses
+/// it a process list alone, before the cause.
+pub const PROCESS_LIST_NOTE: &str = "note: the run has no process list of its own here (";
+
 /// Whether `gro run` with the grant flags `flags` may start a program in
 /// its box, so takes a network namespace or prints [`NETWORK_NOTE`]: one
 /// granted by `--allow-run=` or `--allow-run-in=`, without `-A`, which
@@ -673,26 +752,46 @@ pub fn run_may_start_a_program(flags: &[&str]) -> bool {
 }
 
 /// `stderr`, of a run that may start a program, without the line of
-/// [`NETWORK_NOTE`], so what a case pins holds on a host that gives the
-/// box a network namespace and on one that refuses it.
+/// [`NETWORK_NOTE`] or [`PROCESS_LIST_NOTE`], so what a case pins holds on a host
+/// that gives the box its namespaces and on one that refuses any.
 ///
 /// # Panics
 ///
-/// Panics unless the note is there exactly where the box took the host's
-/// network ([`run_takes_a_network_namespace`]), once, as a whole line.
+/// Panics unless the one is there exactly where the box took the host's
+/// network ([`run_takes_a_network_namespace`]), and the other where it has the
+/// machine's processes alone ([`run_makes_a_process_list`]), once, as a whole line.
 pub fn past_network_note(stderr: &str) -> String {
-    let is_note = |line: &str| {
+    const SEEN: &str =
+        "so the programs it starts can read the command line of every process you can see";
+    let is_network = |line: &str| {
         line.strip_prefix(NETWORK_NOTE).is_some_and(|rest| {
             rest.contains("), so the box refuses every internet socket (")
-                && rest.ends_with("the mode and times of files the run doesn't write")
+                && rest.contains("the mode and times of files the run doesn't write, and the")
+                && rest.ends_with("can read the command line of every process you can see")
         })
     };
-    let notes = stderr.lines().filter(|line| is_note(line)).count();
-    let expected = usize::from(cfg!(feature = "snapshot") && !run_takes_a_network_namespace());
-    assert_eq!(notes, expected, "the network notes in: {stderr}");
+    let is_list = |line: &str| {
+        line.strip_prefix(PROCESS_LIST_NOTE)
+            .is_some_and(|rest| rest.contains(SEEN) && rest.ends_with("network state"))
+    };
+    let is_boxed = cfg!(feature = "snapshot");
+    let networked = run_takes_a_network_namespace();
+    let count =
+        |is_note: &dyn Fn(&str) -> bool| stderr.lines().filter(|line| is_note(line)).count();
+    let network = usize::from(is_boxed && !networked);
+    assert_eq!(
+        count(&is_network),
+        network,
+        "the network notes in: {stderr}"
+    );
+    let list = usize::from(is_boxed && networked && !run_makes_a_process_list());
+    assert_eq!(count(&is_list), list, "the process list notes in: {stderr}");
     stderr
         .split_inclusive('\n')
-        .filter(|line| !is_note(line.trim_end_matches('\n')))
+        .filter(|line| {
+            let line = line.trim_end_matches('\n');
+            !is_network(line) && !is_list(line)
+        })
         .collect()
 }
 
@@ -1396,6 +1495,22 @@ pub fn refusing_namespaces_args() -> Vec<std::ffi::OsString> {
 /// add.
 pub fn refusing_namespaces() -> Command {
     command_of(&refusing_namespaces_args())
+}
+
+/// `python3` installing a seccomp filter that refuses a new pid namespace alone with
+/// `EPERM`, then executing the program and arguments to add: a machine that makes a
+/// run every namespace but its own process list.
+pub fn refusing_a_process_list() -> Command {
+    const NEW_PID: u32 = 0x2000_0000;
+    let [_, clone, _] = SYS_NAMESPACES;
+    command_of(&filtering_args(&[
+        (LOAD, 0, 0, 0),
+        (IF_EQUAL, 0, 2, clone),
+        (LOAD, 0, 0, 16),
+        (IF_ANY_BIT, 1, 0, NEW_PID),
+        (RETURN, 0, 0, ALLOW),
+        (RETURN, 0, 0, REFUSE | FILTER_EPERM),
+    ]))
 }
 
 /// The `gro-` private directories in `scratch`'s temporary directory, sorted.

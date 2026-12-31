@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use deno_core::PollEventLoopOptions;
 use deno_core::error::{CoreError, CoreErrorKind};
+use gro_sys::process_list::Terminal;
 use url::Url;
 
 use crate::confine::Confinement;
@@ -79,6 +80,9 @@ pub struct PastBox {
     pub programs: Option<ProgramRules>,
     /// The process that connects for it, which a run granted a host has.
     pub helper: Option<ReadyHelper>,
+    /// The terminal it was started in, which a run with a process list of its own
+    /// asks for again once a program that shared its streams has ended.
+    pub terminal: Option<Terminal>,
 }
 
 /// The URL of an entry the embedder generates ([`GeneratedEntry`]): a
@@ -674,7 +678,11 @@ fn run_resolved(
     past: PastBox,
     unbounded: bool,
 ) -> RunOutcome {
-    let PastBox { programs, helper } = past;
+    let PastBox {
+        programs,
+        helper,
+        terminal,
+    } = past;
     let project = loader.graph().roots().project().dir.clone();
     let spawn = SpawnRun::start(
         &options.authority,
@@ -682,6 +690,7 @@ fn run_resolved(
         &project,
         pins,
         programs,
+        terminal,
         ProgramLoopback::of(engine.confinement(), &options.authority),
     )
     .map(Rc::new);

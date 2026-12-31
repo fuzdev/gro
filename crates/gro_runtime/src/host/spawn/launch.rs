@@ -831,6 +831,9 @@ pub(super) fn launch_child(
         .stdin(to_stdio(stdio[0]))
         .stdout(to_stdio(stdio[1]))
         .stderr(to_stdio(stdio[2]));
+    if !grouped {
+        run.children.note_foreground();
+    }
     let spawned = spawn_held(&mut command, grouped, program_box.as_deref())
         .map_err(|unspawned| not_started(program, path, unspawned.to_string()))?;
     let Some(Spawned {

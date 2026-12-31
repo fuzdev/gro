@@ -47,8 +47,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use support::{
-    FGRO, NETWORK_NOTE, Scratch, checkout_node_modules, own_filters, python3, spawn, trusted_state,
-    trusting, wrapped_fgro_command,
+    FGRO, NETWORK_NOTE, PROCESS_LIST_NOTE, Scratch, checkout_node_modules, own_filters, python3,
+    spawn, trusted_state, trusting, wrapped_fgro_command,
 };
 
 /// What each call is answered with: a refusal, a call the kernel lacks, and
@@ -199,7 +199,9 @@ export const print_walls = async (): Promise<void> => {
 /// What the program the run starts prints: a line for each wall, `wall:`,
 /// its name, and what it did. Descriptor 5 is the home directory's secret,
 /// open when gro started. `net` is `namespaced` in a namespace other than
-/// the test's, and otherwise what an internet socket does.
+/// the test's, and otherwise what an internet socket does. `processes` is `own`
+/// where `/proc` shows no more than the run's process list holds: its first
+/// process, the run, and the program.
 const PROBE: &str = r#"
 import errno, os, socket
 def tried(attempt):
@@ -220,6 +222,7 @@ walls = {
     "held": tried(held),
     "net": "namespaced" if os.readlink("/proc/self/ns/net") != "HOST_NET" else tried(
         lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM).close()),
+    "processes": "own" if sum(map(str.isdigit, os.listdir("/proc"))) <= 3 else "machine",
     "filters": status["Seccomp_filters"].strip(),
     "no_new_privs": status["NoNewPrivs"].strip(),
     "capabilities": status["CapEff"].strip(),
@@ -457,6 +460,10 @@ fn fault(call: &str, refused: &Ended, whole: &BTreeMap<&str, &str>) -> Option<St
         whole.remove("own_namespaces");
         walls.remove("own_namespaces");
     }
+    // the machine's processes, whether its other namespaces are the run's or not
+    if on_host_network || refused.text.contains(PROCESS_LIST_NOTE) {
+        whole.insert("processes", "machine");
+    }
     // a granted directory the run couldn't identify as the one granted is
     // refused by its own check, before the box
     if walls.get("own_entry") == Some(&"not_granted") {
@@ -511,6 +518,12 @@ fn refuse_each(name: &str, args: &[&str]) {
         assert_eq!(whole["own_namespaces"], "0", "{whole:?}");
         assert_eq!(whole["mode"], "EROFS", "{whole:?}");
         assert_eq!(whole["own_mode"], "permission_denied", "{whole:?}");
+        let processes = if support::host_makes_a_process_list() {
+            "own"
+        } else {
+            "machine"
+        };
+        assert_eq!(whole["processes"], processes, "{whole:?}");
     } else {
         assert_eq!(whole["net"], "EPERM", "{whole:?}");
         assert_eq!(whole["mode"], "ok", "{whole:?}");

@@ -52,6 +52,7 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | a narrower box for each program a run starts | built | [box](box.md#a-box-for-each-tool) |
 | the run's own network, a namespace with only loopback, for a run that may start a program where user namespaces allow one, else no internet socket at all | built | [box](box.md#namespaces) |
 | the run's own mounts, read-only but where it writes, which also hold the mode and times of the files it doesn't write, where user namespaces allow them | built | [box](box.md#the-runs-mounts) |
+| the run's own process list, with a `/proc` that shows no process outside the run, for a run that may start a program where the machine allows one | built | [box](box.md#the-runs-process-list) |
 | machine trust of the directories outside a project its box reads | built | [box](box.md#machine-trust) |
 | caps on a run's heap, time, and output | designed | [box](box.md#designed) |
 | the terminal of a run in its box: nothing in the run injects input into it or sets it exclusive, nor changes the mode or times of its file where the run has mounts of its own and gro could open the terminal again on them | built | [box](box.md#seccomp), [box](box.md#the-runs-mounts) |

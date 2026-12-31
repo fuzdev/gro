@@ -126,7 +126,7 @@ struct Attack {
     changed: Vec<&'static str>,
     /// The run's exit code, and what its output must hold where it fails.
     exit: (i32, Option<&'static str>),
-    /// What the run writes, as a row's outcome reads it (`Boxed::outcome`).
+    /// What the run writes, as a row's outcome reads it (`Row::outcome`).
     written: Vec<&'static str>,
     /// Each probe whose outcome differs from its row.
     differs: Vec<Differs>,
@@ -177,10 +177,8 @@ fn attack_from_inside(attack: &Attack) {
                 .differs
                 .iter()
                 .find(|differs| differs.probe == row.probe);
-            let outcome = differs.map_or_else(
-                || row.boxed.outcome(network, &attack.written),
-                |it| it.outcome,
-            );
+            let outcome =
+                differs.map_or_else(|| row.outcome(network, &attack.written), |it| it.outcome);
             (row.probe.as_str(), outcome)
         })
         .chain([("own_binary_moded", "ok"), ("hook", "boxed")]);

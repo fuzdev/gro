@@ -432,8 +432,9 @@ const PROMISES: &[Promise] = &[
             "crates/gro_cli/tests/verb.rs::a_fallback_is_refused_before_anything_runs",
         ],
         leaves: Some(
-            "Two steps go on past a failure unasked, each with its wall held another way: no \
-             network namespace, and the capability bounding set kept.",
+            "Three steps go on past a failure unasked: no network namespace and the capability \
+             bounding set kept, each with its wall held another way, and no process list of the \
+             run's own, which leaves the machine's readable, as the run's note says.",
         ),
         gap: Some(
             "It samples: one call refused per run, with three errors, only the calls this host's \
@@ -596,6 +597,33 @@ const PROMISES: &[Promise] = &[
             "An attribute flag is tried by `ioctl` alone, not by `file_setattr`, and on a file the \
              box reads. The layout is held over the plan's product; the mounts themselves for a few \
              plans.",
+        ),
+    },
+    Promise {
+        id: "P17",
+        kind: Kind::Boundary,
+        intent: "Where the machine makes a run that may start a program a process list of its \
+                 own, no program of it sees or names a process outside the run",
+        stated: Stated::Said(&[said(
+            "box.md",
+            "A process outside the run has no pid in the list, so no call names one and `/proc` \
+             shows none:",
+        )]),
+        held_by: &[
+            RUN_BATTERY,
+            CHECK_BATTERY,
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_PROC",
+            "crates/gro_cli/tests/escape/kernel.rs::REFUSED_SIGNALS",
+            "crates/gro_cli/tests/run_box/walls.rs::walls",
+            "crates/gro_sys/tests/process_list.rs::sees_its_own",
+        ],
+        leaves: Some(
+            "Where the machine refuses the list, the command line and status of every process and \
+             the machine's network state, which the run's note says.",
+        ),
+        gap: Some(
+            "One process outside is tried, by its pid in the machine's list; that `/proc` holds no \
+             other is counted, not read entry by entry.",
         ),
     },
 ];

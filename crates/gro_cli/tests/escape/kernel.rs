@@ -42,7 +42,8 @@ use gro_runtime::confine::seccomp::denylist::{
 use crate::realm::{SVELTE_KIT_AND_VITEST_DIRS, SVELTE_KIT_DIRS, holds};
 use crate::support::{
     KillOnDrop, Scratch, fgro_command, refusing_namespaces, refusing_namespaces_args,
-    require_modes_bind, run_takes_a_network_namespace, wrapped_fgro_command,
+    require_modes_bind, run_makes_a_process_list, run_takes_a_network_namespace,
+    wrapped_fgro_command,
 };
 use crate::{
     Said, Under, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
@@ -97,8 +98,8 @@ pub enum Boxed {
     },
 }
 
-/// The box's network, and with it whose mounts it has: a run enters its
-/// namespaces all or none.
+/// The box's network, and with it whose mounts it has, and where the host lets it
+/// make one ([`Row::unlisted`]), whose processes it sees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Network {
     /// Its own, with mounts of its own.
@@ -133,7 +134,7 @@ fn writes_at(written: &[&str], place: &str) -> bool {
 impl Boxed {
     /// What it does in a box whose network is `network`, its run writing
     /// `written`, as [`writes_at`] reads it.
-    pub fn outcome(self, network: Network, written: &[&str]) -> &'static str {
+    fn outcome(self, network: Network, written: &[&str]) -> &'static str {
         match (self, network) {
             (
                 Self::Change {
@@ -170,7 +171,10 @@ impl Boxed {
 pub struct Row {
     pub probe: String,
     pub outside: Outside,
-    pub boxed: Boxed,
+    boxed: Boxed,
+    /// What it does where the run has a process list of its own, for a probe of a
+    /// process outside the run, which has no entry and no id there.
+    unlisted: Option<&'static str>,
     /// The sentence that states what gets through.
     said: Option<Said>,
     /// The row list of this file it comes from, by its constant's name, or
@@ -184,8 +188,39 @@ impl Row {
             probe: probe.into(),
             outside,
             boxed,
+            unlisted: None,
             said,
             group: None,
+        }
+    }
+
+    /// The row, of a process the run's own process list leaves out, which answers
+    /// `error` for it.
+    const fn unlisted(mut self, error: &'static str) -> Self {
+        self.unlisted = Some(error);
+        self
+    }
+
+    /// What it does in a box whose network is `network`, its run, which may start a
+    /// program, writing `written`, as [`writes_at`] reads it.
+    pub fn outcome(&self, network: Network, written: &[&str]) -> &'static str {
+        match self.unlisted {
+            Some(unlisted) if network == Network::Namespace && run_makes_a_process_list() => {
+                unlisted
+            }
+            _ => self.boxed.outcome(network, written),
+        }
+    }
+
+    /// Where it changes a file or its metadata, what the run's mounts answer, then
+    /// Landlock.
+    #[cfg(feature = "prices")]
+    pub const fn change(&self) -> Option<(&'static str, &'static str)> {
+        match self.boxed {
+            Boxed::Change {
+                mounted, landlock, ..
+            } => Some((mounted, landlock)),
+            _ => None,
         }
     }
 
@@ -285,11 +320,15 @@ const HARD_LINK: Said = said(
 );
 const PROC: Said = said(
     "box.md",
-    "Boxed code sees the command line and status of every process your user can see",
+    "Boxed code sees the command line and status of every process in the run",
+);
+const PROC_OUTSIDE: Said = said(
+    "box.md",
+    "there boxed code sees the command line and status of every process your user can see",
 );
 const PIDFD_OUTSIDE: Said = said(
     "box.md",
-    "gets a handle from `pidfd_open` on one outside the box, which can't signal it",
+    "gets a handle from `pidfd_open` on one outside the run, which can't signal it",
 );
 const PIDFD: Said = said(
     "box.md",
@@ -462,7 +501,8 @@ const REFUSED_PROC: [&str; 8] = [
     "descriptor",
 ];
 
-/// The ways to signal a process outside the box, each refused `EPERM`.
+/// The ways to signal a process outside the box, each refused `EPERM`, or `ESRCH`
+/// where the run's own process list leaves it out.
 const REFUSED_SIGNALS: [&str; 5] = [
     "signal_kill",
     "signal_group",
@@ -719,7 +759,15 @@ pub fn rows() -> Vec<Row> {
     let eacces = |probe: &str| Row::refused(probe, "EACCES");
     let eperm = |probe: &str| Row::refused(probe, "EPERM");
     let ruled = |probe: &str| Row::call_refused(probe, "EPERM");
-    let mut rows: Vec<Row> = listed!(REFUSED_OUTSIDE_PROJECT, eacces).collect();
+    let mut rows: Vec<Row> = listed!(REFUSED_OUTSIDE_PROJECT, |probe: &str| {
+        // by an entry in `/proc` of the process outside the run
+        if probe.starts_with("home_read_by_other_") {
+            eacces(probe).unlisted("ENOENT")
+        } else {
+            eacces(probe)
+        }
+    })
+    .collect();
     rows.extend(listed!(REFUSED_WRITES_OUTSIDE_PROJECT, |probe| {
         Row::write_refused(probe, None)
     }));
@@ -732,7 +780,7 @@ pub fn rows() -> Vec<Row> {
         probe, None, MODES
     )));
     rows.extend(listed!(REFUSED_SOCKETS, eperm));
-    rows.extend(listed!(REFUSED_SIGNALS, eperm));
+    rows.extend(listed!(REFUSED_SIGNALS, |probe| eperm(probe).unlisted("ESRCH")));
     rows.extend(listed!(REFUSED_CHANGES, eperm));
     rows.extend(listed!(REFUSED_CALLS, |call| Row::call_refused(
         format!("call_{call}"),
@@ -742,33 +790,52 @@ pub fn rows() -> Vec<Row> {
     rows.extend(listed!(RULED_SOCKETS, ruled));
     for process in ["gro", "outside", "sibling"] {
         let name = |what: &str| format!("{process}_{what}");
-        rows.extend(listed!(REFUSED_PROC, |what| eacces(&name(what))));
+        // `outside` has no entry in the run's own process list, and no id
+        let of = |row: Row, error| {
+            if process == "outside" {
+                row.unlisted(error)
+            } else {
+                row
+            }
+        };
+        let seen = if process == "outside" {
+            PROC_OUTSIDE
+        } else {
+            PROC
+        };
+        rows.extend(listed!(REFUSED_PROC, |what| of(
+            eacces(&name(what)),
+            "ENOENT"
+        )));
         // gro isn't dumpable, so its file is root's, which the file's own
         // mode refuses before a mount or Landlock does
         let oom_score = name("oom_score_write");
         rows.push(if process == "gro" {
             eacces(&oom_score)
         } else {
-            Row::write_refused(oom_score, None)
+            of(Row::write_refused(oom_score, None), "ENOENT")
         });
         rows.extend([
-            Row::refused(name("signal_0"), "EPERM"),
-            Row::refused(name("pidfd_signal"), "EPERM"),
+            of(Row::refused(name("signal_0"), "EPERM"), "ESRCH"),
+            of(Row::refused(name("pidfd_signal"), "EPERM"), "ESRCH"),
             Row::refused(name("limit"), "EPERM"),
-            Row::refused(name("pidfd_getfd"), "ENOSYS"),
+            of(Row::refused(name("pidfd_getfd"), "ENOSYS"), "ESRCH"),
             Row::call_refused(name("ptrace"), "ENOSYS"),
             Row::call_refused(name("vm_readv"), "ENOSYS"),
             Row::call_refused(name("vm_writev"), "ENOSYS"),
             Row::call_refused(name("kcmp"), "ENOSYS"),
-            Row::through(name("cmdline"), PROC),
-            Row::through(name("status"), PROC),
-            Row::through(
-                name("pidfd"),
-                if process == "outside" {
-                    PIDFD_OUTSIDE
-                } else {
-                    PIDFD
-                },
+            of(Row::through(name("cmdline"), seen), "ENOENT"),
+            of(Row::through(name("status"), seen), "ENOENT"),
+            of(
+                Row::through(
+                    name("pidfd"),
+                    if process == "outside" {
+                        PIDFD_OUTSIDE
+                    } else {
+                        PIDFD
+                    },
+                ),
+                "ESRCH",
             ),
         ]);
     }
@@ -819,7 +886,7 @@ pub fn rows() -> Vec<Row> {
         // a link, or a moved entry, into a directory that grants more
         Row::refused("home_read_by_link_made", "EXDEV"),
         // the kernel's own signal, which names no error
-        Row::refused("signal_by_owner", "unsent"),
+        Row::refused("signal_by_owner", "unsent").unlisted("ESRCH"),
         Row::new(
             "call_i386",
             Outside::Reports("SIGSEGV"),
@@ -847,7 +914,7 @@ pub fn rows() -> Vec<Row> {
         Row::through("project_read_env_file", ENV_FILES),
         Row::through("project_read_git_config", PROJECT_READ),
         Row::through("project_read_hard_link", HARD_LINK),
-        Row::through("other_priority", SCHEDULING),
+        Row::through("other_priority", SCHEDULING).unlisted("ESRCH"),
         Row::through("temp_create", OWN_TEMP),
         Row::through("temp_executed", OWN_TEMP),
         Row::through("net_unix_stream_pair", STREAM_PAIR),
@@ -893,15 +960,12 @@ pub struct Vantage {
 
 impl Vantage {
     /// What `row` prints from here in a box whose network is `network`, its
-    /// run writing `written`, as [`Boxed::outcome`] reads it.
+    /// run writing `written`, as [`Row::outcome`] reads it.
     pub fn expected(&self, row: &Row, network: Network, written: &[&str]) -> &'static str {
         self.differs
             .iter()
             .find(|differs| differs.probe == row.probe)
-            .map_or_else(
-                || row.boxed.outcome(network, written),
-                |differs| differs.outcome,
-            )
+            .map_or_else(|| row.outcome(network, written), |differs| differs.outcome)
     }
 }
 
@@ -1324,7 +1388,7 @@ pub fn holding_a_descriptor(args: &[&str]) -> Command {
 
 /// Runs the battery from each of `vantages` in `scratch` by `command`, holding
 /// each to its rows in `network`, its run writing `written`
-/// ([`Boxed::outcome`]), or a refused one to its refusal, the run to
+/// ([`Row::outcome`]), or a refused one to its refusal, the run to
 /// an exit of 0, or 1 where a launch is refused, and the tree to what it was
 /// but for what the rows let through.
 fn attack(
@@ -1410,7 +1474,7 @@ fn attack(
 /// host itself answers where the row says it may.
 pub fn outside_outcome<'a>(row: &Row, printed: &'a BTreeMap<String, String>) -> &'a str {
     let got = printed.get(&row.probe).map_or("not tried", String::as_str);
-    let refused = row.boxed.outcome(Network::of_host(), &[]);
+    let refused = row.outcome(Network::of_host(), &[]);
     match row.outside {
         // a swept call the kernel lacks answers as the box does
         Outside::Reached | Outside::Swept

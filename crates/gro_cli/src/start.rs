@@ -36,9 +36,12 @@
 //!    outside every step below: in the host's network, and under none of the
 //!    run's walls.
 //! 5. A phases build's file opened, which the close would have taken.
-//! 6. The run's network and mounts: for a run that may start a program, its
-//!    own user, network, and mount namespace, or the host's with every
-//!    internet socket refused where the kernel refuses the namespaces; for
+//! 6. The run's network, mounts, and process list: for a run that may start a
+//!    program, its own user, pid, network, and mount namespace, from which on the
+//!    run is a new process and the one that got here waits outside for it to end
+//!    (`gro_sys::process_list`); without the pid namespace where the kernel
+//!    refuses that, or the host's with every
+//!    internet socket refused where it refuses them all; for
 //!    one that starts none, its own user and mount namespace where the
 //!    kernel makes them, in the host's network with every internet socket
 //!    refused. Then the process hardened, keeping of its capabilities only
@@ -99,9 +102,9 @@
 //!     dropped, then the box installed; then, for a run granted hosts, its
 //!     helper waited for ([`await_net_helper`]), which refuses the run if it
 //!     didn't start; where the kernel refused the
-//!     namespaces of a run that may start a program, a note says the run
-//!     binds no internet socket and doesn't hold the mode and times of what
-//!     it doesn't write, and one that starts none says nothing; for a run
+//!     namespaces of a run that may start a program, or its process list alone, a
+//!     note says what the box doesn't hold ([`lost_walls_note`]), and one that
+//!     starts none says nothing; for a run
 //!     that may start a program, the line the signal handler its first
 //!     launch installs prints ([`interrupted_note`]), handed to it before
 //!     anything runs, after a newline where stderr is a terminal, so it
@@ -203,8 +206,8 @@ use gro_runtime::confine::plan::{
 use gro_runtime::confine::program::{REDIRECTED, Redirect};
 use gro_runtime::confine::rules::RuleError;
 use gro_runtime::confine::run::{
-    LandlockFloor, RunClosed, RunConfined, RunNetwork, RunPrivateDir, RunStepError, check_stdio,
-    probe_floor,
+    LandlockFloor, RunClosed, RunConfined, RunNetwork, RunPrivateDir, RunProcesses, RunStepError,
+    check_stdio, probe_floor,
 };
 use gro_runtime::confine::tool_dirs::ToolDirError;
 use gro_runtime::confine::trust::{
@@ -226,6 +229,7 @@ use gro_runtime::{
     RunPins,
 };
 use gro_sys::private_dir::PrivateDirError;
+use gro_sys::process_list::Terminal;
 use thiserror::Error;
 
 use crate::cli::{FlagDirs, NamedGrant, POLICY, RUN, RunGrant};
@@ -1180,6 +1184,7 @@ fn boxed<'a>(
     let mut confined = mounted.confine().map_err(BoxStartError::Confine)?;
     let helper = await_net_helper(&mut confined).map_err(BoxStartError::NetHelper)?;
     phases::mark(Phase::Confine);
+    let terminal = confined.take_terminal().map(Terminal::from);
     let programs = confined.take_program_rules();
     if plan.spawns() && programs.is_none() {
         return Err(BoxStartError::ProgramRules.into());
@@ -1192,15 +1197,8 @@ fn boxed<'a>(
             .iter()
             .any(|skipped| skipped.why == Skip::Policy),
     ));
-    if let RunNetwork::InetRefused { cause, .. } = confined.network() {
-        let binds = match run.front {
-            FrontEnd::Command(_) => "tests that bind 127.0.0.1 fail",
-            FrontEnd::File(_) => "a program that binds 127.0.0.1 fails",
-        };
-        stderr_line(format_args!(
-            "note: no namespaces here ({cause}), so the box refuses every internet socket \
-             ({binds}) and doesn't hold the mode and times of files the run doesn't write"
-        ));
+    if let Some(note) = lost_walls_note(run, confined.network(), confined.processes()) {
+        stderr_line(note);
     }
     let walls = walls_note(
         run,
@@ -1227,11 +1225,47 @@ fn boxed<'a>(
         confined,
         options,
         pins,
-        past: PastBox { programs, helper },
+        past: PastBox {
+            programs,
+            helper,
+            terminal,
+        },
         walls,
         interrupted,
         entry,
     })
+}
+
+/// The note of what the box of `run`, in `network` and seeing `processes`, doesn't
+/// hold since this machine refused it: every namespace, or its process list alone.
+/// None where it was refused nothing it asked for.
+///
+/// Kind: a review signal.
+fn lost_walls_note(
+    run: &RunStart,
+    network: &RunNetwork,
+    processes: RunProcesses,
+) -> Option<String> {
+    const SEEN: &str =
+        "the programs it starts can read the command line of every process you can see";
+    if let RunNetwork::InetRefused { cause, .. } = network {
+        let binds = match run.front {
+            FrontEnd::Command(_) => "tests that bind 127.0.0.1 fail",
+            FrontEnd::File(_) => "a program that binds 127.0.0.1 fails",
+        };
+        return Some(format!(
+            "note: no namespaces here ({cause}), so the box refuses every internet socket \
+             ({binds}) and doesn't hold the mode and times of files the run doesn't write, and \
+             {SEEN}"
+        ));
+    }
+    let RunProcesses::Refused { cause, .. } = processes else {
+        return None;
+    };
+    Some(format!(
+        "note: the run has no process list of its own here ({cause}), so {SEEN}, and this \
+         machine's network state"
+    ))
 }
 
 /// Starts the network helper of a run granted hosts, and nothing for one granted
@@ -1239,7 +1273,9 @@ fn boxed<'a>(
 ///
 /// It and [`await_net_helper`] are the whole of how a run comes by its helper. The
 /// helper ends with the process that calls this, which it watches by the pair's
-/// maker (`gro_runtime::net_helper`), so that has to be the process the run is.
+/// maker (`gro_runtime::net_helper`). Where the run gets a process list of its own,
+/// that's the process that waits for it outside the list, which ends once the run
+/// has, and the helper stands outside the list beside it.
 fn start_net_helper(closed: RunClosed, grant: &NamedGrant) -> Result<RunClosed, HelperStartError> {
     if grant.net.is_empty() {
         return Ok(closed);

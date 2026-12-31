@@ -300,8 +300,9 @@ export const gen = async () => {
 
 /// The probe, run in the box: a read of a file in the home directory, a
 /// change of its mode, the
-/// network namespace it's in, and the seccomp filters it holds, a line
-/// each.
+/// network namespace it's in, whether `/proc` shows no more than the run's
+/// process list holds (its first process, the run, and this), and the seccomp
+/// filters it holds, a line each.
 #[cfg(feature = "prices")]
 const BOX_PROBE: &str = r#"
 import errno, os
@@ -316,6 +317,8 @@ try:
 except OSError as error:
     print("probe: home_mode", errno.errorcode.get(error.errno, error.errno), flush=True)
 print("probe: net", os.readlink("/proc/self/ns/net"), flush=True)
+pids = sum(map(str.isdigit, os.listdir("/proc")))
+print("probe: processes", "own" if pids <= 3 else "machine", flush=True)
 for line in open("/proc/self/status").read().splitlines():
     if line.startswith("Seccomp_filters:"):
         print("probe: filters", line.split()[1], flush=True)
@@ -384,8 +387,9 @@ fn probed_box(off: &str) -> (std::collections::BTreeMap<String, String>, bool) {
 /// seen from inside the box by a program the command runs, every other
 /// step taken: `run_landlock` lets it read the home directory, `run_filter`
 /// leaves it only the filters its launcher holds, `run_namespace` leaves it
-/// in the host's network namespace, and in its mounts, `run_mounts` lets it
-/// change the mode of a file there, and `run_sweep` leaves a gone run's
+/// in the host's network namespace, its mounts, and its process list,
+/// `run_process_list` in that list alone, `run_mounts` lets it change the mode of a
+/// file there, and `run_sweep` leaves a gone run's
 /// private directory where it was.
 #[cfg(feature = "prices")]
 #[test]
@@ -410,6 +414,12 @@ fn a_priced_build_turns_off_each_step_of_a_command_s_box() {
     // the mounts take the namespaces the network does
     let held = if namespaced { "EROFS" } else { "ok" };
     assert_eq!(all["home_mode"], held, "{all:?}");
+    let processes = if support::run_makes_a_process_list() {
+        "own"
+    } else {
+        "machine"
+    };
+    assert_eq!(all["processes"], processes, "{all:?}");
 
     let (landlock, kept) = probed_box("run_landlock");
     assert_eq!(landlock["home_secret"], "ok", "{landlock:?}");
@@ -433,10 +443,19 @@ fn a_priced_build_turns_off_each_step_of_a_command_s_box() {
     assert_eq!(namespace["home_secret"], "EACCES", "{namespace:?}");
     assert_eq!(namespace["home_mode"], "ok", "{namespace:?}");
     assert_eq!(namespace["filters"], boxed_filters, "{namespace:?}");
+    assert_eq!(namespace["processes"], "machine", "{namespace:?}");
     assert!(!kept, "{namespace:?}");
     if namespaced {
         assert_ne!(landlock["net"], own_net, "{landlock:?}");
     }
+
+    let (list, kept) = probed_box("run_process_list");
+    assert_eq!(list["processes"], "machine", "{list:?}");
+    assert_eq!(list["net"] != own_net, namespaced, "{list:?}");
+    assert_eq!(list["home_secret"], "EACCES", "{list:?}");
+    assert_eq!(list["home_mode"], held, "{list:?}");
+    assert_eq!(list["filters"], boxed_filters, "{list:?}");
+    assert!(!kept, "{list:?}");
 
     let (sweep, kept) = probed_box("run_sweep");
     assert!(kept, "{sweep:?}");

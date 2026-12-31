@@ -52,7 +52,7 @@
 //! Its bounds, beside the model's (`confine::model`): one directory per
 //! flag, each flag's real path the one it names, one fixed set of root
 //! entries, the declared packages, the system's facts, and the environment
-//! fixed, and P11 to P15 out of a plan's reach, P16 but for its mounts'
+//! fixed, and P11 to P15 and P17 out of a plan's reach, P16 but for its mounts'
 //! layout. Those bounds, and a model
 //! that reads a rule's path, reason, and rights but not its need, leave
 //! some of the plan's gates to its cases (`tests/plan.rs`) alone: git's

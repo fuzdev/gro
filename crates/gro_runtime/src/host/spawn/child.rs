@@ -747,6 +747,7 @@ impl Future for ChildTask {
             if closing {
                 state.closed = true;
                 state.drain = None;
+                state.held.take_terminal_back();
                 let ended = state.ended.clone().unwrap_or_else(|| Err(String::new()));
                 if let Some(closed) = this.closed.take() {
                     closed.settle(Closed {

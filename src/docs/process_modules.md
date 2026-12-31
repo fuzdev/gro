@@ -112,6 +112,7 @@ Each module's TSDoc has its contract.
   (gro doesn't start in a removed one).
 - `pid` is for display and for naming what only this process writes, like a temporary or lock file;
   nothing in the host modules takes a pid, so holding one reaches no process.
+  In a run with a [process list of its own](box.md#the-runs-process-list) it's the run's id there, a random one, which names nothing outside the run.
 - `runtime_version` is opaque, like `node/v24.14.0`, for display and for keying a cache by the runtime that made it, compared for equality only.
 
 ## Errors

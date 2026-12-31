@@ -7,8 +7,8 @@
 //!
 //! The battery runs from `gro run`'s `python3`, the vantage of
 //! [`a_run_s_programs_reach_only_what_the_docs_state`](crate::kernel), where
-//! the host gives the box a network namespace of its own, since a box
-//! without one has another network and its switch prices another change.
+//! the host gives the box a network namespace and a process list of its own,
+//! since a box without one has another and its switch prices another change.
 //! Each outcome is read against the battery's run outside every box on the
 //! same host, so a call's answer is the kernel's own only where it's the
 //! control's. What the table shows:
@@ -69,20 +69,21 @@ use std::process::Command;
 use gro_runtime::confine::seccomp::denylist::FAMILIES;
 
 use crate::kernel::{
-    Boxed, FLAG_DIRS, Network, Outside, RUN_WRITE, Row, Targets, Vantage, holding_a_descriptor,
+    FLAG_DIRS, Network, Outside, RUN_WRITE, Row, Targets, Vantage, holding_a_descriptor,
     outside_control, python, rows, run_args, run_tree, tree,
 };
 #[cfg(target_arch = "x86_64")]
 use crate::kernel::{OPTIONAL_FAMILIES, PAST_THE_TABLE, X32_NUMBERS};
-use crate::support::{ENTER_NAMESPACE, PRICES_OFF_ENV};
+use crate::support::{ENTER_NAMESPACE, PRICES_OFF_ENV, run_makes_a_process_list};
 use crate::{in_tree, outcomes, promises, run};
 
 /// The walls, each by the letter heading its column and the switch that
-/// turns it off. The namespaces hold the mounts, so `run_namespace` takes
-/// those out too. `run_sweep`, the priced build's other step, removes what
+/// turns it off. The namespaces hold the mounts and the process list, so
+/// `run_namespace` takes those out too. `run_sweep`, the priced build's other step, removes what
 /// gone runs left and walls nothing in.
-const WALLS: [(char, &str); 4] = [
+const WALLS: [(char, &str); 5] = [
     ('N', "run_namespace"),
+    ('P', "run_process_list"),
     ('M', "run_mounts"),
     ('L', "run_landlock"),
     ('F', "run_filter"),
@@ -247,7 +248,7 @@ fn kernel_takes(rows: &[Row], control: &BTreeMap<String, String>) -> Vec<HostFac
             line,
             ways,
             holds: calls.iter().any(|row| {
-                *control.get(&row.probe).unwrap() != row.boxed.outcome(Network::Namespace, &[])
+                *control.get(&row.probe).unwrap() != row.outcome(Network::Namespace, &[])
             }),
         }
     })
@@ -270,7 +271,7 @@ fn x32_getpid_answered_by_a_kernel(calls: &[&Row], control: &BTreeMap<String, St
         getpid.is_some(),
         "no {X32_GETPID} in the sweep's {X32_NUMBERS}"
     );
-    let refused = getpid.unwrap().boxed.outcome(Network::Namespace, &[]);
+    let refused = getpid.unwrap().outcome(Network::Namespace, &[]);
     let answer = control.get(X32_GETPID).unwrap();
     assert!(
         answer == "ok" || answer == refused,
@@ -359,7 +360,8 @@ fn table(
 fn render(table: &Table, facts: &[HostFact], pinned: &str) -> String {
     let mut text = String::from(
         "# Which of the battery's rows each wall of a command's box holds, from `gro run`'s\n\
-         # `python3`, the box with a network namespace of its own (`walls_off.rs`).\n#\n",
+         # `python3`, the box with a network namespace and a process list of its own\n\
+         # (`walls_off.rs`).\n#\n",
     );
     for (letter, switch) in WALLS {
         writeln!(text, "# {letter}: {switch} off").unwrap();
@@ -430,10 +432,7 @@ fn each_write_held_twice(
     let mut wrong = Vec::new();
     let mut held = 0;
     for row in rows {
-        let Boxed::Change {
-            mounted, landlock, ..
-        } = row.boxed
-        else {
+        let Some((mounted, landlock)) = row.change() else {
             continue;
         };
         if vantage.expected(row, Network::Namespace, &FLAG_DIRS) != mounted {
@@ -484,6 +483,10 @@ fn each_wall_off_opens_what_the_table_pins() {
         Network::of_host(),
         Network::Namespace,
         "the table is of a box with a network namespace of its own, which this host refuses"
+    );
+    assert!(
+        run_makes_a_process_list(),
+        "the table is of a box with a process list of its own, which this host refuses"
     );
     let vantage = python("run", &[RUN_WRITE]);
     let rows = rows();

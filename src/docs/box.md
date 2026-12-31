@@ -89,16 +89,52 @@ Before its box goes up the run enters a private user namespace of its own, keepi
   so a test that binds and connects to `127.0.0.1` passes and nothing outside the run is reached, in or out.
   The run's own code reaches that loopback by a child's `net` ([spawn](spawn.md#a-childs-net)), over HTTP.
   A run that starts no program stays in the host's network with every internet socket refused, since only a program could listen on a loopback of its own.
+- **a pid namespace**, for a run that may start a program: a process list of its own, with a `/proc` of its own,
+  so what it starts sees the run and its programs and no other process of your user's ([the run's process list](#the-runs-process-list)).
 
-The run takes them all or none.
 Where unprivileged user namespaces are restricted (by a sysctl, by AppArmor's policy, by a seccomp filter, or with none left to make),
-or the process is root without `CAP_SETFCAP`, as in a trimmed container,
+or the process is root without `CAP_SETFCAP`, as in a trimmed container, the run takes none of them:
 the box keeps the host's network and refuses every internet socket instead, loopback's included, so such a test fails there,
-and it keeps the host's mounts, so nothing holds the mode, times, and attribute flags of your files.
+it keeps the host's mounts, so nothing holds the mode, times, and attribute flags of your files,
+and it keeps the machine's process list, so a program reads the command line of every process your user can see.
 AppArmor's restriction is read before the namespaces are made, since under it they're made
 and then left unusable, stranding the process.
 There a run that may start a program prints a `note:` line once the box is up, which says why, that a test binding `127.0.0.1` fails (`gro run`: a program binding it),
-and that the modes and times aren't held. One that starts none says nothing.
+that the modes and times aren't held, and that the command lines are readable. One that starts none says nothing.
+
+Where the machine allows the namespaces but not a new `/proc`, as in a container that masks part of its own, or has no pid namespace left to make, the run takes the others and keeps the machine's process list,
+and its `note:` line says why, and that the programs read those command lines and the machine's network state.
+
+### The run's process list
+
+A run with a process list of its own is three processes where another is one:
+the one you started, which waits outside the list, passes on the signals it's sent, and ends as the run ends, by the same code or the same signal;
+the list's first process, which reaps what the programs leave;
+and the run, whose pid is random, so two runs that name a file by theirs are unlikely to name the same one.
+
+It's a [boundary](glossary.md#boundary), the kernel's, against the programs the run starts and an engine exploit.
+A process outside the run has no pid in the list, so no call names one and `/proc` shows none: not its command line, its environment, or its status, nor the network state of the machine it's in.
+The one reach left is the group the run was started in, which a call can name as its own, like `setpriority`'s 0:
+a program that shares that group can lower the priority of what else is in it, as a pipeline's other commands, and can't signal it.
+It's no wall between the run and its programs, which see each other's processes; their own boxes are ([a box for each tool](#a-box-for-each-tool)).
+
+- **What a program leaves in the background ends with a run that ends by itself**, killed, where a run with no list of its own leaves it running. To start one that stays, like a server, run with `-A`.
+- **After a signal it lives on.** A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends the run ends it at once, and the list lasts until the last process in it has ended, with no bound,
+  so a program the signal was passed on to has the time it takes to shut down, and one that ignores it lives on.
+  So does a program that was never sent it. The run passes the signal on to the programs its own code started in its group, and kills the groups its other programs lead ([spawn](spawn.md#case-by-case)):
+  anything else isn't told, like a daemon, or what one of those programs started in the background.
+  With what lives on stay the list's first process and the list's own loopback, which nothing outside reaches, so a server left there answers no one else.
+  The run's temporary directory isn't kept for it: a later boxed run that makes its own beside it removes it.
+- **A pid from outside names nothing in it.** `kill` and `pidfd_open` answer `ESRCH` and `/proc/<pid>` isn't there, so a tool that checks the pid in a lock file reads a holder outside the run as gone.
+- **From outside, `ps` shows three `gro` processes for the run.** A `SIGKILL` of the one you started ends the run and everything in it, but a `SIGSTOP` of it alone stops nothing else.
+  What its caller reads of the time and memory it took, as `time` prints them, counts the whole run's, but after a signal that ended the run only its own, since the list may outlive it.
+- **A program that takes the terminal's foreground can't hand it back itself**, as an interactive shell tries to when it ends:
+  the group it took it from is outside the list, so its call fails with `ESRCH`, for which `dash -i` exits 2.
+  The process you started gives the foreground back once that program has ended, before the run goes on, to the group that held it before:
+  the run's own, so Ctrl-C and Ctrl-Z reach the run again, or your shell's, for a run in the background.
+  It looks before each program that shares the run's streams, and as a stopped run goes on. So a run in the background, not stopped, that `fg` brings forward after that look and before the program takes the terminal
+  has the foreground given to your shell, and gets it no more until it ends.
+  It's a guard against an accident, not a wall: a program can hold the foreground for as long as it runs.
 
 ## The box for runs and children
 
@@ -120,8 +156,8 @@ The network is the run's own loopback (or no internet socket at all where user n
 [What a command's box admits](#what-a-commands-box-admits) has the plan the rules come from and each rule in turn:
 the reads, the writes on the project, the tool directories, the run's temp directory, what executes, the system files, the grant flags, `--allow-run-write=`,
 a `node_modules` that's a symlink, the network, the seccomp denylist, `/proc`, the core limit, and the environment.
-`/proc` is readable whole, so boxed code sees the command line and status of every process the user can see,
-while the environment, memory, and working directory of a process outside the box stay refused.
+`/proc` is readable whole: a program sees the command line and status of every process in the run, or, where the run has no process list of its own, of every process the user can see,
+while the environment, memory, and working directory of a process outside its own box stay refused.
 A secret kept in an environment variable reaches the tools a command passes its whole environment, svelte-kit, vitest, eslint, svelte-check, and tsc ([task](task.md#a-command-on-gro)).
 
 Outside the project a run that may start a program reads more: a command of Gro's reads git's config files and its directories there,
@@ -453,15 +489,19 @@ and each fails with an error or ends the process with `SIGILL` when code in the 
 
 Readable, whole and read-only, so Node's process APIs (like `process.memoryUsage()`) behave as they do on Node.
 A rule can't name `/proc/self` for a child, since the handle names whichever process opened it, so the choice is all of `/proc` or none.
-Boxed code sees the command line and status of every process your user can see, as any unconfined `dev` does, and gets a handle from `pidfd_open` on one outside the box, which can't signal it,
-but the environment, memory, and working directory of a process outside the box stay refused, by Landlock's restriction on tracing a process outside its domain.
+In a run that may start a program it's the `/proc` of [the run's process list](#the-runs-process-list), which shows no process outside the run.
+Boxed code sees the command line and status of every process in the run.
 The run marks itself not dumpable before its box goes up, so no program in the box reads the run's own environment or memory either,
 and attaching to the run (`perf -p`, `gdb -p`) is refused, while starting the binary under `perf` or `gdb` works.
-The programs it starts are dumpable, but each runs in a box of its own, so no tool reads another's environment, memory, or working directory,
+The programs it starts are dumpable, but each runs in a box of its own, so no tool reads another's environment, memory, or working directory, by Landlock's restriction on tracing a process outside its domain,
 while each still sees the others' command line and status.
 
+Where the run has no process list of its own ([namespaces](#namespaces)), `/proc` is the machine's:
+there boxed code sees the command line and status of every process your user can see, as any unconfined `dev` does, and gets a handle from `pidfd_open` on one outside the run, which can't signal it,
+but the environment, memory, and working directory of a process outside the box stay refused, by the same restriction.
 It also shows the machine's own network, though the box reaches none of it: `/proc/<pid>/net` is the network of the process it names,
 so for one outside the box it lists the machine's interfaces, addresses, routes, neighbors, and open connections.
+A run that starts no program has the machine's `/proc` too, which its own code reads only as `--allow-read=/proc` names it.
 
 #### The core limit
 
@@ -648,7 +688,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
    A fallback to the Node gro, which no box holds, is never refused for it.
    Then it finds each package the policy file accepts in the project's `node_modules`, refusing, exit 2, an entry whose package is the project itself or a link to a directory holding it, or two entries naming one package.
 4. Then the first change: it closes every descriptor it inherited above stderr, and from here nothing falls back.
-   It enters its namespaces, the network's for a run that may start a program, then drops its capabilities but the one that makes the run's mounts, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
+   It enters its namespaces, the network's and the process list's for a run that may start a program, from where the run is another process than the one you started, then drops its capabilities but the one that makes the run's mounts, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
 5. It opens the OS's temporary directory by its real path.
 6. It resolves once what the run and its box both use: the directories the grant flags list, the programs it pins, `node` among them, and the working directory,
    refusing, exit 2, a directory listed inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name.
@@ -664,7 +704,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
 10. It opens the rules from the same plan, so a rule and the pin it admits can't name different files,
     makes [the run's mounts](#the-runs-mounts) from them, drops the last capability, and opens a terminal on stdin, stdout, or stderr again on those mounts,
     refuses, exit 1, a process holding a socket above stderr, an `io_uring`, or a file above stderr open for writing, which would stay writable past the walls since Landlock checks a file only when it's opened (a correct run holds none of them),
-    installs Landlock and the denylist, prints the `note:` line when a run that may start a program got no namespaces, and starts V8 on a thread of its own.
+    installs Landlock and the denylist, prints the `note:` line when a run that may start a program got no namespaces, or no process list of its own, and starts V8 on a thread of its own.
 
 A bare `gro` and `gro -v`, which gro answers natively, running no JS ([task](task.md#a-command-on-gro)),
 take step 1, which reads the policy file, then of step 3 the kernel's probe, refused where it's below the floor, or under `GRO_FALLBACK=all` sent to the Node gro, as any command is, and the finding of the policy file's packages, refused as any command's is,
@@ -708,7 +748,8 @@ A tool that meets the box fails with the kernel's own error:
 `EXDEV` for a move or hard link between two directories the run writes separately, or between two directories where either is or lies in a directory the box writes plain and lies in none it writes whole (a tool directory, or a directory `--allow-run-write=` names that is, lies in, or holds one or a linked `node_modules`'s target),
 or into one that grants more than where the entry is (a tool's temporary directory, which is executable, from the project),
 `EACCES` taking precedence where the box also refuses writing at either end of a move, or making the entry where it lands, like a symlink in a plain directory,
-`EPERM` for a signal to a process outside the run (like an editor, or a dev server it didn't start), a change of a file's owner, setting a terminal it was handed exclusive (`TIOCEXCL`, as some serial tools lock their line), a socket of a family the box refuses (netlink, which lists the network interfaces), or a socket's `ioctl` for an interface's address or settings (as `ifconfig` makes, for the run's own loopback too),
+`ESRCH` for a signal to a process outside the run (like an editor, or a dev server it didn't start), or `EPERM` where the run has no process list of its own,
+`EPERM` for a change of a file's owner, setting a terminal it was handed exclusive (`TIOCEXCL`, as some serial tools lock their line), a socket of a family the box refuses (netlink, which lists the network interfaces), or a socket's `ioctl` for an interface's address or settings (as `ifconfig` makes, for the run's own loopback too),
 and `ENOSYS` for a call family the box refuses.
 A read-only mount answers before the kernel looks for the entry, so removing or renaming one that isn't there says `EROFS` too,
 and Node's recursive `mkdir` there says `ENOENT`.

@@ -137,9 +137,9 @@ impl EvalDefault {
 /// takes between them).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunDefault {
-    /// The run's own user, network, and mount namespace, entered with its
-    /// loopback up and nested user namespaces refused, and the mounts made in
-    /// it. Off, the process stays in the
+    /// The run's own user, pid, network, and mount namespace, entered with its
+    /// loopback up and nested user namespaces refused, and the process list and
+    /// the mounts made in them. Off, the process stays in the
     /// host's namespaces and its box is built for its own network's form
     /// all the same (`RunNetwork::Priced`), so the steps after it do the
     /// work they do by default. On a host where the namespaces are refused,
@@ -147,6 +147,11 @@ pub enum RunDefault {
     /// isn't, so the price there also counts the form's change: the TCP wall
     /// and the denylist's socket rule.
     Namespace,
+    /// The process list of its own a run that may start a program has: the
+    /// two processes that wait for it, its pid namespace, and the `/proc`
+    /// that shows it. Off, the run enters its other namespaces itself and
+    /// sees the machine's processes, as where the machine refuses it a list.
+    ProcessList,
     /// The run's mounts, every file it doesn't write read-only to it, with
     /// the mount namespace they're made in. Off, a run that may start a
     /// program enters its user and network namespace alone, and one that
@@ -168,8 +173,9 @@ pub enum RunDefault {
 
 impl RunDefault {
     /// Every default, in the order a command's start takes them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Namespace,
+        Self::ProcessList,
         Self::Sweep,
         Self::Mounts,
         Self::Landlock,
@@ -180,6 +186,7 @@ impl RunDefault {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Namespace => "run_namespace",
+            Self::ProcessList => "run_process_list",
             Self::Sweep => "run_sweep",
             Self::Mounts => "run_mounts",
             Self::Landlock => "run_landlock",

@@ -121,7 +121,7 @@ use gro_runtime::confine::Threads;
 use gro_runtime::confine::mounts::MountError;
 use gro_runtime::confine::plan::{BoxFacts, BoxInputs, BoxPlan};
 use gro_runtime::confine::run::{
-    RunClosed, RunMounted, RunNetwork, RunPrepared, check_stdio, probe_floor,
+    RunClosed, RunMounted, RunNetwork, RunPrepared, RunProcesses, check_stdio, probe_floor,
 };
 
 use program_box::{program_box, program_box_umask};
@@ -418,6 +418,7 @@ fn expected(case: &str) -> String {
         "walls" | "walls_inet_refused" => {
             line("inherited descriptor: closed");
             line(&format!("network: {network}"));
+            line(&format!("processes: {}", expected_processes(&network)));
             if namespace {
                 line("nested user namespaces: 0");
             }
@@ -448,7 +449,16 @@ fn expected(case: &str) -> String {
             line("a program runs: exit 3");
             line("a program writing outside: refused");
             line("a program reading outside: refused");
-            line("a program signalling outside: refused");
+            // a process outside the run's list has no id in it, and Landlock's signal
+            // scope refuses one that has
+            line(&format!(
+                "a program signalling outside: {}",
+                if expected_processes(&network) == "own" {
+                    "ESRCH"
+                } else {
+                    "EPERM"
+                }
+            ));
             line("inspect");
             // the box's filter over those the parent holds, and the one
             // `python3` stacks between them in its case
@@ -770,7 +780,7 @@ fn run_case(
         match lines.recv_timeout(DEADLINE) {
             Ok(line) => {
                 if line == "inspect\n" {
-                    outside = inspect(pid, case);
+                    outside = inspect(support::the_run(pid), case);
                     // the child's read ends, and it exits
                     drop(stdin.take());
                     drop(socket.take());
@@ -1040,6 +1050,29 @@ fn network_line(network: &RunNetwork) -> String {
         ),
         RunNetwork::Host => "network: host".to_owned(),
         RunNetwork::Priced => "network: priced".to_owned(),
+    }
+}
+
+/// Whose processes a step left the run seeing, as a case prints it.
+fn processes_line(processes: RunProcesses) -> String {
+    match processes {
+        RunProcesses::Own => "processes: own".to_owned(),
+        RunProcesses::Refused { cause, errno } => format!(
+            "processes: refused, {cause:?}, {}",
+            errno.map_or_else(|| "none".to_owned(), |errno| errno.to_string())
+        ),
+        RunProcesses::Machine => "processes: the machine's".to_owned(),
+    }
+}
+
+/// Whose processes a run that takes `network` ([`expected_network`]) sees: its own
+/// where it takes its namespaces and the host lets it mount a `/proc`, else the
+/// machine's, refused with the namespaces for the same cause or alone.
+fn expected_processes(network: &str) -> String {
+    match network.strip_prefix("inet_") {
+        Some(refused) => refused.to_owned(),
+        None if support::host_makes_a_process_list() => "own".to_owned(),
+        None => format!("refused, Proc, {EPERM}"),
     }
 }
 

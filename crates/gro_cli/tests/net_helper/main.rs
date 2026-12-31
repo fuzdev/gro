@@ -50,6 +50,7 @@ mod served;
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc::Receiver;
@@ -61,7 +62,9 @@ use gro_runtime::net_helper::testing::{Client, first_message, grants, serve_trus
 use gro_runtime::net_helper::{Asked, HELPER_ARG, ReadyHelper, await_ready, serve, start};
 use gro_runtime::net_testing::tls_server::AUTHORITY;
 use gro_sys::child::Pidfd;
-use gro_sys::helper::{control_pair, peek_message, receive_message, send, send_with_fd};
+use gro_sys::helper::{
+    control_pair, peek_message, receive_message, receive_with_fd, send, send_with_fd,
+};
 
 use support::{
     DEADLINE, KillOnDrop, Scratch, helper_of, pid_here, runs, say, signal, stat, wait_bounded,
@@ -408,10 +411,11 @@ fn stray_socket() {
 }
 
 /// A run in its box that hands its end of the helper's pair to a program, says
-/// the program's pid, and waits.
+/// the program's pid, and waits. It has no process list of its own, which would end
+/// the program with it.
 fn leak(project: &str) {
-    let mut confined = confined("namespace", project, "a.test").unwrap();
-    hold(confined.take_helper().unwrap().into(), Stdio::null());
+    let mut confined = confined("host", project, "a.test").unwrap();
+    hold(confined.take_helper().unwrap().into());
 }
 
 /// Whether a process may make namespaces here, so a run has a network of its own.
@@ -420,8 +424,8 @@ fn has_namespaces() -> bool {
 }
 
 /// A run in its box that sends its helper a TCP socket whose close waits for bytes
-/// its peer never takes, the peer held by a program, once it's told to, and as
-/// [`leak`] from there.
+/// its peer never takes, the peer sent out over stdin, a socket, to be held past
+/// the run, once it's told to, and as [`leak`] from there.
 fn stall(project: &str) {
     let mut confined = confined("namespace", project, "a.test").unwrap();
     let end = OwnedFd::from(confined.take_helper().unwrap());
@@ -437,15 +441,17 @@ fn stall(project: &str) {
     let _ = std::io::stdin().read(&mut [0]);
     send_with_fd(end.as_fd(), b"no request", stream.as_fd()).unwrap();
     drop(stream);
-    hold(end, Stdio::from(OwnedFd::from(peer)));
+    send_with_fd(std::io::stdin().as_fd(), b"peer", peer.as_fd()).unwrap();
+    drop(peer);
+    hold(end);
 }
 
-/// Hands `end` to a program, and `other` with it, says its pid, and waits.
-fn hold(end: OwnedFd, other: Stdio) {
+/// Hands `end` to a program, says its pid, and waits.
+fn hold(end: OwnedFd) {
     let mut program = Command::new("sleep")
         .arg(DEADLINE.as_secs().to_string())
         .stdin(Stdio::from(end))
-        .stdout(other)
+        .stdout(Stdio::null())
         .spawn()
         .unwrap();
     say(&program.id().to_string());
@@ -519,25 +525,32 @@ fn run_killed_stalling() {
         return;
     }
     let project = project("stalled");
-    let mut run = Spoken::start(again(&["stall", shown(&project)]));
-    assert_eq!(run.hear(), "ready");
-    let helper = helper_of(run.child.id());
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let mut command = again(&["stall", shown(&project)]);
+    command.stdin(Stdio::from(OwnedFd::from(theirs)));
+    let mut run = KillOnDrop(command.stdout(Stdio::piped()).spawn().unwrap());
+    drop(command);
+    let lines = support::lines(run.stdout.take().unwrap());
+    assert_eq!(lines.recv_timeout(DEADLINE).unwrap().trim_end(), "ready");
+    let helper = helper_of(run.id());
     // the last to close the socket is who waits, so the helper takes it only once
     // the run has let go of it
     signal("-STOP", helper);
     wait_until("the helper wasn't stopped", || {
         stat(helper).is_some_and(|stat| stat[0] == "T")
     });
-    let said = run.ask("");
-    let program = Program::of(&run, &said);
+    (&ours).write_all(b"\n").unwrap();
+    // it has let go of both by now
+    lines.recv_timeout(DEADLINE).unwrap();
+    let (_, peer) = receive_with_fd(ours.as_fd(), &mut [0; 4]).unwrap();
     signal("-CONT", helper);
     // a message that's no request ends it, but for that wait
     std::thread::sleep(Duration::from_millis(200));
     assert!(runs(helper));
-    run.child.kill().unwrap();
-    run.child.wait().unwrap();
+    run.kill().unwrap();
+    run.wait().unwrap();
     wait_until("the helper outlived the run", || !runs(helper));
-    program.end();
+    drop(peer.unwrap());
 }
 
 /// This binary, run again with `args` under a shell's `ulimit <limit>`.

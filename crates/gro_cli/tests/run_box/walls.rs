@@ -9,13 +9,16 @@ use std::time::Duration;
 use gro_runtime::confine::run::{RunClosed, RunNetwork, probe_floor};
 
 use crate::{
-    REMOTE, agent_socket, network_line, outcome, plan, program, say, setting, wait_for_inspection,
+    REMOTE, agent_socket, network_line, outcome, plan, processes_line, program, say, setting,
+    wait_for_inspection,
 };
 
 /// The walls case: the run's steps, each seen where it can be, the box,
 /// then what this process and the programs it starts can reach.
 pub fn walls(project: &Path, scratch: &Path, port: u16) {
     let plan = plan(project);
+    // outside the box, whoever the run's parent is once it's entered its namespaces
+    let caller = std::os::unix::process::parent_id();
     let closed = RunClosed::close_inherited(probe_floor().unwrap()).unwrap();
     // descriptor 3, which `/bin/sh` opened on a file outside the box
     say(&format!(
@@ -28,6 +31,7 @@ pub fn walls(project: &Path, scratch: &Path, port: u16) {
     ));
     let networked = closed.enter_network().unwrap();
     say(&network_line(networked.network()));
+    say(&processes_line(networked.processes()));
     if *networked.network() == RunNetwork::Namespace {
         say(&format!(
             "nested user namespaces: {}",
@@ -87,7 +91,7 @@ pub fn walls(project: &Path, scratch: &Path, port: u16) {
     say(&format!(
         "unix socket by path: {}",
         outcome(std::os::unix::net::UnixStream::connect(agent_socket(
-            std::os::unix::process::parent_id()
+            caller
         )))
     ));
     // by path, which Landlock's truncate right gates apart from writing
@@ -150,11 +154,13 @@ pub fn walls(project: &Path, scratch: &Path, port: u16) {
         "a program reading outside: {}",
         refused(read, false)
     ));
-    let parent = std::os::unix::process::parent_id().to_string();
-    let signalled = program(r#"kill -0 "$1""#, &[parent.as_ref()]);
     say(&format!(
         "a program signalling outside: {}",
-        refused(signalled, false)
+        python(&format!(
+            "import errno, os\n\
+             try:\n    os.kill({caller}, 0)\n    print('ok')\n\
+             except OSError as error:\n    print(errno.errorcode[error.errno])"
+        ))
     ));
     wait_for_inspection();
 }

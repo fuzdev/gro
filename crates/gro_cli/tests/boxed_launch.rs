@@ -303,7 +303,8 @@ const fn random_below(seed: &mut u64, bound: u64) -> u64 {
 /// doesn't exempt a process's own threads from Landlock's signal scope
 /// refuses it to a thread in a nested domain, and allowing every other
 /// call, a signal sent by `tgkill` and a check of another thread among
-/// them; then it execs the rest of its arguments, which keep its pid.
+/// them; then it execs the rest of its arguments, which keep its pid, as the
+/// case's box does.
 const HAND_OFF_REFUSED: &str = r#"
 import ctypes, os, struct, sys
 pid = os.getpid()
@@ -479,7 +480,10 @@ fn pid() -> i32 {
 /// handler that ends the run's children installed, as a run's first launch
 /// installs it; and two programs' boxes built, siblings, each a flag's
 /// program, which writes nothing of the project.
-fn boxed(scratch: &Path) -> (RunConfined, ProgramBox, ProgramBox) {
+///
+/// Its namespaces are a run's that may start a program, so what goes on is another
+/// process than the one started, or where `keeps_pid`, a run's that starts none.
+fn boxed(scratch: &Path, keeps_pid: bool) -> (RunConfined, ProgramBox, ProgramBox) {
     for dir in ["project/out", "tmp"] {
         std::fs::create_dir_all(scratch.join(dir)).unwrap();
     }
@@ -493,12 +497,13 @@ fn boxed(scratch: &Path) -> (RunConfined, ProgramBox, ProgramBox) {
         ..BoxInputs::default()
     };
     let plan = BoxPlan::for_run(&inputs, &BoxFacts::read(&inputs).unwrap()).unwrap();
-    let hardened = RunClosed::close_inherited(probe_floor().unwrap())
-        .unwrap()
-        .enter_network()
-        .unwrap()
-        .harden()
-        .unwrap();
+    let closed = RunClosed::close_inherited(probe_floor().unwrap()).unwrap();
+    let networked = if keeps_pid {
+        closed.host_network()
+    } else {
+        closed.enter_network()
+    };
+    let hardened = networked.unwrap().harden().unwrap();
     let parent: std::os::fd::OwnedFd = std::fs::File::open(scratch.join("tmp")).unwrap().into();
     let private = hardened
         .make_private_dir(parent.as_fd(), &scratch.join("tmp"))
@@ -645,7 +650,7 @@ fn observe(step: LaunchStep) {
 /// Runs `case` from inside the run's box.
 fn child(case: &str, scratch: &Path) {
     assert!(observe_launch_steps(observe));
-    let (_confined, first, second) = boxed(scratch);
+    let (_confined, first, second) = boxed(scratch, case == "hand_off_refused");
     if let Some((caller, target, after)) = matrix_row(case) {
         matrix(&first, &second, caller, target, after);
     }

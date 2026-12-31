@@ -15,7 +15,7 @@
 
 use std::process::{Command, Stdio};
 
-use crate::support::{Scratch, fgro_command};
+use crate::support::{Scratch, fgro_command, run_makes_a_process_list};
 use crate::{Said, assert_outcomes, in_tree, kernel, outcomes, planted_tree, run, run_told};
 
 const fn said(text: &'static str) -> Said {
@@ -374,9 +374,16 @@ fn assert_terminal(
         expected.push((format!("{fd}_opened"), opened));
     }
     expected.push(("read".to_owned(), "typed"));
-    for works in ["raw", "foreground", "handed_back", "named"] {
+    for works in ["raw", "foreground", "named"] {
         expected.push((works.to_owned(), "ok"));
     }
+    // the group it was taken from has no id in the run's own process list
+    let handed_back = if boxed && run_makes_a_process_list() {
+        "ESRCH"
+    } else {
+        "ok"
+    };
+    expected.push(("handed_back".to_owned(), handed_back));
     assert_outcomes(
         layout,
         expected

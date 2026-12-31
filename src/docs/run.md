@@ -287,7 +287,7 @@ beside the project's root, which `fs` reads with neither (but [an entry's in no 
 `--allow-temp` grants `fs.temp_dir` making fresh directories under the OS's temporary directory,
 each a root the run reads and writes, added as the run goes, and nothing else of the temporary directory, which the run neither reads nor writes.
 
-- In the run's box each is made in the run's private directory there (`$TMPDIR/gro-<pid>-<start>/`, or with `-1` and on after it where that name is taken), which `TMPDIR` names to the run,
+- In the run's box each is made in the run's private directory there (`$TMPDIR/gro-<pid>-<start>/`, the pid the run's in its own process list where it has one, or with `-1` and on after it where that name is taken), which `TMPDIR` names to the run,
   and one never disposed of stays until a later run that makes its own private directory sweeps it
   ([fs](fs.md#case-by-case) has the directory's lifecycle).
 - It takes no value: `--allow-temp=` with anything after it is a usage error, its value never echoed.
@@ -809,6 +809,7 @@ a child launching as the signal arrives among them, waited for up to a second;
 a terminal's Ctrl-C or hangup isn't passed on, as the terminal delivers it to those children itself,
 and a `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or the `SIGTERM` comes once those children are reached
 ([spawn, case by case](spawn.md#case-by-case)).
+The run doesn't wait for those children, which may still be shutting down when it has ended; after any other end nothing it started is left where it has a process list of its own ([box](box.md#the-runs-process-list)).
 The kernel drops a signal left at its default action for the first process of a container, so there gro handles the three from its start, before it reads its arguments,
 and `gro eval` and a command gro runs itself exit the same way.
 A signal gro was started ignoring stays ignored, one that arrives while the binary is still loading does nothing, and a command left to the Node gro ends as `node` does there, which none of the three ends unless its code handles it.

@@ -142,8 +142,8 @@ fn run_confined(
         let pins = RunPins::pin(&options.authority, None, entry.root());
         let entry = entry.prepare(&options.authority, options.conditions);
         let past = PastBox {
-            programs: None,
             helper,
+            ..PastBox::default()
         };
         let outcome = run_file(engine, &options, entry, pins, past, &project);
         say(&match &outcome.result {

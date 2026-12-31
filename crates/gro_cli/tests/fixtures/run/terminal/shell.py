@@ -9,6 +9,16 @@ it saw, a line each. The first argument is the case:
 - `piped`, the same, the job's output piped into `cat`, a second process of it
 - `hand_back`, the foreground taken and handed back by `takes.py`, and a line
   typed for `reads.py`
+- `keys`, the same, then `^Z`, `fg`, and `^C` with no program running
+- `modes`, the same, then a program that sets the terminal's modes
+- `killed`, the foreground taken by `takes.py`, killed by the run while it holds
+  it, and a line typed for `reads.py`
+- `exits`, the run ended while `takes.py` holds the foreground, the job a script
+  that reads a line once the run has
+- `background`, the job in the background, the foreground left to this process
+- `background_takes`, the same, the foreground taken by `takes.py`
+- `moved`, the job stopped by `^Z` as a program starts and continued as `bg` does,
+  then the foreground taken by `takes.py`
 
 It learns of the job only by what a process outside the run's own list of
 processes would: how the processes it started stop and end, the terminal's
@@ -87,7 +97,7 @@ def read(name):
         return None
 
 
-def start(stages):
+def start(stages, background=False):
     global group
     reads = terminal
     for index, stage in enumerate(stages):
@@ -98,7 +108,8 @@ def start(stages):
                 os.setpgid(0, group or 0)
                 # here alone: set by the shell too, it could come after a program
                 # of the job's took the foreground, and undo that
-                os.tcsetpgrp(terminal, os.getpgrp())
+                if not background:
+                    os.tcsetpgrp(terminal, os.getpgrp())
                 for number in DEFAULTS:
                     signal.signal(number, signal.SIG_DFL)
                 for stream, end in enumerate([reads, writes, terminal]):
@@ -237,6 +248,97 @@ def hand_back(command):
     say("read", read("read") or "nothing")
 
 
+def taken(command):
+    """The job, once `takes.py` holds the foreground."""
+    start([command])
+    await_some("the foreground to be taken", lambda: read("taken"))
+    say("while taken", f"{foreground()} in the foreground")
+
+
+def once(name, what):
+    """`what` once `out/<name>` is there, or how the job stopped or ended before."""
+    return await_some(what, lambda: what if read(name) is not None else change(job[0]))
+
+
+def keys(command):
+    taken(command)
+    with open("out/seen", "w"):
+        pass
+    say("after", f"{once('going_on', 'going on')}, {foreground()} in the foreground")
+    type_keys(b"\x1a")
+    say("^Z", changes("the job to stop"))
+    os.tcsetpgrp(terminal, os.getpgrp())
+    os.tcsetpgrp(terminal, group)
+    os.killpg(group, signal.SIGCONT)
+    type_keys(b"\x03")
+    say("^C", changes("the job to end"))
+
+
+def modes(command):
+    taken(command)
+    with open("out/seen", "w"):
+        pass
+    say("after", f"{once('reading', 'going on')}, {foreground()} in the foreground")
+    say("the run", changes("the run to set the modes and exit"))
+    say("set", "ok" if read("set") is not None else "no")
+
+
+def killed(command):
+    taken(command)
+    say("after", f"{once('reading', 'going on')}, {foreground()} in the foreground")
+    say("the program", read("ended"))
+    type_keys(b"typed\n")
+    say("the run", changes("the run to read the terminal and exit"))
+    say("read", read("read") or "nothing")
+
+
+def exits(command):
+    script = '"$@"; echo "exited $?" > out/reading; read -r line; echo "$line" > out/read'
+    taken(["sh", "-c", script, "sh", *command])
+    with open("out/seen", "w"):
+        pass
+    after = once("reading", "going on")
+    say("after", f"{after}, {foreground()} in the foreground")
+    say("the run", (read("reading") or "").strip())
+    type_keys(b"typed\n")
+    say("the script", changes("the script to read the terminal and exit"))
+    say("read", (read("read") or "nothing").strip())
+
+
+def background(command):
+    start([command], background=True)
+    say("after", f"{once('going_on', 'going on')}, {foreground()} in the foreground")
+    say("inherited", read("inherited"))
+    os.killpg(group, signal.SIGINT)
+    say("SIGINT", changes("the job to end"))
+    say("then", f"{foreground()} in the foreground")
+
+
+def background_takes(command):
+    start([command], background=True)
+    await_some("the foreground to be taken", lambda: read("taken"))
+    say("while taken", f"{foreground()} in the foreground")
+    with open("out/seen", "w"):
+        pass
+    say("after", f"{once('going_on', 'going on')}, {foreground()} in the foreground")
+
+
+def moved(command):
+    start([command])
+    await_some("the program to start", lambda: read("started"))
+    type_keys(b"\x1a")
+    say("^Z", changes("the job to stop"))
+    os.tcsetpgrp(terminal, os.getpgrp())
+    os.killpg(group, signal.SIGCONT)
+    with open("out/take", "w"):
+        pass
+    await_some("the foreground to be taken", lambda: read("taken"))
+    say("while taken", f"{foreground()} in the foreground")
+    with open("out/seen", "w"):
+        pass
+    say("after", f"{once('going_on', 'going on')}, {foreground()} in the foreground")
+
+
 def end():
     """Ends what the case left running, which is nothing once it passes."""
     try:
@@ -264,7 +366,16 @@ try:
     elif case == "piped":
         control_job([command, ["cat"]])
     else:
-        hand_back(command)
+        {
+            "hand_back": hand_back,
+            "keys": keys,
+            "modes": modes,
+            "killed": killed,
+            "exits": exits,
+            "background": background,
+            "background_takes": background_takes,
+            "moved": moved,
+        }[case](command)
 except Late as late:
     say("waited too long for", late)
 finally:

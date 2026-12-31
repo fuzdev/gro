@@ -155,10 +155,11 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           fgro=target/gro_snapshot/debug/fgro
-          GRO_SNAPSHOT_DIR="$PWD/target/gro_snapshot/debug" \
-          GRO_COMMIT="$("$fgro" --version | sed -n 's/.*(commit \([^,]*\),.*/\1/p')" \
-          GRO_VERSION="$("$fgro" --version | cut -d' ' -f2)" \
-            cargo test --locked -p gro_cli --features snapshot --test verb_box --test run_boxed --test escape
+          export GRO_SNAPSHOT_DIR="$PWD/target/gro_snapshot/debug"
+          export GRO_COMMIT="$("$fgro" --version | sed -n 's/.*(commit \([^,]*\),.*/\1/p')"
+          export GRO_VERSION="$("$fgro" --version | cut -d' ' -f2)"
+          cargo test --locked -p gro_cli --features snapshot --test verb_box --test run_boxed --test escape
+          cargo test --locked -p gro_cli --features snapshot --test run terminal::
 
   # The escape suite's kept faults (crates/gro_cli/tests/escape/faults.json):
   # `cargo xtask faults` plants each in turn, an anchored edit that breaks a

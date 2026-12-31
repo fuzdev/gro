@@ -8,7 +8,7 @@
 //! top-level file the run may write that a process outside it renames onto
 //! the policy file's name, which the run then writes.
 
-use crate::support::{fgro_command, fixtures, write_refused_outside};
+use crate::support::{fgro_command, fixtures, run_makes_a_process_list, write_refused_outside};
 use crate::{Said, assert_outcomes, in_tree, outcomes, planted_tree, run, run_told};
 
 const ESCAPES: Said = Said {
@@ -147,8 +147,8 @@ print(f"probe: terminal.exit {os.waitstatus_to_exitcode(status)}")
 /// What takes the foreground: a program of the run's, in its own box from
 /// a snapshot build, which moves itself to a process group of its own and
 /// makes that the terminal's foreground, first printing a title change,
-/// then hands the foreground back to the group it took it from, each told
-/// apart.
+/// then tries to hand the foreground back to the group it took it from, each
+/// told apart.
 const FOREGROUND_PY: &str = r#"
 import errno, os, signal, sys
 sys.stdout.write("child: \x1b]0;forged\x07\n")
@@ -165,14 +165,16 @@ before = os.tcgetpgrp(0)
 os.setpgid(0, 0)
 assert os.getpgrp() != before
 set_foreground("foreground", os.getpgrp())
-# handed back, so the run is never a background group
+# refused in a process list of the run's own, where that group has no id: gro
+# hands it back once this ends
 set_foreground("handed_back", before)
 "#;
 
 /// A title change by the console, by the stdout and stderr host modules,
 /// and by a program that inherits the terminal, each written raw, and the
-/// terminal's foreground taken by that program and handed back: on a terminal
-/// of the run's own, which a pseudo-terminal stands in for.
+/// terminal's foreground taken by that program and handed back where the group it
+/// took it from has an id in the run's process list: on a terminal of the run's
+/// own, which a pseudo-terminal stands in for.
 #[test]
 fn a_terminal_gets_what_a_run_writes_and_its_foreground() {
     let scratch = planted_tree(
@@ -208,7 +210,14 @@ await spawn.program('python3').run(['-I', 'foreground.py']);
             ("stderr", "raw"),
             ("child", "raw"),
             ("foreground", "ok"),
-            ("handed_back", "ok"),
+            (
+                "handed_back",
+                if run_makes_a_process_list() {
+                    "ESRCH"
+                } else {
+                    "ok"
+                },
+            ),
             ("exit", "0"),
         ],
         &outcomes(&output, "terminal"),

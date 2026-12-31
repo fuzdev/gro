@@ -17,6 +17,12 @@
 //! child ended without reaping it, so the id stays the child's until the
 //! process ends.
 //!
+//! A child that shares one of the run's streams may have taken the terminal's
+//! foreground for a group of its own, and in a process list of the run's own it
+//! can't hand it back. So such a child, which leads no group, is reaped before
+//! its call settles, and the terminal taken back then ([`Children::terminal`]):
+//! the run goes on in the foreground it was started in.
+//!
 //! It keeps the Node module's rules and bounds: past `max_bytes` of either
 //! stream the child is killed (`SIGKILL`) and both pipes dropped, the
 //! result `truncated`; a stream's capture grows by doubling from
@@ -50,6 +56,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use gro_sys::child::{Ended, Pidfd, PidfdWatch};
+use gro_sys::process_list::Terminal;
 use gro_sys::signal::{GroupGuard, SignalForward};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::unix::pipe;
@@ -99,9 +106,29 @@ pub struct Children {
     /// The greatest [`ChildFailure`] of a child reaped, the run never
     /// having signaled it, by its rank, 0 for none.
     failed: AtomicU8,
+    /// The terminal the run was started in, where it has a process list of its own:
+    /// asked for again ([`Terminal::take_back`]) once a child that shared its streams
+    /// has ended.
+    terminal: Option<Terminal>,
 }
 
 impl Children {
+    /// None yet, of a run started in `terminal`.
+    pub fn new(terminal: Option<Terminal>) -> Self {
+        Self {
+            terminal,
+            ..Self::default()
+        }
+    }
+
+    /// Before a child that shares one of the run's streams starts: who holds the
+    /// terminal's foreground is noted, to be given it back.
+    pub fn note_foreground(&self) {
+        if let Some(terminal) = &self.terminal {
+            terminal.note_holder();
+        }
+    }
+
     /// How a child reaped ended other than by exiting 0, by a signal or a
     /// code of its own, the run never having signaled it, the greatest
     /// where several did: what an embedder that confines the run's
@@ -274,6 +301,19 @@ impl Held {
             self.children.record_failure(failure);
         }
         ended
+    }
+
+    /// Before its call's end is told: a child in the run's own group, which shares
+    /// one of the run's streams, reaped, since it may lead a group it made, and the
+    /// terminal's foreground taken back from that one.
+    pub(super) fn take_terminal_back(&mut self) {
+        if self.group.is_some() || self.children.terminal.is_none() {
+            return;
+        }
+        let _ = self.reap();
+        if let Some(terminal) = &self.children.terminal {
+            terminal.take_back();
+        }
     }
 
     /// Kills it, its group with it, and reaps it: for a launch that failed
@@ -678,6 +718,7 @@ impl Watch {
         let (Some(ended), Some(settler)) = (&self.ended, self.settler.take()) else {
             return;
         };
+        self.held.take_terminal_back();
         self.feed = None;
         let mut taken = self
             .streams

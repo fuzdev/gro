@@ -214,6 +214,13 @@
 					]
 				},
 				{
+					"what": "the run's own process list, with a `/proc` that shows no process outside the run, for a run that may start a program where the machine allows one",
+					"state": "built",
+					"docs": [
+						"box.md#the-runs-process-list"
+					]
+				},
+				{
 					"what": "machine trust of the directories outside a project its box reads",
 					"state": "built",
 					"docs": [

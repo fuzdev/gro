@@ -1577,7 +1577,7 @@ fn a_started_child_s_stdin_lets_go_when_it_exits() {
             "main.js",
             "import { spawn } from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
-// it runs until its lifeline is dropped, past the run's end, as on Node
+// it runs until its lifeline is dropped, or the run's process list ends it
 const grandchild = 'exec 4> out/grandchild.life; while echo >&4; do sleep 0.1; done';
 const child = await sh.start(['-c', 'exec 3<&0; sh -c \"$0\" <&3 >/dev/null 2>&1 & sleep 0.2', grandchild], {
 \tstdio: ['pipe', 'ignore', 'ignore']
@@ -1674,7 +1674,7 @@ fn a_reader_behind_at_the_drain_bound_reads_on_within_the_bound() {
             "import { spawn } from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-// it holds the pipe until its lifeline is dropped, past the run's end, as on Node
+// it holds the pipe until its lifeline is dropped, or the run's process list ends it
 const writer = 'exec 3> out/writer.life; head -c 3000000 /dev/zero; while echo >&3; do sleep 0.1; done';
 const child = await sh.start(
 \t['-c', 'sh -c \"$0\" & exit 0', writer],
