@@ -318,6 +318,15 @@ const EXERCISES = new Map([
 			[{ __proto__: null }]
 		]
 	],
+	// a URL that's none, since a host the run isn't granted fails the run and one it is would be
+	// asked, with options, so a hostile one in either place is read; and the host the run grants
+	['@fuzdev/gro/net.ts net.fetch', [['no url', { __proto__: null, method: 'POST' }]]],
+	['@fuzdev/gro/net.ts net.narrow', [[{ hosts: ['localhost:3000'] }]]],
+	[
+		'@fuzdev/gro/net.ts net.narrow(arguments 1).fetch',
+		[['no url', { __proto__: null, method: 'POST' }]]
+	],
+	['@fuzdev/gro/net.ts net.narrow(arguments 1).narrow', [[{ hosts: ['localhost:3000'] }]]],
 	// the program the run grants, with options, so a hostile one in their place is read; its
 	// handle's launches each start `tool`, which exits at once, given arguments and options, so a
 	// hostile one in either place is read; `start` given arguments, its streams inherited

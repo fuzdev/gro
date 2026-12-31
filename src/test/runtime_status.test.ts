@@ -141,12 +141,12 @@ describe('runtime_status', () => {
 			'@fuzdev/gro/args.ts grant args\n' +
 				'@fuzdev/gro/env_error.ts error EnvError\n' +
 				'@fuzdev/gro/cwd.ts grant-free\n' +
-				'@fuzdev/gro/net.ts unbuilt\n'
+				'@fuzdev/gro/watch.ts unbuilt\n'
 		);
-		assert.deepEqual(host_modules, { granted: ['args'], grant_free: ['cwd'], unbuilt: ['net'] });
+		assert.deepEqual(host_modules, { granted: ['args'], grant_free: ['cwd'], unbuilt: ['watch'] });
 		const rendered = render_runtime_status(read_status(), host_modules);
 		assert.include(rendered, '| built, each its own grant | `args` |');
-		assert.include(rendered, '| not yet | `net` |');
+		assert.include(rendered, '| not yet | `watch` |');
 		assert.throws(() => parse_runtime_status_host_modules('@fuzdev/gro/x.ts shared\n'));
 	});
 });

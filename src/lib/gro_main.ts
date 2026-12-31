@@ -26,6 +26,7 @@ import { load_gro_config } from './gro_config.ts';
 import { create_builtin_host } from './builtin_host.ts';
 import { GRO_CLI_GRANTS } from './gro_builtin_tasks.ts';
 import { print_error_with_causes } from './internal/error_report.ts';
+import { to_grant_flag_names } from './internal/grant_flag_echo.ts';
 import { escape_controls } from './escape_controls.ts';
 
 /**
@@ -137,12 +138,15 @@ const to_cli_log_level = (value: string | undefined): LogLevel | undefined => {
 };
 
 /**
- * The warning for grant flags given to a Gro that doesn't enforce them.
+ * The warning for grant flags given to a Gro that doesn't enforce them, each named once,
+ * without its value.
  * Write it straight to stderr, not through a logger, so no log level hides it.
  */
 export const to_grant_flags_unenforced_message = (grant_flags: ReadonlyArray<string>): string =>
 	`grant flags have no effect on the Node gro, which confines nothing: ` +
-	grant_flags.map((flag) => `\`${escape_controls(flag)}\``).join(', ');
+	to_grant_flag_names(grant_flags)
+		.map((name) => `\`${name}\``)
+		.join(', ');
 
 /**
  * Logs an error `gro_main` threw, or another the root caught, the way the CLI reports it:

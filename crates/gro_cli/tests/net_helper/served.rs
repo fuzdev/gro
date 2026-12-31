@@ -16,10 +16,10 @@ use std::process::{Command, Stdio};
 
 use gro_runtime::net_testing::tls_server::AUTHORITY;
 
-use super::fetches::{asking, snapshot, with_program};
+use super::fetches::{snapshot, with_program};
 use super::suite;
 use super::support::{self, DEADLINE, KillOnDrop};
-use super::{TRUSTS_OURS, shown};
+use super::{TRUSTS_OURS, again, shown};
 
 /// What a page has and a run doesn't: its URL, as `location`, and a `fetch`,
 /// which takes a relative URL and sends the page as the referrer of a request
@@ -93,7 +93,7 @@ pub fn case() {
         let module = suite::module(path, &page, &setup, |path| server.get(path));
         let project = with_program(&format!("served_{}", path.replace('/', "_")), &module);
         let args = ["fetches", shown(&snapshot), shown(&project), &hosts];
-        let output = support::spawn(asking(&args), b"");
+        let output = support::spawn(again(&args), b"");
         // after what the program printed, how it ended and what it was refused: its
         // report is the last line only of a run that ended well, refused nothing
         let printed = String::from_utf8_lossy(&output.stdout);

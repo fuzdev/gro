@@ -23,7 +23,8 @@
 //!    entry's closure (`task_closure`) ([`ListedTask`]), one it doesn't list on
 //!    the Node gro ([`UnlistedTask`]); and why it runs
 //!    on the Node gro, if it does ([`fallback_reasons`]), with the project's
-//!    installed Gro: a fallback the policy refuses is refused, one with no
+//!    installed Gro: a fallback the policy refuses is refused, or first a
+//!    misplaced list flag with no `=` ([`refuse_bare_list_flag`]), one with no
 //!    Node gro to run is too, and any other is the plan
 //!    ([`VerbPlan::Fallback`]) on the Gro the project installed, or in
 //!    Gro's own checkout, which installs none, on the checkout's own build
@@ -78,8 +79,8 @@ use gro_runtime::policy::{Policy, PolicyError};
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{GRO_PACKAGE, InstalledPackage, ProjectPackage, ResolveErrorKind};
 use gro_runtime::verb::closure::{
-    CommandClosure, TASK_VERB, asks_help, cli_row_closure, command_closure, command_word,
-    diffs_policy, is_task_path_input, project_task_path, task_closure, to_task_path,
+    CommandClosure, RUN_TASK_NAME, TASK_VERB, asks_help, cli_row_closure, command_closure,
+    command_word, diffs_policy, is_task_path_input, project_task_path, task_closure, to_task_path,
 };
 use gro_runtime::verb::table::{BuiltinGrantsTable, BuiltinProgramGrant, PassEnv};
 use gro_runtime::{
@@ -93,9 +94,9 @@ use super::fallback::{
     FallbackPolicy, FallbackPolicyError, FallbackReason, GRO_FALLBACK, UnlistedTask,
     fallback_reasons,
 };
-use super::grant_flags::{GrantFlagsError, split_grant_flags, to_run_grant};
+use super::grant_flags::{GrantFlagsError, bare_list_flag, split_grant_flags, to_run_grant};
 use crate::cli::{NamedGrant, RunGrant, run_env_without_run};
-use crate::print::{escape_controls, shell_quote};
+use crate::print::{escape_controls, quote_argument, shell_quote};
 use crate::run::is_production;
 use crate::start::RunStart;
 use crate::{EXIT_FAILURE, EXIT_USAGE};
@@ -593,21 +594,27 @@ impl NodeGro {
     }
 
     /// The command that runs the command line `cli_args`, its grant flags
-    /// split off, on it: its program and each argument quoted as a shell
-    /// reads it back but for a character `escape_controls` escapes, which prints escaped
-    /// ([`shell_quote`]), so a message names the whole command, a
-    /// check's `--check` included, and never another. None when there's
-    /// none.
+    /// split off, on it, each argument as [`gro_command`] prints it, so a
+    /// message names the whole command, a check's `--check` included, and
+    /// never another. None when there's none.
     pub fn command(self, cli_args: &[String]) -> Option<String> {
         self.program().map(|program| gro_command(program, cli_args))
     }
 }
 
 /// `program` and each of `cli_args` quoted as a shell reads it back but for
-/// a control character, which prints escaped ([`shell_quote`]).
+/// a control character, which prints escaped ([`shell_quote`]), and for an
+/// `--allow-net` list before the first `--`, which prints elided
+/// ([`quote_argument`]).
 fn gro_command(program: &str, cli_args: &[String]) -> String {
+    let forwarded = cli_args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(cli_args.len());
+    let (own, forwarded) = cli_args.split_at(forwarded);
     std::iter::once(program.to_owned())
-        .chain(cli_args.iter().map(|arg| shell_quote(arg)))
+        .chain(own.iter().map(|arg| quote_argument(arg)))
+        .chain(forwarded.iter().map(|arg| shell_quote(arg)))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -752,6 +759,7 @@ pub fn plan(
             let Some(cli_args) = refused.all_before_command().map(<[String]>::to_vec) else {
                 return Err(refused.into());
             };
+            refuse_bare_list_flag(&cli_args)?;
             let project = read_project(inputs.root, reads, command_of(&cli_args))?;
             return Err(VerbError::AllBeforeCommand {
                 refused,
@@ -819,6 +827,7 @@ pub fn plan(
     }
     if !reasons.is_empty() {
         if policy.refuses(&reasons) {
+            refuse_bare_list_flag(&split.cli_args)?;
             return Err(VerbError::Strict {
                 cli_args: split.cli_args,
                 reasons,
@@ -878,9 +887,9 @@ pub fn plan(
             RunGrant::Named(NamedGrant {
                 env,
                 temp,
+                net,
                 run,
                 run_env,
-                net,
             })
         }
     };
@@ -929,6 +938,27 @@ pub fn plan(
             policy_step,
         },
     })))
+}
+
+/// Refuses a misplaced grant flag that takes a list and has no `=` in
+/// `cli_args`, the rightly placed ones split off, ahead of a refusal that
+/// names that command line on the Node gro: the argument after the flag,
+/// which it would print, is likely its list ([`bare_list_flag`]). What's
+/// from the first `--` on is forwarded, and what's after `gro run`'s script
+/// is the script's, so neither is read.
+///
+/// # Errors
+///
+/// Returns [`VerbError::GrantFlags`] for the first such flag.
+fn refuse_bare_list_flag(cli_args: &[String]) -> Result<(), VerbError> {
+    let mut own: Vec<&String> = cli_args.iter().take_while(|arg| *arg != "--").collect();
+    if command_word(cli_args).as_deref() == Some(RUN_TASK_NAME)
+        && let Some(word) = own.iter().position(|arg| *arg == RUN_TASK_NAME)
+        && let Some(script) = own[word + 1..].iter().position(|arg| !arg.starts_with('-'))
+    {
+        own.truncate(word + 1 + script);
+    }
+    bare_list_flag(own).map_or(Ok(()), |refused| Err(refused.into()))
 }
 
 /// The project at the working directory, as [`plan`] reads it.
@@ -998,7 +1028,9 @@ fn read_project(
 /// # Errors
 ///
 /// Returns [`VerbError::StrictHost`] when the strict mode, the default,
-/// refuses a fallback the host decides, and [`VerbError::NoNodeGro`] when the
+/// refuses a fallback the host decides, or where that would name the command
+/// on the Node gro, [`VerbError::GrantFlags`] first for a list flag with no
+/// `=` ([`refuse_bare_list_flag`]), and [`VerbError::NoNodeGro`] when the
 /// project installed no Gro and isn't Gro's own checkout.
 pub fn floor_fallback<F>(
     run: &RunStart<F>,
@@ -1006,8 +1038,12 @@ pub fn floor_fallback<F>(
     reason: FallbackReason,
 ) -> Result<VerbFallback, VerbError> {
     if run.policy.refuses(std::slice::from_ref(&reason)) {
+        let node_gro = command.node_gro();
+        if node_gro.program().is_some() {
+            refuse_bare_list_flag(&run.cli_args)?;
+        }
         return Err(VerbError::StrictHost {
-            node_gro: command.node_gro(),
+            node_gro,
             cli_args: run.cli_args.clone(),
             reason,
         });

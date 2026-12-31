@@ -1575,5 +1575,67 @@
 				"why": "a handle's prototype is the host's null-prototype record of its methods, enumerable as an object literal makes them, with no constructor, so nothing reached from a handle makes another"
 			}
 		]
+	},
+	{
+		"name": "net_shape",
+		"module": "net",
+		"args": ["shape"],
+		"flags": ["-A"],
+		"differs": [
+			{
+				"at": "/namespace/own/default",
+				"fgro": {
+					"type": "undefined",
+					"writable": true,
+					"enumerable": true,
+					"configurable": false
+				},
+				"why": "a builtin module's namespace has a default export of undefined, where a Node module has none"
+			},
+			{
+				"at": "/prototype/own",
+				"fgro": {
+					"narrow": {
+						"type": "function",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					}
+				},
+				"why": "a handle's prototype is the host's frozen null-prototype record of native methods, each an enumerable property as an object literal's is, and it has no constructor, so nothing reached from a handle makes another"
+			}
+		]
+	},
+	{
+		"name": "net_not_granted",
+		"module": "net",
+		"refused": [
+			"error: net refused: not_granted: example.com",
+			"error: net refused: not_granted: localhost:3001",
+			"error: net refused: not_granted: localhost",
+			"error: net refused: not_granted: a.test",
+			"error: net refused: not_granted: example.com:80",
+			"error: net refused: not_granted: localhost:443",
+			"error: net refused: not_granted: 127.0.0.2:80",
+			"error: net refused: not_granted: localhost:3000",
+			"error: a refusal fails the run, whether or not the program caught it"
+		],
+		"args": ["not_granted"],
+		"flags": ["--allow-net=localhost:3000,127.0.0.1"],
+		"differs": []
+	},
+	{
+		"name": "net_invalid",
+		"module": "net",
+		"args": ["invalid"],
+		"flags": ["-A"],
+		"differs": []
+	},
+	{
+		"name": "net_receiver",
+		"module": "net",
+		"args": ["receiver"],
+		"flags": ["-A"],
+		"differs": []
 	}
 ]

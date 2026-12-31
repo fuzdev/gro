@@ -634,18 +634,13 @@ fn check_budgets(root: &Path, release: bool, binary: &Path) -> StepResult {
 }
 
 /// What the name of every variable a test's way in reads starts with
-/// (`GRO_TEST_UNBOXED`, `GRO_TEST_NET`, `GRO_TESTING_CODE_CACHE`).
+/// (`GRO_TEST_UNBOXED`, `GRO_TESTING_CODE_CACHE`).
 ///
 /// No longer than this: a release build can hold a short name as the numbers its
-/// code copies eight bytes at a time, so a search for `GRO_TEST_` finds none in a
-/// build that reads `GRO_TEST_NET`. [`finds_a_test_way`] says whether one for this
-/// still does.
+/// code copies eight bytes at a time, so a search for `GRO_TEST_` would find none in
+/// a build that reads one a few bytes longer. [`finds_a_test_way`] says whether one
+/// for this finds what a test's build has.
 const TEST_WAYS: &[u8] = b"GRO_TEST";
-
-/// What the names of the `testing` feature's reports start with, which are long
-/// enough that a release build keeps them whole in its data: finding one says
-/// nothing of whether `GRO_TEST_NET` is found.
-const TEST_REPORTS: &[u8] = b"GRO_TESTING";
 
 /// Fails if `binary` reads a variable that's a test's way in, which would mean it
 /// was built with a dependency's `testing` feature on, or without its snapshot's.
@@ -661,8 +656,8 @@ fn no_test_ways(root: &Path, binary: &Path) -> StepResult {
 }
 
 /// Fails unless [`no_test_ways`] would refuse the `fgro` the integration tests last
-/// ran, for its `GRO_TEST_NET`. That one is `binary`'s profile with the `testing`
-/// features on, and the last measurement's feature.
+/// ran, for its code cache report's variable. That one is `binary`'s profile with the
+/// `testing` features on, and the last measurement's feature.
 fn finds_a_test_way(root: &Path, release: bool, binary: &Path) -> StepResult {
     let profile = if release {
         Profile::Release
@@ -676,12 +671,12 @@ fn finds_a_test_way(root: &Path, release: bool, binary: &Path) -> StepResult {
         .unwrap_or(root)
         .join(profile.dir())
         .join("fgro");
-    if names_test_net(&read_binary(&tested)?) {
+    if count(&read_binary(&tested)?, TEST_WAYS) > 0 {
         return Ok(());
     }
     Err(XtaskError::Failed(format!(
-        "{} was built for tests and GRO_TEST_NET isn't found in it, so finding no GRO_TEST* in \
-         {} says nothing",
+        "{} was built for tests and no GRO_TEST* is found in it, so finding none in {} says \
+         nothing",
         crate::cmd::relative(root, &tested),
         crate::cmd::relative(root, binary)
     )))
@@ -689,12 +684,6 @@ fn finds_a_test_way(root: &Path, release: bool, binary: &Path) -> StepResult {
 
 fn read_binary(binary: &Path) -> Result<Vec<u8>, XtaskError> {
     fs::read(binary).map_err(|error| XtaskError::io("read", binary, error))
-}
-
-/// Whether the `bytes` of a snapshot build hold the start of `GRO_TEST_NET`, the one
-/// name of a test's way in such a build can have beside its reports'.
-fn names_test_net(bytes: &[u8]) -> bool {
-    count(bytes, TEST_WAYS) > count(bytes, TEST_REPORTS)
 }
 
 /// How many times `bytes` hold `name`.
@@ -999,16 +988,14 @@ mod tests {
     #[test]
     fn a_binary_that_names_a_test_s_way_in_is_told() {
         // the second as a release build's code holds it, between two instructions
-        for bytes in [&b"\0GRO_TEST_NET\0"[..], b"H\xb8GRO_TESTH\x89\x07_NET"] {
-            assert!(names_test_net(bytes), "{bytes:?}");
+        for bytes in [&b"\0GRO_TEST_ANY\0"[..], b"H\xb8GRO_TESTH\x89\x07_ANY"] {
+            assert_eq!(count(bytes, TEST_WAYS), 1, "{bytes:?}");
         }
         for bytes in [&b""[..], b"GRO_FALLBACK\0GRO_TES"] {
             assert_eq!(count(bytes, TEST_WAYS), 0, "{bytes:?}");
         }
-        // a report's name is a test's build's too, and isn't the variable's
-        let report = b"GRO_TESTING_CODE_CACHE";
-        assert_eq!(count(report, TEST_WAYS), 1);
-        assert!(!names_test_net(report));
+        // a report's name is a test's build's too
+        assert_eq!(count(b"GRO_TESTING_CODE_CACHE", TEST_WAYS), 1);
     }
 
     #[test]

@@ -118,6 +118,8 @@ These are usage errors:
 - one after the command's args and before the first `--`: after a `gro task` path, among a builtin's own args, or before `gro run`'s script path.
   The refusal names the command with every grant flag moved right after the command word,
   like `gro task --allow-env=HOME src/x.task.ts` for `gro task src/x.task.ts --allow-env=HOME`, which would hand the task the flag as its own arg.
+  Only `--allow-net=` prints without its list, as `--allow-net=…`, since a URL typed there can hold a credential.
+  A misplaced flag that takes a list and has no `=` is told so and not where it goes, as the arg after it may be its list, which a hint would print.
 - an `--allow-*` flag in that run that's no grant flag. Before the first `--` the `--allow-` prefix is reserved, so a task's own flag can't start with it
   (a snake_case `--allow_dirty` is the task's).
 - a grant flag that takes a list with none after an `=`, `--allow-temp` with a value, and a directory or program name that is `~` or starts with `~/`.
@@ -139,7 +141,7 @@ One that gro runs itself, not one left to Node, also refuses
   since it forwards only to the programs those flags grant, never to one the command's closure alone grants
 
 The Node gro takes the same grammar and confines nothing,
-so it runs the command without the flags and warns once, on stderr, that they have no effect.
+so it runs the command without the flags and warns once, on stderr, that they have no effect, naming each without its value.
 It checks only their spelling, not the names and directories they list,
 so `--allow-read=,`, whose empty entries gro refuses, passes there.
 

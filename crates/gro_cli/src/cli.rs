@@ -18,14 +18,13 @@ use argh::{CommandInfo, EarlyExit, FromArgs, SubCommand};
 use gro_runtime::code_cache::scripts::ScriptEngine;
 use gro_runtime::confine::Jit;
 use gro_runtime::confine::plan::DirFlag;
-use gro_runtime::net_helper::hosts_of_a_test;
 use gro_runtime::{BINARY_NAME, EnvPattern};
 
 use crate::error::CliError;
 use crate::print::echo_argument;
 use run_flags::{
-    GrantListError, check_dir_flag, check_env_flag_names, check_run_env_flag_names,
-    check_run_flag_names, check_run_write_flag,
+    GrantListError, check_dir_flag, check_env_flag_names, check_net_flag_hosts,
+    check_run_env_flag_names, check_run_flag_names, check_run_write_flag,
 };
 
 /// The internal subcommand that writes the snapshot, handled before argh so
@@ -133,6 +132,9 @@ pub const ALLOW_WRITE: &str = DirFlag::Write.spelled();
 /// OS's temporary directory, made by `fs.temp_dir`.
 pub const ALLOW_TEMP: &str = "--allow-temp";
 
+/// The option that grants the net host module the hosts it lists.
+pub const ALLOW_NET: &str = "--allow-net";
+
 /// The option that grants the spawn host module the programs it lists.
 pub const ALLOW_RUN: &str = "--allow-run";
 
@@ -184,6 +186,8 @@ pub enum ListFlag {
     Read,
     /// `--allow-write`.
     Write,
+    /// `--allow-net`.
+    Net,
     /// `--allow-run`.
     Run,
     /// `--allow-run-in`.
@@ -196,10 +200,11 @@ pub enum ListFlag {
 
 impl ListFlag {
     /// Every one, in the order usage names them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Env,
         Self::Read,
         Self::Write,
+        Self::Net,
         Self::Run,
         Self::RunIn,
         Self::RunEnv,
@@ -212,6 +217,7 @@ impl ListFlag {
             Self::Env => ALLOW_ENV,
             Self::Read => ALLOW_READ,
             Self::Write => ALLOW_WRITE,
+            Self::Net => ALLOW_NET,
             Self::Run => ALLOW_RUN,
             Self::RunIn => ALLOW_RUN_IN,
             Self::RunEnv => ALLOW_RUN_ENV,
@@ -225,6 +231,7 @@ impl ListFlag {
     pub const fn example(self) -> &'static str {
         match self {
             Self::RunWrite => "vitest:src",
+            Self::Net => "example.com",
             Self::Env | Self::Read | Self::Write | Self::Run | Self::RunIn | Self::RunEnv => "a,b",
         }
     }
@@ -292,7 +299,7 @@ fn run_help() -> String {
     [
         &format!(
             "Usage: {BINARY_NAME} {RUN} [{ALLOW_ENV}=<names>] [{ALLOW_READ}=<dirs>] [{ALLOW_WRITE}=<dirs>] \
-             [{ALLOW_TEMP}] [{ALLOW_RUN}=<names>] [{ALLOW_RUN_IN}=<dirs>] \
+             [{ALLOW_TEMP}] [{ALLOW_NET}=<hosts>] [{ALLOW_RUN}=<names>] [{ALLOW_RUN_IN}=<dirs>] \
              [{ALLOW_RUN_ENV}=<names>] [{ALLOW_RUN_WRITE}=<program>:<dirs>] [{ALLOW_ALL}] [--] \
              <file> [<args...>]"
         ),
@@ -327,6 +334,15 @@ fn run_help() -> String {
         "                    directories under the OS's temporary directory, each read",
         "                    and written by the run, with fs.temp_dir; nothing else of",
         "                    that directory",
+        "  --allow-net=<hosts>",
+        "                    grant the project's modules `@fuzdev/gro/net.ts` with these",
+        "                    hosts, a comma-separated list of exact ones, each a hostname",
+        "                    for any port or hostname:port; repeatable. A name reaches",
+        "                    public addresses only, but localhost, which reaches the",
+        "                    machine's own loopback; any other address is reached only as",
+        "                    itself, named here. '*', quoted for the shell, is every host",
+        "                    at a public address. The programs the run starts get none of",
+        "                    it",
         "  --allow-run=<names>",
         "                    grant the project's modules `@fuzdev/gro/spawn.ts` making",
         "                    these programs, a comma-separated list of exact names, each",
@@ -380,7 +396,8 @@ pub enum RunGrant {
 /// tree and the directories `--allow-read=` lists and writes those
 /// `--allow-write=` lists ([`FlagDirs`]), and `env` for the names
 /// `--allow-env=` listed, when it listed any, and fresh temporary
-/// directories when `--allow-temp` was given, and `spawn` for the programs
+/// directories when `--allow-temp` was given, `net` for the hosts
+/// `--allow-net=` listed, when it listed any, and `spawn` for the programs
 /// `--allow-run=` listed and the exec roots `--allow-run-in=` listed
 /// ([`FlagDirs`]), when it listed any of either, each passed the variables
 /// `--allow-run-env=` lists. The only grant a run's kernel box takes.
@@ -391,12 +408,12 @@ pub struct NamedGrant {
     /// Whether `fs.temp_dir` makes fresh directories under the OS's
     /// temporary directory.
     pub temp: bool,
+    /// The hosts granted, each as listed, `*` among them.
+    pub net: BTreeSet<String>,
     /// The programs granted, each by the name a program asks for.
     pub run: BTreeSet<String>,
     /// The variables each program granted may be passed.
     pub run_env: BTreeSet<EnvPattern>,
-    /// The hosts granted, each as written. No flag names one yet.
-    pub net: BTreeSet<String>,
 }
 
 impl NamedGrant {
@@ -444,12 +461,13 @@ impl RunInvocation {
     /// follows it; `--allow-env=<names>`, repeatable, its names one set;
     /// `--allow-read=<dirs>` and `--allow-write=<dirs>`, each repeatable,
     /// its directories one set; `--allow-temp`, which takes no value;
+    /// `--allow-net=<hosts>`, repeatable, its hosts one set;
     /// `--allow-run=<names>`, `--allow-run-in=<dirs>`, and
     /// `--allow-run-env=<names>`, each repeatable, its names or directories
     /// one set, the last only beside one of the others;
     /// `--allow-run-write=<program>:<dirs>`, repeatable, its program one
     /// `--allow-run=` lists; and `-A`, which grants everything, so names,
-    /// directories, and `--allow-temp` given beside it are checked and add
+    /// directories, hosts, and `--allow-temp` given beside it are checked and add
     /// nothing. A file starting with `-` comes after `--`. The grant flags
     /// are read by [`RunGrantBuilder`], as the verb's are.
     ///
@@ -519,6 +537,8 @@ pub struct RunGrantBuilder {
     temp: bool,
     /// The names `--allow-env=` lists.
     env: BTreeSet<String>,
+    /// The hosts `--allow-net=` lists.
+    net: BTreeSet<String>,
     /// The names `--allow-run=` lists.
     run: BTreeSet<String>,
     /// The names and globs `--allow-run-env=` lists.
@@ -555,6 +575,7 @@ impl RunGrantBuilder {
                     ListFlag::Read | ListFlag::Write | ListFlag::RunIn => {
                         GrantListError::DirsBare(flag)
                     }
+                    ListFlag::Net => GrantListError::NetBare,
                     ListFlag::Run => GrantListError::RunBare,
                     ListFlag::RunEnv => GrantListError::RunEnvBare,
                     ListFlag::RunWrite => GrantListError::RunWriteBare,
@@ -564,6 +585,7 @@ impl RunGrantBuilder {
                 ListFlag::Env => self.env.extend(check_env_flag_names(listed)?),
                 ListFlag::Read => self.dirs.read.extend(check_dir_flag(flag, listed)?),
                 ListFlag::Write => self.dirs.write.extend(check_dir_flag(flag, listed)?),
+                ListFlag::Net => self.net.extend(check_net_flag_hosts(listed)?),
                 ListFlag::Run => self.run.extend(check_run_flag_names(listed)?),
                 ListFlag::RunIn => self.dirs.run_in.extend(check_dir_flag(flag, listed)?),
                 ListFlag::RunEnv => self.run_env.extend(check_run_env_flag_names(listed)?),
@@ -611,9 +633,9 @@ impl RunGrantBuilder {
             RunGrant::Named(NamedGrant {
                 env: self.env,
                 temp: self.temp,
+                net: self.net,
                 run: self.run,
                 run_env: self.run_env,
-                net: hosts_of_a_test(),
             })
         };
         (grant, self.dirs)
@@ -956,8 +978,7 @@ pub const MAX_SHOWN_ARGUMENT: usize = 80;
 /// they were given to, the binary's name followed by `eval`, `policy`,
 /// `trust`, or `untrust` when the first argument that isn't an option is that
 /// word, else the name alone, and the first [`MAX_SHOWN_ARGUMENTS`]
-/// arguments as given, each as [`echo_argument`] prints it (up to its
-/// first `=`, escaped),
+/// arguments as given, each as [`echo_argument`] prints it,
 /// cut past [`MAX_SHOWN_ARGUMENT`] characters, an empty one as `""`, then
 /// how many more there were.
 fn invalid_arguments(args: &[&str]) -> CliError {

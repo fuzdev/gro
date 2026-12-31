@@ -12,8 +12,8 @@
 //! What a run was granted is a union: every host at a public address, for
 //! `*`, and the hosts it named. Naming an address, or `localhost`, is what
 //! reaches one that isn't public, so every handle keeps which hosts the run
-//! named ([`Granted`]), and [`Hosts::reach`] says what addresses a host is
-//! reached at. [`addresses`](super::addresses) checks them.
+//! named (`Granted`), and [`Hosts::reach`] says what addresses a host is
+//! reached at. `addresses` checks them.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -87,6 +87,11 @@ impl Hosts {
     /// A name holding a `=`, which `url` takes, is refused after every other
     /// fault: the form is kept for what a later grant says of a name, so that no
     /// flag changes its meaning. [`Hosts::narrow`] takes one.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first item at fault, but one that holds an `@` before any
+    /// other, and a name that holds a `=` after every other.
     pub fn granted<'a>(listed: impl IntoIterator<Item = &'a str>) -> Result<Self, InvalidGrant> {
         let listed: Vec<&str> = listed.into_iter().collect();
         if let Some(index) = listed.iter().position(|text| text.contains('@'))
@@ -156,6 +161,10 @@ impl Hosts {
 
     /// The set of exactly `requested`, each read and then checked, in order,
     /// so the first at fault is the one refused.
+    ///
+    /// # Errors
+    ///
+    /// Returns that one: no host, or one this set doesn't hold.
     pub fn narrow<'a>(
         &self,
         requested: impl IntoIterator<Item = &'a str>,
@@ -177,6 +186,10 @@ impl Hosts {
 
     /// The endpoint `url` names, when it's http or https and this set holds
     /// its host. `named_by` is who gave the URL.
+    ///
+    /// # Errors
+    ///
+    /// Returns what's refused of it otherwise.
     pub fn check(&self, url: &Url, named_by: NamedBy) -> Result<Endpoint, NetRefusal> {
         // `url` gives every http and https URL a host and a port
         let ("http" | "https", Some(host), Some(port)) =
@@ -438,7 +451,7 @@ impl Endpoint {
     /// The addresses its host has without a lookup, an address's own or
     /// loopback's for `localhost`, or `None` for a name to look up.
     ///
-    /// They aren't checked: [`reachable`](super::addresses::reachable) says
+    /// They aren't checked: `addresses::reachable` says
     /// which may be connected to, as it does of a lookup's.
     ///
     /// `localhost` is never looked up: a resolver can ask another machine

@@ -146,9 +146,8 @@
 //! reads no environment variable (but the `phases` feature's file,
 //! [`phases::PHASES_FILE_ENV`], the `prices` feature's switches,
 //! [`prices::PRICES_OFF_ENV`], and the `testing` feature's code cache
-//! report and hosts granted, `net_helper::TEST_NET_ENV`): what a runtime
-//! decides per run, such as the console's color and streams
-//! ([`ConsoleOptions`]), comes in through
+//! report): what a runtime decides per run, such as the console's color and
+//! streams ([`ConsoleOptions`]), comes in through
 //! [`RuntimeOptions`] from the embedder. Its dependencies do read some:
 //! `deno_core`'s diagnostics (`DENO_STARTUP_PHASES` and `DENO_LOG_LAZY_LOAD`,
 //! printed to stderr) and its import graph file (`DENO_SNAPSHOT_IMPORT_GRAPH`,
@@ -192,6 +191,7 @@ mod host;
 #[cfg(feature = "testing")]
 pub use host::net::client::testing as net_testing;
 pub use host::net::helper as net_helper;
+pub use host::net::hosts as net_hosts;
 mod loader;
 pub mod phases;
 pub mod policy;

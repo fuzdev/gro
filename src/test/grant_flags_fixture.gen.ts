@@ -1,4 +1,5 @@
 import type { Gen } from '#lib/gen.ts';
+import { echo_grant_flag, quote_grant_flag } from '#lib/internal/grant_flag_echo.ts';
 import { to_grant_flags } from '#lib/task_args.ts';
 import { is_task_error } from '#lib/task_error.ts';
 
@@ -86,6 +87,14 @@ const CASES: Array<GrantFlagsCase> = [
 		argv: ['check', '--allow-write'],
 		refusal: takes_a_list('--allow-write')
 	},
+	{ name: 'net', argv: ['check', '--allow-net=example.com,localhost:3000'] },
+	// the hosts aren't read here, gro's to check
+	{ name: 'net_unread', argv: ['check', '--allow-net=https://example.com/'] },
+	{
+		name: 'net_without_value',
+		argv: ['check', '--allow-net'],
+		refusal: takes_a_list('--allow-net')
+	},
 	{ name: 'env', argv: ['check', '--allow-env=CI,HOME'] },
 	{
 		name: 'env_without_value',
@@ -140,6 +149,7 @@ const CASES: Array<GrantFlagsCase> = [
 			'--allow-temp',
 			'--allow-read=.',
 			'--allow-write=.',
+			'--allow-net=a.test:1',
 			'--allow-env=CI',
 			'--allow-run=git',
 			'--allow-run-in=bin',
@@ -150,6 +160,36 @@ const CASES: Array<GrantFlagsCase> = [
 	},
 	{ name: 'run_then_task_args', argv: ['check', '--allow-read=.', '--watch', 'x'] },
 	{ name: 'run_then_forwarded', argv: ['check', '-A', '--', 'gro', 'test', '--allow-read=.'] },
+	// before the command word, a flag that lists and has no `=`, its list typed after a space,
+	// is refused as that and not for its place, whatever comes before it
+	...[
+		'--allow-env',
+		'--allow-read',
+		'--allow-write',
+		'--allow-net',
+		'--allow-run',
+		'--allow-run-in',
+		'--allow-run-env',
+		'--allow-run-write'
+	].map((flag) => ({
+		name: `${flag.slice(2).replaceAll('-', '_')}_before_command_without_value`,
+		argv: [flag, 'https://u:pw@a.test/', 'check'],
+		refusal: takes_a_list(flag)
+	})),
+	{
+		name: 'net_before_command_after_all_without_value',
+		argv: ['-A', '--allow-read=.', '--allow-net', 'https://u:pw@a.test/', 'check'],
+		refusal: takes_a_list('--allow-net')
+	},
+	{
+		name: 'net_before_command',
+		argv: ['--allow-net=https://u:pw@a.test/', 'check'],
+		refusal: {
+			kind: 'before_command',
+			flag: '--allow-net=https://u:pw@a.test/',
+			command: 'check'
+		}
+	},
 	// lookalikes: spelled `--allow-*` in the run, refused, or not spelled so, ending the run
 	{
 		name: 'lookalike_all_long',
@@ -169,7 +209,7 @@ const CASES: Array<GrantFlagsCase> = [
 	{ name: 'path_command_js_task_file', argv: ['x.task.js', '-A'] },
 	{ name: 'path_command_slash', argv: ['a/b', '-A'] },
 	{ name: 'path_command_dot', argv: ['./check', '-A'] },
-	{ name: 'path_command_lookalike', argv: ['x.task.ts', '--allow-net=x'] },
+	{ name: 'path_command_lookalike', argv: ['x.task.ts', '--allow-watch=x'] },
 	{ name: 'empty_command', argv: ['', '-A'] },
 	// `gro task` and `gro run`
 	{ name: 'task_path_after_run', argv: ['task', '--allow-read=.', 'src/x.task.ts', '--a'] },
@@ -209,6 +249,29 @@ const CASES: Array<GrantFlagsCase> = [
 ];
 
 /**
+ * Flags whose name starts with `--allow-net`, each printed alone and in a command line,
+ * so the twin prints them the same: what ends the name, an `=`, any other character no name holds,
+ * or nothing, and names that go on past `--allow-net`.
+ */
+const NET_ECHOES: Array<string> = [
+	'--allow-net',
+	'--allow-net=',
+	'--allow-net=https://u:pw@a.test/?a=b',
+	'--allow-net:https://u:pw@a.test/?a=b',
+	'--allow-net https://u:pw@a.test/',
+	'--allow-net\nhttps://u:pw@a.test/',
+	'--allow-net\u001bhttps://u:pw@a.test/',
+	'--allow-net\u00e9u:pw',
+	'--allow-net\u{1f600}u:pw',
+	'--allow-net/u:pw',
+	"--allow-net'u:pw",
+	'--allow-nets',
+	'--allow-nets=u:pw',
+	'--allow-net-A_9:u:pw',
+	'--allow-net_x=u:pw'
+];
+
+/**
  * The words a message of each kind holds, checking a case's declared kind against `to_grant_flags`.
  */
 const REFUSAL_WORDS: Record<RefusalKind, string> = {
@@ -222,8 +285,9 @@ const REFUSAL_WORDS: Record<RefusalKind, string> = {
 
 /**
  * Throws unless `message` is the refusal `refusal` declares: its kind's words,
- * the flag it names in backticks where the message names it, first or last, since a
- * message that lists names its flag's name too, and for `before_command` the hint's command.
+ * the flag it names in backticks, as printed (`echo_grant_flag`), where the message names it,
+ * first or last, since a message that lists names its flag's name too,
+ * and for `before_command` the hint's command.
  */
 const check_refusal = (name: string, refusal: Refusal, message: string): void => {
 	const holds = (() => {
@@ -236,11 +300,13 @@ const check_refusal = (name: string, refusal: Refusal, message: string): void =>
 			case 'takes_a_list':
 				return message.endsWith(`: \`${refusal.flag}\``);
 			case 'no_grant_flag':
-				return message.startsWith(`\`${refusal.flag}\` `);
+				return message.startsWith(`\`${echo_grant_flag(refusal.flag)}\` `);
 			case 'before_command':
 				return (
-					message.startsWith(`\`${refusal.flag}\` `) &&
-					message.endsWith(`\`gro ${refusal.command ?? '<command>'} ${refusal.flag}\``)
+					message.startsWith(`\`${echo_grant_flag(refusal.flag)}\` `) &&
+					message.endsWith(
+						`\`gro ${refusal.command ?? '<command>'} ${echo_grant_flag(refusal.flag)}\``
+					)
 				);
 		}
 	})();
@@ -294,6 +360,7 @@ const TOKENS: Array<string> = [
 	'--allow-read',
 	'--allow-read=',
 	'--allow-write=.',
+	'--allow-net=a.test:1',
 	'--allow-env=CI',
 	'--allow-run=git',
 	'--allow-run-in=bin',
@@ -304,7 +371,7 @@ const TOKENS: Array<string> = [
 	'-h',
 	'--help=x',
 	'--no-help',
-	'--allow-net=x',
+	'--allow-watch=x',
 	'--allow-',
 	'--allow-READ=.',
 	'-allow-read=.',
@@ -370,10 +437,12 @@ const to_outcome = (line: string): Outcome => {
 			return { outcome: 'refused', kind, flag: null, command: null };
 		}
 		// named last by a flag's value, first otherwise, as `check_refusal` reads it
-		const flag =
+		const printed =
 			kind === 'takes_no_value' || kind === 'takes_a_list'
 				? /: `([^`]*)`$/.exec(message)?.[1]
 				: /^`([^`]*)` /.exec(message)?.[1];
+		// as typed, or an `--allow-net` list elided
+		const flag = argv.find((arg) => arg === printed || echo_grant_flag(arg) === printed);
 		if (flag === undefined) throw Error(`\`${line}\`: no flag named: ${message}`);
 		if (kind === 'before_command') {
 			const hinted = /`gro (.*) [^ ]*`$/.exec(message)?.[1];
@@ -406,6 +475,36 @@ const to_outcome = (line: string): Outcome => {
 	return { outcome: 'split', grant_flags };
 };
 
+/**
+ * Every grant flag `to_grant_flags` knows, in the order its refusal of an unknown one lists them,
+ * split by whether it takes a list, so a flag no case names is held to the twin's too.
+ */
+const to_known_flags = (): { bare: Array<string>; listing: Array<string> } => {
+	const refusal = (flag: string): string | null => {
+		try {
+			to_grant_flags(['check', flag]);
+			return null;
+		} catch (error) {
+			if (!is_task_error(error)) throw error;
+			return error.message;
+		}
+	};
+	const flags = [
+		...(refusal('--allow-')?.split(` ${REFUSAL_WORDS.no_grant_flag}: they're `)[1] ?? '').matchAll(
+			/`([^`]*)`/g
+		)
+	].map((match) => match[1]!);
+	const bare: Array<string> = [];
+	const listing: Array<string> = [];
+	for (const flag of flags) {
+		const message = refusal(flag);
+		if (message !== null) check_refusal(flag, takes_a_list(flag), message);
+		(message === null ? bare : listing).push(flag);
+	}
+	if (!bare.length || !listing.length) throw Error('no grant flags are listed');
+	return { bare, listing };
+};
+
 export const gen: Gen = async ({ origin_path }) => {
 	const { outcomes, enumerated, lines } = await enumerate(
 		[{ prefix: '', tokens: TOKENS, length: LENGTH }],
@@ -421,7 +520,16 @@ export const gen: Gen = async ({ origin_path }) => {
 			"the args that are grant flags, or the refusal with the arg its flag is and its hint's command, if any. " +
 			'Each of `enumerated` holds, by the start of a line, what `to_grant_flags` makes of it followed by each of `tokens`, ' +
 			"a character each, an outcome's `key`. " +
+			'Each of `net_echoes` is a flag as `echo_grant_flag` and `quote_grant_flag` ' +
+			'(`src/lib/internal/grant_flag_echo.ts`) print it. ' +
+			"`flags` is every grant flag the refusal of an unknown one lists, by whether it's bare or takes a list. " +
 			`Generated by ${origin_path}, never edited by hand.`,
+		flags: to_known_flags(),
+		net_echoes: NET_ECHOES.map((flag) => ({
+			flag,
+			echoed: echo_grant_flag(flag),
+			quoted: quote_grant_flag(flag)
+		})),
 		outcomes,
 		enumerated,
 		cases: CASES.map((c) => ({ name: c.name, argv: c.argv, ...to_result(c) }))

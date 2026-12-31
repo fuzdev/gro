@@ -15,6 +15,6 @@
 @fuzdev/gro/stdout.ts grant stdout
 @fuzdev/gro/stderr.ts grant stderr
 @fuzdev/gro/net_error.ts error NetError
-@fuzdev/gro/net.ts unbuilt
+@fuzdev/gro/net.ts grant net
 @fuzdev/gro/watch.ts unbuilt
 @fuzdev/gro/stdin.ts unbuilt

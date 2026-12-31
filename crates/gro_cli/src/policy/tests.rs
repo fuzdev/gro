@@ -42,7 +42,7 @@ fn a_listing_prints_each_group() {
             ),
         ],
         named_unaccepted: vec![
-            listed("a", &[Capability::Fs, Capability::Spawn]),
+            listed("a", &[Capability::Fs, Capability::Spawn, Capability::Net]),
             listed("e\u{1b}[2J", &[Capability::Exit]),
         ],
         unacceptable: vec![
@@ -85,9 +85,9 @@ accepted, named by no file read:
   c: stderr (not installed)
   d: args (not found, because it's no valid package name)
 named, not accepted:
-  a: fs, spawn
+  a: fs, spawn, net
   e\\u{{1b}}[2J: exit
-  (spawn can't be accepted for a package yet)
+  (spawn and net can't be accepted for a package yet)
 named by a copy no entry can accept:
   f at node_modules/e/node_modules/f: args
   g\\u{{1b}}h at /elsewhere/node_modules/g\\u{{1b}}h: env (no entry can name the package, because a key is a \
@@ -400,7 +400,7 @@ fn a_diff_prints_each_state() {
                         &[data, "/p/src/lib/watching.ts"],
                     ),
                     refusal(
-                        Some("@fuzdev/gro/net.ts"),
+                        Some("@fuzdev/gro/stdin.ts"),
                         false,
                         RefusalWhy::Unbuilt,
                         &[data, "/p/src/lib/watching.ts"],
@@ -537,6 +537,10 @@ fn a_diff_prints_each_state() {
                             &format!("{repos}/git.js"),
                         ],
                     ),
+                    (
+                        Need::Grant(Capability::Net),
+                        &[report, &format!("{repos}/net.js")],
+                    ),
                 ]),
                 unnameable: None,
             },
@@ -545,7 +549,7 @@ fn a_diff_prints_each_state() {
                 root: PathBuf::from("/p/node_modules/fetcher"),
                 needs: needs(&[
                     (
-                        Need::Unbuilt("@fuzdev/gro/net"),
+                        Need::Unbuilt("@fuzdev/gro/watch"),
                         &[data, "/p/node_modules/fetcher/b.js"],
                     ),
                     (
@@ -570,7 +574,7 @@ fn a_diff_prints_each_state() {
                 needs: needs(&[
                     (Need::Grant(Capability::Args), &[data, "/elsewhere/e/i.js"]),
                     (
-                        Need::Unbuilt("@fuzdev/gro/net"),
+                        Need::Unbuilt("@fuzdev/gro/watch"),
                         &[data, "/elsewhere/e/i.js"],
                     ),
                 ]),
@@ -598,19 +602,20 @@ fn a_diff_prints_each_state() {
   fetcher: fs
     fs: src/routes/data.gen.ts -> node_modules/fetcher/a.js
 needs what gro.policy.json can't accept:
-  @fuzdev/fuz_repos: env, spawn (env and spawn can't be accepted for a package yet)
+  @fuzdev/fuz_repos: env, spawn, net (env, spawn, and net can't be accepted for a package yet)
     env: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/env.js
     spawn: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/index.js -> \
          node_modules/@fuzdev/fuz_repos/dist/git.js
-  fetcher: net, stdin (net and stdin aren't on gro yet)
-    net: src/routes/data.gen.ts -> node_modules/fetcher/b.js
+    net: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/net.js
+  fetcher: watch, stdin (watch and stdin aren't on gro yet)
+    watch: src/routes/data.gen.ts -> node_modules/fetcher/b.js
     stdin: src/routes/data.gen.ts -> node_modules/fetcher/c.js
   inner at node_modules/a/node_modules/inner: exit (a copy no entry can accept)
     exit: src/routes/data.gen.ts -> node_modules/a/node_modules/inner/i.js
-  e\\u{1b}[2J at /elsewhere/e: args, net (net isn't on gro yet; no entry can name the package, \
+  e\\u{1b}[2J at /elsewhere/e: args, watch (watch isn't on gro yet; no entry can name the package, \
          because its directory holds the project)
     args: src/routes/data.gen.ts -> /elsewhere/e/i.js
-    net: src/routes/data.gen.ts -> /elsewhere/e/i.js
+    watch: src/routes/data.gen.ts -> /elsewhere/e/i.js
 accepted, needed by nothing gro runs:
   ok: exit
   old_pkg: stdout (not installed)
@@ -643,7 +648,7 @@ the project's own modules reach fs
 refused if its import() runs:
   src/routes/data.gen.ts
     -> import() src/lib/watching.ts
-      imports \"@fuzdev/gro/watch.ts\" and \"@fuzdev/gro/net.ts\", host modules not on gro yet
+      imports \"@fuzdev/gro/watch.ts\" and \"@fuzdev/gro/stdin.ts\", host modules not on gro yet
       imports \"node:util\" by import(), a Node built-in
       imports \"node:url\", a Node built-in
   src/lib/report.task.ts (listed)

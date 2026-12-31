@@ -1,6 +1,4 @@
-//! A program's `net.fetch` in a run's box, by the helper beside it. No program
-//! can import the module yet, so the run is given its handle as a global, by the
-//! variable its process is started with (`gro_runtime::net_testing`).
+//! A program's `net.fetch` in a run's box, by the helper beside it.
 
 use std::path::Path;
 use std::process::Command;
@@ -9,7 +7,7 @@ use gro_runtime::code_cache::scripts::ScriptCaches;
 use gro_runtime::confine::Confinement;
 use gro_runtime::confine::run::{RunClosed, RunConfined, probe_floor};
 use gro_runtime::engine::{EngineOptions, init_engine, init_run_engine};
-use gro_runtime::net_helper::{ReadyHelper, TEST_NET_ENV};
+use gro_runtime::net_helper::ReadyHelper;
 use gro_runtime::net_testing::cases;
 use gro_runtime::net_testing::site::Site;
 use gro_runtime::net_testing::tls_server::{AUTHORITY, Serving};
@@ -172,12 +170,18 @@ pub fn snapshot(name: &str) -> Scratch {
     dir
 }
 
-/// A project whose `main.mjs` is `program`.
+/// A project whose `main.mjs` is `program`, `net` imported before it.
 pub fn with_program(name: &str, program: &str) -> Scratch {
+    let imported = format!("import {{net}} from '@fuzdev/gro/net.ts';\n{program}");
+    with_module(name, &imported)
+}
+
+/// A project whose `main.mjs` is `module`.
+fn with_module(name: &str, module: &str) -> Scratch {
     let project = project(name);
     // named, or the root is looked for above, where the box reads nothing
     std::fs::write(project.0.join("package.json"), r#"{"name": "p"}"#).unwrap();
-    std::fs::write(project.0.join("main.mjs"), program).unwrap();
+    std::fs::write(project.0.join("main.mjs"), module).unwrap();
     project
 }
 
@@ -204,7 +208,7 @@ console.log(JSON.stringify(got));",
     // the last two for what a case names and nothing answers
     let hosts = format!("{},127.0.0.1,b.test,{TRUSTS_OURS}", sites.hosts().join(","));
     let args = ["fetches", shown(snapshot), shown(&project), &hosts];
-    let run = Spoken::start(asking(&args));
+    let run = Spoken::start(again(&args));
     let got = sites.named(&run.hear());
     let got: Value =
         serde_json::from_str(&got).unwrap_or_else(|_| panic!("{case}: {got}: {}", run.hear()));
@@ -239,7 +243,6 @@ console.log(await net.fetch('{}/ok').then((response) => response.text(), said));
         for name in ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"] {
             command.env(name, AUTHORITY);
         }
-        command.env(TEST_NET_ENV, "");
         let run = Spoken::start(command);
         let said = run.hear();
         assert_eq!(run.hear(), "ok");
@@ -250,7 +253,7 @@ console.log(await net.fetch('{}/ok').then((response) => response.text(), said));
     let is_there = Path::new("/etc/ssl/certs/ca-certificates.crt").exists();
     if is_there {
         assert_eq!(
-            said(asking(&args)),
+            said(again(&args)),
             "127.0.0.1's certificate isn't from an authority this machine trusts, or the server \
              left out a certificate between them"
         );
@@ -286,7 +289,7 @@ console.log(await net.fetch('http://{a}/ok').then((response) => response.text(),
 console.log(await net.fetch('http://{b}/ok').then((response) => response.text(), said));"
     );
     let project = with_program("fetch_unboxed", &program);
-    let run = Spoken::start(asking(&["unboxed", shown(&project), a]));
+    let run = Spoken::start(again(&["unboxed", shown(&project), a]));
     assert_eq!(run.hear(), "ok");
     assert_eq!(run.hear(), format!("not_granted: {b}"));
     assert_eq!(run.hear(), "ok");
@@ -297,24 +300,19 @@ console.log(await net.fetch('http://{b}/ok').then((response) => response.text(),
 /// other way.
 pub fn unhelped() {
     let snapshot = snapshot("unhelped_snapshot");
-    let project = with_program("fetch_unhelped", "console.log(net.message);");
-    let run = Spoken::start(asking(&["unhelped", shown(&snapshot), shown(&project)]));
+    let project = with_module(
+        "fetch_unhelped",
+        "console.log(await import('@fuzdev/gro/net.ts').catch((error) => error.message.split('\\n')[0]));",
+    );
+    let run = Spoken::start(again(&["unhelped", shown(&snapshot), shown(&project)]));
     assert_eq!(
         run.hear(),
-        "net can't connect: the gro process that reaches the network for the run wasn't started, \
-         which is a bug of Gro's"
+        "Error: net can't connect: the gro process that reaches the network for the run wasn't \
+         started, which is a bug of Gro's"
     );
     assert_eq!(run.hear(), "ok");
     run.hear();
     run.end();
-}
-
-/// This binary, run again with `args` as a run whose program finds its root handle
-/// as the global `net`.
-pub fn asking(args: &[&str]) -> Command {
-    let mut command = again(args);
-    command.env(TEST_NET_ENV, "");
-    command
 }
 
 /// The rest of a request is sent whole though its response is let go of and
@@ -361,7 +359,7 @@ console.log(JSON.stringify(seen));",
     );
     let project = with_program("fetch_let_go", &program);
     let args = ["fetches", shown(&snapshot), shown(&project), &site.host];
-    let run = Spoken::start(asking(&args));
+    let run = Spoken::start(again(&args));
     assert_eq!(run.hear(), r#"{"pulls_after":5,"held":true}"#);
     assert_eq!(run.hear(), "ok");
     run.hear();
@@ -383,7 +381,7 @@ await net.fetch('http://uncaught.test/');"
     );
     let project = with_program("fetch_refusals", &program);
     let args = ["fetches", shown(&snapshot), shown(&project), a];
-    let run = Spoken::start(asking(&args));
+    let run = Spoken::start(again(&args));
     assert_eq!(run.hear(), format!("not_granted: {b}"));
     assert_eq!(run.hear(), "not_granted: named.test:80");
     assert_eq!(run.hear(), "not_granted: data:");

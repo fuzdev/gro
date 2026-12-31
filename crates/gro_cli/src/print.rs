@@ -6,6 +6,8 @@ use std::borrow::Cow;
 use std::fmt::Display;
 use std::io::Write as _;
 
+use crate::cli::ALLOW_NET;
+
 /// Writes `line` and a newline to stdout, flushed.
 ///
 /// # Errors
@@ -45,12 +47,35 @@ pub fn escape_controls(text: &str) -> Cow<'_, str> {
 /// `argument`, a command-line argument a usage error names, as it's safe
 /// to print: up to its first `=`, what follows marked cut with `…`, since
 /// it can be a value (`--allow-env=TOKEN=…`), escaped
-/// ([`escape_controls`]).
+/// ([`escape_controls`]). One whose name starts with `--allow-net` is cut
+/// where the name ends, `=` or not (`--allow-net:https://…`), since what
+/// follows can be a URL with a credential in it.
 pub fn echo_argument(argument: &str) -> String {
-    match argument.split_once('=') {
+    elided_net_flag(argument).unwrap_or_else(|| match argument.split_once('=') {
         Some((head, _)) => format!("{}=…", escape_controls(head)),
         None => escape_controls(argument).into_owned(),
-    }
+    })
+}
+
+/// `argument` for a printed command line: quoted for a shell
+/// ([`shell_quote`]), but one whose name starts with `--allow-net` cut as
+/// [`echo_argument`] cuts it, which leaves nothing to quote.
+pub fn quote_argument(argument: &str) -> String {
+    elided_net_flag(argument).unwrap_or_else(|| shell_quote(argument))
+}
+
+/// `argument` with what's after its name as `…`, when the name starts with
+/// `--allow-net`, a misspelling like `--allow-nets` among them, and
+/// anything follows it: an `=`, which is kept, or another character no
+/// flag's name holds. The twin of `to_elided`
+/// (`src/lib/internal/grant_flag_echo.ts`), held to it by
+/// `tests/fixtures/verb/grant_flags.json`.
+fn elided_net_flag(argument: &str) -> Option<String> {
+    let rest = argument.strip_prefix(ALLOW_NET)?;
+    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))?;
+    let (name, value) = argument.split_at(ALLOW_NET.len() + end);
+    let equals = if value.starts_with('=') { "=" } else { "" };
+    Some(format!("{name}{equals}…"))
 }
 
 /// `argument` as a POSIX shell and fish both read it back as one word, for a
@@ -131,7 +156,8 @@ pub const fn is_escaped(c: char) -> bool {
 mod tests {
     use std::borrow::Cow;
 
-    use super::{echo_argument, escape_controls, is_escaped, shell_quote};
+    use super::{echo_argument, escape_controls, is_escaped, quote_argument, shell_quote};
+    use crate::verb::tests::{has_fields, read_fixture};
 
     /// An argument a shell reads back whole prints as it is; any other is
     /// single-quoted, a `'` in it closed, escaped, and reopened, and a
@@ -159,6 +185,25 @@ mod tests {
         assert_eq!(echo_argument("=v"), "=…");
         assert_eq!(echo_argument("-\u{1b}[2J\u{202e}"), "-\\u{1b}[2J\\u{202e}");
         assert_eq!(echo_argument("--\u{1b}x=\u{1b}secret"), "--\\u{1b}x=…");
+        // only `--allow-net` is cut with no `=`
+        assert_eq!(echo_argument("--allow-read:a"), "--allow-read:a");
+        assert_eq!(echo_argument("--allow-ne:a"), "--allow-ne:a");
+    }
+
+    /// A flag whose name starts with `--allow-net` prints as Gro's
+    /// `echo_grant_flag` and `quote_grant_flag` print it, alone and in a
+    /// command line.
+    #[test]
+    fn a_net_flag_prints_as_gro_prints_it() {
+        let fixture = read_fixture("grant_flags.json");
+        let cases = fixture["net_echoes"].as_array().unwrap();
+        assert!(cases.len() > 1);
+        for case in cases {
+            assert!(has_fields(case, &["flag", "echoed", "quoted"]), "{case}");
+            let flag = case["flag"].as_str().unwrap();
+            assert_eq!(echo_argument(flag), case["echoed"], "{flag:?}");
+            assert_eq!(quote_argument(flag), case["quoted"], "{flag:?}");
+        }
     }
 
     /// Controls, bidirectional formatting characters among the format

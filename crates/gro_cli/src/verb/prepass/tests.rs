@@ -250,6 +250,7 @@ fn the_flags_join_the_closure_s_grants() {
         "--allow-run=git,node_modules/.bin/vitest,cargo",
         "--allow-run-env=FOO,BAR_*",
         "--allow-temp",
+        "--allow-net=a.test:81,localhost",
         "--no-lint",
     ]);
     assert_eq!(check.cli_args, ["check", "--no-lint"]);
@@ -266,7 +267,7 @@ fn the_flags_join_the_closure_s_grants() {
     };
     assert_eq!(*env, set(&["CI", "HOME", "X"]));
     assert!(*temp);
-    assert!(net.is_empty());
+    assert_eq!(*net, set(&["a.test:81", "localhost"]));
     assert!(
         run_names.contains("cargo")
             && run_names.contains("git")
@@ -597,6 +598,55 @@ fn the_fallback_policy_refuses_what_the_project_s_files_decide() {
         ),
         "{quoted}"
     );
+    // a list typed after a space would print whole there, so its flag is refused first
+    for cli_args in [
+        &["typecheck", "--watch", "--allow-net", "https://u:pw@x/"][..],
+        &[
+            "task",
+            "src/x.task.ts",
+            "--allow-net",
+            "https://u:pw@x/",
+            "--",
+            "a",
+        ],
+        &["run", "--x", "--allow-net", "https://u:pw@x/", "x.ts"],
+        &["--x", "3", "run", "--allow-net", "https://u:pw@x/"],
+    ] {
+        let refused = plan_with(cli_args, unset, &table, &older).unwrap_err();
+        assert!(matches!(refused, VerbError::GrantFlags(_)), "{refused}");
+        assert_eq!(refused.exit_code(), 2);
+        assert_eq!(
+            refused.to_string(),
+            "--allow-net takes a list after `=`, like --allow-net=example.com: --allow-net",
+            "{cli_args:?}"
+        );
+    }
+    // but not one forwarded, or a script's own
+    for cli_args in [
+        &["check", "--", "--allow-net", "a"][..],
+        &["run", "x.ts", "--allow-net", "a"],
+        &["--x=1", "run", "--y", "x.ts", "--allow-net", "a"],
+        &["run", "--", "x.ts", "--allow-net", "a"],
+    ] {
+        let refused = plan_with(cli_args, unset, &table, &older).unwrap_err();
+        assert!(matches!(refused, VerbError::Strict { .. }), "{refused}");
+        assert!(
+            refused
+                .to_string()
+                .contains("--allow-net a for the project's"),
+            "{refused}"
+        );
+    }
+    // and a fallback the policy takes names no command line, so the Node gro reads the flag
+    assert!(matches!(
+        plan_with(
+            &["typecheck", "--watch", "--allow-net", "a"],
+            all,
+            &table,
+            &older
+        ),
+        Ok(VerbPlan::Fallback(_))
+    ));
     // a reason the project's files decide beside the command's is refused too
     for env in [unset, command] {
         assert!(matches!(
@@ -1096,6 +1146,40 @@ fn a_message_names_the_project_s_node_gro() {
              i -D @fuzdev/gro"
         )
     );
+    // an `--allow-net` list the command line holds prints elided, short of a `--`
+    assert_eq!(
+        refused(
+            &[
+                "-A",
+                "check",
+                "--allow-net=https://u:pw@x/",
+                "--watch",
+                "--",
+                "--allow-net=b"
+            ],
+            &installed
+        )
+        .to_string(),
+        format!(
+            "{lift}: the project's Node gro is the unconfined spelling (node_modules/.bin/gro \
+             check --allow-net=… --watch -- --allow-net=b)"
+        )
+    );
+    // and one after a space would print whole, so the flag is refused first, wherever it is
+    for cli_args in [
+        &["-A", "check", "--allow-net", "https://u:pw@x/"][..],
+        &["-A", "check", "--watch", "--allow-net", "https://u:pw@x/"],
+    ] {
+        assert_eq!(
+            refused(cli_args, &installed).to_string(),
+            "--allow-net takes a list after `=`, like --allow-net=example.com: --allow-net",
+            "{cli_args:?}"
+        );
+    }
+    assert!(matches!(
+        refused(&["-A", "check", "--", "--allow-net", "x"], &installed),
+        VerbError::AllBeforeCommand { .. }
+    ));
     // a project that can't be read is refused as any command's is
     let no_project = Project {
         package: Ok(None),
@@ -1143,6 +1227,41 @@ fn a_message_names_the_project_s_node_gro() {
              npm i -D @fuzdev/gro"
         )
     );
+    // that names no misplaced flag: no builtin's `Args` hold one, so nothing is forwarded to a
+    // builtin, and the run goes on for Gro's CLI to refuse the flag in
+    for project in [&installed, &gro, &absent] {
+        let cli_args = [
+            "check",
+            "--no-lint",
+            "--allow-net",
+            "a",
+            "--",
+            "gro",
+            "gen",
+            "--no-check",
+        ];
+        assert!(matches!(
+            plan_with(&cli_args, Env::default(), &table, project),
+            Ok(VerbPlan::Run(_))
+        ));
+    }
+    // one forwarded beside it is no grant flag
+    assert!(matches!(
+        refused(
+            &[
+                "check",
+                "--",
+                "gro",
+                "gen",
+                "--no-check",
+                "--",
+                "--allow-net",
+                "x"
+            ],
+            &installed
+        ),
+        VerbError::CheckTurnedOff { .. }
+    ));
     // a fallback with no installed Gro to run
     let none = refused(&["task", "src/a.task.ts"], &absent);
     assert!(matches!(none, VerbError::NoNodeGro { .. }), "{none}");

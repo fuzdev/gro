@@ -1113,8 +1113,7 @@ pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
                             .collect(),
                     }
                 }),
-                // one that's no host grants none, and in the box the helper
-                // refuses the start
+                // each was checked as its flag was read
                 net: (!net.is_empty())
                     .then(|| NetGrant::of(net.iter().map(String::as_str)))
                     .flatten(),

@@ -987,11 +987,11 @@ pub fn is_held_export(
         .is_some_and(|export| export.strict_equals(value))
 }
 
-/// The project's namespace of `module`, which no program can import: only a test's
-/// way to its members. Each checks its grant as any member does, and the run holds
-/// no namespace of it.
-#[cfg(any(test, feature = "testing"))]
-pub fn unbuilt_namespace<'s>(
+/// The project's namespace of `module`, for a test with no program to import it
+/// from. Each member checks its grant as it does in any other, and the run holds no
+/// namespace of it.
+#[cfg(test)]
+pub fn unheld_namespace<'s>(
     state: &RunState,
     scope: &v8::PinScope<'s, '_>,
     module: &'static str,

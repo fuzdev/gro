@@ -702,7 +702,7 @@ fn a_reserved_specifier_is_a_resolve() {
             (
                 "where.js",
                 "let message = null;\n\
-                 try { import.meta.resolve('@fuzdev/gro/net.ts'); } catch (error) { message = error.message; }\n\
+                 try { import.meta.resolve('@fuzdev/gro/watch.ts'); } catch (error) { message = error.message; }\n\
                  export default {message};\n",
             ),
             (
@@ -716,7 +716,7 @@ fn a_reserved_specifier_is_a_resolve() {
             (
                 "where_respelled.js",
                 "let message = null;\n\
-                 try { import.meta.resolve('@fuzdev/gro/net.js?.ts'); } catch (error) { message = error.message; }\n\
+                 try { import.meta.resolve('@fuzdev/gro/watch.js?.ts'); } catch (error) { message = error.message; }\n\
                  export default {message};\n",
             ),
         ],
@@ -735,8 +735,8 @@ fn a_reserved_specifier_is_a_resolve() {
     assert_eq!(run.envelope["error"]["specifier"], "@fuzdev/gro/args.js");
     eval(&[&scratch.path("where.js")]).assert_value(&json!({
         "message": format!(
-            "cannot resolve '@fuzdev/gro/net.ts' from {root_url}/where.js: it names Gro's host \
-             module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet, and a host module's \
+            "cannot resolve '@fuzdev/gro/watch.ts' from {root_url}/where.js: it names Gro's host \
+             module '@fuzdev/gro/watch.ts', which isn't on {BINARY_NAME} yet, and a host module's \
              specifier never resolves to a package. Fix: run this unconfined on the Node gro \
              (node_modules/.bin/gro <args> at the root of a project that installs @fuzdev/gro)"
         )
@@ -766,8 +766,8 @@ fn a_reserved_specifier_is_a_resolve() {
     );
     eval(&[&scratch.path("where_respelled.js")]).assert_value(&json!({
         "message": format!(
-            "cannot resolve '@fuzdev/gro/net.js?.ts' from {root_url}/where_respelled.js: it \
-             names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet, and a \
+            "cannot resolve '@fuzdev/gro/watch.js?.ts' from {root_url}/where_respelled.js: it \
+             names Gro's host module '@fuzdev/gro/watch.ts', which isn't on {BINARY_NAME} yet, and a \
              host module's specifier never resolves to a package. Fix: run this unconfined on the \
              Node gro (node_modules/.bin/gro <args> at the root of a project that installs \
              @fuzdev/gro)"

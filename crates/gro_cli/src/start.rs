@@ -87,7 +87,8 @@
 //!     would take holds it, since every program would read the others'
 //!     temporary directories through it; before any is made, a directory a
 //!     grant flag lists that reaches `/proc` refused where the run has no
-//!     process list of its own; the private directories of runs gone swept
+//!     process list of its own, as is a host granted beside a program where the
+//!     machine refused it one; the private directories of runs gone swept
 //!     from the temporary directory first, but where it lies in a project,
 //!     which no sweep reaches; then its tool directories.
 //! 11. The run's environment, set in the process so the run, its tools,
@@ -236,7 +237,7 @@ use gro_sys::private_dir::PrivateDirError;
 use gro_sys::process_list::Terminal;
 use thiserror::Error;
 
-use crate::cli::{FlagDirs, NamedGrant, POLICY, RUN, RunGrant};
+use crate::cli::{ALLOW_NET, FlagDirs, NamedGrant, POLICY, RUN, RunGrant};
 use crate::error::{CliError, HomeRootBy, Unboxed};
 use crate::policy::check_policy;
 use crate::print::{escape_controls, stderr_line, stdout_line};
@@ -438,6 +439,24 @@ pub enum BoxStartError {
         /// How to run it with no box, which reads the machine's `/proc`.
         unconfined: String,
     },
+    /// The run is granted hosts and reads the whole of `/proc`, by a program it may
+    /// start or in a project whose root is `/`, and the machine refused it a process
+    /// list of its own.
+    #[error(
+        "{ALLOW_NET} {beside} needs a process list of the run's own, and this machine refuses \
+         one ({cause}): {readers} could read the command line of every process you can see, for \
+         the run to send. {ways}"
+    )]
+    NetWithNoList {
+        /// What has it read `/proc`, as the message names it beside the flag.
+        beside: String,
+        /// Who reads `/proc`, as the message names them.
+        readers: &'static str,
+        /// Why the machine refused the run a list.
+        cause: Refusal,
+        /// What to do instead.
+        ways: String,
+    },
     /// The OS's temporary directory couldn't be opened for the run's
     /// private directory.
     #[error(
@@ -600,7 +619,8 @@ pub enum BoxStartError {
 impl BoxStartError {
     /// The exit code: [`EXIT_USAGE`] for what the caller changes, a socket
     /// or a directory on stdio, `-A`, what the plan refuses, a temporary
-    /// directory in the project, and every path planted where the box opens a
+    /// directory in the project, a grant that needs a process list the machine
+    /// refuses, and every path planted where the box opens a
     /// rule or makes a tool directory (a symlink, something other than a
     /// directory, a path leaving its anchor or that isn't the one opened), whatever
     /// holds it, the project, the command line, or the system's own paths
@@ -617,6 +637,7 @@ impl BoxStartError {
             | Self::TempInProject { .. }
             | Self::TempHeldByRule { .. }
             | Self::ProcGrant { .. }
+            | Self::NetWithNoList { .. }
             | Self::ToolDir(ToolDirError::NotADirectory { .. } | ToolDirError::Symlink { .. })
             | Self::Rule(
                 RuleError::Symlink { .. } | RuleError::Escapes { .. } | RuleError::NotReal { .. },
@@ -1178,6 +1199,7 @@ fn boxed<'a>(
     // after a flag that holds the temporary directory, refused on every machine, and
     // before anything is made
     proc_is_the_run_s(run, &granted, processes)?;
+    net_has_a_process_list(run, grant, processes)?;
     let private = if plan.private_temp() {
         let temp = temp.map_err(|source| BoxStartError::TempDir {
             path: temp_path.clone(),
@@ -1299,6 +1321,70 @@ fn proc_is_the_run_s(
             FrontEnd::Command(command) => unconfined_spelling(command.node_gro(), &run.cli_args),
             FrontEnd::File(_) => "-A runs it in no box, where /proc is the machine's".to_owned(),
         },
+    })
+}
+
+/// Holds a run granted hosts that reads the whole of `/proc` to a process list of its
+/// own, `processes`: one that may start a program, and one in a project whose root is
+/// `/`, whose own code reads it. A flag that reaches `/proc` is
+/// [`proc_is_the_run_s`]'s to hold.
+///
+/// Kind: a boundary, by not starting. The adversary is a program the run starts, with
+/// code of the run's to pass on what it reads, or in such a project the run's code
+/// alone. The asset is what the machine's other processes show in `/proc`: their command
+/// lines, which can hold secrets, and the machine's network state. Any other run reads
+/// no other process there, so it needs no list.
+///
+/// # Errors
+///
+/// Returns [`BoxStartError::NetWithNoList`] for such a run the machine refused one.
+fn net_has_a_process_list(
+    run: &RunStart,
+    grant: &NamedGrant,
+    processes: RunProcesses,
+) -> Result<(), BoxStartError> {
+    let cause = match processes {
+        // only a priced build leaves a run that reads all of `/proc` in the machine's
+        // (`gro_runtime::prices`)
+        RunProcesses::Own | RunProcesses::Machine => return Ok(()),
+        RunProcesses::Refused { cause, .. } => cause,
+    };
+    if grant.net.is_empty() {
+        return Ok(());
+    }
+    let starts = grant.grants_programs(&run.dirs);
+    if !starts && (run.is_unbounded() || !reaches_proc(&run.root)) {
+        return Ok(());
+    }
+    let (beside, readers) = if starts {
+        let beside = match run.front {
+            FrontEnd::Command(_) => format!("beside the programs {} starts", run.named()),
+            FrontEnd::File(_) => "beside a grant of a program".to_owned(),
+        };
+        (beside, "those programs")
+    } else {
+        let beside = format!("in a project whose root is {}", run.root.display());
+        (beside, run.realm())
+    };
+    let ways = match &run.front {
+        FrontEnd::Command(command) => format!(
+            "Drop {ALLOW_NET}, have this machine allow the list, or run it in no box: {}",
+            unconfined_spelling(command.node_gro(), &run.cli_args)
+        ),
+        FrontEnd::File(_) => format!(
+            "{}, have this machine allow the list, or pass -A, which runs it in no box",
+            if starts {
+                "Drop one of the two grants, split the work into two runs"
+            } else {
+                "Move the entry into a project of its own (a directory with its own package.json)"
+            }
+        ),
+    };
+    Err(BoxStartError::NetWithNoList {
+        beside,
+        readers,
+        cause,
+        ways,
     })
 }
 

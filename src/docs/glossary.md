@@ -289,6 +289,12 @@ and the run's box reads one outside the project only once the [trust store](#tru
 Making a [handle](#handle) reach less before handing it down,
 like fewer hosts, one subdirectory, or read-only access.
 
+## network helper
+
+The process beside a boxed run that makes its connections, started only for a run `--allow-net=` grants a host, in a [box](#box) of its own.
+It looks a name up, checks the host and the address against the [grant](#grant), connects, makes the TLS connection, and relays the bytes,
+a [boundary](#boundary) that holds a run whose V8 is taken over to the hosts it was granted ([box](box.md#network), [net](host_modules.md#net-on-gro)).
+
 ## the Node gro
 
 The npm package's CLI, `@fuzdev/gro`'s TypeScript on Node, also run as `gro`.

@@ -783,7 +783,8 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
         assert!(
             note.ends_with(
                 ") write more, --allow-read=, --allow-run=, and --allow-run-in= widen every \
-                 box, and --allow-write= widens only what Gro's own code writes"
+                 box, --allow-write= widens only what Gro's own code writes, and \
+                 --allow-net= only what it reaches"
             ),
             "{stderr}"
         );

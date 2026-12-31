@@ -232,15 +232,101 @@ test('grant flags warn once on stderr that they confine nothing, and the command
 	assert.strictEqual(warn.mock.calls.length, 0);
 	assert.strictEqual(
 		to_grant_flags_unenforced_message(['--allow-read=.', '-A']),
-		'grant flags have no effect on the Node gro, which confines nothing: `--allow-read=.`, `-A`'
+		'grant flags have no effect on the Node gro, which confines nothing: `--allow-read`, `-A`'
 	);
-	// a flag's controls print escaped
+	// a flag given twice is named once, where it first comes
 	assert.strictEqual(
-		to_grant_flags_unenforced_message(['--allow-read=a\u001b']),
-		'grant flags have no effect on the Node gro, which confines nothing: `--allow-read=a\\u{1b}`'
+		to_grant_flags_unenforced_message(['--allow-read=a', '--allow-net=b', '--allow-read=c=d']),
+		'grant flags have no effect on the Node gro, which confines nothing: `--allow-read`, `--allow-net`'
+	);
+	// a name's controls print escaped
+	assert.strictEqual(
+		to_grant_flags_unenforced_message(['--allow-\u001b=a']),
+		'grant flags have no effect on the Node gro, which confines nothing: `--allow-\\u{1b}`'
 	);
 	// `gro task` with no path, listing the empty `src/`
 	assert.ok(info.mock.calls.some((call) => String(call[0]).includes('No tasks found')));
+});
+
+test('no part of an `--allow-net` list is printed, warned of or refused, nor of any flag warned of', async () => {
+	const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+	vi.spyOn(Logger.prototype, 'info').mockImplementation(() => undefined);
+	const secret = '--allow-net=https://u:pw@x/';
+	const warning =
+		'grant flags have no effect on the Node gro, which confines nothing: `--allow-net`\n';
+	for (const [args, warned, refused] of [
+		// each grant flag that takes a list, warned of
+		...['env', 'read', 'write', 'net', 'run', 'run-in', 'run-env', 'run-write'].map(
+			(name) =>
+				[
+					['task', `--allow-${name}=https://u:pw@x/`],
+					warning.replace('--allow-net', `--allow-${name}`),
+					null
+				] as const
+		),
+		// and each refusal and hint that names an `--allow-net`
+		[
+			[secret, 'task'],
+			null,
+			'`--allow-net=…` comes before the command: grant flags go right after the command word, ' +
+				'like `gro task --allow-net=…`'
+		],
+		[
+			['task', 'src/x.task.ts', secret],
+			null,
+			"`--allow-net=…` is the command's own arg where it is, not a grant: " +
+				'grant flags go right after the command word, like `gro task --allow-net=… src/x.task.ts`'
+		],
+		[
+			['task', secret, '--x', 'src/x.task.ts'],
+			warning,
+			'`gro task` takes no flags before the path, so flags for the task go after it: ' +
+				'`gro task --allow-net=… src/x.task.ts --x`'
+		],
+		[
+			['run', secret, '--x', 'x.ts'],
+			warning,
+			'`gro run` takes no flags before the path, so flags for the script go after it: ' +
+				'`gro run --allow-net=… x.ts --x`'
+		],
+		// a flag the run was given beside it prints as typed
+		[
+			['task', '--allow-read=.', 'src/x.task.ts', secret],
+			warning.replace('--allow-net', '--allow-read'),
+			'like `gro task --allow-read=. --allow-net=… src/x.task.ts`'
+		],
+		// the list typed after a space, which a hint would print whole
+		[
+			['--allow-net', 'https://u:pw@x/', 'run', 'x.ts'],
+			null,
+			'`--allow-net` takes a list after `=`, like `--allow-net=example.com`: `--allow-net`'
+		],
+		[
+			['task', '--allow-read=.', 'src/x.task.ts', '--allow-net', 'https://u:pw@x/'],
+			warning.replace('--allow-net', '--allow-read'),
+			'`--allow-net` takes a list after `=`, like `--allow-net=example.com`: `--allow-net`'
+		],
+		// a name that starts with it, and one with no `=` before what follows
+		[['task', '--allow-nets=https://u:pw@x/'], null, '`--allow-nets=…` is no grant flag'],
+		[['task', '--allow-net:https://u:pw@x/'], null, '`--allow-net…` is no grant flag'],
+		[['task', '--allow-net\nhttps://u:pw@x/?a=b'], null, '`--allow-net…` is no grant flag']
+	] as const) {
+		error.mockClear();
+		stderr_writes.length = 0;
+		let thrown: unknown;
+		try {
+			await run([...args]);
+		} catch (e) {
+			thrown = e;
+		}
+		const errors = error.mock.calls.map((call) => String(call[0]));
+		const label = args.join(' ');
+		assert.deepEqual(stderr_writes, warned === null ? [] : [warned], label);
+		assert.strictEqual(thrown instanceof ReportedError, refused !== null, label);
+		assert.strictEqual(errors.length, refused === null ? 0 : 1, label);
+		if (refused !== null) assert.include(errors[0]!, refused);
+		assert.notMatch([...stderr_writes, ...errors].join(''), /https|u:|pw|@x/, label);
+	}
 });
 
 test('no grant flags, no warning', async () => {

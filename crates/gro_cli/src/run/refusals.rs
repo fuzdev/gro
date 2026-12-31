@@ -12,7 +12,8 @@ use gro_runtime::{
 
 use super::EntryDir;
 use crate::cli::{
-    ALLOW_ENV, ALLOW_READ, ALLOW_RUN, ALLOW_RUN_ENV, ALLOW_RUN_IN, ALLOW_TEMP, ALLOW_WRITE,
+    ALLOW_ENV, ALLOW_NET, ALLOW_READ, ALLOW_RUN, ALLOW_RUN_ENV, ALLOW_RUN_IN, ALLOW_TEMP,
+    ALLOW_WRITE,
 };
 use crate::print::{escape_controls, shell_quote, stderr_line};
 
@@ -371,15 +372,7 @@ pub(super) fn free_global_hint(global: FreeGlobal) -> String {
             "use Uint8Array, with TextEncoder and TextDecoder for text".to_owned()
         }
         FreeGlobal::Fetch => {
-            let net = "@fuzdev/gro/net.ts";
-            if find_builtin(net).is_some() {
-                format!("the network is an import, net.fetch from '{net}'")
-            } else {
-                format!(
-                    "the network is an import, net.fetch from '{net}', which isn't on \
-                     {BINARY_NAME} yet"
-                )
-            }
+            "the network is an import, net.fetch from '@fuzdev/gro/net.ts'".to_owned()
         }
     };
     format!(
@@ -390,7 +383,8 @@ pub(super) fn free_global_hint(global: FreeGlobal) -> String {
 
 /// The hint naming the flag that grants a builtin module needing
 /// `capability`, which the project imported and the run's grants lack:
-/// `--allow-env` for `env`, `--allow-run` or `--allow-run-in` for `spawn`,
+/// `--allow-env` for `env`, `--allow-net` for `net`, `--allow-run` or
+/// `--allow-run-in` for `spawn`,
 /// naming no name, since the import says none; none for the rows `gro
 /// run` grants the project whatever its flags.
 fn module_hint(capability: Capability) -> Option<String> {
@@ -400,13 +394,12 @@ fn module_hint(capability: Capability) -> Option<String> {
             "{ALLOW_RUN} naming each program the run starts, \
              or {ALLOW_RUN_IN} naming a directory holding them,"
         ),
+        Capability::Net => format!("{ALLOW_NET} naming each host the run reaches"),
         Capability::Args
         | Capability::Exit
         | Capability::Stdout
         | Capability::Stderr
-        | Capability::Fs
-        // no program imports it yet
-        | Capability::Net => return None,
+        | Capability::Fs => return None,
     };
     let specifier = BUILTINS
         .iter()

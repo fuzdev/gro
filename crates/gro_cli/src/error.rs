@@ -42,8 +42,8 @@ pub enum CliError {
     /// A priced build's switches name a default there is none of.
     #[error(transparent)]
     Prices(#[from] PricesError),
-    /// An argument isn't UTF-8, named up to its first `=`, escaped
-    /// ([`echo_argument`]), its invalid sequences as U+FFFD.
+    /// An argument isn't UTF-8, named as [`echo_argument`] prints it, its
+    /// invalid sequences as U+FFFD.
     #[error("an argument is not valid UTF-8: {}", echo_argument(&.0.to_string_lossy()))]
     NotUtf8(OsString),
     /// argh refused the arguments: the command they were given to, and the
@@ -60,9 +60,8 @@ pub enum CliError {
         arguments: String,
     },
     /// Grant flags before a word of gro's own but `run`, none of
-    /// which takes one: the first flag, named up to its first `=`, escaped
-    /// ([`echo_argument`]), and the word, one of gro's, which holds
-    /// nothing to escape.
+    /// which takes one: the first flag, named as [`echo_argument`] prints
+    /// it, and the word, one of gro's, which holds nothing to escape.
     #[error(
         "{} comes before the command, and `{BINARY_NAME} {word}` takes no grant flags",
         echo_argument(.flag)
@@ -76,8 +75,8 @@ pub enum CliError {
     /// `--version` came with a subcommand.
     #[error("--version takes no subcommand")]
     VersionWithCommand,
-    /// `run` with an option before the file that it doesn't take, named up
-    /// to its first `=`, escaped ([`echo_argument`]).
+    /// `run` with an option before the file that it doesn't take, named as
+    /// [`echo_argument`] prints it.
     #[error(
         "unknown option \"{}\" before the file: the script's arguments go after it\n\
          Run {bin} run --help for more information.",

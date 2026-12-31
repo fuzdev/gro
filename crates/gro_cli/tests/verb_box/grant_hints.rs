@@ -37,8 +37,9 @@ fn listed_task_project(name: &str) -> Scratch {
 /// A grant flag after the task's path or among a builtin's args, and a flag
 /// of the task's before its path, are refused, exit 1, each hint holding
 /// the flags gro split off and enforces natively, first, as written, in
-/// order. The task's flag takes its value after `=`, so the closure reads
-/// the path as the task's, where `--x src/x.task.ts` would be the listing.
+/// order, but for an `--allow-net` list, which prints as `…`. The task's
+/// flag takes its value after `=`, so the closure reads the path as the
+/// task's, where `--x src/x.task.ts` would be the listing.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -69,6 +70,17 @@ fn a_refusal_s_hint_keeps_the_grant_flags_split_off_natively() {
             ][..],
             "`gro task` takes no flags before the path, so flags for the task go after it: \
              `gro task --allow-read=. --allow-env=HOME src/x.task.ts --x=1`",
+        ),
+        (
+            &[
+                "task",
+                "--allow-read=.",
+                "src/x.task.ts",
+                "--allow-net=https://u:pw@x/",
+            ][..],
+            "`--allow-net=…` is the command's own arg where it is, not a grant: grant flags \
+             go right after the command word, like \
+             `gro task --allow-read=. --allow-net=… src/x.task.ts`",
         ),
         (
             &["gen", "--allow-env=HOME", "--check", "--allow-read=."][..],

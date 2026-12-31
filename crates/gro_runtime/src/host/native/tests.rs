@@ -3,23 +3,12 @@ use std::path::Path;
 use super::{Member, NativeMember, Place, ValueKind};
 use crate::host::NATIVE_MEMBERS;
 use crate::host::handle::HandleKind;
-use crate::policy::CAPABILITIES;
-use crate::resolver::{BUILTINS, Capability, UNBUILT_HOST_MODULES, find_builtin, gro_module_path};
+use crate::resolver::{BUILTINS, Capability, find_builtin};
 
-/// The grant `module` needs: its row's, or, of one the table reserves until it's
-/// built, the one of its name, which it can't be without.
+/// The grant `module`'s row needs.
 fn grant_of(module: &str) -> Option<Capability> {
-    if let Some(row) = find_builtin(module) {
-        return row.grant;
-    }
-    let stem = module.strip_suffix(".ts").unwrap();
-    assert!(UNBUILT_HOST_MODULES.contains(&stem), "{module} is no row");
-    let name = gro_module_path(stem).unwrap();
-    let named = CAPABILITIES
-        .into_iter()
-        .find(|capability| capability.to_string() == name);
-    assert!(named.is_some(), "no grant is named for {module}");
-    named
+    let row = find_builtin(module);
+    row.unwrap_or_else(|| panic!("{module} is no row")).grant
 }
 
 /// The line `tests/native_members.txt` pins `member` as: a function on

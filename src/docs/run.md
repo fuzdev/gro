@@ -208,6 +208,7 @@ untracked files included and the bench's history file excepted;
 The last part is `no snapshot` for a build without a startup snapshot.
 
 A usage error that names an argument, an unknown option or one that isn't UTF-8, prints it only up to its first `=`, marked `=…`,
+one that starts with `--allow-net` only up to where the flag's name ends, `=` or not,
 with control characters, the line and paragraph separators, and format characters (Unicode's `Cf`: zero-width ones, the soft hyphen, the byte order mark, the bidirectional controls) escaped as `\u{…}`,
 so what follows a `=`, which could be a value, never reaches the terminal, and neither does a raw control character
 (a name `--allow-env=` or `--allow-run-env=` can't grant is echoed only for a `*`, escaped, and never when it holds a `=`;
@@ -222,7 +223,7 @@ A grant flag (`-A`, or any argument starting `--allow-`) before one of gro's own
 Before any word except `run`, none of which takes one, it's refused before anything reads the project, printing as
 ``error: -A comes before the command, and `gro eval` takes no grant flags``, the first flag printed by that rule.
 Before `run`, as in `gro -A run x.ts`, the command line is a command of Gro's, whose pre-pass refuses it, exit 2,
-saying grant flags go after the command word, like `gro run -A` ([box](box.md#how-it-goes-up)).
+saying grant flags go after the command word, like `gro run -A` ([box](box.md#how-it-goes-up)), or, for a flag that takes a list and has no `=`, that it takes one.
 `gro policy`, `gro trust`, and `gro untrust` take no arguments and no flag but `--help`, each refused as argh's refusals are, `error: invalid arguments to gro <the word>: <the arguments>`.
 
 ### Before anything runs

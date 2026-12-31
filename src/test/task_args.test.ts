@@ -618,6 +618,86 @@ describe('to_grant_flags', () => {
 		}
 	});
 
+	test('a refusal prints each grant flag as typed but `--allow-net`', () => {
+		const { cli_args, grant_flags } = to_grant_flags(
+			'task --allow-read=. --allow-net=a.test src/x.task.ts --allow-env=HOME'.split(' ')
+		);
+		expect(() => to_task_args(cli_args, grant_flags)).toThrow(
+			"`--allow-env=HOME` is the command's own arg where it is, not a grant: grant flags go right after " +
+				'the command word, like `gro task --allow-read=. --allow-net=… --allow-env=HOME src/x.task.ts`'
+		);
+		for (const [argv, message] of [
+			['check --allow-temp=a', '`--allow-temp` takes no value: `--allow-temp=a`'],
+			['check --allow-reed=a', '`--allow-reed=a` is no grant flag'],
+			// a name alone has nothing to hide, and a name that only holds it isn't one that starts with it
+			['check --allow-nets', '`--allow-nets` is no grant flag'],
+			['check --allow-ne=a', '`--allow-ne=a` is no grant flag'],
+			['check --allow-env=a --allow-nets=a', '`--allow-nets=…` is no grant flag'],
+			['--allow-run=a check', 'like `gro check --allow-run=a`'],
+			['--allow-net=a check', 'like `gro check --allow-net=…`']
+		] as const) {
+			expect(() => to_grant_flags(argv.split(' ')), argv).toThrow(message);
+		}
+	});
+
+	test('a misplaced grant flag that takes a list and has no `=` is told so, not where it goes', () => {
+		const list = 'https://u:pw@x/';
+		for (const [flag, example] of [
+			['--allow-env', 'a,b'],
+			['--allow-read', 'a,b'],
+			['--allow-write', 'a,b'],
+			['--allow-net', 'example.com'],
+			['--allow-run', 'a,b'],
+			['--allow-run-in', 'a,b'],
+			['--allow-run-env', 'a,b'],
+			['--allow-run-write', 'vitest:src']
+		] as const) {
+			const refused = `\`${flag}\` takes a list after \`=\`, like \`${flag}=${example}\`: \`${flag}\``;
+			for (const argv of [
+				// before the command word, whatever comes before it
+				[flag],
+				[flag, list, 'run', 'x.ts'],
+				['-A', flag, list, 'check'],
+				['--allow-read=.', flag, list],
+				['--version', flag, list],
+				// after the command's args
+				['task', 'src/x.task.ts', flag],
+				['task', 'src/x.task.ts', flag, list],
+				['task', '--allow-read=.', 'src/x.task.ts', '-A', '--allow-env=X', flag, list],
+				['check', '--watch', flag, list],
+				['run', '--max', '3', flag, list, 'x.ts']
+			]) {
+				let message: string | undefined;
+				try {
+					const split = to_grant_flags(argv);
+					to_task_args(split.cli_args, split.grant_flags);
+				} catch (error) {
+					if (!(error instanceof TaskError)) throw error;
+					message = error.message;
+				}
+				expect(message, argv.join(' ')).toBe(refused);
+			}
+			// with its `=`, its place is what's wrong
+			expect(() => to_grant_flags([`${flag}=a`, 'check'])).toThrow('comes before the command');
+			expect(() => to_task_args(['check', '--watch', `${flag}=a`])).toThrow(
+				"is the command's own arg where it is"
+			);
+			// past a script or a `--` it's no grant flag
+			expect(() => to_task_args(['run', 'x.ts', flag, list])).not.toThrow();
+			expect(() => to_task_args(['check', '--', flag, list])).not.toThrow();
+			expect(() => to_grant_flags(['--', flag, list])).not.toThrow();
+		}
+		// one that takes no list is told its place
+		for (const flag of ['-A', '--allow-temp']) {
+			expect(() => to_grant_flags([flag, 'check'])).toThrow(
+				`\`${flag}\` comes before the command: grant flags go right after the command word, like \`gro check ${flag}\``
+			);
+			expect(() => to_task_args(['check', '--watch', flag])).toThrow(
+				`\`${flag}\` is the command's own arg where it is, not a grant: grant flags go right after the command word, like \`gro check ${flag} --watch\``
+			);
+		}
+	});
+
 	test('refuses a misspelled grant flag in the run, one listing nothing, and a bare one with a value', () => {
 		for (const [argv, message] of [
 			['check --allow-reed=. --watch', '`--allow-reed=.` is no grant flag'],

@@ -261,11 +261,11 @@ fn without_a_copy_only_the_table_s_specifiers_resolve() {
             ))
         );
         assert_eq!(
-            resolve_any(&watched, "@fuzdev/gro/net.ts", &importer, &roots)
+            resolve_any(&watched, "@fuzdev/gro/watch.ts", &importer, &roots)
                 .unwrap_err()
                 .kind,
             ResolveErrorKind::Reserved {
-                reserved: Reserved::Unbuilt("@fuzdev/gro/net"),
+                reserved: Reserved::Unbuilt("@fuzdev/gro/watch"),
                 node_gro: NodeGroFix::Checkout
             }
         );
@@ -307,7 +307,7 @@ fn only_a_specifier_of_gro_s_library_needs_it() {
     for specifier in [
         "@fuzdev/gro/args.ts",
         "@fuzdev/gro/args.js",
-        "@fuzdev/gro/net.ts",
+        "@fuzdev/gro/watch.ts",
         "@fuzdev/gro/arg%73.ts",
         "@fuzdev/gro/process.ts",
         "@fuzdev/grox/task_args.ts",
@@ -379,24 +379,24 @@ fn an_embedded_module_s_relative_specifiers_resolve_by_text() {
         Ok(Resolved::Builtin(fs))
     );
     assert_eq!(
-        from_embedded(tree, &roots, "index.ts", "./net.ts")
+        from_embedded(tree, &roots, "index.ts", "./watch.ts")
             .unwrap_err()
             .kind,
         ResolveErrorKind::Reserved {
-            reserved: Reserved::Unbuilt("@fuzdev/gro/net"),
+            reserved: Reserved::Unbuilt("@fuzdev/gro/watch"),
             node_gro: NodeGroFix::Checkout
         }
     );
     // outside Gro's checkout, a fix names the project's Node gro, by its
     // relative specifiers and its bare ones alike
     let other = roots.clone().with_gro_checkout(false);
-    for specifier in ["./net.ts", "@fuzdev/gro/net.ts"] {
+    for specifier in ["./watch.ts", "@fuzdev/gro/watch.ts"] {
         assert_eq!(
             from_embedded(tree, &other, "index.ts", specifier)
                 .unwrap_err()
                 .kind,
             ResolveErrorKind::Reserved {
-                reserved: Reserved::Unbuilt("@fuzdev/gro/net"),
+                reserved: Reserved::Unbuilt("@fuzdev/gro/watch"),
                 node_gro: NodeGroFix::Installed
             },
             "{specifier}"

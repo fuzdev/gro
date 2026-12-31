@@ -1,11 +1,9 @@
-//! `gro run` granted a host, from its command line on: the network helper its start
-//! starts, what ends the run where that fails, how the two end, the runs that have
-//! none, and what a person who types the helper's argument gets.
-//!
-//! No flag grants a host yet and no program can import the module, so a run is
-//! granted one, and given its handle as the global `net`, by a variable
-//! (`gro_runtime::net_helper::TEST_NET_ENV`), which only the build these tests make
-//! reads. The helper itself, its box, and what a fetch does are `net_helper`'s.
+//! `gro run --allow-net=`, from its command line on: what a run granted a host
+//! reaches, what it and its programs don't, the network helper its start starts, what
+//! ends the run where that fails, how the two end, the runs that have none, the one
+//! refused where the machine makes it no process list, and what a person who types the
+//! helper's argument gets. The helper itself, its box, and what a fetch does are
+//! `net_helper`'s.
 //!
 //! A run starts in its box only from a snapshot build, so most of these run from
 //! `cargo xtask build --verify` and are ignored in a plain `cargo test`. They need
@@ -23,16 +21,17 @@ use std::os::unix::process::CommandExt as _;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Receiver;
 
+use gro_runtime::net_helper::HELPER_ARG;
 use gro_runtime::net_helper::testing::first_message;
-use gro_runtime::net_helper::{HELPER_ARG, TEST_NET_ENV};
 use gro_runtime::net_testing::site::Site;
+use gro_runtime::net_testing::tls_server::{AUTHORITY, Serving};
 use gro_sys::helper::{control_pair, send};
 use support::{
     DEADLINE, FILTER_ENOSYS, FILTER_EPERM, FirstProcess, GRO_FALLBACK, GRO_TEST_UNBOXED,
-    KillOnDrop, NETWORK_NOTE, SYS_LANDLOCK_CREATE_RULESET, Scratch, fgro_command,
-    first_process_command, helper_of, helpers_of, host_namespace_probe, processes,
-    refusing_namespaces, runs, seccomp_refusing, signal, spawn, stat, wait_bounded, wait_until,
-    wrapped_fgro_command,
+    KillOnDrop, NETWORK_NOTE, PROCESS_LIST_NOTE, SYS_LANDLOCK_CREATE_RULESET, Scratch,
+    fgro_command, first_process_command, helper_of, helpers_of, host_namespace_probe,
+    needs_a_process_list, processes, refusing_a_process_list, refusing_namespaces, runs,
+    seccomp_refusing, signal, spawn, stat, wait_bounded, wait_until, wrapped_fgro_command,
 };
 
 /// `setsid`, which the helper calls as it starts and the run never does, and
@@ -56,9 +55,10 @@ const SIGCONT: i32 = 18;
 const NO_HELPER: &str =
     "error: failed to start the gro process that reaches the network for the run: ";
 
-/// A project of three programs. `main.mjs` prints what `net.fetch` gives of each of
+/// A project of four programs. `main.mjs` prints what `net.fetch` gives of each of
 /// its arguments, or why it gives nothing; `waits.mjs` of its one argument, then
-/// again once there's a file `ask`; and `idles.mjs` what `net` is, then goes on.
+/// again once there's a file `ask`; `idles.mjs` what `net` is, then goes on; and
+/// `plain.mjs`, which imports no `net`, goes on.
 fn project(name: &str) -> Scratch {
     Scratch::new(
         name,
@@ -67,6 +67,7 @@ fn project(name: &str) -> Scratch {
             (
                 "main.mjs",
                 "import {args} from '@fuzdev/gro/args.ts';
+import {net} from '@fuzdev/gro/net.ts';
 for (const url of args) {
 	const said = (error) => error.cause?.message ?? error.message;
 	console.log(await net.fetch(url).then((response) => response.text(), said));
@@ -77,6 +78,7 @@ for (const url of args) {
                 "waits.mjs",
                 "import {args} from '@fuzdev/gro/args.ts';
 import {fs} from '@fuzdev/gro/fs.ts';
+import {net} from '@fuzdev/gro/net.ts';
 const said = (error) => error.cause?.message ?? error.message;
 const fetched = () => net.fetch(args[0]).then((response) => response.text(), said);
 console.log(await fetched());
@@ -86,19 +88,38 @@ console.log(await fetched());
             ),
             (
                 "idles.mjs",
-                "console.log(typeof net);\nsetInterval(() => {}, 1000);\n",
+                "import {net} from '@fuzdev/gro/net.ts';
+console.log(typeof net);
+setInterval(() => {}, 1000);
+",
+            ),
+            (
+                "plain.mjs",
+                "console.log('going');\nsetInterval(() => {}, 1000);\n",
             ),
         ],
     )
 }
 
-/// `command` run in `project`, granted `hosts`.
-fn granted(mut command: Command, project: &Scratch, hosts: &str) -> Command {
-    command.current_dir(&project.0).env(TEST_NET_ENV, hosts);
+/// `command` run in `project`.
+fn in_project(mut command: Command, project: &Scratch) -> Command {
+    command.current_dir(&project.0);
     command
 }
 
-/// The code, stdout, and stderr of `command`, its note on namespaces left out.
+/// The arguments of `flags`, a command word and its grant flags, granted `hosts` too,
+/// then `args`.
+fn granting<'a>(flags: &[&'a str], hosts: &'a str, args: &[&'a str]) -> Vec<&'a str> {
+    [flags, &[hosts], args].concat()
+}
+
+/// The flag that grants `hosts`.
+fn allow_net(hosts: &str) -> String {
+    format!("--allow-net={hosts}")
+}
+
+/// The code, stdout, and stderr of `command`, its note on what the machine refused its
+/// box left out.
 fn ended(command: Command) -> (Option<i32>, String, String) {
     let output = spawn(command, b"");
     (
@@ -107,7 +128,7 @@ fn ended(command: Command) -> (Option<i32>, String, String) {
         String::from_utf8(output.stderr)
             .unwrap()
             .split_inclusive('\n')
-            .filter(|line| !line.starts_with(NETWORK_NOTE))
+            .filter(|line| !line.starts_with(NETWORK_NOTE) && !line.starts_with(PROCESS_LIST_NOTE))
             .collect(),
     )
 }
@@ -132,9 +153,17 @@ impl Going {
     }
 }
 
-/// The kinds of run there are in a box: one that starts no program, in the host's
-/// network, and one that may, in its own where it can.
-const BOXED: [&[&str]; 2] = [&["run"], &["run", "--allow-run=true"]];
+/// The kinds of run granted a host there are in a box: one that starts no program, in
+/// the host's network, and one that may, in its own, where the machine makes it a
+/// process list. `case` says where it doesn't.
+fn boxed(case: &str) -> &'static [&'static [&'static str]] {
+    const BOXED: [&[&str]; 2] = [&["run"], &["run", "--allow-run=true"]];
+    if needs_a_process_list(case) {
+        &BOXED
+    } else {
+        &BOXED[..1]
+    }
+}
 
 /// A boxed run fetches from the host it's granted and no other, by one helper, which
 /// names itself, and says nothing of the grant where another process could read it.
@@ -146,26 +175,206 @@ const BOXED: [&[&str]; 2] = [&["run"], &["run", "--allow-run=true"]];
 fn a_boxed_run_fetches_by_its_helper() {
     let project = project("run_net_boxed");
     let [a, b] = [Site::start().unwrap(), Site::start().unwrap()];
-    for flags in BOXED {
+    let hosts = allow_net(&a.host);
+    for flags in boxed("a_boxed_run_fetches_by_its_helper") {
         let [ok, other] = [&a, &b].map(|site| format!("{}/ok", site.origin));
-        let args = [flags, &["main.mjs", &ok]].concat();
+        let args = granting(flags, &hosts, &["main.mjs", &ok]);
         assert_eq!(
-            ended(granted(fgro_command(&args), &project, &a.host)),
+            ended(in_project(fgro_command(&args), &project)),
             (Some(0), "ok\n".to_owned(), String::new()),
             "{flags:?}"
         );
-        let args = [flags, &["main.mjs", &other]].concat();
-        let (code, stdout, _) = ended(granted(fgro_command(&args), &project, &a.host));
+        let args = granting(flags, &hosts, &["main.mjs", &other]);
+        let (code, stdout, _) = ended(in_project(fgro_command(&args), &project));
         assert_eq!(code, Some(1), "{flags:?}");
         assert!(stdout.contains(&b.host) && stdout != "ok\n", "{stdout}");
 
-        let args = [flags, &["idles.mjs"]].concat();
-        let going = Going::start(granted(fgro_command(&args), &project, &a.host));
+        let args = granting(flags, &hosts, &["idles.mjs"]);
+        let going = Going::start(in_project(fgro_command(&args), &project));
         assert_eq!(going.hear(), "object");
         let helper = helper_of(going.run.id());
         let of = |file: &str| std::fs::read(format!("/proc/{helper}/{file}")).unwrap();
         assert_eq!(of("cmdline"), format!("gro\0{HELPER_ARG}\0").into_bytes());
         assert_eq!(of("comm"), b"gro\n");
+    }
+}
+
+/// What a program that names each of `asks` is told, by its last cause, and the code
+/// its run ends with, run by `flags` with `grant`.
+fn answers(
+    project: &Scratch,
+    flags: &[&str],
+    grant: &str,
+    asks: &[&str],
+) -> (Option<i32>, Vec<String>) {
+    let args = granting(flags, grant, &[&["main.mjs"], asks].concat());
+    let (code, stdout, _) = ended(in_project(fgro_command(&args), project));
+    (code, stdout.lines().map(str::to_owned).collect())
+}
+
+/// A grant holds what it names alone: no other name of the same address, no other
+/// port of it, no address by its name, and nothing a granted host's redirect leads to,
+/// which alone doesn't fail the run.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_grant_reaches_what_it_names_alone() {
+    let project = project("run_net_named");
+    let [a, b] = [Site::start().unwrap(), Site::start().unwrap()];
+    let grant = allow_net(&a.host);
+    let port = a.host.strip_prefix("127.0.0.1:").unwrap();
+    for flags in boxed("a_grant_reaches_what_it_names_alone") {
+        for target in [
+            "ungranted.test:80".to_owned(),
+            format!("localhost:{port}"),
+            format!("127.0.0.2:{port}"),
+            b.host.clone(),
+        ] {
+            assert_eq!(
+                answers(&project, flags, &grant, &[&format!("http://{target}/ok")]),
+                (Some(1), vec![format!("{target} isn't in this net's hosts")]),
+                "{flags:?}"
+            );
+        }
+        let redirect = format!("{}/to/302?http%3A%2F%2F{}%2Fok", a.origin, b.host);
+        assert_eq!(
+            answers(&project, flags, &grant, &[&redirect]),
+            (
+                Some(0),
+                vec![format!(
+                    "a redirect leads to {}, which isn't in this net's hosts",
+                    b.host
+                )]
+            ),
+            "{flags:?}"
+        );
+    }
+}
+
+/// `*` grants the hosts at public addresses alone: the machine's loopback, by its
+/// address and by its name, needs naming, and named beside it is reached.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn the_blanket_grant_leaves_out_the_machine_s_own() {
+    let project = project("run_net_blanket");
+    let site = Site::start().unwrap();
+    let ok = format!("{}/ok", site.origin);
+    let by_name = ok.replace("127.0.0.1", "localhost");
+    for flags in boxed("the_blanket_grant_leaves_out_the_machine_s_own") {
+        for (ask, said) in [
+            (&ok, "127.0.0.1 is a loopback address"),
+            (&by_name, "localhost is the machine's loopback"),
+        ] {
+            assert_eq!(
+                answers(&project, flags, "--allow-net=*", &[ask]),
+                (Some(1), vec![said.to_owned()]),
+                "{flags:?}"
+            );
+        }
+        for granted in ["--allow-net=*,127.0.0.1", "--allow-net=127.0.0.1"] {
+            assert_eq!(
+                answers(&project, flags, granted, &[&ok]),
+                (Some(0), vec!["ok".to_owned()]),
+                "{flags:?}"
+            );
+        }
+        assert_eq!(
+            answers(&project, flags, "--allow-net=*,localhost", &[&by_name]),
+            (Some(0), vec!["ok".to_owned()]),
+            "{flags:?}"
+        );
+    }
+}
+
+/// A program a run granted a host starts is granted none: it doesn't reach the host by
+/// the address the run's own fetch then does. Under `-A` it reaches it, so what it
+/// says in the box is the box's.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_program_of_a_run_granted_a_host_doesn_t_reach_it() {
+    let project = project("run_net_program");
+    std::fs::write(
+        project.0.join("both.mjs"),
+        r"import {args} from '@fuzdev/gro/args.ts';
+import {net} from '@fuzdev/gro/net.ts';
+import {spawn} from '@fuzdev/gro/spawn.ts';
+const asks = `
+import socket, sys
+try:
+    socket.create_connection((sys.argv[1], int(sys.argv[2])), 60).close()
+    print('reached')
+except OSError as error:
+    print(type(error).__name__)
+`;
+console.log((await spawn.program('python3').out(['-I', '-c', asks, ...args])).stdout.trim());
+console.log(await (await net.fetch('http://' + args.join(':') + '/ok')).text());
+",
+    )
+    .unwrap();
+    let site = Site::start().unwrap();
+    let (host, port) = site.host.split_once(':').unwrap();
+    let grant = allow_net(&site.host);
+    let in_box = ["run", "--allow-run=python3", &grant];
+    let boxed = needs_a_process_list("a_program_of_a_run_granted_a_host_doesn_t_reach_it")
+        .then_some((&in_box[..], "ConnectionRefusedError"));
+    for (flags, program) in boxed.into_iter().chain([(&["run", "-A"][..], "reached")]) {
+        let command = [flags, &["both.mjs", host, port]].concat();
+        assert_eq!(
+            ended(in_project(fgro_command(&command), &project)),
+            (Some(0), format!("{program}\nok\n"), String::new()),
+            "{flags:?}"
+        );
+    }
+}
+
+/// Puts its `$0` in place of the system's bundle of authorities, then is the rest.
+const WITH_BUNDLE: &str = r#"
+set -e
+mount --bind "$0" "$(readlink -f /etc/ssl/certs/ca-certificates.crt)"
+exec "$@"
+"#;
+
+/// A run reaches the host it's granted by `https:` too, in its box by its helper and
+/// in none by its own process, trusting the authorities the machine does.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_run_fetches_by_https() {
+    let bundle = std::path::Path::new("/etc/ssl/certs/ca-certificates.crt");
+    if host_namespace_probe() != "entered" || !bundle.exists() {
+        println!("not run: no bundle to put one in place of");
+        return;
+    }
+    let project = project("run_net_https");
+    let site = Site::start_tls(Serving::default()).unwrap();
+    let ok = format!("{}/ok", site.origin);
+    assert!(ok.starts_with("https://"));
+    let hosts = allow_net(&site.host);
+    let boxed = boxed("a_run_fetches_by_https");
+    for flags in [boxed, &[&["run", "-A"]]].concat() {
+        let args = match flags {
+            ["run", "-A"] => [flags, &["main.mjs", &ok]].concat(),
+            _ => granting(flags, &hosts, &["main.mjs", &ok]),
+        };
+        let mut trusting = Command::new("unshare");
+        trusting.args(["-rm", "sh", "-c", WITH_BUNDLE, AUTHORITY]);
+        assert_eq!(
+            ended(in_project(wrapped_fgro_command(trusting, &args), &project)),
+            (Some(0), "ok\n".to_owned(), String::new()),
+            "{flags:?}"
+        );
+        let (_, stdout, _) = ended(in_project(fgro_command(&args), &project));
+        assert!(stdout.contains("isn't from an authority"), "{stdout}");
     }
 }
 
@@ -177,11 +386,10 @@ fn a_boxed_run_fetches_by_its_helper() {
 )]
 fn a_run_granted_no_host_has_no_helper() {
     let project = project("run_net_none");
-    for flags in BOXED {
-        let mut command = fgro_command(&[flags, &["idles.mjs"]].concat());
-        command.current_dir(&project.0).env_remove(TEST_NET_ENV);
-        let going = Going::start(command);
-        assert_eq!(going.hear(), "undefined");
+    for flags in [&["run"][..], &["run", "--allow-run=true"]] {
+        let command = fgro_command(&[flags, &["plain.mjs"]].concat());
+        let going = Going::start(in_project(command, &project));
+        assert_eq!(going.hear(), "going");
         assert_eq!(helpers_of(going.run.id()), [0; 0], "{flags:?}");
     }
 }
@@ -202,45 +410,72 @@ fn a_run_in_no_box_has_no_helper() {
         command
     };
     for how in ["-A", "all"] {
+        let hosts = allow_net(&site.host);
         let command = |args: &[&str]| match how {
             "-A" => fgro_command(&[&["run", "-A"], args].concat()),
-            _ => below_the_floor(&[&["run"], args].concat()),
+            _ => below_the_floor(&granting(&["run"], &hosts, args)),
         };
-        let (code, stdout, stderr) =
-            ended(granted(command(&["main.mjs", &ok]), &project, &site.host));
+        let (code, stdout, stderr) = ended(in_project(command(&["main.mjs", &ok]), &project));
         assert_eq!((code, &*stdout), (Some(0), "ok\n"), "{how}: {stderr}");
         assert_eq!(stderr.is_empty(), how == "-A", "{stderr}");
-        let going = Going::start(granted(command(&["idles.mjs"]), &project, &site.host));
+        let going = Going::start(in_project(command(&["idles.mjs"]), &project));
         assert_eq!(going.hear(), "object", "{how}");
         assert_eq!(helpers_of(going.run.id()), [0; 0], "{how}");
     }
 }
 
-/// Where the kernel refuses the run its namespaces, its helper connects for it all
-/// the same.
+/// Where the kernel refuses a run its namespaces, or a process list alone, one that
+/// starts no program has its helper all the same, and one that may start one is
+/// refused, before any of its code, its programs able to read the machine's processes.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "fgro run runs in its box only from a snapshot build"
 )]
-fn a_box_without_namespaces_has_its_helper() {
-    let project = project("run_net_no_namespaces");
+fn a_host_beside_a_program_needs_a_process_list() {
+    let project = project("run_net_no_list");
     let site = Site::start().unwrap();
     let ok = format!("{}/ok", site.origin);
-    for flags in BOXED {
-        let filter = refusing_namespaces();
-        let command = wrapped_fgro_command(filter, &[flags, &["main.mjs", &ok]].concat());
-        assert_eq!(
-            ended(granted(command, &project, &site.host)),
-            (Some(0), "ok\n".to_owned(), String::new()),
-            "{flags:?}"
-        );
+    let hosts = allow_net(&site.host);
+    std::fs::create_dir(project.0.join("bin")).unwrap();
+    for refusing in [refusing_namespaces, refusing_a_process_list] {
+        let run = |flags: &[&str]| {
+            let args = [flags, &["main.mjs", &ok]].concat();
+            ended(in_project(
+                wrapped_fgro_command(refusing(), &args),
+                &project,
+            ))
+        };
+        let fetched = (Some(0), "ok\n".to_owned(), String::new());
+        assert_eq!(run(&["run", &hosts]), fetched);
+        assert_eq!(run(&["run", "-A", "--allow-run=true"]), fetched);
+        for program in ["--allow-run=true", "--allow-run-in=bin"] {
+            let (code, stdout, stderr) = run(&["run", &hosts, program]);
+            assert_eq!((code, &*stdout), (Some(2), ""), "{program}: {stderr}");
+            // the cause is the filter's, or the machine's own where it's told before
+            let refusal = stderr.strip_prefix(
+                "error: --allow-net beside a grant of a program needs a process list of the \
+                 run's own, and this machine refuses one (",
+            );
+            assert!(
+                refusal.is_some_and(|refusal| refusal.ends_with(
+                    "): those programs could read the command line of every process you can \
+                     see, for the run to send. Drop one of the two grants, split the work into \
+                     two runs, have this machine allow the list, or pass -A, which runs it in no \
+                     box\n"
+                ) && refusal.lines().count() == 1),
+                "{program}: {stderr}"
+            );
+            // neither alone is refused
+            let (code, _, stderr) = run(&["run", program]);
+            assert_eq!(code, Some(1), "{stderr}");
+            assert!(!stderr.contains("needs a process list"), "{stderr}");
+        }
     }
 }
 
-/// A helper that can't be started, one that can't get ready, one that ends with
-/// nothing said, and one given what isn't a host each end the run before any of its
-/// code, with 1 and why.
+/// A helper that can't be started, one that can't get ready, and one that ends with
+/// nothing said each end the run before any of its code, with 1 and why.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -248,36 +483,29 @@ fn a_box_without_namespaces_has_its_helper() {
 )]
 fn a_run_whose_helper_fails_doesn_t_start() {
     let project = project("run_net_fails");
-    for flags in BOXED {
-        for (wrapper, hosts, why) in [
-            (None, "localhost,a b", "its grant can't be read"),
+    for flags in boxed("a_run_whose_helper_fails_doesn_t_start") {
+        for (wrapper, why) in [
             (
-                Some(seccomp_refusing(SYS_SETSID, FILTER_EPERM)),
-                "localhost",
+                seccomp_refusing(SYS_SETSID, FILTER_EPERM),
                 "it can't leave the terminal: Operation not permitted (os error 1)",
             ),
             (
-                Some(seccomp_refusing(SYS_EPOLL_CREATE1, FILTER_EPERM)),
-                "localhost",
+                seccomp_refusing(SYS_EPOLL_CREATE1, FILTER_EPERM),
                 "it ended as it started",
             ),
             (
-                Some({
+                {
                     let mut command = Command::new("prlimit");
                     command.arg("--nproc=1");
                     command
-                }),
-                "localhost",
+                },
                 "Resource temporarily unavailable (os error 11)",
             ),
         ] {
-            let args = [flags, &["idles.mjs"]].concat();
-            let command = wrapper.map_or_else(
-                || fgro_command(&args),
-                |wrapper| wrapped_fgro_command(wrapper, &args),
-            );
+            let args = granting(flags, "--allow-net=localhost", &["idles.mjs"]);
+            let command = wrapped_fgro_command(wrapper, &args);
             assert_eq!(
-                ended(granted(command, &project, hosts)),
+                ended(in_project(command, &project)),
                 (Some(1), String::new(), format!("{NO_HELPER}{why}\n")),
                 "{flags:?}"
             );
@@ -295,8 +523,8 @@ fn a_run_goes_on_without_its_helper() {
     let project = project("run_net_helper_killed");
     let site = Site::start().unwrap();
     let ok = format!("{}/ok", site.origin);
-    let command = fgro_command(&["run", "waits.mjs", &ok]);
-    let mut going = Going::start(granted(command, &project, &site.host));
+    let command = fgro_command(&["run", &allow_net(&site.host), "waits.mjs", &ok]);
+    let mut going = Going::start(in_project(command, &project));
     assert_eq!(going.hear(), "ok");
     let helper = helper_of(going.run.id());
     signal("-KILL", helper);
@@ -317,10 +545,10 @@ fn a_run_goes_on_without_its_helper() {
 )]
 fn the_helper_ends_with_its_run() {
     let project = project("run_net_run_killed");
-    for flags in BOXED {
+    for flags in boxed("the_helper_ends_with_its_run") {
         for sent in ["-KILL", "-INT", "-TERM"] {
-            let command = fgro_command(&[flags, &["idles.mjs"]].concat());
-            let mut going = Going::start(granted(command, &project, "localhost"));
+            let args = granting(flags, "--allow-net=localhost", &["idles.mjs"]);
+            let mut going = Going::start(in_project(fgro_command(&args), &project));
             assert_eq!(going.hear(), "object");
             let helper = helper_of(going.run.id());
             signal(sent, going.run.id());
@@ -342,11 +570,12 @@ fn a_run_stopped_and_continued_keeps_its_helper() {
     let site = Site::start().unwrap();
     let ok = format!("{}/ok", site.origin);
     let ask = project.0.join("ask");
-    for flags in BOXED {
-        let mut command = fgro_command(&[flags, &["waits.mjs", &ok]].concat());
+    let hosts = allow_net(&site.host);
+    for flags in boxed("a_run_stopped_and_continued_keeps_its_helper") {
+        let mut command = fgro_command(&granting(flags, &hosts, &["waits.mjs", &ok]));
         // the run's group is its own, as a shell's job's is
         command.process_group(0);
-        let mut going = Going::start(granted(command, &project, &site.host));
+        let mut going = Going::start(in_project(command, &project));
         assert_eq!(going.hear(), "ok");
         let (run, helper) = (going.run.id(), helper_of(going.run.id()));
         // a terminal's `^Z` goes to a whole group, each process the run is made of
@@ -381,8 +610,9 @@ fn a_run_with_closed_stdio_has_its_helper() {
         let ok = format!("{}/ok", site.origin);
         let mut shell = Command::new("sh");
         shell.args(["-c", &format!("exec \"$0\" \"$@\" {closed}")]);
-        let command = wrapped_fgro_command(shell, &["run", "main.mjs", &ok]);
-        let (code, _, stderr) = ended(granted(command, &project, &site.host));
+        let hosts = allow_net(&site.host);
+        let command = wrapped_fgro_command(shell, &["run", &hosts, "main.mjs", &ok]);
+        let (code, _, stderr) = ended(in_project(command, &project));
         assert_eq!((code, &*stderr), (Some(0), ""), "{closed}");
         // what reached the server, which a closed stdout can't say
         let mut asked = std::net::TcpStream::connect(&site.host).unwrap();
@@ -408,8 +638,9 @@ fn a_run_that_is_the_first_process_has_its_helper() {
     let project = project("run_net_first");
     let site = Site::start().unwrap();
     let ok = format!("{}/ok", site.origin);
-    let command = first_process_command(None, &["run", "waits.mjs", &ok]);
-    let mut run = FirstProcess::start(granted(command, &project, &site.host));
+    let hosts = allow_net(&site.host);
+    let command = first_process_command(None, &["run", &hosts, "waits.mjs", &ok]);
+    let mut run = FirstProcess::start(in_project(command, &project));
     let said = run.stdout.recv_timeout(DEADLINE).unwrap();
     assert_eq!(said, "ok\n");
     let helper = helper_of(run.pid);

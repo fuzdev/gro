@@ -189,11 +189,11 @@ fn a_checkout_s_other_paths_resolve_on_disk() {
 #[test]
 fn a_checkout_s_unbuilt_host_module_is_refused_as_unbuilt() {
     let tree = checkout(GRO_PACKAGE_JSON);
-    for specifier in ["./net.ts", "#lib/net.ts", "/p/src/lib/net.ts"] {
+    for specifier in ["./watch.ts", "#lib/watch.ts", "/p/src/lib/watch.ts"] {
         assert_eq!(
             resolved_in(&tree, specifier, &genfile()),
             Err(ResolveErrorKind::Reserved {
-                reserved: Reserved::Unbuilt("@fuzdev/gro/net"),
+                reserved: Reserved::Unbuilt("@fuzdev/gro/watch"),
                 node_gro: NodeGroFix::Checkout
             }),
             "{specifier}"

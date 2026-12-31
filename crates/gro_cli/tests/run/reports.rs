@@ -809,7 +809,7 @@ fn an_uncaught_free_global_hints_at_what_stands_for_it() {
     assert!(
         run.stderr.ends_with(&format!(
             ":2:7\nhint: {BINARY_NAME} has no global 'fetch': the network is an import, net.fetch \
-             from '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet\n"
+             from '@fuzdev/gro/net.ts'\n"
         )),
         "{}",
         run.stderr

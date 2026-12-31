@@ -160,6 +160,7 @@ never `.git`, `node_modules`, another dot-entry, or the [policy file](authority.
 but for the tool directories the command's tools write, which it writes too where its `fs` scope covers the project ([tool directories](#tool-directories)).
 Each tool writes only its own tool directories, its own temporary directory, and what `--allow-run-write=` names for it.
 The network is the run's own loopback (or no internet socket at all where user namespaces are restricted), and the grant flags widen the rest.
+The hosts `--allow-net=` names are reached by Gro's own code and the project's modules alone, through a process outside the box ([network](#network)).
 
 [What a command's box admits](#what-a-commands-box-admits) has the plan the rules come from and each rule in turn:
 the reads, the writes on the project, the tool directories, the run's temp directory, what executes, the system files, the grant flags, `--allow-run-write=`,
@@ -679,6 +680,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
    one the project's files decide is refused unless `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)).
    `-A` before the command word is refused as `-A comes before the command, and gro runs each command of Gro's in a kernel box, which -A can't lift: …`,
    ending with the whole command on the project's Node gro, or that it installs none.
+   An `--allow-net=` list in that command prints as `…`, and a grant flag there that takes a list and has no `=` is refused as that instead.
    Before `run`, as in `gro -A run x.ts`, the refusal says grant flags go after the command word, like `gro run -A`.
    Before any other word of gro's own, like `eval` or `policy`, which takes no grant flags,
    any grant flag is refused before the pre-pass, reading no project, as ``-A comes before the command, and `gro eval` takes no grant flags``.

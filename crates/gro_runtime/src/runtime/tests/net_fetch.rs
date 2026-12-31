@@ -1336,7 +1336,7 @@ fn root_refusal(runtime: &mut JsRuntime) -> Option<String> {
     let run = state.run.as_ref().unwrap();
     deno_core::scope!(scope, runtime);
     v8::tc_scope!(let tc, scope);
-    let made = native::unbuilt_namespace(run, tc, "@fuzdev/gro/net.ts");
+    let made = native::unheld_namespace(run, tc, "@fuzdev/gro/net.ts");
     let thrown = tc.exception().map(|thrown| thrown.to_rust_string_lossy(tc));
     assert_eq!(made.is_none(), thrown.is_some());
     thrown
@@ -1381,7 +1381,10 @@ note('b', net.fetch(`${b}/ok`).then(text));",
 fn no_root_is_made_without_its_grant_or_a_way_to_connect() {
     let ungranted = "Error: not_granted: net of @fuzdev/gro/net.ts needs the grant 'net', which \
                      this runtime doesn't hold";
-    let others = crate::test_support::run_authority();
+    let mut others = crate::test_support::run_authority();
+    if let Authority::Confined { project, .. } = &mut others {
+        project.net = None;
+    }
     let refused = on_run_of("ungranted", others, true, |runtime, _| {
         let nowhere = Arc::new(Dialer::NoSockets);
         read_run(runtime, |run| run.net.dial_by(nowhere));

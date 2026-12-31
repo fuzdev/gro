@@ -110,6 +110,7 @@ const PACKAGE_MODULES = [
 	'internal/forwarded_info_flags.ts',
 	'internal/fs_boundary.ts',
 	'internal/fs_handles.ts',
+	'internal/grant_flag_echo.ts',
 	'internal/records.ts',
 	'internal/shell_quote.ts',
 	'internal/task_hints.ts',

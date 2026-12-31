@@ -1,9 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gro_runtime::BINARY_NAME;
+use gro_runtime::net_hosts::{GrantFault, HostFault};
 use gro_runtime::policy::POLICY_FILE;
 
-use super::run_flags::{DirFlagFault, EnvFlagFault, GrantListError, RunEnvFlagFault, RunFlagFault};
+use super::run_flags::{
+    DirFlagFault, EnvFlagFault, GrantListError, NetFlagFault, RunEnvFlagFault, RunFlagFault,
+};
 use super::{
     FlagDirs, Invocation, ListFlag, NamedGrant, POLICY, RUN_DESCRIPTION, RunGrant, Task, parse,
     run_help,
@@ -32,6 +35,10 @@ enum Run {
     AllowDir(ListFlag, DirFlagFault),
     /// [`GrantListError::TempValue`].
     AllowTempValue,
+    /// [`GrantListError::NetBare`].
+    AllowNetBare,
+    /// [`GrantListError::NetHost`].
+    AllowNetHost(NetFlagFault),
     /// [`GrantListError::RunBare`].
     AllowRunBare,
     /// [`GrantListError::RunName`].
@@ -65,6 +72,8 @@ fn run_outcome(args: &[&str]) -> Run {
         Err(CliError::GrantList(GrantListError::DirsBare(flag))) => Run::AllowDirsBare(flag),
         Err(CliError::GrantList(GrantListError::Dir(flag, fault))) => Run::AllowDir(flag, fault),
         Err(CliError::GrantList(GrantListError::TempValue)) => Run::AllowTempValue,
+        Err(CliError::GrantList(GrantListError::NetBare)) => Run::AllowNetBare,
+        Err(CliError::GrantList(GrantListError::NetHost(fault))) => Run::AllowNetHost(fault),
         Err(CliError::GrantList(GrantListError::RunBare)) => Run::AllowRunBare,
         Err(CliError::GrantList(GrantListError::RunName(fault))) => Run::AllowRunName(fault),
         Err(CliError::GrantList(GrantListError::RunEnvBare)) => Run::AllowRunEnvBare,
@@ -186,7 +195,22 @@ fn run_parses_its_options_up_to_the_file() {
         ),
         (&["run", "--allow-writex", "a.js"], option("--allow-writex")),
         (&["run", "--allow-envx=A", "a.js"], option("--allow-envx=A")),
-        (&["run", "--allow-net=x", "a.js"], option("--allow-net=x")),
+        (&["run", "--allow-nets=x", "a.js"], option("--allow-nets=x")),
+        // `--allow-net` with no hosts, and what no host is, under `-A` too
+        (&["run", "--allow-net", "a.js"], Run::AllowNetBare),
+        (&["run", "--allow-net", "a.test", "a.js"], Run::AllowNetBare),
+        (
+            &["run", "-A", "--allow-net=", "a.js"],
+            Run::AllowNetHost(NetFlagFault::Fault(GrantFault::Host(HostFault::Empty))),
+        ),
+        (
+            &["run", "--allow-net=a.test,*.test", "a.js"],
+            Run::AllowNetHost(NetFlagFault::Glob("*.test".to_owned())),
+        ),
+        (
+            &["run", "--allow-net=a.test", "a.js", "--allow-net="],
+            runs("a.js", &["--allow-net="]),
+        ),
         (&["run", "-"], option("-")),
         (&["run", "--help", "--x"], option("--x")),
         (&["run", "--x", "--help"], option("--x")),
@@ -621,6 +645,98 @@ fn the_run_flags_name_the_programs_and_variables_they_grant() {
     );
 }
 
+/// `--allow-net=`, repeatable, grants the hosts it lists, one set, each as written, a
+/// person's `*` among them; under `-A` they're checked and add nothing.
+#[test]
+fn the_net_flag_names_the_hosts_it_grants() {
+    assert_eq!(
+        grant(&[
+            "--allow-net=example.com,localhost:3000",
+            "--allow-net=*",
+            "--allow-net=[::1]:80,example.com",
+            "a.js",
+        ]),
+        RunGrant::Named(NamedGrant {
+            env: BTreeSet::new(),
+            temp: false,
+            net: BTreeSet::from(
+                ["*", "[::1]:80", "example.com", "localhost:3000"].map(ToOwned::to_owned)
+            ),
+            run: BTreeSet::new(),
+            run_env: BTreeSet::new(),
+        })
+    );
+    assert_eq!(grant(&["--allow-net=a.test", "-A", "a.js"]), RunGrant::All);
+}
+
+/// Each fault a host of `--allow-net=` can have is refused with its own text, which
+/// shows a value only of a glob: what isn't a host can be a URL, credentials and all.
+#[test]
+fn the_net_flag_s_faults_each_say_what_a_host_is() {
+    let host = "an --allow-net host";
+    let more = "holds more than a host, like a path or credentials: name it as example.com or \
+                example.com:8080";
+    let glob = "is exact, or '*' alone for every host at a public address";
+    for (hosts, fault) in [
+        (
+            "",
+            format!(
+                "{host} is empty: --allow-net=example.com,localhost:3000 lists hosts separated \
+                 by single commas"
+            ),
+        ),
+        (
+            "a.test,,b.test",
+            format!(
+                "{host} is empty: --allow-net=example.com,localhost:3000 lists hosts separated \
+                 by single commas"
+            ),
+        ),
+        (
+            "https://a.test",
+            format!(
+                "{host} is given with a scheme: name the host alone, as example.com, which \
+                 grants http and https"
+            ),
+        ),
+        ("a.test/hunter2", format!("{host} {more}")),
+        ("me:hunter2@a.test", format!("{host} {more}")),
+        (
+            "a.test:65536",
+            format!("{host}'s port isn't a number up to 65535"),
+        ),
+        (
+            "a.test:25",
+            format!("{host}'s port is one net.fetch never reaches: 25"),
+        ),
+        (
+            "::1",
+            "an --allow-net IPv6 address goes in brackets, like [::1] or [::1]:3000".to_owned(),
+        ),
+        ("*.a.test", format!("{host} {glob}: *.a.test")),
+        ("*:80", format!("{host} {glob}: *:80")),
+        ("*\u{1b}[2J", format!("{host} {more}")),
+        ("hunter2 a", format!("{host} {more}")),
+        (
+            "nas.lan=192.168.1.5",
+            format!("{host} isn't a hostname or hostname:port"),
+        ),
+    ] {
+        let flag = format!("--allow-net={hosts}");
+        let refused = |args: &[&str]| match parse(args) {
+            Err(error) => {
+                assert_eq!(error.exit_code(), EXIT_USAGE, "{hosts}");
+                error.to_string()
+            }
+            Ok(_) => panic!("{hosts} is a usage error"),
+        };
+        let help = format!("\nRun {BINARY_NAME} run --help for more information.");
+        let expected = format!("{fault}{help}");
+        assert_eq!(refused(&["run", &flag, "a.js"]), expected, "{hosts}");
+        assert_eq!(refused(&["run", "-A", &flag, "a.js"]), expected, "{hosts}");
+    }
+}
+
 /// The directory flags, each repeatable, list their directories as
 /// written, one set each, a path both read and written in both; under
 /// `-A` too, where the run still checks them.
@@ -754,6 +870,12 @@ fn the_grant_options_usage_errors_echo_no_value() {
         )
     );
     assert_eq!(
+        message(&["--allow-net", "a.js"]),
+        format!(
+            "--allow-net takes the hosts it grants, as --allow-net=example.com,localhost:3000{help}"
+        )
+    );
+    assert_eq!(
         message(&["--allow-run", "a.js"]),
         format!("--allow-run takes the programs it grants, as --allow-run=git,cargo{help}")
     );
@@ -842,7 +964,7 @@ fn the_grant_options_usage_errors_echo_no_value() {
 #[test]
 fn run_s_help_reads_as_argh_s() {
     const EXPECTED: &str = "\
-Usage: {BINARY_NAME} run [--allow-env=<names>] [--allow-read=<dirs>] [--allow-write=<dirs>] [--allow-temp] [--allow-run=<names>] [--allow-run-in=<dirs>] [--allow-run-env=<names>] [--allow-run-write=<program>:<dirs>] [-A] [--] <file> [<args...>]
+Usage: {BINARY_NAME} run [--allow-env=<names>] [--allow-read=<dirs>] [--allow-write=<dirs>] [--allow-temp] [--allow-net=<hosts>] [--allow-run=<names>] [--allow-run-in=<dirs>] [--allow-run-env=<names>] [--allow-run-write=<program>:<dirs>] [-A] [--] <file> [<args...>]
 
 run an ES module (.js, .mjs, .ts, or .mts) from disk
 
@@ -874,6 +996,15 @@ Options:
                     directories under the OS's temporary directory, each read
                     and written by the run, with fs.temp_dir; nothing else of
                     that directory
+  --allow-net=<hosts>
+                    grant the project's modules `@fuzdev/gro/net.ts` with these
+                    hosts, a comma-separated list of exact ones, each a hostname
+                    for any port or hostname:port; repeatable. A name reaches
+                    public addresses only, but localhost, which reaches the
+                    machine's own loopback; any other address is reached only as
+                    itself, named here. '*', quoted for the shell, is every host
+                    at a public address. The programs the run starts get none of
+                    it
   --allow-run=<names>
                     grant the project's modules `@fuzdev/gro/spawn.ts` making
                     these programs, a comma-separated list of exact names, each
@@ -1057,6 +1188,9 @@ fn eval_with_no_module_says_one_is_required() {
         &["eval", "a.js", "--export"],
         &["eval", "--driver", "-", "a.js", "--export"],
         &["eval", "--unknown"],
+        // it takes no grant flag
+        &["eval", "--allow-net=a.test", "a.js"],
+        &["eval", "a.js", "--allow-net=a.test"],
         &["--version", "eval"],
     ] {
         assert!(
@@ -1192,7 +1326,7 @@ fn a_grant_flag_is_its_name_exactly_up_to_any_list() {
         "-AA",
         "-a",
         "--allow-",
-        "--allow-net",
+        "--allow-nets",
         "--allow-READ",
         "--allowread",
         "--allow-runx=y",

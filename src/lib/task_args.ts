@@ -3,8 +3,8 @@ import { argv_parse, type Args } from '@fuzdev/fuz_util/args.ts';
 import { is_task_path, is_task_path_input, TASK_VERB } from './task.ts';
 import { is_task_error, TaskError } from './task_error.ts';
 import { to_optional_string, to_positionals } from './internal/task_positionals.ts';
+import { echo_grant_flag, quote_grant_flag } from './internal/grant_flag_echo.ts';
 import { shell_quote } from './internal/shell_quote.ts';
-import { escape_controls } from './escape_controls.ts';
 
 /**
  * The task the CLI names and its args, parsed from the CLI args.
@@ -123,7 +123,8 @@ const SCRIPT_PATH_MATCHER = /\.[cm]?[jt]sx?$/;
  * The hint for a refused `gro <command> [flags] <path>`: the command with the path
  * at `path_index` in `args` first, or `<path>` when it's `-1`,
  * then every other arg in order, as written, so a `--no-x` or a flag's value stays the user's,
- * each quoted for a shell (`shell_quote`), so the hint is a command to run.
+ * each quoted for a shell (`shell_quote`), so the hint is a command to run
+ * once an `--allow-net` list, which prints elided (`quote_grant_flag`), is put back.
  * @param grant_flags - the grant flags given, kept right after the command, where they go
  * @param keep_pre_path_help - whether a `--help` before the path is the task's, kept,
  *   or Gro's own, like `gro run`'s, dropped
@@ -140,7 +141,7 @@ const to_path_first_hint = (
 	rest: Array<string> = []
 ): string =>
 	`\`gro ${command} ${[
-		...grant_flags.map(shell_quote),
+		...grant_flags.map(quote_grant_flag),
 		...(path_separated ? ['--'] : []),
 		path_index === -1 ? '<path>' : shell_quote(args[path_index]!),
 		...args
@@ -162,6 +163,7 @@ const GRANT_FLAGS_LISTING: ReadonlySet<string> = new Set([
 	'--allow-env',
 	'--allow-read',
 	'--allow-write',
+	'--allow-net',
 	'--allow-run',
 	'--allow-run-in',
 	'--allow-run-env',
@@ -173,7 +175,7 @@ const GRANT_FLAGS_LISTING: ReadonlySet<string> = new Set([
  * `--allow-run-write` names a program first.
  */
 const grant_flag_example = (name: string): string =>
-	name === '--allow-run-write' ? 'vitest:src' : 'a,b';
+	name === '--allow-run-write' ? 'vitest:src' : name === '--allow-net' ? 'example.com' : 'a,b';
 
 /**
  * The grant flags that take no value, `-A` granting everything.
@@ -184,6 +186,25 @@ const GRANT_FLAGS_BARE: ReadonlySet<string> = new Set(['-A', '--allow-temp']);
  * Whether `arg` is spelled as a grant flag, `-A` or one starting `--allow-`, valid or not.
  */
 const is_grant_flag_like = (arg: string): boolean => arg === '-A' || arg.startsWith('--allow-');
+
+/**
+ * The refusal of a listing grant flag with nothing after an `=`, or with no `=`.
+ * @param flag - the flag as given, its `name` or `name=`
+ */
+const to_takes_a_list_error = (name: string, flag: string): TaskError =>
+	new TaskError(
+		`\`${name}\` takes a list after \`=\`, like \`${name}=${grant_flag_example(name)}\`: \`${flag}\``
+	);
+
+/**
+ * Refuses a listing grant flag with no `=` among `misplaced`, before anything is said of its place:
+ * moved, it would be refused again, and the arg after it, which a hint would print,
+ * is likely its list, which can hold a credential.
+ */
+const assert_misplaced_grant_flags_list = (misplaced: ReadonlyArray<string>): void => {
+	const flag = misplaced.find((arg) => GRANT_FLAGS_LISTING.has(arg));
+	if (flag !== undefined) throw to_takes_a_list_error(flag, flag);
+};
 
 export interface CliGrantFlags {
 	/**
@@ -204,24 +225,28 @@ export interface CliGrantFlags {
  * A grant flag after any other arg stays too: `to_task_args` refuses one the command would read as its own.
  * Only the flags' spelling is checked, not the names or directories they list.
  * @param cli_args - the args after the CLI's own path, the command word first
- * @throws TaskError for a grant flag before the command word, for one right after it that's
- *   misspelled, lacks its value, or has one it doesn't take, and for `gro run` when one needs
- *   another that isn't given, like `--allow-run-write` without `--allow-run`
+ * @throws TaskError for a grant flag before the command word, the first that takes a list and has
+ *   no `=`, else the first, for one right after the command word that's misspelled,
+ *   lacks its value, or has one it doesn't take, and for `gro run` when one needs another
+ *   that isn't given, like `--allow-run-write` without `--allow-run`
  */
 export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags => {
-	for (const arg of cli_args) {
-		if (arg === '--' || !arg.startsWith('-')) break;
-		if (is_grant_flag_like(arg)) {
-			// the command word after the flags, if any, before any `--`
-			const end = cli_args.indexOf('--');
-			const command = cli_args
-				.slice(0, end === -1 ? undefined : end)
-				.find((a) => !a.startsWith('-'));
-			throw new TaskError(
-				`\`${escape_controls(arg)}\` comes before the command: grant flags go right after the command word, ` +
-					`like \`gro ${command === undefined ? '<command>' : shell_quote(command)} ${shell_quote(arg)}\``
-			);
-		}
+	const leading_end = cli_args.findIndex((arg) => arg === '--' || !arg.startsWith('-'));
+	const misplaced = cli_args
+		.slice(0, leading_end === -1 ? undefined : leading_end)
+		.filter(is_grant_flag_like);
+	if (misplaced.length) {
+		assert_misplaced_grant_flags_list(misplaced);
+		const flag = misplaced[0]!;
+		// the command word after the flags, if any, before any `--`
+		const end = cli_args.indexOf('--');
+		const command = cli_args
+			.slice(0, end === -1 ? undefined : end)
+			.find((arg) => !arg.startsWith('-'));
+		throw new TaskError(
+			`\`${echo_grant_flag(flag)}\` comes before the command: grant flags go right after the command word, ` +
+				`like \`gro ${command === undefined ? '<command>' : shell_quote(command)} ${quote_grant_flag(flag)}\``
+		);
 	}
 	const grant_flags: Array<string> = [];
 	const command = cli_args[0];
@@ -242,16 +267,14 @@ export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags =
 		const name = equals_index === -1 ? flag : flag.slice(0, equals_index);
 		if (GRANT_FLAGS_BARE.has(name)) {
 			if (equals_index !== -1)
-				throw new TaskError(`\`${name}\` takes no value: \`${escape_controls(flag)}\``);
+				throw new TaskError(`\`${name}\` takes no value: \`${echo_grant_flag(flag)}\``);
 		} else if (GRANT_FLAGS_LISTING.has(name)) {
 			if (equals_index === -1 || equals_index === flag.length - 1) {
-				throw new TaskError(
-					`\`${name}\` takes a list after \`=\`, like \`${name}=${grant_flag_example(name)}\`: \`${flag}\``
-				);
+				throw to_takes_a_list_error(name, flag);
 			}
 		} else {
 			throw new TaskError(
-				`\`${escape_controls(flag)}\` is no grant flag: they're ${[
+				`\`${echo_grant_flag(flag)}\` is no grant flag: they're ${[
 					...GRANT_FLAGS_BARE,
 					...GRANT_FLAGS_LISTING
 				]
@@ -296,8 +319,9 @@ export const to_grant_flags = (cli_args: ReadonlyArray<string>): CliGrantFlags =
  * Nothing is refused with no command word, a path or flag first, as there's nothing to move the flag after.
  * @param cli_args - the CLI args with the run of grant flags after the command word split off
  * @param grant_flags - the grant flags split off, which the hint keeps first
- * @throws TaskError naming the first such arg and the command line with every grant flag right after
- *   the command word, the ones given there first, every other arg in order
+ * @throws TaskError naming the first such arg that takes a list and has no `=`, or with none,
+ *   the first such arg and the command line with every grant flag right after the command word,
+ *   the ones given there first, every other arg in order, an `--allow-net` list elided (`echo_grant_flag`)
  */
 const assert_no_grant_flags_after_command = (
 	cli_args: ReadonlyArray<string>,
@@ -333,18 +357,17 @@ const assert_no_grant_flags_after_command = (
 					? unforwarded_end
 					: run_script_index;
 	const is_misplaced = (arg: string, i: number): boolean => i < end && is_grant_flag_like(arg);
-	const misplaced = cli_args.find(is_misplaced);
-	if (misplaced === undefined) return;
+	const misplaced = cli_args.filter(is_misplaced);
+	if (!misplaced.length) return;
+	assert_misplaced_grant_flags_list(misplaced);
 	throw new TaskError(
-		`\`${escape_controls(misplaced)}\` is the command's own arg where it is, not a grant: ` +
+		`\`${echo_grant_flag(misplaced[0]!)}\` is the command's own arg where it is, not a grant: ` +
 			`grant flags go right after the command word, like \`gro ${[
-				command,
-				...grant_flags,
-				...cli_args.filter((arg, i) => i > 0 && is_misplaced(arg, i)),
-				...cli_args.filter((arg, i) => i > 0 && !is_misplaced(arg, i))
-			]
-				.map(shell_quote)
-				.join(' ')}\``
+				shell_quote(command),
+				...grant_flags.map(quote_grant_flag),
+				...misplaced.map(quote_grant_flag),
+				...cli_args.filter((arg, i) => i > 0 && !is_misplaced(arg, i)).map(shell_quote)
+			].join(' ')}\``
 	);
 };
 

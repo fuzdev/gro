@@ -69,8 +69,24 @@ fn refuses_all(flag: &str, command: Option<&str>) -> bool {
     flag == ALLOW_ALL && command != Some(RUN)
 }
 
+/// The refusal of the first of `args` that's a grant flag that takes a list
+/// and has no `=`, none when there's none. Given among misplaced flags it
+/// comes before any word on their place: moved, the flag would be refused
+/// again, and the argument after it, which a message would print, is likely
+/// its list, which can hold a credential.
+pub fn bare_list_flag<'a>(args: impl IntoIterator<Item = &'a String>) -> Option<GrantFlagsError> {
+    args.into_iter()
+        .find_map(|arg| match GrantFlag::parse(arg) {
+            Some(GrantFlag::List(list_flag, None)) => Some(GrantFlagsError::TakesAList {
+                flag: arg.clone(),
+                list_flag,
+            }),
+            _ => None,
+        })
+}
+
 /// Why a command line's grant flags are refused. Each names the flag as
-/// [`echo_argument`] prints it, up to its first `=`.
+/// [`echo_argument`] prints it.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum GrantFlagsError {
     /// A grant flag before the command word, where it would be the CLI's
@@ -160,16 +176,22 @@ fn flag_names() -> String {
 ///
 /// # Errors
 ///
-/// Returns why the flags are refused: one before the command word, then in
-/// the run, a flag spelled `--allow-*` that's no grant flag, one that lists
-/// with no list, and `--allow-temp` with a value, each in the order they
-/// come, then `run` given `--allow-run-env` alone, then `run` given
+/// Returns why the flags are refused: before the command word, the first
+/// that lists and has no `=`, else the first of any; then in the run, a
+/// flag spelled `--allow-*` that's no grant flag, one that lists with no
+/// list, and `--allow-temp` with a value, each in the order they come, then
+/// `run` given `--allow-run-env` alone, then `run` given
 /// `--allow-run-write` with no `--allow-run`.
 pub fn split_grant_flags(cli_args: &[String]) -> Result<GrantFlagsSplit, GrantFlagsError> {
-    for arg in cli_args {
-        if arg == "--" || !arg.starts_with('-') {
-            break;
-        }
+    let leading = || {
+        cli_args
+            .iter()
+            .take_while(|arg| *arg != "--" && arg.starts_with('-'))
+    };
+    if let Some(refused) = bare_list_flag(leading()) {
+        return Err(refused);
+    }
+    for arg in leading() {
         if is_grant_flag_like(arg) {
             let command = cli_args
                 .iter()
@@ -286,7 +308,7 @@ mod tests {
 
     use gro_runtime::EnvPattern;
 
-    use super::{GrantFlagsError, split_grant_flags, to_run_grant};
+    use super::{GrantFlagsError, flag_names, split_grant_flags, to_run_grant};
     use crate::cli::run_flags::{DirFlagFault, GrantListError, RunFlagFault};
     use crate::cli::{FlagDirs, ListFlag, NamedGrant, RunGrant};
     use crate::verb::tests::{has_fields, read_fixture, strings, walk_enumerated};
@@ -345,6 +367,18 @@ mod tests {
                 assert_eq!(split.cli_args, strings(&case["cli_args"]), "{name}");
             }
         }
+    }
+
+    /// The grant flags are `to_grant_flags`'s, one no case names among them, each bare
+    /// or taking a list as it does there, and listed in its order.
+    #[test]
+    fn the_grant_flags_are_to_grant_flags_s() {
+        let fixture = read_fixture("grant_flags.json");
+        let flags = &fixture["flags"];
+        assert!(has_fields(flags, &["bare", "listing"]));
+        let [bare, listing] = ["bare", "listing"].map(|field| strings(&flags[field]));
+        assert_eq!(listing, ListFlag::ALL.map(ListFlag::spelled));
+        assert_eq!([bare, listing].concat().join(", "), flag_names());
     }
 
     /// Holds the split of `argv` to `outcome`, which names its args by
@@ -477,6 +511,10 @@ mod tests {
             "--allow-run-in takes a list after `=`, like --allow-run-in=a,b: --allow-run-in"
         );
         assert_eq!(
+            refused(&["check", "--allow-net="]),
+            "--allow-net takes a list after `=`, like --allow-net=example.com: --allow-net=…"
+        );
+        assert_eq!(
             refused(&["test", "--allow-run-write=", "--", "-u"]),
             "--allow-run-write takes a list after `=`, like --allow-run-write=vitest:src: \
              --allow-run-write=…"
@@ -489,15 +527,15 @@ mod tests {
             )
         );
         assert_eq!(
-            refused(&["check", "--allow-net=secret\u{1b}"]),
-            "--allow-net=… is no grant flag: they're -A, --allow-temp, --allow-env, \
-             --allow-read, --allow-write, --allow-run, --allow-run-in, --allow-run-env, \
+            refused(&["check", "--allow-watch=secret\u{1b}"]),
+            "--allow-watch=… is no grant flag: they're -A, --allow-temp, --allow-env, \
+             --allow-read, --allow-write, --allow-net, --allow-run, --allow-run-in, --allow-run-env, \
              --allow-run-write"
         );
         assert_eq!(
             refused(&["check", "--allow-\u{1b}[2J"]),
             "--allow-\\u{1b}[2J is no grant flag: they're -A, --allow-temp, --allow-env, \
-             --allow-read, --allow-write, --allow-run, --allow-run-in, --allow-run-env, \
+             --allow-read, --allow-write, --allow-net, --allow-run, --allow-run-in, --allow-run-env, \
              --allow-run-write"
         );
         assert_eq!(
@@ -514,6 +552,49 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// A flag that lists and has no `=` before the command word is refused
+    /// as that, whatever comes before it, naming nothing of what's after
+    /// it; one with its `=`, and one that takes no list, by its place.
+    #[test]
+    fn a_misplaced_flag_with_no_list_is_told_it_takes_one() {
+        let refused = |argv: &[&str]| {
+            let argv: Vec<String> = argv.iter().map(|&arg| arg.to_owned()).collect();
+            split_grant_flags(&argv).unwrap_err().to_string()
+        };
+        for flag in ListFlag::ALL {
+            let takes_a_list = format!(
+                "{flag} takes a list after `=`, like {flag}={}: {flag}",
+                flag.example()
+            );
+            let bare = flag.spelled();
+            for argv in [
+                &[bare, "https://u:pw@x/", "run", "x.ts"][..],
+                &[bare],
+                &["-A", bare, "https://u:pw@x/", "check"],
+                &["--allow-read=.", bare, "https://u:pw@x/"],
+                &["--version", bare, "https://u:pw@x/"],
+            ] {
+                assert_eq!(refused(argv), takes_a_list, "{argv:?}");
+            }
+            assert_eq!(
+                refused(&[&format!("{flag}=https://u:pw@x/"), "check"]),
+                format!(
+                    "{flag}=… comes before the command: grant flags go right after the command \
+                     word, like `{BINARY_NAME} check {flag}=…`"
+                )
+            );
+        }
+        assert_eq!(
+            refused(&["--allow-temp", "check"]),
+            format!(
+                "--allow-temp comes before the command: grant flags go right after the command \
+                 word, like `{BINARY_NAME} check --allow-temp`"
+            )
+        );
+        // past the word it's no longer misplaced before the command
+        assert!(refused(&["-A", "run", "--allow-net", "x.ts"]).starts_with("-A comes before"));
     }
 
     /// The verb's grant flags are read by `gro run`'s reader once the
@@ -579,6 +660,14 @@ mod tests {
             "a --allow-read directory is empty: --allow-read=a,/b lists directories separated \
              by single commas"
         );
+        // a command's hosts are read as `gro run`'s are, before anything of it runs
+        assert_eq!(
+            read(&["check", "--allow-net=a.test,b c"])
+                .unwrap_err()
+                .to_string(),
+            "an --allow-net host holds more than a host, like a path or credentials: name it as \
+             example.com or example.com:8080"
+        );
         assert!(matches!(
             to_run_grant(&["--bogus".to_owned()]),
             Err(GrantFlagsError::NoGrantFlag { flag }) if flag == "--bogus"
@@ -588,7 +677,9 @@ mod tests {
             "--allow-env=A",
             "--allow-env=B,A",
             "--allow-read=x",
+            "--allow-net=a.test:81,*",
             "--allow-run-env=GIT_*",
+            "--allow-net=a.test:81",
             "--allow-temp",
             "--",
             "--allow-read=,",
@@ -601,7 +692,7 @@ mod tests {
                 temp: true,
                 run: BTreeSet::new(),
                 run_env: BTreeSet::from([EnvPattern::Prefix("GIT_".to_owned())]),
-                net: BTreeSet::new(),
+                net: set(&["*", "a.test:81"]),
             })
         );
         assert_eq!(

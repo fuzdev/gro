@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use gro_runtime::BINARY_NAME;
+use gro_runtime::net_testing::site::Site;
 use support::{Scratch, checkout_node_modules, fgro_command, spawn, version};
 
 /// The variables the verb reads, cleared so the harness's own don't leak in.
@@ -305,6 +306,68 @@ fn gen_check_holds_a_genfile_to_reads() {
     let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen"]));
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(project.0.join("src/lib/wrote.txt").exists());
+}
+
+/// A genfile fetches from a host `gen` is granted by its flag, where the machine
+/// makes the run a process list, and from none without it, which the import is
+/// refused for. Where it makes none, the flag is refused before anything runs, since
+/// `gen` may start programs.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_genfile_fetches_from_a_granted_host() {
+    let site = Site::start().unwrap();
+    let genfile = format!(
+        "import {{ net }} from '@fuzdev/gro/net.ts';\n\
+         export const gen = async () =>\n\
+         \t`// ${{await (await net.fetch('{}/ok')).text()}}\\n`;\n",
+        site.origin
+    );
+    let project = linked_project(
+        "verb_gen_net",
+        &[
+            ("src/lib/n.gen.ts", genfile.as_str()),
+            ("src/lib/n.ts", "// ok\n"),
+        ],
+    );
+    let grant = format!("--allow-net={}", site.host);
+    let args = ["gen", &grant, "--check"];
+    if support::needs_a_process_list("a_genfile_fetches_from_a_granted_host") {
+        let (code, stdout, stderr) = run(fgro_in(&project.0, &args));
+        assert_eq!(code, Some(0), "{stdout}{stderr}");
+    }
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &["gen", "--check"]));
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("it needs the grant 'net', which this run doesn't grant"),
+        "{stdout}{stderr}"
+    );
+    for refusing in [
+        support::refusing_namespaces,
+        support::refusing_a_process_list,
+    ] {
+        let mut command = support::wrapped_fgro_command(refusing(), &args);
+        command.current_dir(&project.0);
+        for name in VERB_VARS {
+            command.env_remove(name);
+        }
+        let (code, stdout, stderr) = run(command);
+        assert_eq!((code, &*stdout), (Some(2), ""), "{stderr}");
+        assert!(
+            stderr.contains(
+                "\nerror: --allow-net beside the programs gro gen starts needs a process list of \
+                 the run's own, and this machine refuses one ("
+            ) && stderr.contains(
+                "): those programs could read the command line of every process you can see, for \
+                 the run to send. Drop --allow-net, have this machine allow the list, or run it \
+                 in no box: the Node gro is the unconfined spelling, and this project installs \
+                 none: npm i -D @fuzdev/gro\n"
+            ),
+            "{stderr}"
+        );
+    }
 }
 
 /// A genfile reads `HOME`, which `gen` grants, in the box of `gen --check`,
@@ -1439,11 +1502,11 @@ fn a_listed_task_s_unbuilt_host_module_names_its_entry() {
         ),
         (
             "src/routes/n.task.ts",
-            "import {net} from '@fuzdev/gro/net.ts';\n\
-             export const task = {summary: 'n', run: () => console.log(typeof net)};\n",
+            "import {watch} from '@fuzdev/gro/watch.ts';\n\
+             export const task = {summary: 'n', run: () => console.log(typeof watch)};\n",
         ),
     ];
-    let refused = "it names Gro's host module '@fuzdev/gro/net.ts', which isn't on gro yet, and a \
+    let refused = "it names Gro's host module '@fuzdev/gro/watch.ts', which isn't on gro yet, and a \
                    host module's specifier never resolves to a package. Fix: run this unconfined \
                    on the Node gro";
     let installed = installed_linked_project("verb_listed_unbuilt", &files);

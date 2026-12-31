@@ -100,7 +100,13 @@ globalThis.op_now = Deno.core.ops.op_now;",
                     )
                     .map_err(|error| report_js(&error))?;
                 let mut runtime = super::super::start(runtime)?;
-                change_run(&mut runtime, |run| run.data = host_data());
+                change_run(&mut runtime, |run| {
+                    run.data = HostData {
+                        // where `net` connects by no helper
+                        in_no_box: true,
+                        ..host_data()
+                    };
+                });
                 let id = runtime
                     .load_main_es_module(&entry.url)
                     .await

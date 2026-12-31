@@ -9,6 +9,7 @@ use gro_runtime::confine::plan::{
     BoxFacts, BoxInputs, BoxPlan, DirFlag, GRO_CODE, GrantedFlagDir, PlanRefusal, RootWriter,
     RuleSource, RunWriteDir, RunWriteGrant, ToolWrites,
 };
+use gro_runtime::confine::run::RunProcesses;
 use gro_runtime::confine::tool_dirs::ToolDir;
 use gro_runtime::policy::Policy;
 use gro_runtime::resolver::InstalledPackage;
@@ -16,7 +17,8 @@ use gro_runtime::{BINARY_NAME, RunPins};
 use gro_sys::namespace::Refusal;
 
 use super::{
-    BoxStartError, FrontEnd, RuleHolder, RunStart, box_inputs, command_home_root, node_builtin_hint,
+    BoxStartError, FrontEnd, RuleHolder, RunStart, box_inputs, command_home_root,
+    net_has_a_process_list, node_builtin_hint,
 };
 use crate::cli::{FlagDirs, NamedGrant, RunGrant};
 use crate::run::Environment;
@@ -331,7 +333,7 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
             FlagDirs::default(),
             false,
             FallbackPolicy::default(),
-            Some(gro),
+            Some(gro.clone()),
         ),
         &reason,
     )
@@ -380,6 +382,30 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
              @fuzdev/gro"
         )
     );
+    // where it names the command line, a flag whose list would print whole is refused first
+    let refused_of = |cli_args: &[&str], gro: Option<InstalledPackage>| {
+        let mut run = command_run(FlagDirs::default(), false, FallbackPolicy::default(), gro);
+        run.cli_args = cli_args.iter().map(|&arg| arg.to_owned()).collect();
+        fallen_back(&run, &reason).unwrap_err()
+    };
+    let bare = ["check", "--watch", "--allow-net", "https://u:pw@x/"];
+    let listed = refused_of(&bare, Some(gro.clone()));
+    assert_eq!(listed.exit_code(), EXIT_USAGE);
+    assert_eq!(
+        listed.to_string(),
+        "--allow-net takes a list after `=`, like --allow-net=example.com: --allow-net"
+    );
+    assert_eq!(refused_of(&bare, None).to_string(), strict_none.to_string());
+    for cli_args in [
+        &["check", "--", "--allow-net", "a"][..],
+        &["run", "x.ts", "--allow-net", "a"],
+    ] {
+        let forwarded = refused_of(cli_args, Some(gro.clone()));
+        assert!(
+            matches!(forwarded, VerbError::StrictHost { .. }),
+            "{forwarded}"
+        );
+    }
     // Gro's own checkout names its CLI
     let strict_checkout = fallen_back(&checkout_run(FallbackPolicy::Command), &reason).unwrap_err();
     assert_eq!(
@@ -890,8 +916,8 @@ fn the_wall_texts_follow_the_rules() {
              recursive mkdir), or with EACCES, EXDEV, EPERM, or ENOSYS, or finds no network \
              (ENETUNREACH, or EAI_AGAIN for a host name); \
              --allow-run-write=<program>:<dirs> lets one of them (git or vitest) write more, \
-             --allow-read=, --allow-run=, and --allow-run-in= widen every box, and --allow-write= \
-             widens only what Gro's own code writes"
+             --allow-read=, --allow-run=, and --allow-run-in= widen every box, --allow-write= \
+             widens only what Gro's own code writes, and --allow-net= only what it reaches"
         )
     );
     // write flags naming .git and the linked node_modules's checkout, and
@@ -1026,8 +1052,8 @@ fn the_wall_texts_follow_the_rules() {
              finds no network \
              (ENETUNREACH, or EAI_AGAIN for a host name); --allow-run-write=<program>:<dirs> \
              lets one of them (git or vitest) write more, --allow-read=, --allow-run=, and \
-             --allow-run-in= widen every box, and --allow-write= widens only what Gro's own code \
-             writes"
+             --allow-run-in= widen every box, --allow-write= widens only what Gro's own code \
+             writes, and --allow-net= only what it reaches"
         )
     );
     // a lone program, and none
@@ -1076,8 +1102,8 @@ fn the_wall_texts_follow_the_rules() {
              a tool that hits a wall fails with EROFS (\"Read-only file system\") for a write \
              anywhere else (ENOENT from Node's recursive mkdir), or with EACCES, EXDEV, EPERM, or \
              ENOSYS, or finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
-             --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \
-             --allow-write= widens only what Gro's own code writes"
+             --allow-read=, --allow-run=, and --allow-run-in= widen every box, \
+             --allow-write= widens only what Gro's own code writes, and --allow-net= only what it reaches"
         )
     );
     let inet = super::walls::walls_note(
@@ -1463,8 +1489,8 @@ fn a_file_s_run_names_fgro_run_and_reads_git_s_files_only_for_git() {
              ENOSYS, or \
              finds no network (ENETUNREACH, or EAI_AGAIN for a host name); \
              --allow-run-write=<program>:<dirs> lets one of them (cargo) write more, \
-             --allow-read=, --allow-run=, and --allow-run-in= widen every box, and \
-             --allow-write= widens only what the run's modules write"
+             --allow-read=, --allow-run=, and --allow-run-in= widen every box, \
+             --allow-write= widens only what the run's modules write, and --allow-net= only what they reach"
         )
     );
     assert_eq!(
@@ -1528,4 +1554,70 @@ fn a_command_s_root_that_is_or_holds_the_home_directory_is_refused() {
     file.front = FrontEnd::File(Box::new(entry));
     assert_eq!(refused(&file, Some(&real)), None);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// On a machine that refuses the run a process list, a host is granted neither beside a
+/// program nor in a project whose root is `/`, whose own code reads the machine's
+/// `/proc` with no other flag; an entry in no project, whose directory only a flag
+/// reads, takes it at `/`, and so do a run that reads no `/proc` and any run with a list
+/// of its own.
+#[test]
+fn a_run_granted_hosts_that_reads_proc_has_a_process_list_of_its_own() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = std::env::temp_dir().join(format!("gro_cli_start_net_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for at in ["project", "loose"] {
+        std::fs::create_dir_all(dir.join(at)).unwrap();
+        std::fs::write(dir.join(at).join("x.mjs"), "").unwrap();
+    }
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o1777)).unwrap();
+    std::fs::write(dir.join("project/package.json"), "{\"name\": \"p\"}\n").unwrap();
+    let [project, loose] = ["project", "loose"]
+        .map(|at| gro_runtime::resolve_file_entry(Path::new("x.mjs"), &dir.join(at)).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(!project.is_unbounded() && loose.is_unbounded());
+    let refused = RunProcesses::Refused {
+        cause: Refusal::Disabled,
+        errno: None,
+    };
+    let said = |front: &FrontEnd, root: &str, net: &[&str], programs: &[&str], processes| {
+        let mut start = run(FlagDirs::default(), false, FallbackPolicy::All, None);
+        start.root = PathBuf::from(root);
+        start.front = front.clone();
+        let mut grant = named(&start).clone();
+        grant.net = set(net);
+        grant.run = set(programs);
+        net_has_a_process_list(&start, &grant, processes)
+            .err()
+            .map(|error| {
+                assert_eq!(error.exit_code(), EXIT_USAGE);
+                error.to_string()
+            })
+    };
+    let project = FrontEnd::File(Box::new(project));
+    let loose = FrontEnd::File(Box::new(loose));
+    let command = run(FlagDirs::default(), false, FallbackPolicy::All, None).front;
+    let host = ["a.example"].as_slice();
+    let at_root = said(&project, "/", host, &[], refused).unwrap();
+    assert!(
+        at_root.starts_with("--allow-net in a project whose root is / needs a process list")
+            && at_root.contains("the run's own code could read")
+            && at_root.contains("Move the entry into a project of its own"),
+        "{at_root}"
+    );
+    let gro_s = said(&command, "/", host, &[], refused).unwrap();
+    assert!(gro_s.contains("Gro's own code could read"), "{gro_s}");
+    for front in [&project, &loose] {
+        let beside = said(front, "/p", host, &["git"], refused).unwrap();
+        assert!(
+            beside.starts_with("--allow-net beside a grant of a program needs")
+                && beside.contains("those programs could read"),
+            "{beside}"
+        );
+    }
+    assert_eq!(said(&loose, "/", host, &[], refused), None);
+    assert_eq!(said(&project, "/p", host, &[], refused), None);
+    assert_eq!(said(&project, "/", &[], &["git"], refused), None);
+    assert_eq!(said(&project, "/", host, &["git"], RunProcesses::Own), None);
 }

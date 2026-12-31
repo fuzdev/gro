@@ -490,7 +490,10 @@ const PROMISES: &[Promise] = &[
             "crates/gro_cli/tests/run_box/walls.rs::walls",
             "crates/gro_cli/tests/verb_box/walls.rs::the_box_refuses_internet_sockets_where_the_namespace_is_refused",
         ],
-        leaves: None,
+        leaves: Some(
+            "What `--allow-net=` names, which the helper outside the box reaches for the run's \
+             own process, and for no program.",
+        ),
         gap: Some(
             "IPv6 is held at the filter, not tried end to end: the listeners bind `127.0.0.1` \
              alone. Landlock's TCP wall, its abstract-socket scope, and its `MakeSock` right \
@@ -624,6 +627,47 @@ const PROMISES: &[Promise] = &[
         gap: Some(
             "One process outside is tried, by its pid in the machine's list; that `/proc` holds no \
              other is counted, not read entry by entry.",
+        ),
+    },
+    Promise {
+        id: "P18",
+        kind: Kind::Boundary,
+        intent: "A boxed run granted hosts reaches no other host or address, and no program it \
+                 starts reaches them",
+        stated: Stated::Said(&[
+            said(
+                "host_modules.md",
+                "Its check of the host and the address is a [boundary](glossary.md#boundary) \
+                 against the run's code, an exploit of V8 among it, for every host and address \
+                 the run isn't granted.",
+            ),
+            said(
+                "box.md",
+                "The hosts `--allow-net=` names are reached by Gro's own code and the project's \
+                 modules alone, through a process outside the box",
+            ),
+        ]),
+        held_by: &[
+            "crates/gro_cli/tests/run_net.rs::a_grant_reaches_what_it_names_alone",
+            "crates/gro_cli/tests/run_net.rs::the_blanket_grant_leaves_out_the_machine_s_own",
+            "crates/gro_cli/tests/run_net.rs::a_program_of_a_run_granted_a_host_doesn_t_reach_it",
+            // where the machine makes no process list, no program starts beside a grant
+            "crates/gro_cli/tests/run_net.rs::a_host_beside_a_program_needs_a_process_list",
+            // the helper's own check, asked past the run's
+            "crates/gro_cli/tests/net_helper/main.rs::run_reaches_its_grant",
+        ],
+        leaves: Some(
+            "The run's own loopback, which its programs listen on and its code reaches by a \
+             child's `net`. What the run's own code passes on between a host and a program. \
+             What a granted host does with what it's sent, another site it serves among it. A \
+             server that takes the helper over reaches every address on the ports the helper's \
+             box leaves, and any by UDP.",
+        ),
+        gap: Some(
+            "Every server is on `127.0.0.1`, so an IPv6 address isn't tried end to end, and what \
+             a name resolves to is judged in the helper's own cases (`net_helper/names.rs`). The \
+             grants tried are `gro run`'s, not a command's of Gro's, and the program makes one \
+             connection: P13 holds every other socket.",
         ),
     },
 ];

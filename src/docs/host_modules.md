@@ -23,7 +23,7 @@ This table is the reference for what's on gro, held to the runtime's own by a te
 | -------------------- | --------------------------------------- | ------------------------- |
 | `fs.ts`              | the filesystem, through handles         | built, the `fs` grant     |
 | `spawn.ts`           | programs, as child processes            | built, the `spawn` grant  |
-| `net.ts`             | the network, by host                    | not yet                   |
+| `net.ts`             | the network, by host                    | built, the `net` grant    |
 | `watch.ts`           | changes under a directory handle        | not yet                   |
 | `env.ts`             | the environment                         | built, the `env` grant    |
 | `args.ts`            | the script's arguments                  | built, the `args` grant   |
@@ -118,6 +118,21 @@ That loopback is the run's own in gro's box, and the machine's on Node and under
   gro's own `net.fetch` refuses one, a `TypeError`, since anyone on the way can read what it sends.
 
 The module's TSDoc has each op's contract.
+
+### `net` on gro
+
+`--allow-net=` names the hosts the project's modules reach and says which addresses each is reached at ([run](run.md#the-grant-flags)), and `-A` grants every host at any address.
+A refused address is `not_granted`, its `cause` saying what the name resolved to, like `a.example resolved to 10.0.0.5, a private address`.
+
+**Who connects.** A boxed run opens no socket past its own loopback.
+A second process of gro's, the [network helper](glossary.md#network-helper), looks each name up, checks the address, connects to that address, makes the TLS connection, and relays the bytes:
+
+- Its check of the host and the address is a [boundary](glossary.md#boundary) against the run's code, an exploit of V8 among it, for every host and address the run isn't granted.
+  It doesn't hold what the run says to a host it's granted: a run whose V8 is taken over can name another site in `Host` on a server the two share.
+- Under `-A`, or with no box under `GRO_FALLBACK=all`, the run's own process connects by the same rules, which hold the run's JS and nothing past it.
+- It looks names up in the hosts file and by DNS alone, so a name only another service answers, like some `.local` ones, fails to look up. In a run in no box a name resolves as the system resolves it.
+- It isn't started again. A run whose helper ended goes on, and each fetch after rejects.
+- Where `/etc/resolv.conf` is a file of its own rather than a link into `/run`, and something replaces it during a run, lookups fail until the run is started again.
 
 ## watch
 

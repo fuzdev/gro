@@ -291,16 +291,22 @@ pub(super) fn walls_note(
             prose_list(&names, Conjunction::Or)
         )
     };
-    let (tools, tool, writer) = match run.front {
-        FrontEnd::Command(_) => ("tools", "tool", "Gro's own code writes"),
-        FrontEnd::File(_) => ("programs", "program", "the run's modules write"),
+    let (tools, tool, writer, reacher) = match run.front {
+        FrontEnd::Command(_) => ("tools", "tool", "Gro's own code writes", "it reaches"),
+        FrontEnd::File(_) => (
+            "programs",
+            "program",
+            "the run's modules write",
+            "they reach",
+        ),
     };
     format!(
         "note: a {tool} the run started ended other than by exiting 0, which may be its own \
          failure and not a wall; {}'s {tools} each ran in a kernel box of their own inside the \
          run's, which lets them {network}, {}, and {}: a {tool} that hits a wall fails with \
          {errors}{unreachable}; {run_write}--allow-read=, --allow-run=, \
-         and --allow-run-in= widen every box, and --allow-write= widens only what {writer}",
+         and --allow-run-in= widen every box, --allow-write= widens only what {writer}, and \
+         --allow-net= only what {reacher}",
         run.named(),
         tools_writes_clause(&run.root, rules, plan),
         tools_runs_clause(rules, plan)

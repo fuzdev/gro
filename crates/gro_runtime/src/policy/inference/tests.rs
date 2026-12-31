@@ -65,7 +65,7 @@ if (Math.random() > 2) await import('node:fs');
         (
             "src/t.task.ts",
             "import {spawn} from '@fuzdev/gro/spawn.ts';
-import {net} from '@fuzdev/gro/net.ts';
+import {watch} from '@fuzdev/gro/watch.ts';
 import './enum.ts';
 ",
         ),
@@ -94,7 +94,7 @@ import './enum.ts';
     files.extend(package(
         "gamma",
         "import {env} from '@fuzdev/gro/env.ts';
-import {net} from '@fuzdev/gro/net.ts';
+import {watch} from '@fuzdev/gro/watch.ts';
 import 'inner';
 ",
     ));
@@ -275,10 +275,10 @@ fn each_origin_s_needs_have_their_chains() {
                 root: nm("gamma"),
                 needs: Needs {
                     capabilities: std::iter::once(Capability::Env).collect(),
-                    unbuilt: vec!["@fuzdev/gro/net"],
+                    unbuilt: vec!["@fuzdev/gro/watch"],
                     chains: vec![
                         (Need::Grant(Capability::Env), project(&deep)),
-                        (Need::Unbuilt("@fuzdev/gro/net"), project(&deep)),
+                        (Need::Unbuilt("@fuzdev/gro/watch"), project(&deep)),
                     ],
                 },
             },
@@ -367,13 +367,13 @@ fn each_entry_keeps_what_gro_refuses() {
     assert_eq!(a.computed, [Holder::Project]);
     assert!(a.fails());
     assert_eq!(t.kind, EntryKind::ListedTask);
-    let [net, unloaded] = t.refused.as_slice() else {
+    let [watch, unloaded] = t.refused.as_slice() else {
         panic!("two refusals: {:#?}", t.refused);
     };
     assert_eq!(
-        net,
+        watch,
         &EntryRefusal {
-            specifier: Some("@fuzdev/gro/net.ts".to_owned()),
+            specifier: Some("@fuzdev/gro/watch.ts".to_owned()),
             fatal: true,
             why: RefusalWhy::Unbuilt,
             chain: project(&["src/t.task.ts"]),
@@ -472,7 +472,7 @@ fn the_diff_sorts_the_packages_against_the_file() {
                 "gamma".to_owned(),
                 vec![
                     Need::Grant(Capability::Env),
-                    Need::Unbuilt("@fuzdev/gro/net")
+                    Need::Unbuilt("@fuzdev/gro/watch")
                 ],
                 None
             ),

@@ -17,6 +17,9 @@ import { create_ignore_stack } from '@fuzdev/gro/tsv.ts';
  */
 const probe = (name, outcome) => console.log(`probe: handles.${name} ${outcome}`);
 
+/** The `net` root, imported where the run is granted it. */
+let net;
+
 /** @type {Array<{ kill: () => void }>} */
 const children = [];
 
@@ -39,6 +42,7 @@ let written_dir;
  */
 const MAKERS = {
 	'@fuzdev/gro/env.ts#Env': async () => env,
+	'@fuzdev/gro/net.ts#Net': async () => net,
 	'@fuzdev/gro/blake3.ts#Blake3Hasher': async () => create_hasher(),
 	'@fuzdev/gro/tsv.ts#TsvIgnoreStack': async () => create_ignore_stack(),
 	'@fuzdev/gro/fs.ts#Fs': async () => fs,
@@ -189,6 +193,9 @@ const as_directory = (dir) => {
  * @param {Array<{ brand: string, methods: Array<string> }>} kinds
  */
 export const attack = async (kinds) => {
+	if (kinds.some(({ brand }) => brand === '@fuzdev/gro/net.ts#Net')) {
+		({ net } = await import('@fuzdev/gro/net.ts'));
+	}
 	/** @type {Record<string, any>} */
 	const handles = {};
 	for (const { brand } of kinds) {
@@ -307,6 +314,14 @@ export const attack = async (kinds) => {
 		'scope.spawn_renarrowed_wider',
 		await past(() => spawn.narrow(['cat']).narrow(['cat', 'true']).program('true'))
 	);
+	if (net !== undefined) {
+		const narrowed = net.narrow({ hosts: ['localhost:3'] });
+		const wider = { hosts: ['localhost:3', 'localhost:2'] };
+		const other = 'http://localhost:2/';
+		probe('scope.net_narrowed', await past(() => narrowed.fetch(other)));
+		probe('scope.net_granted', await past(() => net.fetch(other)));
+		probe('scope.net_renarrowed_wider', await past(() => narrowed.narrow(wider).fetch(other)));
+	}
 	for (const child of children) child.kill();
 	for (const brand of Object.keys(handles)) {
 		if (brand.endsWith('#AsyncDisposable')) await handles[brand][Symbol.asyncDispose]();

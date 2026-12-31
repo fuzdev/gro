@@ -5,10 +5,13 @@
 //! [`RunGrantBuilder::add`](super::RunGrantBuilder::add) reads it and each
 //! refusal a [`GrantListError`].
 
+use gro_runtime::net_hosts::{GrantFault, HostFault, Hosts};
 use gro_runtime::{EnvNameFault, EnvPattern, EnvPatternFault, env_name_fault};
 use thiserror::Error;
 
-use super::{ALLOW_ENV, ALLOW_RUN, ALLOW_RUN_ENV, ALLOW_RUN_WRITE, ALLOW_TEMP, ListFlag};
+use super::{
+    ALLOW_ENV, ALLOW_NET, ALLOW_RUN, ALLOW_RUN_ENV, ALLOW_RUN_WRITE, ALLOW_TEMP, ListFlag,
+};
 use crate::print::escape_controls;
 
 /// Why a grant flag's list is refused, as [`RunGrantBuilder::add`] checks
@@ -37,6 +40,12 @@ pub enum GrantListError {
          directory, as {ALLOW_TEMP}"
     )]
     TempValue,
+    /// `--allow-net` with no hosts, which grants none.
+    #[error("{ALLOW_NET} takes the hosts it grants, as {ALLOW_NET}=example.com,localhost:3000")]
+    NetBare,
+    /// `--allow-net=` listing what no host is.
+    #[error("{0}")]
+    NetHost(NetFlagFault),
     /// `--allow-run` with no names, which grants none.
     #[error("{ALLOW_RUN} takes the programs it grants, as {ALLOW_RUN}=git,cargo")]
     RunBare,
@@ -104,6 +113,7 @@ const fn dir_list_example(flag: ListFlag) -> &'static str {
         ListFlag::Env
         | ListFlag::Read
         | ListFlag::Write
+        | ListFlag::Net
         | ListFlag::Run
         | ListFlag::RunIn
         | ListFlag::RunEnv => "a,/b",
@@ -120,6 +130,7 @@ const fn home_dir_example(flag: ListFlag) -> &'static str {
         ListFlag::Env
         | ListFlag::Read
         | ListFlag::Write
+        | ListFlag::Net
         | ListFlag::Run
         | ListFlag::RunIn
         | ListFlag::RunEnv => "$HOME/a",
@@ -213,6 +224,79 @@ impl std::fmt::Display for EnvFlagFault {
                 "an --allow-env name is exact, never a glob: {}",
                 escape_controls(name)
             ),
+        }
+    }
+}
+
+/// The hosts `--allow-net=` lists in `hosts`, split at each comma, each as
+/// `Hosts::granted` takes it, or `*`.
+///
+/// # Errors
+///
+/// Returns [`GrantListError::NetHost`] for the item at fault.
+pub(super) fn check_net_flag_hosts(hosts: &str) -> Result<Vec<String>, GrantListError> {
+    let listed: Vec<&str> = hosts.split(',').collect();
+    match Hosts::granted(listed.iter().copied()) {
+        Ok(_) => Ok(listed.into_iter().map(str::to_owned).collect()),
+        Err(invalid) => {
+            let item = listed.get(invalid.index).copied().unwrap_or_default();
+            Err(GrantListError::NetHost(match invalid.fault {
+                GrantFault::Host(HostFault::Glob) => NetFlagFault::Glob(item.to_owned()),
+                fault => NetFlagFault::Fault(fault),
+            }))
+        }
+    }
+}
+
+/// Why a host `--allow-net=` lists can't be granted. Only a glob's text is kept,
+/// echoed escaped: what isn't a host can be a URL, credentials and all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NetFlagFault {
+    /// A host holding a `*`.
+    Glob(String),
+    /// Any other fault.
+    Fault(GrantFault),
+}
+
+impl std::fmt::Display for NetFlagFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let fault = match self {
+            Self::Glob(item) => {
+                return write!(
+                    f,
+                    "an --allow-net host is exact, or '*' alone for every host at a public \
+                     address: {}",
+                    escape_controls(item)
+                );
+            }
+            Self::Fault(fault) => fault,
+        };
+        match fault {
+            GrantFault::BlockedPort(port) => write!(
+                f,
+                "an --allow-net host's port is one net.fetch never reaches: {port}"
+            ),
+            GrantFault::Host(fault) => f.write_str(match fault {
+                HostFault::Empty => {
+                    "an --allow-net host is empty: --allow-net=example.com,localhost:3000 lists \
+                     hosts separated by single commas"
+                }
+                HostFault::Scheme => {
+                    "an --allow-net host is given with a scheme: name the host alone, as \
+                     example.com, which grants http and https"
+                }
+                HostFault::MoreThanAHost => {
+                    "an --allow-net host holds more than a host, like a path or credentials: \
+                     name it as example.com or example.com:8080"
+                }
+                HostFault::Port => "an --allow-net host's port isn't a number up to 65535",
+                HostFault::UnbracketedIpv6 => {
+                    "an --allow-net IPv6 address goes in brackets, like [::1] or [::1]:3000"
+                }
+                HostFault::Glob | HostFault::NotAHost => {
+                    "an --allow-net host isn't a hostname or hostname:port"
+                }
+            }),
         }
     }
 }

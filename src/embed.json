@@ -54,6 +54,7 @@
 		"internal/fs_boundary.ts",
 		"internal/fs_handles.ts",
 		"internal/glob.ts",
+		"internal/grant_flag_echo.ts",
 		"internal/gro_dir.ts",
 		"internal/records.ts",
 		"internal/server_restarts.ts",

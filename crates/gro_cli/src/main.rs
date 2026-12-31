@@ -531,10 +531,10 @@ mod tests {
             );
         }
         assert_eq!(
-            message(&["run", "--allow-net=.", "a.js"]),
+            message(&["run", "--allow-watch=.", "a.js"]),
             (
                 format!(
-                    "unknown option \"--allow-net=…\" before the file: the script's arguments \
+                    "unknown option \"--allow-watch=…\" before the file: the script's arguments \
                      go after it\nRun {BINARY_NAME} run --help for more information."
                 ),
                 EXIT_USAGE

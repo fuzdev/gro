@@ -6,8 +6,8 @@
 use gro_runtime::resolver::BUILTINS;
 use serde_json::Value;
 
-use crate::support::{Scratch, fgro_command, past_network_note, spawn};
-use crate::{GRANT_ENV, GRANT_RUN, fixtures};
+use crate::support::{Scratch, fgro_command, past_network_note, run_takes_a_proc_grant, spawn};
+use crate::{GRANT_ENV, GRANT_NET, GRANT_RUN, fixtures};
 
 /// A project named `name` of the first-import fixtures
 /// (`tests/fixtures/host/forced/`), with `modules.js` listing the table's
@@ -45,11 +45,11 @@ const FORCED_FILES: [&str; 5] = [
     "static_env_error.js",
 ];
 
-/// `gro run` of `entry` in `project`, granted [`GRANT_ENV`] and
+/// `gro run` of `entry` in `project`, granted [`GRANT_ENV`], [`GRANT_NET`], and
 /// [`GRANT_RUN`], in an empty environment: what it printed, parsed as
 /// JSON, once it exited `0` with nothing on stderr.
 fn run_printing(project: &Scratch, entry: &str) -> Value {
-    let mut command = fgro_command(&["run", GRANT_ENV, GRANT_RUN, entry]);
+    let mut command = fgro_command(&["run", GRANT_ENV, GRANT_NET, GRANT_RUN, entry]);
     command.env_clear().current_dir(&project.0);
     let output = spawn(command, b"");
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -83,6 +83,9 @@ fn run_printing(project: &Scratch, entry: &str) -> Value {
 /// build whose builtins need more than the loader leaves them fails here.
 #[test]
 fn a_first_import_short_of_stack_is_built_from_the_event_loop() {
+    if !run_takes_a_proc_grant("a_first_import_short_of_stack") {
+        return;
+    }
     let project = forced_project("forced");
     for entry in ["forced.js", "hostile.js"] {
         let rows = run_printing(&project, entry);
@@ -113,6 +116,9 @@ fn a_first_import_short_of_stack_is_built_from_the_event_loop() {
 /// deep ones, some deep ones settled after it, built from the event loop.
 #[test]
 fn every_import_of_a_builtin_in_a_turn_gets_one_module() {
+    if !run_takes_a_proc_grant("every_import_of_a_builtin_in_a_turn_gets_one_module") {
+        return;
+    }
     let project = forced_project("race");
     let rows = run_printing(&project, "race.js");
     let rows = rows.as_array().unwrap();

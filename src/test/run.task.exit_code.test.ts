@@ -86,13 +86,17 @@ test(
 	'`gro run` warns that its grant flags confine nothing, then runs the script',
 	async () => {
 		const { status, output } = await run_cli(
-			['run', '--allow-read=.', 'script.ts', '--allow-read=x'],
+			['run', '--allow-read=.', '--allow-net=https://u:pw@x/', 'script.ts', '--allow-read=x'],
 			'script.ts',
 			'console.log(process.argv.slice(2).join());\n'
 		);
 		assert.equal(status, 0);
 		assert.match(output, /^--allow-read=x$/m);
-		assert.include(output, 'grant flags have no effect on the Node gro');
+		assert.include(
+			output,
+			'grant flags have no effect on the Node gro, which confines nothing: `--allow-read`, `--allow-net`\n'
+		);
+		assert.notInclude(output, 'pw');
 	},
 	TEST_TIMEOUT_MD
 );

@@ -1496,6 +1496,59 @@ fn a_run_at_the_filesystem_s_root_has_a_process_list_of_its_own() {
     assert_ne!(support::the_run(child.id()), child.id());
 }
 
+/// Where the machine refuses a run a process list of its own, one in a project whose
+/// root is `/` is refused a host before its code, though it starts no program: its own
+/// code reads the machine's `/proc`. Granted no host it runs.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_host_at_the_filesystem_s_root_needs_a_process_list() {
+    if support::host_namespace_probe() != "entered" {
+        println!("not run: no namespace to put a root in");
+        return;
+    }
+    let scratch = project(
+        "run_boxed_slash_host",
+        &[("root/.keep", ""), ("waits.mjs", "console.log('ran');\n")],
+    );
+    for refusing in [
+        support::refusing_namespaces(),
+        support::refusing_a_process_list(),
+    ] {
+        let run_at_root = |args: &[&str]| {
+            let mut wrapper = Command::new("unshare");
+            wrapper
+                .args(["-Urm", "sh", "-c", AT_A_ROOT, "sh"])
+                .arg(refusing.get_program())
+                .args(refusing.get_args());
+            let mut command = support::wrapped_fgro_command(wrapper, args);
+            in_env(&mut command, &scratch, &scratch.0);
+            command.env_remove("HOME");
+            run(command)
+        };
+        let (code, stdout, stderr) = run_at_root(&["run", "/waits.mjs"]);
+        assert_eq!((code, &*stdout), (Some(0), "ran\n"), "{stderr}");
+        let (code, stdout, stderr) = run_at_root(&["run", "--allow-net=localhost", "/waits.mjs"]);
+        assert_eq!((code, &*stdout), (Some(2), ""), "{stderr}");
+        // the cause is the filter's
+        let refusal = stderr.strip_prefix(
+            "error: --allow-net in a project whose root is / needs a process list of the run's \
+             own, and this machine refuses one (",
+        );
+        assert!(
+            refusal.is_some_and(|refusal| refusal.ends_with(
+                "): the run's own code could read the command line of every process you can see, \
+                 for the run to send. Move the entry into a project of its own (a directory with \
+                 its own package.json), have this machine allow the list, or pass -A, which runs \
+                 it in no box\n"
+            ) && refusal.lines().count() == 1),
+            "{stderr}"
+        );
+    }
+}
+
 /// Prints what the run finds at `/proc` of itself, of the list's first process, and
 /// of the process outside it whose id is its argument, by a handle on the directory
 /// its second names.

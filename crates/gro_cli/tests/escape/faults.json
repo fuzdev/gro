@@ -355,6 +355,36 @@
 			"new": "        let _ = mount_proc;\n"
 		},
 		{
+			"name": "P18_a_grant_holds_its_port_on_every_host",
+			"promise": "P18",
+			"what": "a granted `host:port` holds every host on that port, so a run reaches one it wasn't granted",
+			"test": "crates/gro_cli/tests/run_net.rs::a_grant_reaches_what_it_names_alone",
+			"expect": "  left: (Some(0), [\"ok\"])",
+			"file": "crates/gro_runtime/src/host/net/hosts.rs",
+			"old": "grant.host == *host && (grant.port.is_none()",
+			"new": "(grant.host == *host || true) && (grant.port.is_none()"
+		},
+		{
+			"name": "P18_a_blanket_grant_reaches_any_address",
+			"promise": "P18",
+			"what": "`*` reaches addresses that aren't public, the machine's loopback among them",
+			"test": "crates/gro_cli/tests/run_net.rs::the_blanket_grant_leaves_out_the_machine_s_own",
+			"expect": "  left: (Some(0), [\"ok\"])",
+			"file": "crates/gro_runtime/src/host/net/addresses.rs",
+			"old": "Reach::Public => refusal.range.is_none(),",
+			"new": "Reach::Public => true,"
+		},
+		{
+			"name": "P18_programs_take_the_host_s_network",
+			"promise": "P18",
+			"what": "a run that may start a program stays in the host's network with internet sockets open, so the program reaches the granted host",
+			"test": "crates/gro_cli/tests/run_net.rs::a_program_of_a_run_granted_a_host_doesn_t_reach_it",
+			"expect": "  left: (Some(0), \"reached\\nok\\n\"",
+			"file": "crates/gro_runtime/src/confine/run.rs",
+			"old": "if prices::off(RunDefault::Namespace) {",
+			"new": "if prices::off(RunDefault::Namespace) || true {"
+		},
+		{
 			"name": "plan_refuses_a_write_flag_naming_the_root",
 			"promise": null,
 			"what": "the plan takes a write flag or an `--allow-run-write=` directory naming the root for one holding it, and refuses it",

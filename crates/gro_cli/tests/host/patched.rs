@@ -9,8 +9,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use gro_runtime::resolver::BUILTINS;
 use serde_json::Value;
 
-use crate::support::{Scratch, fgro_command, past_network_note, spawn};
-use crate::{GRANT_ENV, GRANT_RUN, fixtures};
+use crate::support::{Scratch, fgro_command, past_network_note, run_takes_a_proc_grant, spawn};
+use crate::{GRANT_ENV, GRANT_NET, GRANT_RUN, fixtures};
 
 /// The exports whose value is the process's own, by builtin, which the
 /// patched and plain runs, two processes, show by type: the cases above
@@ -136,7 +136,12 @@ const FETCH_USES: &[&str] = &[
 ];
 
 /// [`ERROR_CLASS_USES`], by each error family's class, and [`FETCH_USES`].
-const ARGUMENT_USES: [(&str, &[&str]); 6] = [
+const ARGUMENT_USES: [(&str, &[&str]); 8] = [
+    ("@fuzdev/gro/net.ts net.fetch", FETCH_USES),
+    (
+        "@fuzdev/gro/net.ts net.narrow(arguments 1).fetch",
+        FETCH_USES,
+    ),
     ("@fuzdev/gro/spawn.ts started.net.fetch", FETCH_USES),
     ("new @fuzdev/gro/env_error.ts EnvError", ERROR_CLASS_USES),
     ("new @fuzdev/gro/fs_error.ts FsError", ERROR_CLASS_USES),
@@ -581,7 +586,7 @@ fn patched_tmp(project: &Scratch) -> PathBuf {
 }
 
 /// `gro run` of `entry` in `project`, granted [`GRANT_ENV`],
-/// [`GRANT_WRITE`], [`GRANT_TEMP`], and [`GRANT_RUN`], given two
+/// [`GRANT_WRITE`], [`GRANT_TEMP`], [`GRANT_NET`], and [`GRANT_RUN`], given two
 /// arguments, in an environment holding only `GRO_PATCHED_SET`, `TMPDIR`,
 /// and a `PATH` of the project's `bin`: its exit code, what it reported,
 /// and its stderr.
@@ -591,6 +596,7 @@ fn run_entry(project: &Scratch, entry: &str) -> (Option<i32>, Reports, String) {
         GRANT_ENV,
         GRANT_WRITE,
         GRANT_TEMP,
+        GRANT_NET,
         GRANT_RUN,
         entry,
         "a",
@@ -684,6 +690,9 @@ fn run_past_ends(project: &Scratch, entry: &str) -> (Reports, Vec<(String, i32)>
 /// shows in both.
 #[test]
 fn every_builtin_is_the_same_in_a_patched_realm_and_uses_none_of_it() {
+    if !run_takes_a_proc_grant("every_builtin_is_the_same_in_a_patched_realm") {
+        return;
+    }
     for (specifier, export) in PER_PROCESS {
         let row = BUILTINS
             .iter()
@@ -782,6 +791,9 @@ fn every_builtin_is_the_same_in_a_patched_realm_and_uses_none_of_it() {
 /// watches it.
 #[test]
 fn the_patched_realm_reports_what_a_builtin_must_not_do() {
+    if !run_takes_a_proc_grant("the_patched_realm_reports_what_a_builtin_must_not_do") {
+        return;
+    }
     let project = patched_project("control");
     let reports = run_whole(&project, "control.js");
     // the reports after each `use`, by what the use is
@@ -983,6 +995,9 @@ fn the_patched_realm_reports_what_a_builtin_must_not_do() {
 /// function that ends the process leaves what it used before it did.
 #[test]
 fn a_trap_reports_as_it_is_used() {
+    if !run_takes_a_proc_grant("a_trap_reports_as_it_is_used") {
+        return;
+    }
     let project = patched_project("ended");
     let (code, reports, stderr) = run_entry(&project, "ended.js");
     assert_eq!(code, Some(1), "{stderr}");

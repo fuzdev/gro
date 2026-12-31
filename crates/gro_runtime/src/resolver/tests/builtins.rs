@@ -237,8 +237,11 @@ fn the_reserved_specifiers_are_pinned() {
             Some(Reserved::JsSpelling(&BUILTINS[11])),
         ),
         ("@fuzdev/gro/spawn.ts", None),
-        ("@fuzdev/gro/net.ts", unbuilt("@fuzdev/gro/net")),
-        ("@fuzdev/gro/net.js", unbuilt("@fuzdev/gro/net")),
+        ("@fuzdev/gro/net.ts", None),
+        (
+            "@fuzdev/gro/net.js",
+            Some(Reserved::JsSpelling(&BUILTINS[17])),
+        ),
         ("@fuzdev/gro/net_error.ts", None),
         (
             "@fuzdev/gro/net_error.js",
@@ -359,8 +362,8 @@ fn a_host_module_is_found_by_its_file() {
         find_builtin("@fuzdev/gro/fs.ts").map(HostModule::Builtin)
     );
     assert_eq!(
-        find_host_module_file("net.ts"),
-        Some(HostModule::Unbuilt("@fuzdev/gro/net"))
+        find_host_module_file("watch.ts"),
+        Some(HostModule::Unbuilt("@fuzdev/gro/watch"))
     );
     for path in [
         "fs.js",
@@ -402,12 +405,12 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
         "/p/node_modules/@fuzdev/gro/package.json",
         r#"{"name": "@fuzdev/gro", "type": "module", "exports": {"./*.ts": "./*.ts", "./*.js": "./*.ts"}}"#,
     );
-    files.insert("/p/net.ts", "");
+    files.insert("/p/watch.ts", "");
     files.insert("/p/stdin.ts", "");
     files.insert("/p/fs_search.ts", "");
     files.insert("/p/process.ts", "");
     files.insert("/p/process_error.ts", "");
-    files.insert("/p/node_modules/@fuzdev/gro/net.ts", "");
+    files.insert("/p/node_modules/@fuzdev/gro/watch.ts", "");
     files.insert("/p/node_modules/@fuzdev/gro/process.ts", "");
     let tree = MemoryTree {
         files,
@@ -441,16 +444,16 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                  so it never resolves to a package. Fix: import '@fuzdev/gro/args.ts'",
             ),
             (
-                "@fuzdev/gro/net.ts",
-                Reserved::Unbuilt("@fuzdev/gro/net"),
-                "it names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} \
+                "@fuzdev/gro/watch.ts",
+                Reserved::Unbuilt("@fuzdev/gro/watch"),
+                "it names Gro's host module '@fuzdev/gro/watch.ts', which isn't on {BINARY_NAME} \
                  yet, and a host module's specifier never resolves to a package. Fix: run this \
                  {NODE_GRO}",
             ),
             (
-                "@fuzdev/gro/net.js",
-                Reserved::Unbuilt("@fuzdev/gro/net"),
-                "it names Gro's host module '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} \
+                "@fuzdev/gro/watch.js",
+                Reserved::Unbuilt("@fuzdev/gro/watch"),
+                "it names Gro's host module '@fuzdev/gro/watch.ts', which isn't on {BINARY_NAME} \
                  yet, and a host module's specifier never resolves to a package. Fix: run this \
                  {NODE_GRO}",
             ),
@@ -669,7 +672,7 @@ fn a_respelled_specifier_is_reserved() {
 fn a_split_module_with_none_on_gro_names_the_node_gro() {
     static UNBUILT_ONLY: SplitModule = SplitModule {
         stem: "@fuzdev/gro/io",
-        modules: &["@fuzdev/gro/net.ts", "@fuzdev/gro/stdin.ts"],
+        modules: &["@fuzdev/gro/watch.ts", "@fuzdev/gro/stdin.ts"],
     };
     for (node_gro, on_node_gro) in [
         (
@@ -691,7 +694,7 @@ fn a_split_module_with_none_on_gro_names_the_node_gro() {
             format!(
                 "it names '@fuzdev/gro/io.ts', which isn't one of Gro's modules: its members are \
                  modules of their own, and its specifier never resolves to a package. Fix: \
-                 import what you use from '@fuzdev/gro/net.ts' or '@fuzdev/gro/stdin.ts'; none \
+                 import what you use from '@fuzdev/gro/watch.ts' or '@fuzdev/gro/stdin.ts'; none \
                  of them is on {BINARY_NAME} yet, so run this {on_node_gro}"
             )
         );

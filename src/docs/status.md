@@ -107,9 +107,9 @@ from the list the runtime's own table is pinned to:
 
 | | modules |
 | --- | --- |
-| built, each its own grant | `args`, `exit`, `env`, `fs`, `spawn`, `stdout`, `stderr` |
+| built, each its own grant | `args`, `exit`, `env`, `fs`, `spawn`, `stdout`, `stderr`, `net` |
 | built, no grant | `cwd`, `pid`, `runtime_version`, `blake3`, `tsv` |
-| not yet | `net`, `watch`, `stdin` |
+| not yet | `watch`, `stdin` |
 
 Each module's error module, like `fs_error.ts`, is built beside it and needs no grant.
 

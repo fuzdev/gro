@@ -881,7 +881,7 @@ fn each_free_global_s_hint_says_what_stands_for_it() {
             ),
             format!(
                 "hint: {BINARY_NAME} has no global 'fetch': the network is an import, net.fetch \
-                 from '@fuzdev/gro/net.ts', which isn't on {BINARY_NAME} yet"
+                 from '@fuzdev/gro/net.ts'"
             ),
         ]
     );
@@ -1303,7 +1303,7 @@ fn a_command_s_directory_leading_out_of_the_project_is_refused() {
             ListFlag::Write => dirs.write = dir,
             ListFlag::RunIn => dirs.run_in = dir,
             ListFlag::RunWrite => dirs.run_write = BTreeMap::from([("vitest".to_owned(), dir)]),
-            ListFlag::Env | ListFlag::Run | ListFlag::RunEnv => unreachable!(),
+            ListFlag::Env | ListFlag::Net | ListFlag::Run | ListFlag::RunEnv => unreachable!(),
         }
         dirs
     };
@@ -1457,7 +1457,7 @@ fn a_command_s_directory_leading_into_an_unnamed_entry_is_refused() {
             ListFlag::Write => dirs.write = dir,
             ListFlag::RunIn => dirs.run_in = dir,
             ListFlag::RunWrite => dirs.run_write = BTreeMap::from([("vitest".to_owned(), dir)]),
-            ListFlag::Env | ListFlag::Run | ListFlag::RunEnv => unreachable!(),
+            ListFlag::Env | ListFlag::Net | ListFlag::Run | ListFlag::RunEnv => unreachable!(),
         }
         dirs
     };

@@ -66,7 +66,6 @@
 #[cfg(feature = "testing")]
 pub mod testing;
 
-use std::collections::BTreeSet;
 use std::future::poll_fn;
 use std::io::{self, Read as _};
 use std::os::fd::{AsFd as _, OwnedFd};
@@ -444,29 +443,6 @@ async fn answer(
         }
     };
     control.finish(slot, &last).await;
-}
-
-/// The variable that names the hosts a test grants a run, comma-separated, and has
-/// the run find its root handle as the global `net`.
-///
-/// Kind: a test's way in, while no flag grants a host and no program can import the
-/// module. Only a build with the `testing` feature reads it, so the binary that
-/// ships doesn't hold its name, which `cargo xtask build --verify` checks.
-#[cfg(feature = "testing")]
-pub const TEST_NET_ENV: &str = "GRO_TEST_NET";
-
-/// The hosts a test grants the run this process starts ([`TEST_NET_ENV`]).
-#[cfg(feature = "testing")]
-pub fn hosts_of_a_test() -> BTreeSet<String> {
-    let named = std::env::var(TEST_NET_ENV).unwrap_or_default();
-    let hosts = named.split(',').filter(|host| !host.is_empty());
-    hosts.map(str::to_owned).collect()
-}
-
-/// None: this build has no `testing` feature.
-#[cfg(not(feature = "testing"))]
-pub const fn hosts_of_a_test() -> BTreeSet<String> {
-    BTreeSet::new()
 }
 
 #[cfg(test)]

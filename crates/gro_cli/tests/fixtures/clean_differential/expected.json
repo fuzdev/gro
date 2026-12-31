@@ -1248,7 +1248,7 @@
 	"grant_flag": {
 		"code": 0,
 		"stdout": "[clean] invoking clean\n[clean] → clean remove build files, and optionally prune stale remote-tracking branches\n[clean] ✓ clean\n┆debug┆ [clean] {ms} ← run task clean\n[clean] 🕒 {ms}\n",
-		"stderr": "grant flags have no effect on the Node gro, which confines nothing: `--allow-read=.`\n",
+		"stderr": "grant flags have no effect on the Node gro, which confines nothing: `--allow-read`\n",
 		"after": [
 			{
 				"path": "home",

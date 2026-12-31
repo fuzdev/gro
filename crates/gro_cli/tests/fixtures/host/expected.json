@@ -28722,5 +28722,307 @@
 				}
 			]
 		}
+	},
+	"net_shape": {
+		"code": 0,
+		"output": {
+			"namespace": {
+				"type": "object",
+				"prototype": null,
+				"frozen": false,
+				"own": {
+					"net": {
+						"type": "object",
+						"writable": true,
+						"enumerable": true,
+						"configurable": false
+					},
+					"Symbol(Symbol.toStringTag)": {
+						"type": "string",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"net": {
+				"type": "object",
+				"prototype": "other",
+				"frozen": true,
+				"own": {
+					"fetch": {
+						"type": "function",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					}
+				}
+			},
+			"prototype": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"constructor": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"narrow": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"prototype_prototype": null,
+			"fetch": {
+				"shape": {
+					"type": "function",
+					"prototype": "Function.prototype",
+					"frozen": true,
+					"own": {
+						"length": {
+							"type": "number",
+							"writable": false,
+							"enumerable": false,
+							"configurable": false
+						},
+						"name": {
+							"type": "string",
+							"writable": false,
+							"enumerable": false,
+							"configurable": false
+						}
+					}
+				},
+				"length": 2
+			},
+			"narrow": {
+				"shape": {
+					"type": "function",
+					"prototype": "Function.prototype",
+					"frozen": true,
+					"own": {
+						"length": {
+							"type": "number",
+							"writable": false,
+							"enumerable": false,
+							"configurable": false
+						},
+						"name": {
+							"type": "string",
+							"writable": false,
+							"enumerable": false,
+							"configurable": false
+						}
+					}
+				},
+				"length": 1,
+				"name": "narrow"
+			},
+			"narrowed": {
+				"type": "object",
+				"prototype": "other",
+				"frozen": true,
+				"own": {
+					"fetch": {
+						"type": "function",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					}
+				}
+			},
+			"one_prototype": true,
+			"narrowed_is_another": true,
+			"its_own_fetch": true,
+			"own_keys": [
+				"fetch"
+			],
+			"to_string": "TypeError",
+			"new_fetch": "TypeError",
+			"property_write": "TypeError",
+			"fetch_write": "TypeError",
+			"method_write": "TypeError",
+			"shell_write": "TypeError",
+			"namespace_write": "TypeError"
+		}
+	},
+	"net_not_granted": {
+		"code": 0,
+		"output": {
+			"narrow": [
+				"NetError",
+				"not_granted: example.com",
+				"not_granted",
+				"example.com"
+			],
+			"another_port": [
+				"NetError",
+				"not_granted: localhost:3001",
+				"not_granted",
+				"localhost:3001"
+			],
+			"every_port": [
+				"NetError",
+				"not_granted: localhost",
+				"not_granted",
+				"localhost"
+			],
+			"a_port_beneath": null,
+			"first_fault": [
+				"NetError",
+				"not_granted: a.test",
+				"not_granted",
+				"a.test"
+			],
+			"fetch": [
+				"NetError",
+				"not_granted: example.com:80",
+				"not_granted",
+				"example.com:80"
+			],
+			"fetch_another_port": [
+				"NetError",
+				"not_granted: localhost:3001",
+				"not_granted",
+				"localhost:3001"
+			],
+			"fetch_the_default_port": [
+				"NetError",
+				"not_granted: localhost:443",
+				"not_granted",
+				"localhost:443"
+			],
+			"fetch_another_address": [
+				"NetError",
+				"not_granted: 127.0.0.2:80",
+				"not_granted",
+				"127.0.0.2:80"
+			],
+			"fetch_beneath_none": [
+				"NetError",
+				"not_granted: localhost:3000",
+				"not_granted",
+				"localhost:3000"
+			]
+		}
+	},
+	"net_invalid": {
+		"code": 0,
+		"output": [
+			[
+				"a string",
+				[
+					"TypeError",
+					"net.narrow takes `{hosts: [...]}`"
+				]
+			],
+			[
+				"undefined",
+				[
+					"TypeError",
+					"net.narrow takes `{hosts: [...]}`"
+				]
+			],
+			[
+				"a set",
+				[
+					"TypeError",
+					"net.narrow takes `{hosts: [...]}`"
+				]
+			],
+			[
+				"a number",
+				[
+					"TypeError",
+					"a host must be a string"
+				]
+			],
+			[
+				"empty",
+				[
+					"TypeError",
+					"a host is `hostname` or `hostname:port`"
+				]
+			],
+			[
+				"the blanket",
+				[
+					"TypeError",
+					"a host is exact, never a glob: *"
+				]
+			],
+			[
+				"a glob",
+				[
+					"TypeError",
+					"a host is exact, never a glob: *.example.com"
+				]
+			],
+			[
+				"an escaped glob",
+				[
+					"TypeError",
+					"a host is exact, never a glob: %2a.example.com"
+				]
+			],
+			[
+				"a scheme",
+				[
+					"TypeError",
+					"a host is `hostname` or `hostname:port`"
+				]
+			],
+			[
+				"a path",
+				[
+					"TypeError",
+					"a host is `hostname` or `hostname:port`"
+				]
+			],
+			[
+				"userinfo",
+				[
+					"TypeError",
+					"a host is `hostname` or `hostname:port`"
+				]
+			],
+			[
+				"a port that is none",
+				[
+					"TypeError",
+					"a host is `hostname` or `hostname:port`"
+				]
+			]
+		]
+	},
+	"net_receiver": {
+		"code": 0,
+		"output": [
+			[
+				"undefined",
+				"TypeError"
+			],
+			[
+				"an object",
+				"TypeError"
+			],
+			[
+				"a look-alike",
+				"TypeError"
+			],
+			[
+				"a proxy",
+				"TypeError"
+			],
+			[
+				"the prototype",
+				"TypeError"
+			]
+		]
 	}
 }

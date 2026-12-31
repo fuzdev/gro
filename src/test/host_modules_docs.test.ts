@@ -127,12 +127,12 @@ describe("host_modules.md's table", () => {
 		assert.deepEqual(
 			differences(
 				doc_rows,
-				mutate(PINNED, '@fuzdev/gro/net.ts unbuilt', '@fuzdev/gro/net.ts grant net')
+				mutate(PINNED, '@fuzdev/gro/watch.ts unbuilt', '@fuzdev/gro/watch.ts grant watch')
 			),
-			['net.ts is "not yet" in the doc, "built, the `net` grant" on gro']
+			['watch.ts is "not yet" in the doc, "built, the `watch` grant" on gro']
 		);
-		assert.deepEqual(differences(with_row('net.ts', { on_gro: 'built, no grant' })), [
-			'net.ts is "built, no grant" in the doc, "not yet" on gro'
+		assert.deepEqual(differences(with_row('watch.ts', { on_gro: 'built, no grant' })), [
+			'watch.ts is "built, no grant" in the doc, "not yet" on gro'
 		]);
 		// what a module reaches, on the doc's side
 		assert.deepEqual(differences(with_row('cwd.ts', { reaches: 'the working directory' })), [

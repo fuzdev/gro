@@ -223,6 +223,8 @@ impl BuiltinImporter {
 enum Counterpart {
     /// One host module, by its `.ts` specifier.
     Module(&'static str),
+    /// `@fuzdev/gro/net.ts`, which no run holds without the flag the fix names.
+    Net,
     /// The process modules, `@fuzdev/gro/process.ts`'s members.
     ProcessModules,
 }
@@ -233,9 +235,7 @@ fn counterpart(name: &str) -> Option<Counterpart> {
         "fs" | "fs/promises" => Some(Counterpart::Module("@fuzdev/gro/fs.ts")),
         "child_process" => Some(Counterpart::Module("@fuzdev/gro/spawn.ts")),
         "process" => Some(Counterpart::ProcessModules),
-        "net" | "http" | "https" | "dns" | "tls" | "dgram" => {
-            Some(Counterpart::Module("@fuzdev/gro/net.ts"))
-        }
+        "net" | "http" | "https" | "dns" | "tls" | "dgram" => Some(Counterpart::Net),
         _ => None,
     }
 }
@@ -321,10 +321,9 @@ pub(super) fn write_imports_refusal(
 
 /// Writes the fix for a refused import of the Node built-in `name` by
 /// `importer`: for the project's own module, the host module of Gro's for
-/// it, when there is one and it's on gro, that it isn't on gro yet, or that
-/// Gro has none; for Gro's own source, running it on the checkout's Node
-/// gro ([`NodeGroFix::Checkout`]); for a package's, another version of the
-/// package or the Node gro its importer names. In an eval's graph, the
+/// it, `net`'s with its flag, or that Gro has none; for Gro's own source, running it on the
+/// checkout's Node gro ([`NodeGroFix::Checkout`]); for a package's, another
+/// version of the package or the Node gro its importer names. In an eval's graph, the
 /// project's module is told to do without the built-in, and a package's
 /// only to use another version of the package.
 fn write_fix(
@@ -360,14 +359,14 @@ fn write_fix(
         }
     };
     match counterpart(name) {
-        Some(Counterpart::Module(specifier)) if find_builtin(specifier).is_some() => write!(
+        Some(Counterpart::Module(specifier)) => write!(
             f,
             ". Fix: import '{specifier}', Gro's host module for it, or run this {node_gro}"
         ),
-        Some(Counterpart::Module(specifier)) => write!(
+        Some(Counterpart::Net) => write!(
             f,
-            ". Gro's host module for it, '{specifier}', isn't on {binary} yet. Fix: run this \
-             {node_gro}"
+            ". Fix: import '@fuzdev/gro/net.ts', under --allow-net, Gro's host module for it, or \
+             run this {node_gro}"
         ),
         Some(Counterpart::ProcessModules) => {
             let (built, count) = process_modules();

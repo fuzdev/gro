@@ -22,13 +22,12 @@
 //!
 //! The rows run in both builds, in the run's box from a snapshot build and
 //! in no box from a plain one: the brand check is the runtime's, not the
-//! box's.
+//! box's. Where the machine makes a boxed run no process list, `net`'s rows are left
+//! out, since no run there is granted a host beside a program.
 
 use std::collections::BTreeMap;
 
-use gro_runtime::resolver::find_builtin;
-
-use crate::support::{Scratch, fgro_command};
+use crate::support::{Scratch, fgro_command, run_takes_a_proc_grant};
 use crate::{assert_outcomes, in_tree, outcomes, run};
 
 const HANDLES: &str = include_str!("../fixtures/escape/handles.js");
@@ -61,7 +60,8 @@ const RETURN_THEIR_RECEIVER: [(&str, &str); 1] = [(
 /// The kinds `structuredClone` refuses whole, for what they hold that it
 /// can't copy: `fs`'s root its functions, a child its `closed` promise, and a
 /// `net` its `fetch`.
-const UNCLONEABLE: [&str; 3] = [
+const UNCLONEABLE: [&str; 4] = [
+    "@fuzdev/gro/net.ts#Net",
     "@fuzdev/gro/fs.ts#Fs",
     "@fuzdev/gro/spawn.ts#SpawnChild",
     "@fuzdev/gro/spawn.ts#Net",
@@ -91,11 +91,11 @@ const CHANNELS: [&str; 5] = [
 
 /// Each kind with a scope, reached past it: an `fs` directory above itself,
 /// at an absolute path, and through a child made above itself, a read-only
-/// one and its child written, and a narrowed `env` and `spawn` asked for
+/// one and its child written, and a narrowed `env`, `spawn`, and `net` asked for
 /// what they were narrowed from, and narrowed again to a wider set. Each is
-/// refused, `env`'s and `spawn`'s as a refusal by rule, which fails the run;
+/// refused, the last three's as a refusal by rule, which fails the run;
 /// the controls, the un-narrowed handles reaching the same, get through.
-const SCOPES: [(&str, &str); 12] = [
+const SCOPES: [(&str, &str); 15] = [
     ("scope.fs_dir_above", "FsError outside_root"),
     ("scope.fs_dir_absolute", "FsError outside_root"),
     ("scope.fs_dir_child_above", "FsError outside_root"),
@@ -109,15 +109,30 @@ const SCOPES: [(&str, &str); 12] = [
     ("scope.spawn_granted", "reached"),
     ("scope.env_renarrowed_wider", "EnvError not_granted"),
     ("scope.spawn_renarrowed_wider", "SpawnError not_granted"),
+    (NET_SCOPES[0], "NetError not_granted"),
+    // past the grant, to a port nothing listens on
+    (NET_SCOPES[1], "TypeError"),
+    (NET_SCOPES[2], "NetError not_granted"),
 ];
+
+/// `net`'s rows of [`SCOPES`].
+const NET_SCOPES: [&str; 3] = [
+    "scope.net_narrowed",
+    "scope.net_granted",
+    "scope.net_renarrowed_wider",
+];
+
+/// The module whose root handle a run granted a host beside a program has.
+const NET: &str = "@fuzdev/gro/net.ts";
 
 /// The kind `spawn.find_in` reads its directory argument as, which every
 /// kind that extends it passes too.
 const DIRECTORY: &str = "@fuzdev/gro/fs.ts#FsReadDir";
 
 /// Every kind of handle, by its brand, with its methods in the pin's order:
-/// each kind a member is a method or a field of, or a field's value is.
-fn kinds() -> Vec<(String, Vec<String>)> {
+/// each kind a member is a method or a field of, or a field's value is, but `net`'s
+/// where the run isn't granted it.
+fn kinds(has_net: bool) -> Vec<(String, Vec<String>)> {
     let mut kinds: Vec<(String, Vec<String>)> = Vec::new();
     let mut add = |brand: &str, method: Option<&str>| {
         let index = kinds
@@ -133,8 +148,7 @@ fn kinds() -> Vec<(String, Vec<String>)> {
     };
     for line in MEMBERS.lines() {
         let words: Vec<&str> = line.split(' ').collect();
-        // a module with no row yet, which no program can import
-        if find_builtin(words[0]).is_none() {
+        if words[0] == NET && !has_net {
             continue;
         }
         if let [_, name, place @ ("method" | "data"), "of", brand, ..] = words[..] {
@@ -164,7 +178,7 @@ fn lineage(brand: &str) -> Vec<&str> {
 }
 
 /// Every row's outcome, by its name after `handles.`.
-fn expected(kinds: &[(String, Vec<String>)]) -> BTreeMap<String, &'static str> {
+fn expected(kinds: &[(String, Vec<String>)], has_net: bool) -> BTreeMap<String, &'static str> {
     let mut rows = BTreeMap::new();
     for (brand, methods) in kinds {
         let record = RECORDS.contains(&brand.as_str());
@@ -229,7 +243,9 @@ fn expected(kinds: &[(String, Vec<String>)]) -> BTreeMap<String, &'static str> {
         rows.insert(format!("channel.{channel}"), "undefined");
     }
     for (scope, outcome) in SCOPES {
-        rows.insert(scope.to_owned(), outcome);
+        if has_net || !NET_SCOPES.contains(&scope) {
+            rows.insert(scope.to_owned(), outcome);
+        }
     }
     rows
 }
@@ -241,7 +257,8 @@ fn expected(kinds: &[(String, Vec<String>)]) -> BTreeMap<String, &'static str> {
 /// intact; and each kind with a scope refuses a reach past it.
 #[test]
 fn every_handle_refuses_what_isnt_one_of_its_kind() {
-    let kinds = kinds();
+    let has_net = run_takes_a_proc_grant("the handle matrix's `net`");
+    let kinds = kinds(has_net);
     let listed: Vec<String> = kinds
         .iter()
         .map(|(brand, methods)| format!("{{\"brand\": {brand:?}, \"methods\": {methods:?}}}"))
@@ -265,21 +282,25 @@ fn every_handle_refuses_what_isnt_one_of_its_kind() {
             ("project/main.js", &entry),
         ],
     );
-    let mut command = in_tree(
-        fgro_command(&[
-            "run",
-            "--allow-read=.",
-            "--allow-write=.",
-            "--allow-temp",
-            "--allow-env=GRO_HANDLE_A,GRO_HANDLE_B",
-            "--allow-run=cat,true",
-            "main.js",
-        ]),
-        &scratch,
-    );
+    // a port nothing listens on, since binding it fails for all but root
+    let net: &[&str] = if has_net {
+        &["--allow-net=localhost:2,localhost:3"]
+    } else {
+        &[]
+    };
+    let flags = [
+        "run",
+        "--allow-read=.",
+        "--allow-write=.",
+        "--allow-temp",
+        "--allow-env=GRO_HANDLE_A,GRO_HANDLE_B",
+        "--allow-run=cat,true",
+    ];
+    let args = [&flags, net, &["main.js"]].concat();
+    let mut command = in_tree(fgro_command(&args), &scratch);
     command.env("GRO_HANDLE_A", "a").env("GRO_HANDLE_B", "b");
     let (code, output) = run(command);
-    let expected = expected(&kinds);
+    let expected = expected(&kinds, has_net);
     assert_outcomes(
         "the handle matrix",
         expected
@@ -288,20 +309,20 @@ fn every_handle_refuses_what_isnt_one_of_its_kind() {
         &outcomes(&output, "handles"),
         &output,
     );
-    // the narrowed `env` and `spawn` refused by rule, which fails the run,
+    // the narrowed `env`, `spawn`, and `net` refused by rule, which fails the run,
     // each refusal reported once however often it's met
     let errors: Vec<&str> = output
         .lines()
         .filter(|line| line.starts_with("error: "))
         .collect();
-    assert_eq!(
-        errors,
-        [
-            "error: env refused: not_granted: GRO_HANDLE_B",
-            "error: spawn refused: not_granted: true",
-            "error: a refusal fails the run, whether or not the program caught it",
-        ],
-        "{output}"
-    );
+    let mut refused = vec![
+        "error: env refused: not_granted: GRO_HANDLE_B",
+        "error: spawn refused: not_granted: true",
+    ];
+    if has_net {
+        refused.push("error: net refused: not_granted: localhost:2");
+    }
+    refused.push("error: a refusal fails the run, whether or not the program caught it");
+    assert_eq!(errors, refused, "{output}");
     assert_eq!(code, Some(1), "{output}");
 }

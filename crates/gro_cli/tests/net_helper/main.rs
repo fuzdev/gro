@@ -79,7 +79,7 @@ const TRUSTS_OURS: &str = "ours.test";
 const SIGKILL: i32 = 9;
 
 /// The cases, by name.
-const CASES: [(&str, fn()); 18] = [
+const CASES: [(&str, fn()); 19] = [
     ("box", attacks::case),
     ("run_namespace", || run_reaches_its_grant("namespace")),
     ("run_host_network", || run_reaches_its_grant("host")),
@@ -89,6 +89,7 @@ const CASES: [(&str, fn()); 18] = [
     ("run_interrupted", run_interrupted),
     ("no_room", no_room),
     ("inherited", inherited),
+    ("unread_grant", unread_grant),
     ("helper_killed", helper_killed),
     ("names", names::case),
     ("fetches", fetches::case),
@@ -676,6 +677,21 @@ fn inherited() {
     });
     assert_eq!(message[0], 0);
     assert!(runs(helper.id()));
+}
+
+/// A grant with what is no host in it has the helper say so and end, reaching
+/// nothing, though a run sends none.
+fn unread_grant() {
+    let (ours, theirs) = control_pair().unwrap();
+    send(ours.as_fd(), &first_message(&["localhost", "a b"])).unwrap();
+    let mut helper = again(&["serve"]);
+    helper.stdin(Stdio::from(theirs)).stdout(Stdio::null());
+    let mut helper = KillOnDrop(helper.spawn().unwrap());
+    assert_eq!(wait_bounded("the helper", &mut helper).code(), Some(1));
+    let mut message = [0; 512];
+    let length = receive_message(ours.as_fd(), &mut message).unwrap();
+    let said = String::from_utf8_lossy(&message[..length]);
+    assert!(said.contains("its grant can't be read"), "{said}");
 }
 
 /// Whether this process may read `pid`'s memory, by its environment there.

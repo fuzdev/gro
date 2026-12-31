@@ -189,6 +189,11 @@ macro_rules! builtin_rows {
                 None,
                 ["NetError", "is_net_error"]
             ),
+            $row!(
+                "@fuzdev/gro/net.ts",
+                Some($crate::resolver::Capability::Net),
+                ["net"]
+            ),
         ]
     };
 }
@@ -229,8 +234,7 @@ pub fn find_builtin(specifier: &str) -> Option<&'static Builtin> {
 ///
 /// None resolves to the package's copy before its row lands. A module joins
 /// the table's rows when it's built, and leaves this list.
-pub const UNBUILT_HOST_MODULES: &[&str] =
-    &["@fuzdev/gro/net", "@fuzdev/gro/watch", "@fuzdev/gro/stdin"];
+pub const UNBUILT_HOST_MODULES: &[&str] = &["@fuzdev/gro/watch", "@fuzdev/gro/stdin"];
 
 /// A host module: a row of the table, or one it reserves unbuilt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

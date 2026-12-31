@@ -65,10 +65,7 @@ globalThis.functions = (record, module, names) => {
 };
 globalThis.namespaces = {};";
 
-/// The module whose members are in the table before its row is.
-const UNBUILT: &str = "@fuzdev/gro/net.ts";
-
-/// The authority of a run that grants each row, and [`UNBUILT`].
+/// The authority of a run that grants each row.
 fn every_grant() -> Authority {
     let Authority::Confined { mut project, .. } = crate::test_support::run_authority() else {
         unreachable!("it's confined");
@@ -89,12 +86,11 @@ fn function_names(module: &str, place: Place) -> String {
     serde_json::to_string(&names).unwrap()
 }
 
-/// The rows with native members, each once, in the table's order. A module with no
-/// row yet has no script to ask for its namespace ([`UNBUILT`]).
+/// The rows with native members, each once, in the table's order.
 fn native_rows() -> Vec<&'static str> {
     let mut rows: Vec<&str> = Vec::new();
     for member in NATIVE_MEMBERS {
-        if !rows.contains(&member.module) && member.module != UNBUILT {
+        if !rows.contains(&member.module) {
             rows.push(member.module);
         }
     }
@@ -225,15 +221,6 @@ pub(super) fn native_members(start: Start) -> Value {
         }
         let namespaces = Value::Object(namespaces);
         let after = held(runtime);
-        {
-            let state = state_of(runtime.v8_isolate()).unwrap();
-            let run = state.run.as_ref().unwrap();
-            deno_core::scope!(scope, runtime);
-            let made = native::unbuilt_namespace(run, scope, UNBUILT).unwrap();
-            let global = scope.get_current_context().global(scope);
-            let key = v8::String::new(scope, "unbuilt").unwrap();
-            global.set(scope, key.into(), made.into()).unwrap();
-        }
         let values = script_json(runtime, NATIVE_VALUES);
         change_run(runtime, |run| run.authority = Authority::default());
         {
@@ -288,17 +275,6 @@ pub(super) fn native_members(start: Start) -> Value {
                 _ => None,
             })
             .collect();
-        // the run holds none of the module with no row
-        runtime
-            .execute_script(
-                "<test>",
-                format!(
-                    "namespaces['{UNBUILT}'] = unbuilt;
-prototypes['{}'] = Object.getPrototypeOf(unbuilt.net);",
-                    crate::host::handle::NET.brand
-                ),
-            )
-            .unwrap();
         // a record kind's record is its holder's, the project's here: the
         // export declared a handle of the kind
         runtime

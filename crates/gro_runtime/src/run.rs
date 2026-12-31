@@ -827,8 +827,6 @@ fn run_loaded(
         if let Some(helper) = helper {
             client::connect_by(runtime, helper).map_err(StartError::Helper)?;
         }
-        #[cfg(feature = "testing")]
-        client::testing::define_if_asked(runtime);
         let id = runtime
             .load_main_es_module(entry)
             .await

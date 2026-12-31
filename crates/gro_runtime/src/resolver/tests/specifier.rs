@@ -482,11 +482,10 @@ fn messages() {
         (
             "node:https",
             node.to_owned(),
-            format!(
-                ". Gro's host module for it, '@fuzdev/gro/net.ts', isn't on {BINARY_NAME} yet. \
-                 Fix: run this unconfined on the Node gro (node_modules/.bin/gro <args> at the \
-                 root of a project that installs @fuzdev/gro)"
-            ),
+            ". Fix: import '@fuzdev/gro/net.ts', under --allow-net, Gro's host module for it, or \
+             run this unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a \
+             project that installs @fuzdev/gro)"
+                .to_owned(),
         ),
         (
             "path",
@@ -536,8 +535,8 @@ fn messages() {
         }
         .to_string(),
         format!(
-            "{node}. Gro's host module for it, '@fuzdev/gro/net.ts', isn't on {BINARY_NAME} yet. \
-             Fix: run this unconfined on the Node gro, by dropping src/n.task.ts from \
+            "{node}. Fix: import '@fuzdev/gro/net.ts', under --allow-net, Gro's host module for \
+             it, or run this unconfined on the Node gro, by dropping src/n.task.ts from \
              gro.policy.json's tasks, so gro task falls back to it"
         )
     );
