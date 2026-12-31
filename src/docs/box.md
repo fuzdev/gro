@@ -88,9 +88,10 @@ Before its box goes up the run enters a private user namespace of its own, keepi
   It has only a loopback interface, which the run brings up,
   so a test that binds and connects to `127.0.0.1` passes and nothing outside the run is reached, in or out.
   The run's own code reaches that loopback by a child's `net` ([spawn](spawn.md#a-childs-net)), over HTTP.
-  A run that starts no program stays in the host's network with every internet socket refused, since only a program could listen on a loopback of its own.
-- **a pid namespace**, for a run that may start a program: a process list of its own, with a `/proc` of its own,
-  so what it starts sees the run and its programs and no other process of your user's ([the run's process list](#the-runs-process-list)).
+  A run that starts no program stays in the host's network with every internet socket refused, since only a program could listen on a loopback of its own,
+  but one granted `/proc` takes a network of its own with its process list, since `/proc` shows the network the run is in.
+- **a pid namespace**, for a run that may start a program, or that reads `/proc`, by a grant flag or in a project whose root is `/`: a process list of its own, with a `/proc` of its own,
+  so it and what it starts see the run and its programs and no other process of your user's ([the run's process list](#the-runs-process-list)).
 
 Where unprivileged user namespaces are restricted (by a sysctl, by AppArmor's policy, by a seccomp filter, or with none left to make),
 or the process is root without `CAP_SETFCAP`, as in a trimmed container, the run takes none of them:
@@ -104,6 +105,11 @@ that the modes and times aren't held, and that the command lines are readable. O
 
 Where the machine allows the namespaces but not a new `/proc`, as in a container that masks part of its own, or has no pid namespace left to make, the run takes the others and keeps the machine's process list,
 and its `note:` line says why, and that the programs read those command lines and the machine's network state.
+
+A grant flag that reaches `/proc`, by naming it, a directory in it, or one holding it like `/`, shows a run its own processes, never the machine's.
+So where the run gets no process list of its own, for either reason, such a flag is refused, exit 2, before any of the run's code:
+`error: --allow-read=/proc reaches /proc, which needs a process list of the run's own, and this machine refuses one (<why>): -A runs it in no box, where /proc is the machine's`,
+or, for a command of Gro's, which takes no `-A`, how to run it on the project's Node gro.
 
 ### The run's process list
 
@@ -501,7 +507,8 @@ there boxed code sees the command line and status of every process your user can
 but the environment, memory, and working directory of a process outside the box stay refused, by the same restriction.
 It also shows the machine's own network, though the box reaches none of it: `/proc/<pid>/net` is the network of the process it names,
 so for one outside the box it lists the machine's interfaces, addresses, routes, neighbors, and open connections.
-A run that starts no program has the machine's `/proc` too, which its own code reads only as `--allow-read=/proc` names it.
+The run's own code reads `/proc` only as a grant flag names it, which gives the run a process list of its own or is refused ([namespaces](#namespaces)).
+A run that starts no program and has no such grant has the machine's `/proc`, which only an engine exploit reads.
 
 #### The core limit
 
@@ -688,7 +695,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
    A fallback to the Node gro, which no box holds, is never refused for it.
    Then it finds each package the policy file accepts in the project's `node_modules`, refusing, exit 2, an entry whose package is the project itself or a link to a directory holding it, or two entries naming one package.
 4. Then the first change: it closes every descriptor it inherited above stderr, and from here nothing falls back.
-   It enters its namespaces, the network's and the process list's for a run that may start a program, from where the run is another process than the one you started, then drops its capabilities but the one that makes the run's mounts, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
+   It enters its namespaces, the network's and the process list's for a run that may start a program or is granted `/proc`, from where the run is another process than the one you started, then drops its capabilities but the one that makes the run's mounts, marks itself not dumpable, lowers the `core` limit, and raises its open-files soft limit, as Node does.
 5. It opens the OS's temporary directory by its real path.
 6. It resolves once what the run and its box both use: the directories the grant flags list, the programs it pins, `node` among them, and the working directory,
    refusing, exit 2, a directory listed inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name.
@@ -697,8 +704,8 @@ an exploit of the engine under an entry in no project reads the modules of the i
    A `node` on `PATH` that's a script, like an asdf or nodenv shim, reads its manager's tree under the home directory, so its refusal names the shim and the fix:
    the real `node` first on `PATH`, or `--allow-run-in=` naming a directory that holds the shim, like the version manager's, which lifts the refusal.
    A native shim, like volta's, can't be told apart from `node`, and its tools fail inside the box.
-8. It makes its private directory, where it has one, refusing an OS temporary directory inside the project, exit 2,
-   after removing the stale private directories there, then the tool directories.
+8. It refuses, exit 2, an OS temporary directory inside the project, and then a grant flag's directory that reaches `/proc` where the run got no process list of its own.
+   Then it removes the stale private directories and makes its own, where it has one, then the tool directories.
 9. It sets the run's environment, the temp and XDG variables pointed into the private directory and the vendored `deno_core`'s diagnostic variables removed,
    and puts `SIGCHLD` back at its default, so each tool it starts is reaped by its own handle.
 10. It opens the rules from the same plan, so a rule and the pin it admits can't name different files,
@@ -721,6 +728,7 @@ So a command of Gro's on gro exits with Gro's code as a run does, and `2` when i
 - a write flag or a program's write directory naming a directory that holds the project root
 - a write on the project's top-level entries where the project's root is `/`, which the run's mounts can't make writable
 - a directory a grant flag lists inside the project that leads out of it through a symlink, or through one into a dot-entry or `node_modules` it doesn't name
+- a directory a grant flag lists that is, lies in, or holds `/proc`, where the machine refuses the run a process list of its own
 - `--allow-run-write=` naming a program the command may start by no name, or by one two programs share
 - a program's write directory under a dot-entry or `node_modules` where gro's own code writes the whole project and no `--allow-write=` names it too
 - `GRO_FALLBACK`'s value, a working directory with no project's `package.json`, or a project's `package.json` or installed Gro's that can't be read

@@ -184,6 +184,9 @@ fn run_filled(name: &str, flags: &[&str], script: &str) -> Filled {
 /// answer to memory it can't have is to end the process.
 #[test]
 fn a_copy_that_can_t_allocate_throws_and_the_run_goes_on() {
+    if !support::run_takes_a_proc_grant("a_copy_that_can_t_allocate_throws_and_the_run_goes_on") {
+        return;
+    }
     let flags = [
         "--allow-write=out",
         "--allow-env=GRO_VALUE",
@@ -200,6 +203,9 @@ fn a_copy_that_can_t_allocate_throws_and_the_run_goes_on() {
 /// with room for the copies its inspection makes and for no other.
 #[test]
 fn a_console_line_is_written_without_a_copy() {
+    if !support::run_takes_a_proc_grant("a_console_line_is_written_without_a_copy") {
+        return;
+    }
     let script = "const line = flat('a'.repeat(16 * MIB));\nawait leave(73);\nconsole.log(line);\n";
     let ran = run_filled("unallocated_line", &[], script);
     assert_eq!(ran.code, Some(0), "{}", ran.stderr);
@@ -220,6 +226,9 @@ await how('joined', () => create_derive_key_hasher(joined));
 /// ends the process where it has no room to.
 #[test]
 fn a_joined_string_is_laid_out_before_its_copy() {
+    if !support::run_takes_a_proc_grant("a_joined_string_is_laid_out_before_its_copy") {
+        return;
+    }
     let ran = run_filled("unallocated_joined", &[], JOINED);
     assert_eq!(
         ran.stdout, "joined: done\n",

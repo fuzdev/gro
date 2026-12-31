@@ -13,6 +13,7 @@ use gro_runtime::confine::tool_dirs::ToolDir;
 use gro_runtime::policy::Policy;
 use gro_runtime::resolver::InstalledPackage;
 use gro_runtime::{BINARY_NAME, RunPins};
+use gro_sys::namespace::Refusal;
 
 use super::{
     BoxStartError, FrontEnd, RuleHolder, RunStart, box_inputs, command_home_root, node_builtin_hint,
@@ -23,7 +24,7 @@ use crate::verb::entry::BinaryMainPlan;
 use crate::verb::fallback::{FallbackPolicy, FallbackReason, KernelLandlock, fallback_note};
 use crate::verb::prepass::{
     CommandStart, FallbackGro, ListedTask, NodeGro, PolicyStep, VerbError, VerbFallback,
-    floor_fallback,
+    floor_fallback, unconfined_spelling,
 };
 use crate::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -575,6 +576,28 @@ fn the_refusals_before_the_box_print_their_texts_and_codes() {
              snapshot: cargo xtask build"
         )
     );
+    // a grant that reaches `/proc`, by a command's front end and by a file's
+    let reaches = |cause, unconfined: &str| BoxStartError::ProcGrant {
+        grant: "--allow-read=/proc\u{1b}".to_owned(),
+        cause,
+        unconfined: unconfined.to_owned(),
+    };
+    let refused = reaches(
+        Some(Refusal::Proc),
+        &unconfined_spelling(NodeGro::Installed, &["gen".to_owned()]),
+    );
+    assert_eq!(refused.exit_code(), EXIT_USAGE);
+    assert_eq!(
+        refused.to_string(),
+        "--allow-read=/proc\\u{1b} reaches /proc, which needs a process list of the run's own, and \
+         this machine refuses one (a new /proc is refused, as in a container that masks its own): \
+         the project's Node gro is the unconfined spelling (node_modules/.bin/gro gen)"
+    );
+    assert_eq!(
+        reaches(None, "-A").to_string(),
+        "--allow-read=/proc\\u{1b} reaches /proc, which needs a process list of the run's own, and \
+         it came to lead there as the run started: -A"
+    );
     let planted = BoxStartError::Plan {
         refusal: PlanRefusal::NodeModulesLink {
             real: PathBuf::from("/h/.ssh\u{1b}[2J"),
@@ -1062,7 +1085,7 @@ fn the_wall_texts_follow_the_rules() {
         &[wall("/p", RuleSource::Project, false)],
         &found,
         &RunNetwork::InetRefused {
-            cause: gro_sys::namespace::Refusal::Filtered,
+            cause: Refusal::Filtered,
             errno: None,
         },
         RunMounts::Host,

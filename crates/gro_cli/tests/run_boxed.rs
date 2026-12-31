@@ -1364,13 +1364,14 @@ fn git_runs_with_either_variable_set_in_gro_s_environment() {
 /// A run that starts no program stays in the host's network, saying
 /// nothing; one that may start one takes a namespace of its own where the
 /// host allows it, saying nothing, and otherwise stays in the host's
-/// network, saying only that.
+/// network, saying only that. So does one a flag grants `/proc`, where the host
+/// makes it a process list.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "fgro run runs in its box only from a snapshot build"
 )]
-fn only_a_run_that_may_start_a_program_takes_a_network_namespace() {
+fn only_a_run_that_may_start_a_program_or_is_granted_proc_takes_a_network_namespace() {
     let scratch = project(
         "run_boxed_network",
         &[(
@@ -1393,13 +1394,17 @@ fn only_a_run_that_may_start_a_program_takes_a_network_namespace() {
         names
     };
     let own = interfaces("self");
-    for (args, own_network) in [
+    let mut runs = vec![
         (&["run", "wait.mjs"][..], true),
         (
             &["run", "--allow-run=true", "wait.mjs"],
             !support::run_takes_a_network_namespace(),
         ),
-    ] {
+    ];
+    if support::needs_a_process_list("the network of a run granted /proc") {
+        runs.push((&["run", "--allow-read=/proc", "wait.mjs"], false));
+    }
+    for (args, own_network) in runs {
         let mut command = in_scratch(&scratch, &scratch.0.join("project"), args);
         command
             .stdin(Stdio::null())
@@ -1424,6 +1429,206 @@ fn only_a_run_that_may_start_a_program_takes_a_network_namespace() {
             assert_eq!(support::past_network_note(&stderr), "", "{args:?}");
         }
     }
+}
+
+/// Makes a new root of a small filesystem at `root`, with each directory of the
+/// machine's in it and a `package.json`, and runs its arguments there, in a private
+/// mount namespace. No one else may write it, as a project's root may not be written.
+const AT_A_ROOT: &str = r#"set -e
+mount -t tmpfs -o mode=755 none root
+for entry in /*; do
+  if [ -L "$entry" ]; then
+    cp -P "$entry" root/
+  elif [ -d "$entry" ]; then
+    mkdir "root$entry"
+    mount --rbind "$entry" "root$entry"
+  fi
+done
+echo '{"name": "slash"}' > root/package.json
+cp waits.mjs root/
+mkdir root/.old
+cd root
+PATH="$PATH:/usr/sbin:/sbin" pivot_root . .old
+umount -l /.old
+cd /
+exec "$@"
+"#;
+
+/// A run in a project whose root is `/`, which holds `/proc`, has a process list of
+/// its own though it starts no program and no flag names a directory: its box reads the
+/// project's root whole. It's told no home directory, since a root that holds one is
+/// refused.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_run_at_the_filesystem_s_root_has_a_process_list_of_its_own() {
+    if !support::needs_a_process_list(
+        "a_run_at_the_filesystem_s_root_has_a_process_list_of_its_own",
+    ) {
+        return;
+    }
+    let scratch = project(
+        "run_boxed_slash",
+        &[
+            ("root/.keep", ""),
+            (
+                "waits.mjs",
+                "console.log('ran');\nawait new Promise((resolve) => setTimeout(resolve, 60_000));\n",
+            ),
+        ],
+    );
+    let mut wrapper = Command::new("unshare");
+    wrapper.args(["-Urm", "sh", "-c", AT_A_ROOT, "sh"]);
+    let mut command = support::wrapped_fgro_command(wrapper, &["run", "/waits.mjs"]);
+    in_env(&mut command, &scratch, &scratch.0);
+    command
+        .env_remove("HOME")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped());
+    let mut child = KillOnDrop(command.spawn().unwrap());
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert_eq!(line, "ran\n");
+    assert_ne!(support::the_run(child.id()), child.id());
+}
+
+/// Prints what the run finds at `/proc` of itself, of the list's first process, and
+/// of the process outside it whose id is its argument, by a handle on the directory
+/// its second names.
+const READS_PROC: &str = "import {args} from '@fuzdev/gro/args.ts';
+import {fs} from '@fuzdev/gro/fs.ts';
+const [outside, granted, prefix] = args;
+const dir = await fs.open_dir(granted);
+const tried = async (path) => {
+\ttry {
+\t\treturn (await dir.read_text(path)).length > 0;
+\t} catch (error) {
+\t\treturn error.kind;
+\t}
+};
+const itself = await tried(`${prefix}self/cmdline`);
+const first = await tried(`${prefix}1/cmdline`);
+const other = await tried(`${prefix}${outside}/cmdline`);
+let listed = 'unlisted';
+if (prefix === '') {
+\tlisted = 0;
+\tfor await (const {name} of dir.list()) if (/^[0-9]+$/.test(name)) listed++;
+}
+console.log(itself, first, other, listed);
+";
+
+/// `--allow-read=/proc`, or of a directory holding it, shows a run that starts no
+/// program its own processes: itself and its list's first, and none outside it.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_proc_grant_shows_a_run_its_own_processes() {
+    if !support::run_takes_a_proc_grant("a_proc_grant_shows_a_run_its_own_processes") {
+        return;
+    }
+    let scratch = project("run_boxed_proc_grant", &[("project/main.mjs", READS_PROC)]);
+    let dir = scratch.0.join("project");
+    let outside = std::process::id().to_string();
+    for (grant, granted, prefix, found) in [
+        ("--allow-read=/proc", "/proc", "", "true true not_found 2\n"),
+        (
+            "--allow-read=/",
+            "/",
+            "proc/",
+            "true true not_found unlisted\n",
+        ),
+    ] {
+        let args = ["run", grant, "main.mjs", &outside, granted, prefix];
+        let (code, stdout, stderr) = run(in_scratch(&scratch, &dir, &args));
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(0), found),
+            "{grant}: {stderr}"
+        );
+        assert_eq!(stderr, "", "{grant}");
+    }
+    // a directory in it is the run's own too, so another process's isn't there
+    let theirs = format!("--allow-read=/proc/{outside}");
+    let (code, stdout, stderr) = run(in_scratch(&scratch, &dir, &["run", &theirs, "main.mjs"]));
+    assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+    assert!(stderr.contains(&format!("/proc/{outside}")), "{stderr}");
+}
+
+/// Where the machine refuses a run a process list of its own, a grant that reaches
+/// `/proc` refuses the run before its code, and `-A` reads the machine's.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_proc_grant_is_refused_where_the_run_has_no_process_list() {
+    let scratch = project(
+        "run_boxed_proc_refused",
+        &[("project/main.mjs", READS_PROC)],
+    );
+    let dir = scratch.0.join("project");
+    std::os::unix::fs::symlink("/proc", dir.join("link")).unwrap();
+    let outside = std::process::id().to_string();
+    let refusing = |grants: &[&str]| {
+        let args = [&["run"], grants, &["main.mjs", &outside, "/proc", ""]].concat();
+        let mut command = support::wrapped_fgro_command(support::refusing_namespaces(), &args);
+        in_env(&mut command, &scratch, &dir);
+        run(command)
+    };
+    for (grants, named, note) in [
+        (&["--allow-read=/proc"][..], "--allow-read=/proc", ""),
+        (
+            &["--allow-read=/proc/self"],
+            "--allow-read=/proc/self",
+            "note",
+        ),
+        (&["--allow-read=/"], "--allow-read=/", ""),
+        (&["--allow-write=/proc"], "--allow-write=/proc", ""),
+        (&["--allow-run-in=/proc"], "--allow-run-in=/proc", ""),
+        (&["--allow-read=link"], "--allow-read=link", "note"),
+        (
+            &["--allow-run=true", "--allow-run-write=true:/proc"],
+            "--allow-run-write=true:/proc",
+            "",
+        ),
+    ] {
+        let (code, stdout, stderr) = refusing(grants);
+        assert_eq!(
+            (code, stdout.as_str()),
+            (Some(2), ""),
+            "{grants:?}: {stderr}"
+        );
+        // a grant through a symlink says where it leads first
+        let refusal: Vec<&str> = stderr
+            .lines()
+            .filter(|line| note.is_empty() || !line.starts_with("note: "))
+            .collect();
+        // the cause is the filter's, or the machine's own where it's told before
+        let start = format!(
+            "error: {named} reaches /proc, which needs a process list of the run's own, and this \
+             machine refuses one ("
+        );
+        assert_eq!(refusal.len(), 1, "{grants:?}: {stderr}");
+        let refusal = refusal[0];
+        assert!(refusal.starts_with(&start), "{grants:?}: {stderr}");
+        assert!(
+            refusal.ends_with("): -A runs it in no box, where /proc is the machine's"),
+            "{grants:?}: {stderr}"
+        );
+    }
+    // one that reaches none runs, silent since it starts no program
+    let (code, stdout, stderr) = refusing(&["--allow-read=/usr"]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(!stderr.contains("note: "), "{stderr}");
+    let (code, stdout, stderr) = refusing(&["-A"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.starts_with("true true true "), "{stdout}");
 }
 
 /// `fgro` with `args` in `dir` as [`in_scratch`] sets it up, with the tests'

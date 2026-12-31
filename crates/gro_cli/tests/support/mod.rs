@@ -654,6 +654,17 @@ pub fn run_makes_a_process_list() -> bool {
     cfg!(feature = "snapshot") && host_makes_a_process_list()
 }
 
+/// Whether a run takes a grant of `/proc` here: one in no box, as a build with no
+/// snapshot's is, or one with a process list of its own to show. `case`, which needs
+/// one, says it isn't run elsewhere ([`says_not_run`]).
+pub fn run_takes_a_proc_grant(case: &str) -> bool {
+    let takes = !cfg!(feature = "snapshot") || host_makes_a_process_list();
+    if !takes {
+        says_not_run(case, "this machine makes no process list");
+    }
+    takes
+}
+
 /// [`run_makes_a_process_list`] for `case`, which needs one and says it isn't run
 /// elsewhere ([`says_not_run`]).
 pub fn needs_a_process_list(case: &str) -> bool {

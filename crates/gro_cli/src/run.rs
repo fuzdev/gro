@@ -715,6 +715,47 @@ pub struct Granted {
     pub run_writes: Vec<RunWriteDir>,
 }
 
+impl Granted {
+    /// The first of the directories that reaches `/proc` ([`reaches_proc`]), as
+    /// its flag lists it.
+    pub fn proc_grant(&self) -> Option<String> {
+        let listed = self
+            .resolved
+            .iter()
+            .map(|dir| (&dir.real, format!("{}={}", dir.flag, dir.dir)));
+        let writes = self.run_writes.iter().map(|dir| {
+            let flag = ListFlag::RunWrite;
+            (&dir.real, format!("{flag}={}:{}", dir.named, dir.dir))
+        });
+        listed
+            .chain(writes)
+            .find(|(real, _)| reaches_proc(real))
+            .map(|(_, grant)| grant)
+    }
+}
+
+/// Whether a grant of the directory with the real path `real` reaches `/proc`: it
+/// is `/proc`, lies in it, or holds it.
+pub fn reaches_proc(real: &Path) -> bool {
+    let proc = Path::new("/proc");
+    real.starts_with(proc) || proc.starts_with(real)
+}
+
+/// Whether a directory `dirs` lists reaches `/proc`, each as [`granted_dirs`]
+/// resolves it. One it would refuse, since it can't be resolved, doesn't.
+///
+/// It's asked before the run enters its process list, whose `/proc` is another
+/// directory than the one here, and [`granted_dirs`] resolves them after.
+pub fn dirs_reach_proc(dirs: &FlagDirs, cwd: &Path) -> bool {
+    dirs.read
+        .iter()
+        .chain(&dirs.write)
+        .chain(&dirs.run_in)
+        .chain(dirs.run_write.values().flatten())
+        .filter_map(|dir| std::fs::canonicalize(cwd.join(dir)).ok())
+        .any(|real| reaches_proc(&real))
+}
+
 /// The grants of the directories `dirs` lists, each resolved against `cwd`
 /// when it's relative and held to be a directory now: its real path read,
 /// then the identity of the directory there, by one `stat`, which the

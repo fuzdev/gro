@@ -271,6 +271,8 @@ beside the project's root, which `fs` reads with neither (but [an entry's in no 
   `note: --allow-read=<as typed> grants <real path>`, both escaped, since a path copied from a refusal is the program's text and can lead elsewhere through a symlink.
   Every symlink is noted, a symlinked home's included.
   The working directory is read as its real path, so a relative path through no symlink notes nothing, and `-A` notes nothing.
+- **`/proc` is the run's own.** `--allow-read=/proc`, or of a directory in it or holding it like `/`, gives the run a [process list of its own](box.md#the-runs-process-list), which is what `/proc` then shows.
+  Where the machine refuses it one, the flag is refused, exit 2; `-A` reads the machine's.
 - `fs` opens each, by the real path it had as the run started, when the run first imports `fs`,
   and every op through one moved or replaced before then fails ([fs](fs.md#on-gro)).
 - **Write doesn't imply read.** A directory only written is read by no read op, though `fs.open_dir`, `dir()`, and a write can still tell whether something is there,

@@ -27,8 +27,8 @@
 //!    its mounts are its own to set (step 5). A process enters no pid
 //!    namespace itself, so what returns is a new process, and the one that
 //!    called waits outside the box for it to end
-//!    (`gro_sys::process_list`). A run that starts no program
-//!    enters a user and mount namespace alone and stays in the host's
+//!    (`gro_sys::process_list`). A run that starts no program, and that no grant
+//!    flag gives `/proc`, enters a user and mount namespace alone and stays in the host's
 //!    network with every internet socket refused
 //!    ([`RunClosed::host_network`], [`RunNetwork::Host`]): its realm has no
 //!    socket of its own to bind, and the walls refuse one to an exploit
@@ -484,7 +484,8 @@ pub enum RunNetwork {
         errno: Option<i32>,
     },
     /// The host's network, every internet socket refused, since the run
-    /// starts no program and so takes no network namespace of its own.
+    /// starts no program and reads no `/proc` a flag grants, and so takes no
+    /// network namespace of its own.
     Host,
     /// The host's network with internet sockets allowed, by a priced build
     /// that took no namespace (`prices`): the box is built as for
@@ -518,8 +519,7 @@ pub enum RunProcesses {
         /// The error number the refusal carries.
         errno: Option<i32>,
     },
-    /// The machine's, since the run takes no list, as one that starts no program
-    /// takes none.
+    /// The machine's, since the run takes no list ([`RunClosed::host_network`]).
     Machine,
 }
 
@@ -746,8 +746,9 @@ impl RunClosed {
         })
     }
 
-    /// Stays in the host's network, every internet socket refused, as a
-    /// run that starts no program does ([`RunNetwork::Host`]), and enters
+    /// Stays in the host's network, every internet socket refused, as a run that
+    /// starts no program and reads no `/proc` a flag grants does
+    /// ([`RunNetwork::Host`]), and enters
     /// its own user and mount namespace, nested user namespaces refused, or
     /// where the kernel refuses the namespaces, stays in the host's mounts,
     /// which [`RunConfined::mounts`] says and nothing is printed about.

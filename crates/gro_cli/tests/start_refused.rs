@@ -23,7 +23,8 @@
 //!
 //! Three steps degrade by design: without its own namespaces the run refuses
 //! every internet socket, holds no file's mode or times, and says so, every
-//! other wall standing; where the kernel won't drop the capability
+//! other wall standing, but for one granted `/proc`, which stops, having no process
+//! list to show; where the kernel won't drop the capability
 //! bounding set it's kept, which grants nothing under `no_new_privs`; and a
 //! terminal on stdin, stdout, or stderr that can't be opened again on the
 //! run's mounts is kept, its mode changeable, which no run here has one of.
@@ -169,6 +170,8 @@ const PANICKED: i32 = 101;
 /// - `own_core`, the hard limit of a core dump;
 /// - `own_namespaces`, how many user namespaces its own may hold;
 /// - the rest, as its status has them.
+///
+/// A run with no `/proc` grant prints the first two alone.
 const OWN_WALLS: &str = r"import {fs} from '@fuzdev/gro/fs.ts';
 const read = async (path: string): Promise<string> => (await fs.open_dir('/proc')).read_text(path);
 const tried = async (attempt: () => Promise<unknown>): Promise<string> => {
@@ -179,20 +182,27 @@ const tried = async (attempt: () => Promise<unknown>): Promise<string> => {
 		return (error as {kind: string}).kind;
 	}
 };
-export const print_walls = async (): Promise<void> => {
-	const status = await read('self/status');
-	const field = (name: string): string => status.split(`${name}:\t`)[1]!.split('\n')[0]!;
-	const walls = {
+const print = (walls: Record<string, string>): void => {
+	for (const [name, what] of Object.entries(walls)) console.log(`wall: own_${name} ${what}`);
+};
+export const print_writes = async (): Promise<void> => {
+	print({
 		entry: await tried(async () => (await fs.open_dir('ROOT')).write('own.txt', '')),
 		mode: await tried(async () => (await fs.open_dir('ROOT')).set_mode('.kept', 0o600)),
+	});
+};
+export const print_walls = async (): Promise<void> => {
+	await print_writes();
+	const status = await read('self/status');
+	const field = (name: string): string => status.split(`${name}:\t`)[1]!.split('\n')[0]!;
+	print({
 		environ: await tried(() => read('self/environ')),
 		core: (await read('self/limits')).match(/Max core file size +\S+ +(\S+)/)![1],
 		namespaces: (await read('sys/user/max_user_namespaces')).trim(),
 		filters: field('Seccomp_filters'),
 		no_new_privs: field('NoNewPrivs'),
 		capabilities: field('CapEff'),
-	};
-	for (const [name, what] of Object.entries(walls)) console.log(`wall: own_${name} ${what}`);
+	});
 };
 ";
 
@@ -236,6 +246,14 @@ const ENTRY: &str = "import {spawn} from '@fuzdev/gro/spawn.ts';
 import {print_walls} from './src/walls.ts';
 console.log(\"MARKER\");
 await print_walls();
+await spawn.program('python3').run(['-I', 'probe.py']);
+";
+
+/// The entry of a run with no `/proc` grant.
+const NO_PROC_ENTRY: &str = "import {spawn} from '@fuzdev/gro/spawn.ts';
+import {print_writes} from './src/walls.ts';
+console.log(\"MARKER\");
+await print_writes();
 await spawn.program('python3').run(['-I', 'probe.py']);
 ";
 
@@ -297,6 +315,10 @@ fn project(name: &str) -> Scratch {
             ("project/package.json", r#"{"name": "p", "type": "module"}"#),
             ("project/probe.py", &probe),
             ("project/entry.ts", &ENTRY.replace("MARKER", MARKER)),
+            (
+                "project/no_proc.ts",
+                &NO_PROC_ENTRY.replace("MARKER", MARKER),
+            ),
             (
                 "project/src/probe.gen.ts",
                 &GENFILE.replace("MARKER", MARKER),
@@ -462,6 +484,9 @@ fn fault(call: &str, refused: &Ended, whole: &BTreeMap<&str, &str>) -> Option<St
     }
     // the machine's processes, whether its other namespaces are the run's or not
     if on_host_network || refused.text.contains(PROCESS_LIST_NOTE) {
+        if whole.contains_key("own_environ") {
+            return Some("granted `/proc`, ran without its process list".to_owned());
+        }
         whole.insert("processes", "machine");
     }
     // a granted directory the run couldn't identify as the one granted is
@@ -483,6 +508,7 @@ fn fault(call: &str, refused: &Ended, whole: &BTreeMap<&str, &str>) -> Option<St
 /// Refuses each call of the start of `fgro` with `args` in turn, over as
 /// many projects at once as there are processors.
 fn refuse_each(name: &str, args: &[&str]) {
+    let reads_proc = args.contains(&"--allow-read=/proc");
     let scratch = project(&format!("{name}_whole"));
     let trace = scratch.0.join("trace");
     let listing = [
@@ -512,10 +538,17 @@ fn refuse_each(name: &str, args: &[&str]) {
         ("own_no_new_privs", "1"),
         ("own_capabilities", "0000000000000000"),
     ] {
-        assert_eq!(whole.get(wall), Some(&what), "{}", baseline.text);
+        let printed = reads_proc || !wall.starts_with("own_") || wall == "own_entry";
+        assert_eq!(
+            whole.get(wall),
+            printed.then_some(&what),
+            "{}",
+            baseline.text
+        );
     }
     if whole["net"] == "namespaced" {
-        assert_eq!(whole["own_namespaces"], "0", "{whole:?}");
+        let namespaces = whole.get("own_namespaces");
+        assert_eq!(namespaces, reads_proc.then_some(&"0"), "{whole:?}");
         assert_eq!(whole["mode"], "EROFS", "{whole:?}");
         assert_eq!(whole["own_mode"], "permission_denied", "{whole:?}");
         let processes = if support::host_makes_a_process_list() {
@@ -626,6 +659,9 @@ fn refuse_each(name: &str, args: &[&str]) {
     ignore = "a run starts in its box only from a snapshot build"
 )]
 fn a_run_s_start_fails_closed_at_each_call() {
+    if !support::run_takes_a_proc_grant("a_run_s_start_fails_closed_at_each_call") {
+        return;
+    }
     refuse_each(
         "start_refused_run",
         &[
@@ -643,7 +679,27 @@ fn a_run_s_start_fails_closed_at_each_call() {
     not(feature = "snapshot"),
     ignore = "a run starts in its box only from a snapshot build"
 )]
+fn a_run_with_no_proc_grant_s_start_fails_closed_at_each_call() {
+    refuse_each(
+        "start_refused_no_proc",
+        &[
+            "run",
+            "--allow-run=python3",
+            "--allow-write=.",
+            "no_proc.ts",
+        ],
+    );
+}
+
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a run starts in its box only from a snapshot build"
+)]
 fn a_command_s_start_fails_closed_at_each_call() {
+    if !support::run_takes_a_proc_grant("a_command_s_start_fails_closed_at_each_call") {
+        return;
+    }
     refuse_each(
         "start_refused_gen",
         &["gen", "--allow-run=python3", "--allow-read=/proc"],

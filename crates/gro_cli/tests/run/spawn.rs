@@ -14,7 +14,9 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use super::{run_with, temp_fixtures};
-use crate::support::{self, KillOnDrop, Lifeline, Scratch, fgro_command, spawn};
+use crate::support::{
+    self, KillOnDrop, Lifeline, Scratch, fgro_command, run_takes_a_proc_grant, spawn,
+};
 
 /// How long the children a case waits for may take to run, and one to write
 /// what it got.
@@ -1615,6 +1617,9 @@ console.log(JSON.stringify({ writes: [written, after], soon: Date.now() - starte
 /// leader held unreaped until then.
 #[test]
 fn a_started_group_s_grace_outlasts_its_closed() {
+    if !run_takes_a_proc_grant("a_started_group_s_grace_outlasts_its_closed") {
+        return;
+    }
     let fixtures = temp_fixtures(
         "spawn_started_grace",
         &[

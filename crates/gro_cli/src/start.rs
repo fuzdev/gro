@@ -36,24 +36,24 @@
 //!    outside every step below: in the host's network, and under none of the
 //!    run's walls.
 //! 5. A phases build's file opened, which the close would have taken.
-//! 6. The run's network, mounts, and process list: for a run that may start a
-//!    program, its own user, pid, network, and mount namespace, from which on the
-//!    run is a new process and the one that got here waits outside for it to end
+//! 6. The run's network, mounts, and process list: for a run that may start
+//!    a program, or whose grant flags or project root reach `/proc`, its own user,
+//!    pid, network, and mount namespace, from which on the run is a new process
+//!    and the one that got here waits outside for it to end
 //!    (`gro_sys::process_list`); without the pid namespace where the kernel
-//!    refuses that, or the host's with every
-//!    internet socket refused where it refuses them all; for
-//!    one that starts none, its own user and mount namespace where the
-//!    kernel makes them, in the host's network with every internet socket
-//!    refused. Then the process hardened, keeping of its capabilities only
-//!    the one step 13's mounts take.
+//!    refuses that, or the host's with every internet socket refused where
+//!    it refuses them all; for any other, its own user and mount namespace
+//!    where the kernel makes them, in the host's network with every internet
+//!    socket refused. Then the process hardened, keeping of its capabilities
+//!    only the one step 13's mounts take.
 //! 7. The OS's temporary directory opened by its real path.
 //! 8. What the run and its box both hold, resolved once: the directories
 //!    the grant flags list (`granted_dirs`), each resolved against the
 //!    working directory, of which, for a command of Gro's, one inside the
 //!    project that leads out of it through a symlink, or through one into an
 //!    entry the box leaves out that it doesn't name, is refused, and for
-//!    `gro run` noted; those `--allow-run-write=` lists the box's alone;
-//!    and the programs the run grants, pinned ([`RunPins::pin`]) beneath
+//!    `gro run` noted; those `--allow-run-write=` lists the box's alone; and
+//!    the programs the run grants, pinned ([`RunPins::pin`]) beneath
 //!    the project's root, with the program-needs rows that apply to them,
 //!    some by the file a pin found (`run_needs`); then
 //!    `gro run`'s entry prepared
@@ -85,9 +85,11 @@
 //!     at or above it has no project, so none is refused there), and, for a
 //!     run that starts a program, when a rule of the plan a program's box
 //!     would take holds it, since every program would read the others'
-//!     temporary directories through it; the private directories of runs
-//!     gone swept from the temporary directory first, but where it lies in
-//!     a project, which no sweep reaches; then its tool directories.
+//!     temporary directories through it; before any is made, a directory a
+//!     grant flag lists that reaches `/proc` refused where the run has no
+//!     process list of its own; the private directories of runs gone swept
+//!     from the temporary directory first, but where it lies in a project,
+//!     which no sweep reaches; then its tool directories.
 //! 11. The run's environment, set in the process so the run, its tools,
 //!     and the libraries that read the process's own see one: the
 //!     temporary variables and `XDG_DATA_HOME`, `XDG_CACHE_HOME`, and
@@ -152,7 +154,8 @@
 //! home directory (`CliError::RootHoldsHome`), a directory a grant flag
 //! lists inside the project that leads out of it through a symlink, or
 //! through one into a dot-entry or `node_modules` it doesn't name
-//! (`CliError::LeavesProject`, `CliError::LinksIntoEntry`), what the plan
+//! (`CliError::LeavesProject`, `CliError::LinksIntoEntry`), one that reaches
+//! `/proc` where the machine refuses the run a process list, what the plan
 //! refuses, a directory outside the project this machine doesn't trust for
 //! it, or can't
 //! (`BoxStartError::Trust`, but a store or a handle that can't be
@@ -228,6 +231,7 @@ use gro_runtime::{
     Authority, BINARY_NAME, FileEntry, FsGrant, GeneratedEntry, GrantedDir, PastBox, PreparedEntry,
     RunPins,
 };
+use gro_sys::namespace::Refusal;
 use gro_sys::private_dir::PrivateDirError;
 use gro_sys::process_list::Terminal;
 use thiserror::Error;
@@ -237,9 +241,9 @@ use crate::error::{CliError, HomeRootBy, Unboxed};
 use crate::policy::check_policy;
 use crate::print::{escape_controls, stderr_line, stdout_line};
 use crate::run::{
-    DirCheck, Ending, Environment, NODE_ENV, ProcessEnvironment, authority, entry_dir_flag, finish,
-    granted_dirs, grants_programs, real_temp_dir, root_holds_home, run_needs, run_unboxed,
-    runtime_options, start_spec, temp_dir,
+    DirCheck, Ending, Environment, Granted, NODE_ENV, ProcessEnvironment, authority,
+    dirs_reach_proc, entry_dir_flag, finish, granted_dirs, grants_programs, reaches_proc,
+    real_temp_dir, root_holds_home, run_needs, run_unboxed, runtime_options, start_spec, temp_dir,
 };
 use crate::snapshot::STARTUP_SNAPSHOT;
 use crate::thread::{Joined, on_sized_thread};
@@ -422,6 +426,18 @@ pub enum BoxStartError {
     /// The run's network helper didn't start.
     #[error("{}", escape_controls(&.0.to_string()))]
     NetHelper(HelperStartError),
+    /// A grant flag reaches `/proc`, which shows a run its own processes alone, and the
+    /// run has no process list of its own to show.
+    #[error("{}", proc_grant_message(grant, *cause, unconfined))]
+    ProcGrant {
+        /// The grant, its flag and directory as listed.
+        grant: String,
+        /// Why the machine refused the run a list; none where the directory
+        /// didn't reach `/proc` until the run had started without one.
+        cause: Option<Refusal>,
+        /// How to run it with no box, which reads the machine's `/proc`.
+        unconfined: String,
+    },
     /// The OS's temporary directory couldn't be opened for the run's
     /// private directory.
     #[error(
@@ -600,6 +616,7 @@ impl BoxStartError {
             | Self::StoreInRoot { .. }
             | Self::TempInProject { .. }
             | Self::TempHeldByRule { .. }
+            | Self::ProcGrant { .. }
             | Self::ToolDir(ToolDirError::NotADirectory { .. } | ToolDirError::Symlink { .. })
             | Self::Rule(
                 RuleError::Symlink { .. } | RuleError::Escapes { .. } | RuleError::NotReal { .. },
@@ -1038,12 +1055,18 @@ fn boxed<'a>(
     let closed = RunClosed::close_inherited(floor).map_err(BoxStartError::Step)?;
     let closed = start_net_helper(closed, grant).map_err(BoxStartError::NetHelper)?;
     phases::open();
-    // a run that starts no program takes no network namespace of its own
-    let networked = if grant.grants_programs(&run.dirs) {
+    // a run that starts no program and reads no `/proc` has no use for a network or a
+    // process list of its own. A project's root that holds `/proc` is read whole, as a
+    // flag naming it is
+    let networked = if grant.grants_programs(&run.dirs)
+        || dirs_reach_proc(&run.dirs, &run.cwd)
+        || !run.is_unbounded() && reaches_proc(&run.root)
+    {
         closed.enter_network().map_err(BoxStartError::Step)?
     } else {
         closed.host_network().map_err(BoxStartError::Step)?
     };
+    let processes = networked.processes();
     let hardened = networked.harden().map_err(BoxStartError::Step)?;
     phases::mark(Phase::Network);
     // read before the environment points it into the private directory
@@ -1131,7 +1154,7 @@ fn boxed<'a>(
             }
         })?;
     }
-    let private = if plan.private_temp() {
+    if plan.private_temp() {
         if in_project {
             return Err(BoxStartError::TempInProject {
                 path: temp_path,
@@ -1151,6 +1174,11 @@ fn boxed<'a>(
             }
             .into());
         }
+    }
+    // after a flag that holds the temporary directory, refused on every machine, and
+    // before anything is made
+    proc_is_the_run_s(run, &granted, processes)?;
+    let private = if plan.private_temp() {
         let temp = temp.map_err(|source| BoxStartError::TempDir {
             path: temp_path.clone(),
             source,
@@ -1197,7 +1225,9 @@ fn boxed<'a>(
             .iter()
             .any(|skipped| skipped.why == Skip::Policy),
     ));
-    if let Some(note) = lost_walls_note(run, confined.network(), confined.processes()) {
+    if plan.spawns()
+        && let Some(note) = lost_walls_note(run, confined.network(), confined.processes())
+    {
         stderr_line(note);
     }
     let walls = walls_note(
@@ -1236,9 +1266,57 @@ fn boxed<'a>(
     })
 }
 
-/// The note of what the box of `run`, in `network` and seeing `processes`, doesn't
-/// hold since this machine refused it: every namespace, or its process list alone.
-/// None where it was refused nothing it asked for.
+/// Holds a grant that reaches `/proc` to a run that has a process list of its own,
+/// `processes`, so what the run reads there is always its own.
+///
+/// # Errors
+///
+/// Returns [`BoxStartError::ProcGrant`] for the first such grant of a run that has
+/// none.
+fn proc_is_the_run_s(
+    run: &RunStart,
+    granted: &Granted,
+    processes: RunProcesses,
+) -> Result<(), BoxStartError> {
+    let cause = match processes {
+        RunProcesses::Own => return Ok(()),
+        RunProcesses::Refused { cause, .. } => Some(cause),
+        // a priced build can leave the list out (`gro_runtime::prices`)
+        RunProcesses::Machine
+            if prices::off(RunDefault::ProcessList) || prices::off(RunDefault::Namespace) =>
+        {
+            return Ok(());
+        }
+        RunProcesses::Machine => None,
+    };
+    let Some(grant) = granted.proc_grant() else {
+        return Ok(());
+    };
+    Err(BoxStartError::ProcGrant {
+        grant,
+        cause,
+        unconfined: match &run.front {
+            FrontEnd::Command(command) => unconfined_spelling(command.node_gro(), &run.cli_args),
+            FrontEnd::File(_) => "-A runs it in no box, where /proc is the machine's".to_owned(),
+        },
+    })
+}
+
+/// What [`BoxStartError::ProcGrant`] prints.
+fn proc_grant_message(grant: &str, cause: Option<Refusal>, unconfined: &str) -> String {
+    let why = cause.map_or_else(
+        || "it came to lead there as the run started".to_owned(),
+        |cause| format!("this machine refuses one ({cause})"),
+    );
+    format!(
+        "{} reaches /proc, which needs a process list of the run's own, and {why}: {unconfined}",
+        escape_controls(grant)
+    )
+}
+
+/// The note of what the box of `run`, which may start a program, in `network` and
+/// seeing `processes`, doesn't hold since this machine refused it: every namespace, or
+/// its process list alone. None where it was refused nothing it asked for.
 ///
 /// Kind: a review signal.
 fn lost_walls_note(
