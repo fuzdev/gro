@@ -1,7 +1,8 @@
 import { describe, test, assert, afterAll, vi } from 'vitest';
+import dns from 'node:dns';
 import * as http from 'node:http';
 import * as https from 'node:https';
-import type { Socket } from 'node:net';
+import { isIP, type Socket } from 'node:net';
 import { setDefaultCACertificates } from 'node:tls';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,7 +21,8 @@ Rust test runs them on the binary against the same file and `net_fetch_differenc
 change to either's behavior fails one of the two. To accept a change deliberately, run this file
 with `GRO_UPDATE_NET_FETCH=1`.
 
-Loopback only, on ephemeral ports.
+Loopback only, on ephemeral ports, and no name is looked up: a case that has Node fetch one gets
+the answer for a name that doesn't exist.
 
 */
 
@@ -97,6 +99,26 @@ const tls_fixture = (name: string): string =>
 	readFileSync(join(FIXTURES, 'fixtures/tls', name), 'utf8');
 
 setDefaultCACertificates([tls_fixture('authority.crt')]);
+
+// the machine's own answer for a name varies with its network: with none it's `EAI_AGAIN`
+const { lookup } = dns;
+vi.spyOn(dns, 'lookup').mockImplementation(((
+	hostname: string,
+	options: dns.LookupOptions,
+	callback: (
+		error: NodeJS.ErrnoException | null,
+		address: string | Array<dns.LookupAddress>,
+		family: number
+	) => void
+) => {
+	// a server's `listen` looks up its address
+	if (isIP(hostname)) {
+		lookup(hostname, options, callback);
+		return;
+	}
+	const error = Object.assign(Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: 'ENOTFOUND' });
+	process.nextTick(callback, error);
+}) as typeof dns.lookup);
 
 const start_server = async (is_tls: boolean): Promise<{ origin: string; close: () => void }> => {
 	let seen: Array<unknown> = [];
