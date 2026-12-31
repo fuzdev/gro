@@ -194,6 +194,18 @@ pub fn drop_last_capability() -> Result<(), CapabilityError> {
     Ok(())
 }
 
+/// Drops every capability the calling thread holds, the bounding set left: for a
+/// process of one thread that never executes a program, which is all that set
+/// bounds.
+///
+/// # Errors
+///
+/// Returns `capset`'s error, the sets unchanged.
+#[cfg(feature = "child")]
+pub(crate) fn empty_sets() -> io::Result<()> {
+    set_sets(0)
+}
+
 /// Drops the bounding set, then every capability but those of `kept`, a bit
 /// per capability number, and reads the sets back.
 fn drop_to(kept: u64) -> Result<BoundingSet, CapabilityError> {

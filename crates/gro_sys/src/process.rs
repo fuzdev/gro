@@ -101,6 +101,13 @@ pub fn signal_process_group(pgid: u32, signal: libc::c_int) -> io::Result<()> {
     send(-positive_pid(pgid)?, signal)
 }
 
+/// Whether the group `pgid` has no process, one ended and not reaped counting as
+/// one. An id another group has taken since is that group's.
+#[cfg(feature = "child")]
+pub fn process_group_is_gone(pgid: u32) -> bool {
+    signal_process_group(pgid, 0).is_err_and(|error| error.raw_os_error() == Some(libc::ESRCH))
+}
+
 /// `id` as a `pid_t` above 0, or `EINVAL`.
 pub fn positive_pid(id: u32) -> io::Result<libc::pid_t> {
     libc::pid_t::try_from(id)

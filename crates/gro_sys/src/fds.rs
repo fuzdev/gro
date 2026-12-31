@@ -617,6 +617,79 @@ fn listed(names: impl IntoIterator<Item = OsString>) -> io::Result<Vec<libc::c_i
     Ok(fds)
 }
 
+/// Closes every descriptor the process holds, stdin, stdout, and stderr
+/// among them, but those `kept` names.
+///
+/// By `close_range` over what lies between them, or, where the kernel or a
+/// filter refuses that, by `/proc/self/fd` listed, as [`close_inherited_fds`].
+///
+/// # Precondition
+///
+/// The process has one thread, and never again reads, writes, closes, or
+/// drops a value that owns a descriptor not kept: the call is for a process
+/// that from here on only waits, and ends without unwinding or returning to
+/// what made such a value.
+///
+/// # Errors
+///
+/// Returns the call's error, or the listing's or a close's.
+#[cfg(feature = "child")]
+#[expect(
+    unsafe_code,
+    reason = "std has no `close_range`, and a raw system call is `unsafe`"
+)]
+pub fn close_all_but(kept: &[std::os::fd::BorrowedFd<'_>]) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+
+    let mut kept: Vec<libc::c_uint> = kept
+        .iter()
+        .map(|fd| fd.as_raw_fd().cast_unsigned())
+        .collect();
+    kept.sort_unstable();
+    let mut first: libc::c_uint = 0;
+    for end in kept.iter().copied().chain([libc::c_uint::MAX]) {
+        let last = if end == libc::c_uint::MAX {
+            end
+        } else {
+            end.wrapping_sub(1)
+        };
+        if first < end {
+            let flags: libc::c_uint = 0;
+            // SAFETY: `close_range` takes three integers and reads or writes
+            // none of this process's memory; that nothing uses what it
+            // closes is this function's precondition
+            let result = unsafe { libc::syscall(libc::SYS_close_range, first, last, flags) };
+            if result != 0 {
+                let error = io::Error::last_os_error();
+                if !matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
+                    return Err(context("close_range failed", &error));
+                }
+                return close_listed_but(&kept);
+            }
+        }
+        first = end.saturating_add(1);
+    }
+    Ok(())
+}
+
+/// [`close_all_but`] by `/proc/self/fd`, the listing's own handle, closed by
+/// then, passed over.
+#[cfg(feature = "child")]
+fn close_listed_but(kept: &[libc::c_uint]) -> io::Result<()> {
+    for fd in listed(own_fd_names()?)? {
+        if kept.contains(&fd.cast_unsigned()) {
+            continue;
+        }
+        match close(fd) {
+            Err(error) if !matches!(error.raw_os_error(), Some(libc::EINTR | libc::EBADF)) => {
+                return Err(context(&format!("failed to close descriptor {fd}"), &error));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Closes the descriptor `fd`.
 #[expect(
     unsafe_code,

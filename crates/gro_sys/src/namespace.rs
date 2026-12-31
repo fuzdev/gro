@@ -148,23 +148,28 @@ pub enum Refusal {
     #[error("the process is root without CAP_SETFCAP, which a user namespace that maps root takes")]
     Root,
     /// No namespace is left to make (`ENOSPC`): `user.max_user_namespaces`,
-    /// `user.max_net_namespaces`, or `user.max_mnt_namespaces` is 0 or that
-    /// many exist, or the process is nested as deep as the kernel allows
-    /// (32).
+    /// `user.max_net_namespaces`, `user.max_mnt_namespaces`, or
+    /// `user.max_pid_namespaces` is 0 or that many exist, or the process is
+    /// nested as deep as the kernel allows (32).
     #[error(
-        "no namespace is left to make (user.max_user_namespaces, user.max_net_namespaces, or \
-         user.max_mnt_namespaces, or nested 32 deep)"
+        "no namespace is left to make (user.max_user_namespaces, user.max_net_namespaces, \
+         user.max_mnt_namespaces, or user.max_pid_namespaces, or nested 32 deep)"
     )]
     NoneLeft,
-    /// A seccomp filter on the process refuses `unshare` or, where a mount
-    /// namespace is asked for, the mount calls, as a container runtime's
-    /// profile does: `unshare` failed with an error a filter answers
+    /// A seccomp filter on the process refuses new namespaces or, where a
+    /// mount namespace is asked for, the mount calls, as a container runtime's
+    /// profile does: `unshare` or `clone` failed with an error a filter answers
     /// (`EPERM`, `EACCES`, or `ENOSYS`), or a mount call's probe wasn't
     /// answered as the kernel answers it, and the process has one.
-    #[error("a seccomp filter on the process refuses unshare or the mount calls")]
+    #[error("a seccomp filter on the process refuses new namespaces or the mount calls")]
     Filtered,
+    /// The namespaces are made here, and a new `/proc` isn't: the one the
+    /// process sees is masked in part, as a container runtime masks it, or a
+    /// filter refuses `mount`.
+    #[error("a new /proc is refused, as in a container that masks its own")]
+    Proc,
     /// None of the above shows: the call's error says what it can.
-    #[error("unshare refused the namespaces")]
+    #[error("the kernel refused the namespaces")]
     Other,
 }
 
@@ -181,6 +186,18 @@ pub struct NamespaceRefused {
 }
 
 impl NamespaceRefused {
+    /// One for `source`, the error of a call that made namespaces or set them
+    /// up: its cause as the settings read now tell it, or `cause` where it's
+    /// known.
+    #[cfg(feature = "child")]
+    pub(crate) fn of(cause: Option<Refusal>, source: io::Error) -> Self {
+        let cause = cause.unwrap_or_else(|| refusal(source.raw_os_error(), &Settings::read()));
+        Self {
+            cause,
+            source: Some(source),
+        }
+    }
+
     /// The likely cause.
     pub const fn cause(&self) -> Refusal {
         self.cause
@@ -195,7 +212,8 @@ impl NamespaceRefused {
     }
 }
 
-/// Why [`enter_user_net_namespace`] failed.
+/// Why [`enter_user_net_namespace`], or another that enters or makes
+/// namespaces, failed.
 #[derive(Debug, thiserror::Error)]
 pub enum NamespaceError {
     /// The process has more than one thread, which a user namespace
@@ -217,6 +235,17 @@ pub enum NamespaceError {
     Stranded {
         /// The write that failed.
         step: MapStep,
+        /// Its error.
+        #[source]
+        source: io::Error,
+    },
+    /// A run's process list couldn't be finished: a process of it couldn't be made,
+    /// or one that has to wait for the run couldn't be made ready to, which can't be
+    /// undone in it, so it must not go on. No run was started (`process_list`).
+    #[error("failed to {step} for the run's process list")]
+    Unready {
+        /// What failed.
+        step: &'static str,
         /// Its error.
         #[source]
         source: io::Error,
@@ -303,14 +332,52 @@ pub fn enter_user_mount_namespace() -> Result<MountNamespace, NamespaceError> {
     Ok(MountNamespace::entered())
 }
 
-/// Enters a new user namespace with the namespaces `beside` names, and
-/// writes the user namespace's maps, as [`enter_user_net_namespace`]'s doc
-/// says, the mount calls probed first where a mount namespace is among them.
+impl UserNetNamespace {
+    /// The proof the two were entered, for `process_list` alone.
+    #[cfg(feature = "child")]
+    pub(crate) const fn entered() -> Self {
+        Self { _entered: () }
+    }
+}
+
+/// What the maps of a process's new user namespace name: its effective ids,
+/// read before it's in one, where an id not mapped yet reads as nobody's.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ids {
+    uid: libc::uid_t,
+    gid: libc::gid_t,
+}
+
+impl Ids {
+    /// Writes the maps of the user namespace the process is in, beneath
+    /// `proc_self`, its own directory in `/proc`.
+    pub(crate) fn map(self, proc_self: BorrowedFd<'_>) -> Result<(), (MapStep, io::Error)> {
+        let Self { uid, gid } = self;
+        for (step, contents) in [
+            (MapStep::Setgroups, "deny".to_owned()),
+            (MapStep::UidMap, format!("{uid} {uid} 1\n")),
+            (MapStep::GidMap, format!("{gid} {gid} 1\n")),
+        ] {
+            write_map(proc_self, step, contents.as_bytes()).map_err(|error| (step, error))?;
+        }
+        Ok(())
+    }
+}
+
+/// What [`enter_user_net_namespace`]'s doc says is checked before any call, for
+/// a new user namespace with the namespaces `beside` names, the mount calls
+/// probed where a mount namespace is among them: the ids to map, and
+/// `/proc/self`.
+///
+/// # Errors
+///
+/// Returns the refusal, or that the process has another thread, nothing
+/// changed.
 #[expect(
     unsafe_code,
-    reason = "std has no `unshare` or effective ids, and a libc call is `unsafe`"
+    reason = "std has no effective ids, and a libc call is `unsafe`"
 )]
-fn enter(beside: libc::c_int) -> Result<(), NamespaceError> {
+pub(crate) fn checked(beside: libc::c_int) -> Result<(Ids, File), NamespaceError> {
     let refused = |cause, source| NamespaceError::Refused(NamespaceRefused { cause, source });
     let count =
         crate::settled_thread_count().map_err(|error| refused(Refusal::NoProc, Some(error)))?;
@@ -342,6 +409,17 @@ fn enter(beside: libc::c_int) -> Result<(), NamespaceError> {
         };
         return Err(refused(cause, Some(error)));
     }
+    Ok((Ids { uid, gid }, proc_self))
+}
+
+/// Enters a new user namespace with the namespaces `beside` names, and
+/// writes the user namespace's maps, once it's [`checked`].
+#[expect(
+    unsafe_code,
+    reason = "std has no `unshare`, and a libc call is `unsafe`"
+)]
+fn enter(beside: libc::c_int) -> Result<(), NamespaceError> {
+    let (ids, proc_self) = checked(beside)?;
     // SAFETY: `unshare` takes an integer and touches no memory of the
     // process's; the kernel makes every namespace named or none
     if unsafe { libc::unshare(libc::CLONE_NEWUSER | beside) } != 0 {
@@ -353,20 +431,13 @@ fn enter(beside: libc::c_int) -> Result<(), NamespaceError> {
         {
             return Err(NamespaceError::Threads { count });
         }
-        return Err(refused(
-            refusal(error.raw_os_error(), &settings),
-            Some(error),
-        ));
+        return Err(NamespaceError::Refused(NamespaceRefused {
+            cause: refusal(error.raw_os_error(), &settings),
+            source: Some(error),
+        }));
     }
-    for (step, contents) in [
-        (MapStep::Setgroups, "deny".to_owned()),
-        (MapStep::UidMap, format!("{uid} {uid} 1\n")),
-        (MapStep::GidMap, format!("{gid} {gid} 1\n")),
-    ] {
-        write_map(proc_self.as_fd(), step, contents.as_bytes())
-            .map_err(|source| NamespaceError::Stranded { step, source })?;
-    }
-    Ok(())
+    ids.map(proc_self.as_fd())
+        .map_err(|(step, source)| NamespaceError::Stranded { step, source })
 }
 
 /// Sets the process's user namespace's `user.max_user_namespaces` to 0, as
@@ -691,6 +762,7 @@ mod tests {
             "user.max_user_namespaces",
             "user.max_net_namespaces",
             "user.max_mnt_namespaces",
+            "user.max_pid_namespaces",
         ] {
             assert!(message.contains(limit), "{message}");
         }

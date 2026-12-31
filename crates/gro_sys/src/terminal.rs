@@ -127,6 +127,70 @@ fn open_past_exclusive<T>(old: BorrowedFd<'_>, open: impl Fn() -> io::Result<T>)
     Ok(new)
 }
 
+/// Which of stderr, stdout, and stdin is on the terminal this process's session
+/// is attached to, the first that is.
+#[cfg(feature = "child")]
+#[expect(
+    unsafe_code,
+    reason = "std lends the three only from a handle of its own"
+)]
+pub fn controlling_stdio() -> Option<BorrowedFd<'static>> {
+    [libc::STDERR_FILENO, libc::STDOUT_FILENO, libc::STDIN_FILENO]
+        .into_iter()
+        // SAFETY: std has each of the three open from before `main`, and nothing
+        // closes one but a process that then uses none (`process_list`)
+        .map(|fd| unsafe { BorrowedFd::borrow_raw(fd) })
+        .find(|fd| foreground(*fd).is_ok())
+}
+
+/// The process group in the foreground of the terminal `fd` is on, `None` for one
+/// this process's pid namespace has no id for.
+///
+/// # Errors
+///
+/// Returns the call's error: `ENOTTY` for what isn't the terminal this process's
+/// session is attached to.
+#[cfg(feature = "child")]
+#[expect(
+    unsafe_code,
+    reason = "std has no terminal calls, and a libc call is `unsafe`"
+)]
+pub fn foreground(fd: BorrowedFd<'_>) -> io::Result<Option<u32>> {
+    // SAFETY: `tcgetpgrp` takes an integer and touches no memory of the process's,
+    // and `fd` is open while it's borrowed
+    let group = unsafe { libc::tcgetpgrp(fd.as_raw_fd()) };
+    if group < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(u32::try_from(group).ok().filter(|group| *group > 0))
+}
+
+/// Puts `group`, one of this process's session's, in the foreground of the terminal
+/// `fd` is on, or where it's `None`, this process's own.
+///
+/// From a group in the background the kernel answers that by stopping the group
+/// (`SIGTTOU`), so the signal is held back around the call, which then goes through,
+/// and no longer: the process stops by one at any other time as before.
+///
+/// # Errors
+///
+/// Returns the call's error.
+#[cfg(feature = "child")]
+#[expect(
+    unsafe_code,
+    reason = "std has no terminal calls, and a libc call is `unsafe`"
+)]
+pub fn give_foreground(fd: BorrowedFd<'_>, group: Option<u32>) -> io::Result<()> {
+    let group = group.map(crate::positive_pid).transpose()?;
+    let mask = crate::signal::hold_signals(&[libc::SIGTTOU])?;
+    // SAFETY: both take integers and touch no memory of the process's, and `fd` is
+    // open while it's borrowed
+    let set = unsafe { libc::tcsetpgrp(fd.as_raw_fd(), group.unwrap_or_else(|| libc::getpgrp())) };
+    let error = io::Error::last_os_error();
+    crate::signal::restore_signals(&mask);
+    if set == 0 { Ok(()) } else { Err(error) }
+}
+
 /// The link of `fd` in `/proc`, which opens what it names on its own mount.
 fn link(fd: BorrowedFd<'_>) -> String {
     format!("/proc/self/fd/{}", fd.as_raw_fd())

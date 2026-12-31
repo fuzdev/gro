@@ -472,6 +472,16 @@ pub enum RunStepError {
         #[source]
         source: io::Error,
     },
+    /// The run's own process list couldn't be finished, its namespaces made: no
+    /// run was started.
+    #[error("failed to {step} for the run's process list")]
+    ProcessList {
+        /// What failed.
+        step: &'static str,
+        /// Its error.
+        #[source]
+        source: io::Error,
+    },
     /// The namespace's loopback couldn't be brought up.
     #[error("failed to bring the run's loopback up")]
     Loopback(#[source] namespace::LoopbackError),
@@ -650,6 +660,7 @@ pub(super) fn network_refused(error: NamespaceError) -> Result<RunNetwork, RunSt
         }
         .into()),
         NamespaceError::Stranded { step, source } => Err(RunStepError::Stranded { step, source }),
+        NamespaceError::Unready { step, source } => Err(RunStepError::ProcessList { step, source }),
     }
 }
 

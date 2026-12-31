@@ -314,7 +314,7 @@ fn the_box_refuses_internet_sockets_where_the_namespace_is_refused() {
         "AppArmor restricts unprivileged user namespaces \
          (kernel.apparmor_restrict_unprivileged_userns is 1)"
     } else {
-        "a seccomp filter on the process refuses unshare or the mount calls"
+        "a seccomp filter on the process refuses new namespaces or the mount calls"
     };
     assert!(
         output.contains(&format!(

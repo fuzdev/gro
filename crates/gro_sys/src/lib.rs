@@ -84,6 +84,9 @@
 //!   box is spoken to over, passes a descriptor across it, reads and writes a
 //!   socket another process shares without waiting whatever its flags, waits on
 //!   both with tokio, and moves the helper to a session with no terminal.
+//! - `process_list`, which gives a run a process list of its own, a pid namespace
+//!   with a `/proc` that shows it, made with its other namespaces: the calling
+//!   process stays outside, waits for the run, and ends as it ended.
 //!
 //! With the `testing` feature, which only tests enable (`gro_cli`'s, from its
 //! dev-dependencies), it also has:
@@ -132,6 +135,8 @@ pub mod helper;
 pub mod mounts;
 pub mod namespace;
 pub mod private_dir;
+#[cfg(feature = "child")]
+pub mod process_list;
 pub mod signal;
 
 pub use env::{clear_env, remove_env, set_env};

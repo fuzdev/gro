@@ -184,6 +184,39 @@ impl AsFd for Tree {
 /// serves the call refuses it.
 const UNKNOWN_FLAG: libc::c_uint = 1 << 30;
 
+/// Mounts a new `/proc` over the one there, which shows the pid namespace
+/// the process is in and the network namespace of whoever reads it, with
+/// the flags every system mounts its own by.
+///
+/// # Errors
+///
+/// Returns `mount`'s error: `EPERM` without the capability, or where the
+/// `/proc` there is masked in part, as a container runtime masks it,
+/// since a new one would show what the masks hide.
+#[cfg(feature = "child")]
+#[expect(
+    unsafe_code,
+    reason = "std has no `mount`, and a libc call is `unsafe`"
+)]
+pub(crate) fn mount_proc() -> io::Result<()> {
+    // SAFETY: `mount` reads only the three strings, each live and
+    // NUL-terminated, and takes no data, as the null says
+    let result = unsafe {
+        libc::mount(
+            c"proc".as_ptr(),
+            c"/proc".as_ptr(),
+            c"proc".as_ptr(),
+            libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+            std::ptr::null(),
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// Asks whether the mount calls are served, each by arguments the kernel
 /// refuses before it reads anything else, so nothing changes.
 ///

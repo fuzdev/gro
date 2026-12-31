@@ -67,6 +67,13 @@ harness = false
 name = "mounts"
 harness = false
 
+# a child process that goes on as another in a pid namespace, the calling one
+# never returning, which libtest's harness, with its threads, can't be
+[[test]]
+name = "process_list"
+harness = false
+required-features = ["child"]
+
 # a child process putting terminals on its own streams in a mount namespace,
 # which would change where libtest's harness prints
 [[test]]

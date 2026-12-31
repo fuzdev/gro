@@ -27,7 +27,49 @@ pub const FORWARDED_CHILDREN: usize = 1024;
 
 /// The signals [`guard_children_on_signal`] handles: the ones that end a
 /// process from a terminal (an interrupt, a hangup) or from a supervisor.
-const GUARDING_SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+pub(crate) const GUARDING_SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+
+/// A set of `signals`.
+#[cfg(feature = "child")]
+#[expect(unsafe_code, reason = "a signal set is libc's to write")]
+pub(crate) fn signal_set(signals: &[libc::c_int]) -> io::Result<libc::sigset_t> {
+    // SAFETY: an all-zero `sigset_t` is a valid value of the array of integers it is
+    let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: writes only the live local
+    unsafe { libc::sigemptyset(&raw mut set) };
+    for signal in signals {
+        // SAFETY: as above
+        if unsafe { libc::sigaddset(&raw mut set, *signal) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(set)
+}
+
+/// Has the calling thread hold `signals` back too, returning its mask before, which
+/// [`restore_signals`] puts back.
+#[cfg(feature = "child")]
+#[expect(unsafe_code, reason = "std sets no signal mask")]
+pub(crate) fn hold_signals(signals: &[libc::c_int]) -> io::Result<libc::sigset_t> {
+    let set = signal_set(signals)?;
+    // SAFETY: an all-zero `sigset_t` is a valid value of the array of integers it is
+    let mut before: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: reads the live set and writes the live local
+    let error = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &raw const set, &raw mut before) };
+    if error == 0 {
+        Ok(before)
+    } else {
+        Err(io::Error::from_raw_os_error(error))
+    }
+}
+
+/// Puts the calling thread's `mask` back, which a valid mask never fails.
+#[cfg(feature = "child")]
+#[expect(unsafe_code, reason = "std sets no signal mask")]
+pub(crate) fn restore_signals(mask: &libc::sigset_t) {
+    // SAFETY: reads the live mask, and the old one isn't asked for
+    unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, mask, std::ptr::null_mut()) };
+}
 
 /// What a slot reserved and not armed yet holds, which the handler waits
 /// on and never signals: neither it nor a free slot's 0 is above 1.
@@ -561,7 +603,7 @@ extern "C" fn on_guarding_signal(
             unsafe { libc::kill(-pgid, libc::SIGKILL) };
         }
     }
-    let passed = signal == libc::SIGTERM || sent;
+    let passed = is_passed_on(signal, sent);
     let term_behind = signal != libc::SIGTERM && term_pending();
     for slot in &FORWARDED {
         let child = slot.load(Ordering::SeqCst);
@@ -594,7 +636,7 @@ extern "C" fn on_guarding_signal(
     unsafe_code,
     reason = "a signal handler calls libc's async-signal-safe calls, which are `unsafe`"
 )]
-fn end_by(signal: libc::c_int) -> ! {
+pub(crate) fn end_by(signal: libc::c_int) -> ! {
     // SAFETY: an all-zero `sigaction` is a valid value of the struct of
     // integers and a signal set, and its handler is `SIG_DFL`, 0
     let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
@@ -707,6 +749,19 @@ fn term_pending() -> bool {
     }
 }
 
+/// Whether a signal ending the process goes on to a process beneath it that
+/// a terminal's signal reaches itself, `sent` when a process sent it: always
+/// a `SIGTERM`, which no terminal sends, and another only when sent.
+pub(crate) const fn is_passed_on(signal: libc::c_int, sent: bool) -> bool {
+    signal == libc::SIGTERM || sent
+}
+
+/// Whether a signal whose `si_code` is `code` is one a process sent, not the
+/// kernel for a terminal.
+pub(crate) const fn is_a_process_s(code: libc::c_int) -> bool {
+    code <= 0
+}
+
 /// Whether a process sent `signal`, as `info` says: its code not above 0,
 /// never the kernel's `SI_KERNEL` or another code above 0; `false` for a
 /// null `info`. On the main thread, a signal this process sent itself is
@@ -731,7 +786,7 @@ fn sent_by_a_process(
     // this handler, live while it runs, and a signal sent by `kill`,
     // `sigqueue`, or `tgkill` carries the sender's pid where `si_pid` reads
     let (code, sender) = unsafe { ((*info).si_code, (*info).si_pid()) };
-    if code > 0 {
+    if !is_a_process_s(code) {
         return false;
     }
     if main && sender == pid {

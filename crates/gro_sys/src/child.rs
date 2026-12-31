@@ -41,6 +41,23 @@ pub enum Ended {
     },
 }
 
+impl Ended {
+    /// How a child ended whose raw wait status is `status`, `None` for one that
+    /// only stopped or went on.
+    pub(crate) const fn of(status: i32) -> Option<Self> {
+        if libc::WIFEXITED(status) {
+            Some(Self::Exited(libc::WEXITSTATUS(status)))
+        } else if libc::WIFSIGNALED(status) {
+            Some(Self::Killed {
+                signal: libc::WTERMSIG(status),
+                dumped: libc::WCOREDUMP(status),
+            })
+        } else {
+            None
+        }
+    }
+}
+
 /// A child process's pidfd, which names that process alone.
 #[derive(Debug)]
 pub struct Pidfd {
@@ -50,6 +67,12 @@ pub struct Pidfd {
 }
 
 impl Pidfd {
+    /// The process `fd` names, a pidfd its parent opened and handed on, which is no
+    /// child of this one: it's signaled through, and never waited for.
+    pub(crate) const fn handed_on(fd: OwnedFd) -> Self {
+        Self { fd }
+    }
+
     /// The pidfd of `pid`, a child of this process not reaped yet, by
     /// `pidfd_open`, close-on-exec.
     ///
