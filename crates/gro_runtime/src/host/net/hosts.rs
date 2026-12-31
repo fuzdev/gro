@@ -303,6 +303,11 @@ pub struct HostGrant {
 }
 
 impl HostGrant {
+    /// Whether it's a host that is loopback by itself, with no lookup.
+    pub fn is_loopback(&self) -> bool {
+        LOOPBACK.contains(&self.host)
+    }
+
     /// `text` as a host.
     ///
     /// A string that isn't one can hold credentials, and a caller may print
@@ -441,6 +446,11 @@ impl Endpoint {
     /// Whether Fetch blocks its port, granted or not.
     pub fn has_bad_port(&self) -> bool {
         is_bad_port(self.port)
+    }
+
+    /// Whether its host is loopback by itself, with no lookup.
+    pub fn is_loopback(&self) -> bool {
+        LOOPBACK.contains(&self.granted_host())
     }
 
     /// Its host as a grant spells it.

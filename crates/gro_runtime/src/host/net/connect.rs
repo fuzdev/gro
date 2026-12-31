@@ -153,6 +153,12 @@ impl fmt::Display for ConnectError {
 impl std::error::Error for ConnectError {}
 
 impl ConnectFailure {
+    /// Whether nothing listened at a loopback address, which no name but
+    /// `localhost` comes to.
+    pub const fn is_unheard_on_loopback(&self) -> bool {
+        matches!(self, Self::Connect { address, errno: libc::ECONNREFUSED } if address.is_loopback())
+    }
+
     /// The system's name for it, or `None` where it's no error of the system's.
     pub fn code(&self) -> Option<&'static str> {
         match self {

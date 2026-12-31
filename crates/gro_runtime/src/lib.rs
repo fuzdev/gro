@@ -234,8 +234,8 @@ pub use crate::host::spawn::pins::find_on_path;
 #[cfg(feature = "testing")]
 pub use crate::host::spawn::watch::Guard;
 pub use crate::loader::refused::{
-    FsNeed, MAX_LISTED_MESSAGE, MAX_LISTED_REFUSALS, NameKind, NeededGrant, Refusal, Refusals,
-    RefusedBy,
+    FsNeed, MAX_LISTED_MESSAGE, MAX_LISTED_REFUSALS, NameKind, NeededGrant, NetNeed, Refusal,
+    Refusals, RefusedBy,
 };
 pub use crate::report::Report;
 pub use crate::run::{

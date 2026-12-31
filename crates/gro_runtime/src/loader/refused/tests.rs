@@ -1,6 +1,6 @@
 use super::{
-    FsHolder, FsNeed, MAX_LISTED_MESSAGE, MAX_LISTED_REFUSALS, NameKind, NeededGrant, NotGranted,
-    Refusals, RefusedBy, SpawnNeed,
+    FsHolder, FsNeed, MAX_LISTED_MESSAGE, MAX_LISTED_REFUSALS, NameKind, NeededGrant, NetNeed,
+    NotGranted, Refusals, RefusedBy, SpawnNeed,
 };
 
 /// A name a narrowed env handle refused, which no grant would allow.
@@ -401,6 +401,47 @@ fn an_outside_root_a_root_grants_is_told_only_when_uncaught() {
         refused.record_outside_granted(&format!("../{i}"));
     }
     assert_eq!(refused.outside_granted.len(), MAX_LISTED_REFUSALS);
+}
+
+/// A `net` refusal of the program's own is listed with what it needed, a child's
+/// `net` first where the loopback it asked for is apart from its programs'; one a
+/// server's answer brought is never listed, and needs its grant only when it's the
+/// run's uncaught `NetError`, by its message, a few kept.
+#[test]
+fn a_net_refusal_keeps_what_it_needed_and_a_server_s_only_when_uncaught() {
+    let mut refused = Refusals::default();
+    let net = |need, apart| NotGranted::Net {
+        address: None,
+        need,
+        apart,
+    };
+    refused.record_not_granted(net(None, false), "a.test");
+    assert_eq!(refused.needed, []);
+    refused.record_not_granted(net(Some(NetNeed::Host), false), "b.test");
+    refused.record_not_granted(net(Some(NetNeed::Host), false), "c.test");
+    assert_eq!(refused.needed, [NeededGrant::Net(NetNeed::Host)]);
+    let mut refused = Refusals::default();
+    refused.record_not_granted(net(Some(NetNeed::Named), true), "localhost:80");
+    assert_eq!(
+        refused.needed,
+        [NetNeed::Child, NetNeed::Named].map(NeededGrant::Net)
+    );
+
+    let mut refused = Refusals::default();
+    refused.record_net_answer("a.test:80", NetNeed::Redirect);
+    refused.record_net_answer("a.test:80", NetNeed::Redirect);
+    refused.record_net_answer("b.test:80", NetNeed::Address);
+    assert!(refused.is_empty());
+    assert_eq!(refused.net_answers.len(), 2);
+    refused.need_for_uncaught("TypeError", "not_granted: a.test:80");
+    refused.need_for_uncaught("NetError", "not_granted: c.test:80");
+    assert_eq!(refused.needed, []);
+    refused.need_for_uncaught("NetError", "not_granted: a.test:80");
+    assert_eq!(refused.needed, [NeededGrant::Net(NetNeed::Redirect)]);
+    for i in 0..MAX_LISTED_REFUSALS * 2 {
+        refused.record_net_answer(&format!("{i}.test"), NetNeed::Address);
+    }
+    assert_eq!(refused.net_answers.len(), MAX_LISTED_REFUSALS);
 }
 
 /// A spawn refusal needing several variables is listed once, by its

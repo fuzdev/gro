@@ -113,7 +113,28 @@ pub enum NotGranted {
     Net {
         /// The address the program named, by itself or as `localhost`.
         address: Option<AddressRefusal>,
+        /// What would have allowed it, if a grant would.
+        need: Option<NetNeed>,
+        /// Whether it was the machine's loopback, asked for in a run whose
+        /// programs listen on its own.
+        apart: bool,
     },
+}
+
+/// What a refused `net` call needed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetNeed {
+    /// The host, which the run's own handle lacks.
+    Host,
+    /// An address, or `localhost`, named: only `*` holds it.
+    Named,
+    /// Nothing: a granted name came to an address no grant of a name reaches.
+    Address,
+    /// The host a redirect led to, which the run isn't granted.
+    Redirect,
+    /// A child's own `net`, not a grant: the program asked for the machine's
+    /// loopback, where the programs it started listen on the run's.
+    Child,
 }
 
 /// Whose handle or namespace a refused `fs` call was made through: the
@@ -221,6 +242,9 @@ pub enum NeededGrant {
     Env(String),
     /// An fs grant, by its kind.
     Fs(FsNeed),
+    /// What a `net` call needed, by kind alone, since the program or a server
+    /// chose the host.
+    Net(NetNeed),
     /// A program to run, by the name it was asked for.
     Run(String),
     /// A variable to forward to a granted program, by its name, or the
@@ -243,7 +267,9 @@ impl NeededGrant {
             Self::Run(_) => Some(NameKind::Run),
             Self::RunEnv(_) => Some(NameKind::RunEnv),
             Self::Package { .. } | Self::PackageFs { .. } => Some(NameKind::Package),
-            Self::Module(_) | Self::Fs(_) | Self::RunIn | Self::EntryDirImport => None,
+            Self::Module(_) | Self::Fs(_) | Self::Net(_) | Self::RunIn | Self::EntryDirImport => {
+                None
+            }
         }
     }
 }
@@ -355,6 +381,11 @@ pub struct Refusals {
     /// refusals: such an error fails nothing caught, so it's only told
     /// when it's the run's uncaught error.
     pub outside_granted: Vec<String>,
+    /// The messages, cut, of the first [`MAX_LISTED_REFUSALS`] distinct `net`
+    /// refusals another machine's answer brought, a redirect or a name's
+    /// address, with what each needed. They fail nothing caught, so one is only
+    /// told when it's the run's uncaught error.
+    pub net_answers: Vec<(String, NetNeed)>,
 }
 
 impl Refusals {
@@ -436,10 +467,20 @@ impl Refusals {
         }
     }
 
+    /// Records a `net` call's `not_granted` about `target` that another
+    /// machine's answer brought, with what it needed, while there's room.
+    pub(crate) fn record_net_answer(&mut self, target: &str, need: NetNeed) {
+        let answer = (cut(&format!("{NOT_GRANTED}: {target}")).into_owned(), need);
+        if self.net_answers.len() < MAX_LISTED_REFUSALS && !self.net_answers.contains(&answer) {
+            self.net_answers.push(answer);
+        }
+    }
+
     /// Keeps the grant the run's uncaught error needed when the error isn't
-    /// a refusal: an `FsError` `outside_root` about a path a root already
-    /// grants the call ([`Self::record_outside_granted`]), a handle opened
-    /// there with `fs.open_dir` ([`FsNeed::OpenDir`]), the error being of
+    /// a refusal that fails the run: an `FsError` `outside_root` about a path a
+    /// root already grants the call ([`Self::record_outside_granted`]), a handle
+    /// opened there with `fs.open_dir` ([`FsNeed::OpenDir`]), or a `NetError` a
+    /// server's answer brought ([`Self::record_net_answer`]), the error being of
     /// the class named `error` and carrying `message`.
     pub(crate) fn need_for_uncaught(&mut self, error: &str, message: &str) {
         if error == FS_ERROR.name
@@ -449,6 +490,15 @@ impl Refusals {
                 .any(|kept| *kept == cut(message))
         {
             self.need(NeededGrant::Fs(FsNeed::OpenDir));
+        }
+        if error == NET_ERROR.name {
+            let answer = self
+                .net_answers
+                .iter()
+                .find(|(kept, _)| *kept == cut(message));
+            if let Some(&(_, need)) = answer {
+                self.need(NeededGrant::Net(need));
+            }
         }
     }
 
@@ -471,7 +521,17 @@ impl Refusals {
                 }
                 RefusedBy::Env
             }
-            NotGranted::Net { address } => RefusedBy::Net(address),
+            NotGranted::Net {
+                address,
+                need,
+                apart,
+            } => {
+                let child = apart.then_some(NetNeed::Child);
+                for need in child.into_iter().chain(need) {
+                    self.need(NeededGrant::Net(need));
+                }
+                RefusedBy::Net(address)
+            }
             NotGranted::Fs {
                 need,
                 holder: FsHolder::Project,

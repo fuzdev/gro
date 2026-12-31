@@ -7,7 +7,7 @@ use gro_runtime::policy::{POLICY_FILE, is_npm_name, package_path};
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{BUILTINS, Capability, SPLIT_MODULES, find_builtin};
 use gro_runtime::{
-    BINARY_NAME, FreeGlobal, FsNeed, NameKind, NeededGrant, Refusal, Refusals, RefusedBy,
+    BINARY_NAME, FreeGlobal, FsNeed, NameKind, NeededGrant, NetNeed, Refusal, Refusals, RefusedBy,
 };
 
 use super::EntryDir;
@@ -108,7 +108,8 @@ pub(super) fn refusal_line(refusal: &Refusal) -> String {
 /// for `--allow-run-env=` naming each variable or glob that's a
 /// [`hint_forward`], its value quoted for a shell when it holds a glob,
 /// each saying `some of what` when it can't show every name of its kind;
-/// then each fs line once, then the exec root's, fixed text naming no
+/// then each fs line once, then the exec root's, then `net`'s
+/// ([`net_hint`]), fixed text naming no
 /// path but the project's root where it's the entry's own
 /// directory, with no project's `package.json` at or above it, which the
 /// embedder resolved, never a path the program chose: `entry_dir`, with the
@@ -156,7 +157,8 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
         match needed {
             NeededGrant::Module(_)
             | NeededGrant::Package { .. }
-            | NeededGrant::PackageFs { .. } => {}
+            | NeededGrant::PackageFs { .. }
+            | NeededGrant::Net(_) => {}
             NeededGrant::Env(name) if hint_name(name) => names.push(name),
             NeededGrant::Env(_) => some_env = true,
             NeededGrant::Run(name) if hint_program(name) => programs.push(name),
@@ -261,6 +263,12 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
         hints.push(format!(
             "hint: add {ALLOW_RUN_IN} naming the directory to grant what spawn refused"
         ));
+    }
+    for needed in &refused.needed {
+        if let NeededGrant::Net(need) = needed {
+            hints.push(net_hint(*need));
+            flagged |= *need != NetNeed::Child;
+        }
     }
     if flagged {
         hints.push(GRANT_FLAGS_GO.to_owned());
@@ -408,6 +416,31 @@ fn module_hint(capability: Capability) -> Option<String> {
     Some(format!(
         "hint: add {flags} to grant the import of '{specifier}'"
     ))
+}
+
+/// The hint for what `net` refused for want of `need`. It names no host, since the
+/// program or a server chose it.
+fn net_hint(need: NetNeed) -> String {
+    match need {
+        NetNeed::Host => {
+            format!("hint: add {ALLOW_NET} naming the host to grant what net refused")
+        }
+        NetNeed::Named => format!(
+            "hint: '*' grants only hosts at public addresses: add {ALLOW_NET} naming the host \
+             itself to grant what net refused"
+        ),
+        NetNeed::Address => format!(
+            "hint: no grant of that name reaches an address that isn't public: fetch the address \
+             itself, under {ALLOW_NET} naming it"
+        ),
+        NetNeed::Redirect => format!(
+            "hint: a redirect led to a host the run isn't granted: add {ALLOW_NET} naming it to \
+             follow it"
+        ),
+        NetNeed::Child => "hint: localhost here is the machine's: reach a server the run started \
+                           through its child's net, like child.net.fetch"
+            .to_owned(),
+    }
 }
 
 /// The hint naming what the policy file could accept for the packages that

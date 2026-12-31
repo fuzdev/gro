@@ -291,6 +291,11 @@ impl RunPins {
 }
 
 impl SpawnRun {
+    /// Whose loopback its programs listen on.
+    pub const fn loopback(&self) -> ProgramLoopback {
+        self.loopback
+    }
+
     /// The spawn state of a run whose authority is `authority`, `env` the
     /// variables the embedder read for children, `project` the project's
     /// root: none for a run that doesn't grant `spawn`; for one whose grant

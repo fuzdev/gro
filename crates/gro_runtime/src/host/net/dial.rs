@@ -24,7 +24,11 @@ use super::tls::TlsStream;
 /// What makes a run's connections.
 #[derive(Debug)]
 pub enum Dialer {
-    Helper(Link),
+    Helper {
+        link: Link,
+        /// Whether the run's programs listen on a loopback of its own.
+        apart: bool,
+    },
     InProcess(Connector),
     /// None is made: the run's box refuses every internet socket, its programs'
     /// as its own.
@@ -40,10 +44,11 @@ impl Dialer {
         scheme: Scheme,
     ) -> Result<Connection, LinkError> {
         match self {
-            Self::Helper(link) => link
+            Self::Helper { link, apart } => link
                 .connect(endpoint, scheme)
                 .await
-                .map(Connection::Relayed),
+                .map(Connection::Relayed)
+                .map_err(|error| if *apart { error.apart() } else { error }),
             Self::InProcess(connector) => match connector.connect(endpoint, scheme).await {
                 Ok((Server::Plain(stream), _)) => Ok(Connection::Direct(stream)),
                 Ok((Server::Tls(stream), _)) => Ok(Connection::Tls(stream)),

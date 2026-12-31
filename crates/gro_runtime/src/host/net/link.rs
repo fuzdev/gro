@@ -50,6 +50,10 @@ pub enum LinkError {
         WAIT_LIMIT.as_secs()
     )]
     Full,
+    /// Nothing listens there on the machine's loopback, in a run whose programs
+    /// listen on its own.
+    #[error("{0}, on the machine's loopback, not the run's own")]
+    NotOwnLoopback(ConnectError),
     /// The helper has ended, and nothing starts another.
     #[error(
         "the process that reaches the network for the run ended, so net.fetch connects no more"
@@ -64,8 +68,19 @@ impl LinkError {
     /// The system's name for it ([`ConnectFailure::code`]).
     pub fn code(&self) -> Option<&'static str> {
         match self {
-            Self::Connect(error) => error.failure.code(),
+            Self::Connect(error) | Self::NotOwnLoopback(error) => error.failure.code(),
             Self::Full | Self::Ended | Self::NoSockets => None,
+        }
+    }
+
+    /// This, in a run whose programs listen on a loopback of its own, which the
+    /// helper isn't on.
+    pub fn apart(self) -> Self {
+        match self {
+            Self::Connect(error) if error.failure.is_unheard_on_loopback() => {
+                Self::NotOwnLoopback(error)
+            }
+            error => error,
         }
     }
 }

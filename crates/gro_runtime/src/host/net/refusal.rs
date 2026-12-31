@@ -95,6 +95,16 @@ impl NetRefusal {
         }
     }
 
+    /// Whether what was refused is the loopback programs listen on, by a name or an
+    /// address of it.
+    pub fn is_loopback(&self) -> bool {
+        match self {
+            Self::Host { endpoint, .. } | Self::Address { endpoint, .. } => endpoint.is_loopback(),
+            Self::Narrow(grant) => grant.is_loopback(),
+            Self::Scheme(_) | Self::OffLoopback { .. } | Self::NoBox { .. } => false,
+        }
+    }
+
     /// Whether it fails the run even when the program catches it: it does
     /// when the program named what was refused, and no other machine had a
     /// say.

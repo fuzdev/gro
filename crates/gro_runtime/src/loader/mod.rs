@@ -196,7 +196,7 @@ use headroom::Headroom;
 use load::{load, load_embedded, load_generated};
 use prepass::{ReadGraph, Served, ServedTree, needs_read_flag};
 use reads::Reads;
-use refused::{NotGranted, Refusals};
+use refused::{NetNeed, NotGranted, Refusals};
 use resolve::{Granting, resolve_into};
 
 /// The run's record of refusals as the run's state holds it, where any
@@ -227,6 +227,12 @@ impl RefusalLog {
     /// ([`Refusals::record_outside_granted`]).
     pub fn record_outside_granted(&self, target: &str) {
         self.0.borrow_mut().record_outside_granted(target);
+    }
+
+    /// Records a `net` refusal another machine's answer brought
+    /// ([`Refusals::record_net_answer`]).
+    pub fn record_net_answer(&self, target: &str, need: NetNeed) {
+        self.0.borrow_mut().record_net_answer(target, need);
     }
 }
 

@@ -171,7 +171,7 @@ fn either_dialer_says_the_same() {
     block_on(async {
         let run = async {
             let link = Link::new(ReadyHelper(ours.into()), WAIT_LIMIT).unwrap();
-            assert_eq!(said(Dialer::Helper(link)).await, expected);
+            assert_eq!(said(Dialer::Helper { link, apart: false }).await, expected);
         };
         let (served, ()) = tokio::join!(serving(theirs, &GRANTED), run);
         served.unwrap();

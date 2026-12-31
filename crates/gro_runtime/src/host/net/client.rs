@@ -55,6 +55,7 @@ use std::task::{Context, Poll, Waker};
 use deno_core::JsRuntime;
 use url::Url;
 
+use super::addresses::{Reach, reachable};
 use super::code;
 use super::connect::{Connector, TIME_LIMITS};
 use super::dial::{Connection, Dialer};
@@ -64,9 +65,9 @@ use super::http1::exchange::{ChunkSource, ExchangeError, RequestBody, ResponseBo
 use super::http1::waiting::{WAIT_LIMITS, WaitLimits};
 use super::link::{Link, WAIT_LIMIT};
 use super::loopback::ProgramLoopback;
-use super::redirects::{Body, Hop, RedirectMode, RequestHead};
+use super::redirects::{Body, FirstRefusal, Hop, RedirectMode, RequestHead};
 use super::referrer::Referrer;
-use super::refusal::NetRefusal;
+use super::refusal::{NamedBy, NetRefusal};
 use super::sending::{self, Cache, Failure, Framed, Incoming, Outgoing, Unanswered};
 use super::tls::Tls;
 use crate::bootstrap::functions::FETCH_FUNCTIONS;
@@ -82,7 +83,7 @@ use crate::host::{
     own_data, string, system_error, throw_error, throw_type_error, throw_type_error_for,
     throw_unallocated,
 };
-use crate::loader::refused::{NOT_GRANTED, NotGranted};
+use crate::loader::refused::{NOT_GRANTED, NetNeed, NotGranted};
 use crate::runtime_state::{RunState, state_of};
 use crate::{Authority, NetGrant};
 
@@ -253,9 +254,19 @@ pub fn connect_by(runtime: &mut JsRuntime, helper: ReadyHelper) -> std::io::Resu
         .as_deref()
         .and_then(|state| state.run.as_ref())
     {
-        run.net.dial_by(Arc::new(Dialer::Helper(link)));
+        run.net.dial_by(Arc::new(Dialer::Helper {
+            link,
+            apart: has_own_loopback(run),
+        }));
     }
     Ok(())
+}
+
+/// Whether the run's programs listen on a loopback of its own, in its box, where
+/// `localhost` in its grant is the machine's.
+fn has_own_loopback(run: &RunState) -> bool {
+    let spawn = run.data.spawn.as_ref();
+    !run.data.in_no_box && spawn.is_some_and(|spawn| spawn.loopback() == ProgramLoopback::Reached)
 }
 
 /// The hosts `authority` grants the run's root, `None` where it grants none.
@@ -419,19 +430,22 @@ pub fn narrow<'s>(
             None
         }
         Err(NarrowRefusal::NotGranted(refusal)) => {
-            refuse(state, scope, errors, &refusal);
+            refuse(state, scope, errors, &refusal, held.is_null());
             None
         }
     }
 }
 
-/// Throws `refusal`, `not_granted`, and records it where it fails the run.
+/// Throws `refusal`, `not_granted`, by the run's root where `is_root`, and records
+/// it where it fails the run, or else what it needed for where nothing catches it.
 fn refuse(
     state: &RunState,
     scope: &v8::PinScope<'_, '_>,
     errors: DeclaredFamily,
     refusal: &NetRefusal,
+    is_root: bool,
 ) {
+    let need = need_of(state, refusal, is_root);
     let target = refusal.target();
     if let (Some(text), Some(why)) = (string(scope, &target), string(scope, &refusal.to_string())) {
         let cause = v8::Exception::error(scope, why);
@@ -444,9 +458,55 @@ fn refuse(
             NetRefusal::Address { refused, .. } => Some(*refused),
             _ => None,
         };
-        state
-            .refusals
-            .record_not_granted(NotGranted::Net { address }, &target);
+        // a program it started may be what it asked for
+        let apart = need.is_some()
+            && refusal.is_loopback()
+            && state.net.children.get().is_some()
+            && has_own_loopback(state);
+        let refused = NotGranted::Net {
+            address,
+            need,
+            apart,
+        };
+        state.refusals.record_not_granted(refused, &target);
+    } else if let Some(need) = need {
+        state.refusals.record_net_answer(&target, need);
+    }
+}
+
+/// What would have let through what `refusal` refused, by the run's root where
+/// `is_root`, if a grant would.
+fn need_of(state: &RunState, refusal: &NetRefusal, is_root: bool) -> Option<NetNeed> {
+    match refusal {
+        // a handle the program narrowed is widened by no grant
+        NetRefusal::Narrow(_)
+        | NetRefusal::Host {
+            named_by: NamedBy::Program,
+            ..
+        } => is_root.then_some(NetNeed::Host),
+        // one narrowed to less than the run was granted refuses what it was
+        NetRefusal::Host {
+            endpoint,
+            named_by: NamedBy::Redirect,
+        } => {
+            let root = state.net.root.get()?;
+            let is_granted = root.hosts.reach(endpoint).is_some();
+            // naming the machine's own, or its network's, would let any server it asks
+            // send the run there
+            let is_public = endpoint
+                .own_addresses()
+                .is_none_or(|addresses| reachable(addresses, Reach::Public).is_ok());
+            (!is_granted && is_public).then_some(NetNeed::Redirect)
+        }
+        NetRefusal::Address {
+            endpoint, named_by, ..
+        } => match (endpoint.own_addresses(), named_by) {
+            (Some(_), NamedBy::Program) => Some(NetNeed::Named),
+            // as for a redirect's host above
+            (Some(_), NamedBy::Redirect) => None,
+            (None, _) => Some(NetNeed::Address),
+        },
+        NetRefusal::Scheme(_) | NetRefusal::OffLoopback { .. } | NetRefusal::NoBox { .. } => None,
     }
 }
 
@@ -475,7 +535,14 @@ pub fn fetch<'s>(
             if let SentBody::Stream(reader) = asked.body {
                 let _ = call(scope, &script.release_upload, &[reader]);
             }
-            throw(state, scope, errors, refusal.into(), None);
+            match refusal {
+                FirstRefusal::NotGranted(refusal) => {
+                    refuse(state, scope, errors, &refusal, held.is_null());
+                }
+                refusal @ FirstRefusal::BadPort => {
+                    throw(state, scope, errors, refusal.into(), None);
+                }
+            }
             return None;
         }
     };
@@ -665,7 +732,11 @@ fn throw(
     error: Option<v8::Local<'_, v8::Value>>,
 ) {
     let cause = match unanswered {
-        Unanswered::NotGranted(refusal) => return refuse(state, scope, errors, &refusal),
+        Unanswered::NotGranted(refusal) => {
+            // a host the program named was judged as it asked, so this one's need
+            // is the same by any handle
+            return refuse(state, scope, errors, &refusal, false);
+        }
         Unanswered::Redirect(message) => return throw_type_error(scope, &message),
         Unanswered::Failed(Failure { why, code }) => system_error(scope, &why, code),
         Unanswered::Source => error.map(|error| v8::Local::new(scope, error)),

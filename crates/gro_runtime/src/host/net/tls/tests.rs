@@ -88,7 +88,7 @@ fn on_each_dialer(case: &impl AsyncFn(&Dialer)) {
     block_on(async {
         let run = async {
             let link = Link::new(ReadyHelper(ours.into()), WAIT_LIMIT).unwrap();
-            case(&Dialer::Helper(link)).await;
+            case(&Dialer::Helper { link, apart: false }).await;
         };
         let (served, ()) = tokio::join!(serving(theirs, &hosts), run);
         served.unwrap();

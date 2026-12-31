@@ -621,6 +621,50 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
     );
 }
 
+/// What `net` refused has a line for each kind of need, naming no host.
+#[test]
+fn the_hints_say_what_a_net_refusal_needed() {
+    use gro_runtime::{NeededGrant, NetNeed, Refusals};
+
+    let hints = |needs: &[NetNeed]| {
+        super::refusals::grant_hints(
+            &Refusals {
+                needed: needs.iter().copied().map(NeededGrant::Net).collect(),
+                ..Refusals::default()
+            },
+            None,
+        )
+    };
+    let go = "hint: grant flags go right after the command word, before any path or other arg";
+    let child = "hint: localhost here is the machine's: reach a server the run started through \
+                 its child's net, like child.net.fetch";
+    for (need, hint) in [
+        (
+            NetNeed::Host,
+            "hint: add --allow-net naming the host to grant what net refused",
+        ),
+        (
+            NetNeed::Named,
+            "hint: '*' grants only hosts at public addresses: add --allow-net naming the host \
+             itself to grant what net refused",
+        ),
+        (
+            NetNeed::Address,
+            "hint: no grant of that name reaches an address that isn't public: fetch the address \
+             itself, under --allow-net naming it",
+        ),
+        (
+            NetNeed::Redirect,
+            "hint: a redirect led to a host the run isn't granted: add --allow-net naming it to \
+             follow it",
+        ),
+    ] {
+        assert_eq!(hints(&[need]), [hint, go]);
+        assert_eq!(hints(&[NetNeed::Child, need]), [child, hint, go]);
+    }
+    assert_eq!(hints(&[NetNeed::Child]), [child]);
+}
+
 /// Each need alone ends its hints with the line saying where grant flags
 /// go when its hint names a flag to add, an entry's own directory named by
 /// its flag or not, and never when it names none: a symlink's, a handle's,
@@ -628,7 +672,7 @@ fn the_hints_name_env_s_variables_and_fs_s_kinds() {
 #[test]
 fn the_hints_say_where_flags_go_after_a_flag_to_add_alone() {
     use gro_runtime::resolver::Capability;
-    use gro_runtime::{FsNeed, NeededGrant, Refusals};
+    use gro_runtime::{FsNeed, NeededGrant, NetNeed, Refusals};
 
     use super::EntryDir;
     use super::refusals::grant_hints;
@@ -657,8 +701,13 @@ fn the_hints_say_where_flags_go_after_a_flag_to_add_alone() {
         NeededGrant::Fs(FsNeed::EntryDirWrite),
         NeededGrant::EntryDirImport,
         NeededGrant::RunIn,
+        NeededGrant::Net(NetNeed::Host),
+        NeededGrant::Net(NetNeed::Named),
+        NeededGrant::Net(NetNeed::Address),
+        NeededGrant::Net(NetNeed::Redirect),
     ];
     let unflagged = [
+        NeededGrant::Net(NetNeed::Child),
         NeededGrant::Fs(FsNeed::LinkTarget),
         NeededGrant::Fs(FsNeed::TopLevelDotEntry),
         NeededGrant::Fs(FsNeed::OpenDir),

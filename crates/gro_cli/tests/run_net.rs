@@ -55,10 +55,14 @@ const SIGCONT: i32 = 18;
 const NO_HELPER: &str =
     "error: failed to start the gro process that reaches the network for the run: ";
 
-/// A project of four programs. `main.mjs` prints what `net.fetch` gives of each of
+/// A project of programs. `main.mjs` prints what `net.fetch` gives of each of
 /// its arguments, or why it gives nothing; `waits.mjs` of its one argument, then
-/// again once there's a file `ask`; `idles.mjs` what `net` is, then goes on; and
-/// `plain.mjs`, which imports no `net`, goes on.
+/// again once there's a file `ask`; `idles.mjs` what `net` is, then goes on;
+/// `ends.mjs` the same, then ends as its argument says once there's a file `ask`;
+/// `plain.mjs`, which imports no `net`, goes on; `top.mjs` lets its fetch's error end
+/// the run; `narrowed.mjs` does by a handle narrowed to the hosts its other arguments
+/// name; and `asks.mjs` starts the program its first argument names, if any, then
+/// asks for the second and catches it.
 fn project(name: &str) -> Scratch {
     Scratch::new(
         name,
@@ -94,8 +98,45 @@ setInterval(() => {}, 1000);
 ",
             ),
             (
+                "ends.mjs",
+                "import {args} from '@fuzdev/gro/args.ts';
+import {exit} from '@fuzdev/gro/exit.ts';
+import {fs} from '@fuzdev/gro/fs.ts';
+import {net} from '@fuzdev/gro/net.ts';
+console.log(typeof net);
+while (!(await fs.project.exists('ask'))) await new Promise((resolve) => setTimeout(resolve, 5));
+if (args[0] === 'exit') exit(3);
+if (args[0] === 'throw') throw new Error('ended');
+",
+            ),
+            (
                 "plain.mjs",
                 "console.log('going');\nsetInterval(() => {}, 1000);\n",
+            ),
+            (
+                "top.mjs",
+                "import {args} from '@fuzdev/gro/args.ts';
+import {net} from '@fuzdev/gro/net.ts';
+await net.fetch(args[0]);
+",
+            ),
+            (
+                "narrowed.mjs",
+                "import {args} from '@fuzdev/gro/args.ts';
+import {net} from '@fuzdev/gro/net.ts';
+const [url, ...hosts] = args;
+await net.narrow({hosts}).fetch(url);
+",
+            ),
+            (
+                "asks.mjs",
+                "import {args} from '@fuzdev/gro/args.ts';
+import {net} from '@fuzdev/gro/net.ts';
+import {spawn} from '@fuzdev/gro/spawn.ts';
+const [program, url] = args;
+if (program) await (await spawn.program(program).start([])).closed;
+console.log(await net.fetch(url).then(() => 'ok', (error) => error.message));
+",
             ),
         ],
     )
@@ -197,6 +238,17 @@ fn a_boxed_run_fetches_by_its_helper() {
         assert_eq!(of("cmdline"), format!("gro\0{HELPER_ARG}\0").into_bytes());
         assert_eq!(of("comm"), b"gro\n");
     }
+}
+
+/// `gro` run with `args` where the kernel lacks what the box takes, and the fallback to
+/// no box is allowed.
+fn below_the_floor(args: &[&str]) -> Command {
+    let filter = seccomp_refusing(SYS_LANDLOCK_CREATE_RULESET, FILTER_ENOSYS);
+    let mut command = wrapped_fgro_command(filter, args);
+    command
+        .env_remove(GRO_TEST_UNBOXED)
+        .env(GRO_FALLBACK, "all");
+    command
 }
 
 /// What a program that names each of `asks` is told, by its last cause, and the code
@@ -335,6 +387,268 @@ console.log(await (await net.fetch('http://' + args.join(':') + '/ok')).text());
     }
 }
 
+/// The hints a run's stderr ends in.
+fn hints(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .filter(|line| line.starts_with("hint: "))
+        .collect()
+}
+
+const HINT_HOST: &str = "hint: add --allow-net naming the host to grant what net refused";
+const HINT_NAMED: &str = "hint: '*' grants only hosts at public addresses: add --allow-net naming \
+                          the host itself to grant what net refused";
+const HINT_ADDRESS: &str = "hint: no grant of that name reaches an address that isn't public: \
+                            fetch the address itself, under --allow-net naming it";
+const HINT_REDIRECT: &str = "hint: a redirect led to a host the run isn't granted: add \
+                             --allow-net naming it to follow it";
+const HINT_CHILD: &str = "hint: localhost here is the machine's: reach a server the run started \
+                          through its child's net, like child.net.fetch";
+const HINT_GO: &str =
+    "hint: grant flags go right after the command word, before any path or other arg";
+
+/// A refusal hints at the flag that would grant it, a caught one's among them, and a
+/// server's redirect only when it's what ended the run.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_refusal_hints_at_its_grant() {
+    let project = project("run_net_hints");
+    let [a, b] = [Site::start().unwrap(), Site::start().unwrap()];
+    let grant = allow_net(&a.host);
+    // refused before anything is looked up
+    let redirect = format!("{}/to/302?http%3A%2F%2Fa.test%2Fok", a.origin);
+    let other = format!("{}/ok", b.origin);
+    for flags in boxed("a_refusal_hints_at_its_grant") {
+        for (file, grant, url, code, expected) in [
+            ("main.mjs", &*grant, &other, 1, &[HINT_HOST, HINT_GO][..]),
+            ("top.mjs", &grant, &other, 1, &[HINT_HOST, HINT_GO]),
+            (
+                "main.mjs",
+                "--allow-net=*",
+                &other,
+                1,
+                &[HINT_NAMED, HINT_GO],
+            ),
+            ("top.mjs", &grant, &redirect, 1, &[HINT_REDIRECT, HINT_GO]),
+            ("main.mjs", &grant, &redirect, 0, &[]),
+        ] {
+            let args = granting(flags, grant, &[file, url]);
+            let (ended_by, _, stderr) = ended(in_project(fgro_command(&args), &project));
+            assert_eq!(
+                (ended_by, hints(&stderr)),
+                (Some(code), expected.to_vec()),
+                "{flags:?} {file} {grant} {url}: {stderr}"
+            );
+        }
+    }
+}
+
+/// A refusal no grant would lift hints at none: a narrowed handle's, whatever the run
+/// is granted, and an address that isn't public, or `localhost`, a redirect led to,
+/// which naming would let any server reach. A narrowed handle's redirect to a host the
+/// run lacks still hints.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_refusal_no_grant_lifts_hints_at_none() {
+    let project = project("run_net_no_hint");
+    let [a, b] = [Site::start().unwrap(), Site::start().unwrap()];
+    let [one, both] = [
+        allow_net(&a.host),
+        allow_net(&[&*a.host, &b.host].join(",")),
+    ];
+    let blanket = allow_net(&format!("*,{}", a.host));
+    let redirect = format!("{}/to/302?http%3A%2F%2F{}%2Fok", a.origin, b.host);
+    // refused before anything is looked up
+    let [named, public, local, linked] = ["a.test", "8.8.8.8", "localhost:1234", "169.254.169.254"]
+        .map(|host| format!("{}/to/302?http%3A%2F%2F{host}%2Fok", a.origin));
+    let other = format!("{}/ok", b.origin);
+    for flags in boxed("a_refusal_no_grant_lifts_hints_at_none") {
+        for (grant, args, expected) in [
+            (&both, &["narrowed.mjs", &other, &a.host][..], &[][..]),
+            (&both, &["narrowed.mjs", &redirect, &a.host], &[]),
+            (
+                &one,
+                &["narrowed.mjs", &named, &a.host],
+                &[HINT_REDIRECT, HINT_GO],
+            ),
+            (&one, &["top.mjs", &public], &[HINT_REDIRECT, HINT_GO]),
+            (&one, &["top.mjs", &redirect], &[]),
+            (&one, &["top.mjs", &local], &[]),
+            (&one, &["top.mjs", &linked], &[]),
+            (&blanket, &["top.mjs", &redirect], &[]),
+        ] {
+            let args = granting(flags, grant, args);
+            let (code, _, stderr) = ended(in_project(fgro_command(&args), &project));
+            assert!(stderr.contains("NetError: not_granted: "), "{stderr}");
+            assert_eq!(
+                (code, hints(&stderr)),
+                (Some(1), expected.to_vec()),
+                "{args:?}: {stderr}"
+            );
+        }
+    }
+}
+
+/// Puts its `$0` in place of the system's hosts file, then is the rest.
+const WITH_HOSTS: &str = r#"mount --bind "$0" /etc/hosts && exec "$@""#;
+
+/// A granted name at an address that isn't public is refused, saying what it came to,
+/// its hint naming the address as what to fetch, and only where that ended the run.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_name_at_a_private_address_hints_at_the_address() {
+    if host_namespace_probe() != "entered" {
+        println!("not run: no namespace to put a hosts file in");
+        return;
+    }
+    let project = project("run_net_private");
+    std::fs::write(project.0.join("hosts"), "10.0.0.5 private.test\n").unwrap();
+    for (file, code, expected) in [
+        ("top.mjs", 1, &[HINT_ADDRESS, HINT_GO][..]),
+        ("main.mjs", 0, &[]),
+    ] {
+        let mut wrapper = Command::new("unshare");
+        wrapper.args(["-rm", "sh", "-c", WITH_HOSTS, "hosts"]);
+        let args = [
+            "run",
+            "--allow-net=private.test",
+            file,
+            "http://private.test/",
+        ];
+        let (ended_by, stdout, stderr) =
+            ended(in_project(wrapped_fgro_command(wrapper, &args), &project));
+        assert_eq!(
+            (ended_by, hints(&stderr)),
+            (Some(code), expected.to_vec()),
+            "{stdout}{stderr}"
+        );
+        assert!(
+            format!("{stdout}{stderr}")
+                .contains("private.test resolved to 10.0.0.5, a private address"),
+            "{stdout}{stderr}"
+        );
+    }
+}
+
+/// `localhost` refused once the run has started a program hints at the child's `net`
+/// too, since that program listens on another loopback; not before one is started, not
+/// for another host, and not in no box, where the program listens on the machine's.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn localhost_refused_beside_a_child_hints_at_its_net() {
+    if !needs_a_process_list("localhost_refused_beside_a_child_hints_at_its_net") {
+        return;
+    }
+    let project = project("run_net_child_hint");
+    let flags = ["run", "--allow-run=true"];
+    for (program, target, grant, expected) in [
+        (
+            "true",
+            "localhost:1234",
+            "--allow-net=a.test",
+            &[HINT_CHILD, HINT_HOST, HINT_GO][..],
+        ),
+        (
+            "true",
+            "127.0.0.1:1234",
+            "--allow-net=*",
+            &[HINT_CHILD, HINT_NAMED, HINT_GO],
+        ),
+        (
+            "",
+            "localhost:1234",
+            "--allow-net=a.test",
+            &[HINT_HOST, HINT_GO],
+        ),
+        (
+            "true",
+            "b.test",
+            "--allow-net=a.test",
+            &[HINT_HOST, HINT_GO],
+        ),
+    ] {
+        let url = format!("http://{target}/");
+        let args = granting(&flags, grant, &["asks.mjs", program, &url]);
+        let (code, _, stderr) = ended(in_project(fgro_command(&args), &project));
+        assert_eq!(
+            (code, hints(&stderr)),
+            (Some(1), expected.to_vec()),
+            "{program} {target}: {stderr}"
+        );
+    }
+    let args = [
+        "run",
+        "--allow-run=true",
+        "--allow-net=a.test",
+        "asks.mjs",
+        "true",
+    ];
+    let args = [&args[..], &["http://localhost:1234/"]].concat();
+    let (code, _, stderr) = ended(in_project(below_the_floor(&args), &project));
+    assert_eq!(
+        (code, hints(&stderr)),
+        (Some(1), vec![HINT_HOST, HINT_GO]),
+        "{stderr}"
+    );
+}
+
+/// `localhost` granted, with nothing listening on the machine's loopback, says whose
+/// loopback it tried in a run whose programs have their own, and in no other.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn nothing_on_localhost_says_whose_loopback_it_was() {
+    let project = project("run_net_unheard");
+    std::fs::write(
+        project.0.join("main.mjs"),
+        "import {args} from '@fuzdev/gro/args.ts';
+import {net} from '@fuzdev/gro/net.ts';
+const {cause} = await net.fetch(args[0]).catch((error) => error);
+console.log(`${cause.code} ${cause.message}`);
+",
+    )
+    .unwrap();
+    let unheard = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = unheard.local_addr().unwrap().port();
+    drop(unheard);
+    let host = format!("localhost:{port}");
+    let grant = allow_net(&host);
+    let url = format!("http://{host}/");
+    let runs: &[&[&str]] = &[&["run"], &["run", "-A", "--allow-run=true"]];
+    let own = needs_a_process_list("nothing_on_localhost_says_whose_loopback_it_was")
+        .then_some(&["run", "--allow-run=true"][..]);
+    for (flags, whose) in runs
+        .iter()
+        .map(|flags| (*flags, ""))
+        .chain(own.map(|flags| (flags, ", on the machine's loopback, not the run's own")))
+    {
+        let (code, said) = answers(&project, flags, &grant, &[&url]);
+        assert_eq!(code, Some(0), "{flags:?}: {said:?}");
+        assert_eq!(
+            said,
+            [format!(
+                "ECONNREFUSED failed to connect to {host} at 127.0.0.1: Connection refused (os \
+                 error 111){whose}"
+            )],
+            "{flags:?}"
+        );
+    }
+}
+
 /// Puts its `$0` in place of the system's bundle of authorities, then is the rest.
 const WITH_BUNDLE: &str = r#"
 set -e
@@ -401,14 +715,6 @@ fn a_run_in_no_box_has_no_helper() {
     let project = project("run_net_unboxed");
     let site = Site::start().unwrap();
     let ok = format!("{}/ok", site.origin);
-    let below_the_floor = |args: &[&str]| {
-        let filter = seccomp_refusing(SYS_LANDLOCK_CREATE_RULESET, FILTER_ENOSYS);
-        let mut command = wrapped_fgro_command(filter, args);
-        command
-            .env_remove(GRO_TEST_UNBOXED)
-            .env(GRO_FALLBACK, "all");
-        command
-    };
     for how in ["-A", "all"] {
         let hosts = allow_net(&site.host);
         let command = |args: &[&str]| match how {
@@ -554,6 +860,20 @@ fn the_helper_ends_with_its_run() {
             signal(sent, going.run.id());
             wait_bounded("the run", &mut going.run);
             wait_until("the helper outlived the run", || !runs(helper));
+        }
+        for (how, code) in [("done", 0), ("exit", 3), ("throw", 1)] {
+            let args = granting(flags, "--allow-net=localhost", &["ends.mjs", how]);
+            let mut command = in_project(fgro_command(&args), &project);
+            command.stderr(Stdio::null());
+            let mut going = Going::start(command);
+            assert_eq!(going.hear(), "object");
+            let helper = helper_of(going.run.id());
+            let ask = project.0.join("ask");
+            std::fs::write(&ask, "").unwrap();
+            let status = wait_bounded("the run", &mut going.run);
+            assert_eq!(status.code(), Some(code), "{how}");
+            wait_until("the helper outlived the run", || !runs(helper));
+            std::fs::remove_file(ask).unwrap();
         }
     }
 }
