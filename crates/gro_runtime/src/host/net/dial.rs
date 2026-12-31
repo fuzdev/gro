@@ -7,7 +7,7 @@
 //! only a helper has: [`LinkError::Ended`], and its limit on how many are open,
 //! past which the next waits. In no box they're held back by how many
 //! descriptors the process may have open, and the one past that fails, with
-//! [`ConnectFailure::Unmade`](super::connect::ConnectFailure::Unmade).
+//! [`ConnectFailure::Unmade`].
 
 use std::io::{self, IoSlice};
 use std::pin::Pin;
@@ -16,8 +16,9 @@ use std::task::{Context, Poll, ready};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 
-use super::connect::{ConnectError, Connector, Scheme, Server};
-use super::hosts::Endpoint;
+use super::addresses::reachable;
+use super::connect::{ConnectError, ConnectFailure, Connector, Scheme, Server};
+use super::hosts::{Endpoint, Hosts};
 use super::link::{Link, LinkError, LinkStream};
 use super::tls::TlsStream;
 
@@ -36,26 +37,40 @@ pub enum Dialer {
 }
 
 impl Dialer {
-    /// Connects to `endpoint` for `scheme`, once its host and an address it came to are
-    /// checked where the connection is made.
+    /// Connects to `endpoint` for `scheme`, as `hosts`, a handle's, reaches it, once
+    /// its host and an address it came to are checked where the connection is made.
+    ///
+    /// A helper checks by the run's grant alone, which can reach further than a handle
+    /// narrowed from it, so an address there's no lookup for is checked here first. A
+    /// name it looks up is held to public addresses for every handle.
     pub async fn connect(
         &self,
         endpoint: &Endpoint,
         scheme: Scheme,
+        hosts: &Hosts,
     ) -> Result<Connection, LinkError> {
+        let refused = |failure| {
+            LinkError::Connect(ConnectError {
+                endpoint: endpoint.clone(),
+                failure,
+            })
+        };
+        let reach = hosts
+            .reach(endpoint)
+            .ok_or_else(|| refused(ConnectFailure::NotGranted))?;
+        if let Some(own) = endpoint.own_addresses() {
+            reachable(own, reach).map_err(|address| refused(ConnectFailure::Address(address)))?;
+        }
         match self {
             Self::Helper { link, apart } => link
                 .connect(endpoint, scheme)
                 .await
                 .map(Connection::Relayed)
                 .map_err(|error| if *apart { error.apart() } else { error }),
-            Self::InProcess(connector) => match connector.connect(endpoint, scheme).await {
+            Self::InProcess(connector) => match connector.connect(endpoint, scheme, reach).await {
                 Ok((Server::Plain(stream), _)) => Ok(Connection::Direct(stream)),
                 Ok((Server::Tls(stream), _)) => Ok(Connection::Tls(stream)),
-                Err(failure) => Err(LinkError::Connect(ConnectError {
-                    endpoint: endpoint.clone(),
-                    failure,
-                })),
+                Err(failure) => Err(refused(failure)),
             },
             Self::NoSockets => Err(LinkError::NoSockets),
         }

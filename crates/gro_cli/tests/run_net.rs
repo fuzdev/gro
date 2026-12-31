@@ -61,7 +61,9 @@ const NO_HELPER: &str =
 /// `ends.mjs` the same, then ends as its argument says once there's a file `ask`;
 /// `plain.mjs`, which imports no `net`, goes on; `top.mjs` lets its fetch's error end
 /// the run; `narrowed.mjs` does by a handle narrowed to the hosts its other arguments
-/// name; and `asks.mjs` starts the program its first argument names, if any, then
+/// name; `narrows.mjs` narrows its first argument's handle, the run's own, one narrowed
+/// from it, or a child's, to each host its others name, catching what's refused; and
+/// `asks.mjs` starts the program its first argument names, if any, then
 /// asks for the second and catches it.
 fn project(name: &str) -> Scratch {
     Scratch::new(
@@ -126,6 +128,29 @@ await net.fetch(args[0]);
 import {net} from '@fuzdev/gro/net.ts';
 const [url, ...hosts] = args;
 await net.narrow({hosts}).fetch(url);
+",
+            ),
+            (
+                "narrows.mjs",
+                "import {args} from '@fuzdev/gro/args.ts';
+import {net} from '@fuzdev/gro/net.ts';
+const [whose, ...hosts] = args;
+const handle = {
+	root: () => net,
+	narrowed: () => net.narrow({hosts: ['a.b.test']}),
+	child: async () => {
+		const {spawn} = await import('@fuzdev/gro/spawn.ts');
+		return (await spawn.program('true').start([])).net;
+	},
+}[whose];
+const held = await handle();
+for (const host of hosts) {
+	try {
+		held.narrow({hosts: [host]});
+	} catch (error) {
+		console.log(error.message);
+	}
+}
 ",
             ),
             (
@@ -396,6 +421,8 @@ fn hints(stderr: &str) -> Vec<&str> {
 }
 
 const HINT_HOST: &str = "hint: add --allow-net naming the host to grant what net refused";
+const HINT_EVERY: &str = "hint: only a run granted '*' narrows to '*': add --allow-net='*' to \
+                          grant what net refused, or narrow to the hosts the run is granted";
 const HINT_NAMED: &str = "hint: '*' grants only hosts at public addresses: add --allow-net naming \
                           the host itself to grant what net refused";
 const HINT_ADDRESS: &str = "hint: no grant of that name reaches an address that isn't public: \
@@ -495,11 +522,119 @@ fn a_refusal_no_grant_lifts_hints_at_none() {
     }
 }
 
+/// A handle narrowed to `*` reaches nothing local, though the run names it or is
+/// granted everything, until it's narrowed to that host too, and a hint is given only
+/// where the run naming the host would let the fetch through.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_handle_narrowed_to_a_star_reaches_nothing_local() {
+    let project = project("run_net_narrowed_to_a_star");
+    let site = Site::start().unwrap();
+    let port = site.host.split_once(':').unwrap().1;
+    let blanket = "--allow-net=*".to_owned();
+    for host in [&*site.host, &format!("localhost:{port}")] {
+        let named = allow_net(&format!("*,{host}"));
+        let url = format!("http://{host}/ok");
+        let in_box = boxed("a_handle_narrowed_to_a_star_reaches_nothing_local");
+        let runs = in_box
+            .iter()
+            .flat_map(|flags| [(*flags, &*named), (*flags, &*blanket)])
+            .chain([(&["run"][..], "-A")]);
+        for (flags, grant) in runs {
+            for (hosts, is_asked) in [
+                (&["*"][..], false),
+                (&["*", host], true),
+                (&[host, "*"], true),
+            ] {
+                let args = granting(flags, grant, &["narrowed.mjs", &url]);
+                let (code, _, stderr) =
+                    ended(in_project(fgro_command(&[&args, hosts].concat()), &project));
+                let is_reached = is_asked && grant != blanket;
+                let hinted: &[&str] = if is_asked && !is_reached {
+                    &[HINT_NAMED, HINT_GO]
+                } else {
+                    &[]
+                };
+                let why = format!("{flags:?} {grant} {hosts:?} {url}: {stderr}");
+                assert_eq!(code, Some(i32::from(!is_reached)), "{why}");
+                assert_eq!(hints(&stderr), hinted, "{why}");
+                assert_eq!(
+                    stderr.contains(&format!("NetError: not_granted: {host}")),
+                    !is_reached,
+                    "{why}"
+                );
+            }
+        }
+    }
+}
+
+/// `*` refused by the run's own handle hints at both ways out, beside the hint for a
+/// host it lacks and not in its place, and by any other handle, which no grant
+/// widens, at none.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_star_the_run_isn_t_granted_hints_at_both_ways_out() {
+    let project = project("run_net_star_hint");
+    let under = "--allow-net=*.b.test";
+    let lists = needs_a_process_list("a_star_the_run_isn_t_granted_hints_at_both_ways_out");
+    for (grant, args, refused, expected) in [
+        (
+            under,
+            &["root", "*"][..],
+            "not_granted: *\n",
+            &[HINT_EVERY, HINT_GO][..],
+        ),
+        (
+            under,
+            &["root", "c.test"],
+            "not_granted: c.test\n",
+            &[HINT_HOST, HINT_GO],
+        ),
+        (
+            under,
+            &["root", "*", "c.test"],
+            "not_granted: *\nnot_granted: c.test\n",
+            &[HINT_EVERY, HINT_HOST, HINT_GO],
+        ),
+        (under, &["narrowed", "*"], "not_granted: *\n", &[]),
+        (under, &["child", "*"], "not_granted: *\n", &[]),
+        ("--allow-net=*", &["root", "*"], "", &[]),
+        ("--allow-net=*", &["narrowed", "*"], "not_granted: *\n", &[]),
+        ("-A", &["root", "*"], "", &[]),
+        ("-A", &["narrowed", "*"], "not_granted: *\n", &[]),
+        ("-A", &["child", "*"], "not_granted: *\n", &[]),
+    ] {
+        let flags: &[&str] = match (args[0], grant) {
+            ("child", "-A") | ("root" | "narrowed", _) => &["run"],
+            _ if lists => &["run", "--allow-run=true"],
+            _ => continue,
+        };
+        let args = [flags, &[grant, "narrows.mjs"], args].concat();
+        let (code, stdout, stderr) = ended(in_project(fgro_command(&args), &project));
+        assert_eq!(
+            (code, &*stdout, hints(&stderr)),
+            (
+                Some(i32::from(!refused.is_empty())),
+                refused,
+                expected.to_vec()
+            ),
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
 /// Puts its `$0` in place of the system's hosts file, then is the rest.
 const WITH_HOSTS: &str = r#"mount --bind "$0" /etc/hosts && exec "$@""#;
 
 /// A granted name at an address that isn't public is refused, saying what it came to,
-/// its hint naming the address as what to fetch, and only where that ended the run.
+/// its hint naming the address as what to fetch, and only where that ended the run and
+/// a grant could reach it.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -512,18 +647,28 @@ fn a_name_at_a_private_address_hints_at_the_address() {
     }
     let project = project("run_net_private");
     std::fs::write(project.0.join("hosts"), "10.0.0.5 private.test\n").unwrap();
-    for (file, code, expected) in [
-        ("top.mjs", 1, &[HINT_ADDRESS, HINT_GO][..]),
-        ("main.mjs", 0, &[]),
+    for (grant, file, hosts, code, expected) in [
+        (
+            "--allow-net=private.test",
+            "top.mjs",
+            &[][..],
+            1,
+            &[HINT_ADDRESS, HINT_GO][..],
+        ),
+        ("--allow-net=private.test", "main.mjs", &[], 0, &[]),
+        (
+            "--allow-net=*.test",
+            "top.mjs",
+            &[],
+            1,
+            &[HINT_ADDRESS, HINT_GO],
+        ),
+        // granted everything, it lacks no grant
+        ("-A", "narrowed.mjs", &["*"], 1, &[]),
     ] {
         let mut wrapper = Command::new("unshare");
         wrapper.args(["-rm", "sh", "-c", WITH_HOSTS, "hosts"]);
-        let args = [
-            "run",
-            "--allow-net=private.test",
-            file,
-            "http://private.test/",
-        ];
+        let args = [&["run", grant, file, "http://private.test/"], hosts].concat();
         let (ended_by, stdout, stderr) =
             ended(in_project(wrapped_fgro_command(wrapper, &args), &project));
         assert_eq!(

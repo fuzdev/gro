@@ -86,6 +86,7 @@ use gro_sys::helper::{
 use tokio::io::Interest;
 use tokio::task::JoinSet;
 
+use super::addresses::Reach;
 use super::connect::{ConnectFailure, Connector, Server, TIME_LIMITS, errno};
 use super::hosts::Hosts;
 use super::relay::{DRAIN_LIMIT, RunStream, relay};
@@ -417,7 +418,8 @@ async fn answer(
         }
     };
     let connected = {
-        let mut connecting = pin!(connector.connect(&endpoint, scheme));
+        // which of the run's handles asks isn't said, so the run's grant is all that's checked
+        let mut connecting = pin!(connector.connect(&endpoint, scheme, Reach::Any));
         poll_fn(|cx| {
             if run.poll_hang_up(cx).is_ready() {
                 return Poll::Ready(None);

@@ -10,6 +10,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpSocket;
 use url::Host;
 
+use super::super::addresses::AddressRefusal;
 use super::super::connect::TIME_LIMITS;
 use super::super::helper::ReadyHelper;
 use super::super::helper::tests::serving;
@@ -31,7 +32,10 @@ async fn connected() -> (Connection, StdTcpStream) {
         port: listener.local_addr().unwrap().port(),
     };
     let dialer = in_process(Hosts::unconfined());
-    let connection = dialer.connect(&endpoint, Scheme::Http).await.unwrap();
+    let connection = dialer
+        .connect(&endpoint, Scheme::Http, &Hosts::unconfined())
+        .await
+        .unwrap();
     (connection, listener.accept().unwrap().0)
 }
 
@@ -125,6 +129,53 @@ fn a_connection_carries_both_ways() {
     });
 }
 
+/// What a handle was narrowed out of isn't reached by either dialer, which knows the
+/// run's grant alone, and nothing hears of it.
+#[test]
+fn either_dialer_holds_a_handle_to_its_own_reach() {
+    const GRANTED: [&str; 3] = ["*", "localhost", "127.0.0.1"];
+    let run = Hosts::granted(GRANTED).unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let case = async |dialer: Dialer| {
+        for host in GRANTED.into_iter().skip(1) {
+            let endpoint = Endpoint {
+                host: Host::parse(host).unwrap(),
+                port,
+            };
+            for (asked, is_reached) in [
+                (&["*"][..], false),
+                (&["*", host], true),
+                (&[host], true),
+                (&["a.test"], false),
+            ] {
+                let hosts = run.narrow(asked.iter().copied()).unwrap();
+                let connected = dialer.connect(&endpoint, Scheme::Http, &hosts).await;
+                assert_eq!(connected.is_ok(), is_reached, "{host} by {asked:?}");
+                assert_eq!(listener.accept().is_ok(), is_reached, "{host} by {asked:?}");
+            }
+            let star = run.narrow(["*"]).unwrap();
+            let refused = dialer.connect(&endpoint, Scheme::Http, &star).await;
+            let Err(LinkError::Connect(ConnectError { failure, .. })) = refused else {
+                panic!("{refused:?}");
+            };
+            let refusal = AddressRefusal::of(endpoint.own_addresses().unwrap()[0]);
+            assert_eq!(failure, ConnectFailure::Address(refusal), "{host}");
+        }
+    };
+    block_on(case(in_process(run.clone())));
+    let (ours, theirs) = control_pair().unwrap();
+    block_on(async {
+        let run = async {
+            let link = Link::new(ReadyHelper(ours.into()), WAIT_LIMIT).unwrap();
+            case(Dialer::Helper { link, apart: false }).await;
+        };
+        let (served, ()) = tokio::join!(serving(theirs, &GRANTED), run);
+        served.unwrap();
+    });
+}
+
 /// One that isn't made says the same whichever makes it, and one that is goes
 /// both ways.
 #[test]
@@ -142,11 +193,20 @@ fn either_dialer_says_the_same() {
     let closed_port = closed.local_addr().unwrap().port();
     let said = async |dialer: Dialer| {
         let other = endpoint(Ipv4Addr::new(192, 0, 2, 1), port);
-        let refused = dialer.connect(&other, Scheme::Http).await.unwrap_err();
+        let refused = dialer
+            .connect(&other, Scheme::Http, &Hosts::unconfined())
+            .await
+            .unwrap_err();
         let failed = endpoint(Ipv4Addr::LOCALHOST, closed_port);
-        let failed = dialer.connect(&failed, Scheme::Http).await.unwrap_err();
+        let failed = dialer
+            .connect(&failed, Scheme::Http, &Hosts::unconfined())
+            .await
+            .unwrap_err();
         let made = endpoint(Ipv4Addr::LOCALHOST, port);
-        let mut made = dialer.connect(&made, Scheme::Http).await.unwrap();
+        let mut made = dialer
+            .connect(&made, Scheme::Http, &Hosts::unconfined())
+            .await
+            .unwrap();
         let (mut server, _) = answers.accept().unwrap();
         server.write_all(b"answer").unwrap();
         drop(server);

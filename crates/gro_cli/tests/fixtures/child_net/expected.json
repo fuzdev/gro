@@ -84,7 +84,8 @@
 	},
 	"narrow_by_all": {
 		"texts": [
-			"TypeError: a host is exact, never a glob: *"
+			"NetError: not_granted: *",
+			"Error: * isn't in this net's hosts, and narrow only shrinks"
 		]
 	},
 	"after_its_end": {

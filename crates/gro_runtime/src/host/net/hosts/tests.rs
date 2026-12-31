@@ -4,7 +4,7 @@ use super::super::addresses::{Reach, reachable};
 use super::super::refusal::{NamedBy, NetRefusal};
 use super::{
     BAD_PORTS, GrantFault, HostFault, HostGrant, Hosts, InvalidGrant, InvalidHost, LoopbackGrant,
-    NarrowRefusal,
+    NarrowRefusal, Requested,
 };
 
 /// The set of `hosts`, as a run is granted them.
@@ -54,7 +54,9 @@ fn is_not_held(parent: &Hosts, child: &str) -> bool {
 fn narrow_shrinks_and_never_widens() {
     let any_port = only(&["localhost"]);
     let one_port = any_port.narrow(["localhost:3000"]).unwrap();
-    assert_eq!(any_port.narrow(["localhost"]).unwrap(), any_port);
+    let same = any_port.narrow(["localhost"]).unwrap();
+    assert_eq!(same.narrow(["localhost"]).unwrap(), same);
+    assert_eq!(same.narrow(["localhost:3000"]).unwrap(), one_port);
     assert_eq!(one_port.narrow(["localhost:3000"]).unwrap(), one_port);
     assert!(is_not_held(&one_port, "localhost"));
     assert!(is_not_held(&one_port, "localhost:3001"));
@@ -229,7 +231,10 @@ fn an_empty_list_reaches_nothing() {
     let none = only(&[]);
     assert_ne!(none, every());
     assert!(!holds(&none, "http://127.0.0.1:1/"));
-    assert_eq!(none.narrow([]).unwrap(), none);
+    let narrower = every().narrow([]).unwrap();
+    assert!(!holds(&narrower, "http://a.test/"));
+    assert_eq!(narrower.narrow([]).unwrap(), narrower);
+    assert!(is_not_held(&narrower, "*"));
 }
 
 /// Each host is read and checked before the next, so the first at fault is
@@ -238,40 +243,61 @@ fn an_empty_list_reaches_nothing() {
 fn narrow_refuses_the_first_host_at_fault() {
     let parent = only(&["a.test", "b.test"]);
     assert_eq!(
-        parent.narrow(["a.test", "*", "c.test"]),
+        parent.narrow(["a.test", "*x", "c.test"]),
         Err(NarrowRefusal::Invalid(InvalidHost {
             index: 1,
             fault: HostFault::Glob
         }))
     );
     assert_eq!(
-        Hosts::granted(["*", ".", "*.test"]),
+        Hosts::granted(["*", ".", "*test"]),
         Err(InvalidGrant {
             index: 1,
             fault: GrantFault::Host(HostFault::NotAHost)
         })
     );
     assert_eq!(
-        parent.narrow(["b.test", "c.test:81", "*"]),
+        parent.narrow(["b.test", "c.test:81", "*x"]),
         Err(NarrowRefusal::NotGranted(NetRefusal::Narrow(
-            HostGrant::parse("c.test:81").unwrap()
+            Requested::parse("c.test:81").unwrap()
+        )))
+    );
+    assert_eq!(
+        parent.narrow(["b.test", "*", "c.test"]),
+        Err(NarrowRefusal::NotGranted(NetRefusal::Narrow(
+            Requested::Every
         )))
     );
 }
 
 #[test]
-fn a_star_is_a_glob_wherever_it_is() {
+fn a_star_but_one_before_a_name_is_a_glob() {
     for host in [
         "*",
-        "*.example.com",
         "exa*mple.com",
         "a*b",
+        "*github.com",
+        "a*.example.com",
+        "a.*.com",
+        "*.*.com",
+        "*.a*.com",
         "*:443",
-        "*.x:8080",
         "10.0.0.*",
+        // before no name
+        "*.",
+        "*..",
+        "*...",
+        "*.:80",
+        "*..example.com",
+        "*.%2eexample.com",
+        "*.\u{3002}example.com",
         // one that only percent-decoding or IDNA's mapping shows
         "%2a.example.com",
+        "*.%2a.example.com",
         "\u{ff0a}.example.com",
+        // the dot too
+        "*%2eexample.com",
+        "*\u{3002}example.com",
     ] {
         assert_eq!(spelled(host), Err(HostFault::Glob), "{host}");
     }
@@ -356,8 +382,16 @@ fn anything_but_a_host_is_refused_as_what_it_is() {
                 "user:se*cret:1",
                 "::1%lo",
                 "::*",
-                // a `*` in what would be an address
+                // a `*` in or before what would be an address
                 "*.0.0.1",
+                "*.4",
+                "*.1.2.3.4",
+                "*.1.2.3.4:80",
+                "*.0x7f.1",
+                "*.%31.2.3.4",
+                "*.[::1]",
+                "*.[::1]:80",
+                "*.::1",
                 "[::*]:80",
                 "[::1",
                 "[::1]x",
@@ -408,8 +442,12 @@ fn a_blocked_port_is_a_fault_of_a_grant_alone() {
     }
     // a host is one before its port is looked at
     assert_eq!(
-        Hosts::granted(["*.test:25"]).unwrap_err().fault,
+        Hosts::granted(["a.*.test:25"]).unwrap_err().fault,
         GrantFault::Host(HostFault::Glob)
+    );
+    assert_eq!(
+        Hosts::granted(["*.test:25"]).unwrap_err().fault,
+        GrantFault::BlockedPort(25)
     );
 }
 
@@ -423,6 +461,8 @@ fn a_name_with_an_equals_sign_is_a_fault_of_a_grant_alone() {
         "nas\u{ff1d}lan",
         "=",
         "a=b:80",
+        "*.nas=lan",
+        "*.nas%3dlan:80",
     ] {
         for (listed, index) in [
             (vec![name], 0),
@@ -473,15 +513,23 @@ fn an_equals_sign_is_the_last_fault_looked_for() {
     );
 }
 
-/// `*` alone is every host, and only as a grant.
+/// Only a literal `*`, alone, is every host.
 #[test]
-fn a_star_alone_is_every_host_of_a_grant() {
+fn a_star_alone_is_every_host() {
     assert_eq!(only(&["*", "*"]), every());
     assert_eq!(only(&["a.test", "*"]), only(&["*", "a.test"]));
     for star in ["%2a", "\u{ff0a}", "*.", "*:80"] {
         assert_eq!(
             Hosts::granted([star]).unwrap_err().fault,
             GrantFault::Host(HostFault::Glob),
+            "{star}"
+        );
+        assert_eq!(
+            every().narrow([star]),
+            Err(NarrowRefusal::Invalid(InvalidHost {
+                index: 0,
+                fault: HostFault::Glob
+            })),
             "{star}"
         );
     }
@@ -492,13 +540,173 @@ fn a_star_alone_is_every_host_of_a_grant() {
             "{star:?}"
         );
     }
-    assert_eq!(
-        every().narrow(["*"]),
-        Err(NarrowRefusal::Invalid(InvalidHost {
-            index: 0,
-            fault: HostFault::Glob
-        }))
-    );
+}
+
+/// `*` is held by a set of every host alone, and only one narrowed to it is another.
+#[test]
+fn a_star_is_narrowed_to_from_every_host_alone() {
+    for parent in [
+        every(),
+        only(&["a.test", "*"]),
+        Hosts::unconfined(),
+        every().narrow(["*"]).unwrap(),
+        Hosts::unconfined().narrow(["a.test", "*"]).unwrap(),
+    ] {
+        let child = parent.narrow(["*"]).unwrap();
+        assert!(holds(&child, "https://b.test:8443/"), "{parent:?}");
+        assert_eq!(child.ports(), None);
+        assert_eq!(child.narrow(["*"]).unwrap(), child);
+        assert!(!is_not_held(&child, "*.example.com"));
+        assert_eq!(
+            child.narrow(["a.test:80"]).unwrap().ports(),
+            Some([80].into())
+        );
+    }
+    for parent in [
+        only(&[]),
+        only(&["a.test", "*.test"]),
+        every().narrow(["a.test"]).unwrap(),
+        Hosts::unconfined().narrow(["*.com"]).unwrap(),
+        Hosts::loopback(LoopbackGrant::Whole),
+        Hosts::loopback(LoopbackGrant::Named(Some(Box::new(every())))),
+    ] {
+        assert!(is_not_held(&parent, "*"), "{parent:?}");
+    }
+}
+
+/// What a run named is reached further than `*` reaches only by a handle that
+/// was narrowed to it by name each time, and on the ports that both name.
+#[test]
+fn a_star_carries_over_nothing_the_run_named() {
+    let address = |text: &str| Reach::Address(text.parse().unwrap());
+    let run = only(&["*", "localhost:3000", "10.0.0.5:80", "10.0.0.6", "*.b.test"]);
+    let narrowed = |hosts: &[&[&str]]| {
+        hosts.iter().fold(run.clone(), |parent, hosts| {
+            parent.narrow(hosts.iter().copied()).unwrap()
+        })
+    };
+    let loopback = "http://localhost:3000/";
+    for (hosts, url, reached) in [
+        (&[&["*"][..]][..], loopback, Reach::Public),
+        (&[&["*"]], "http://10.0.0.6/", Reach::Public),
+        (&[&["*"]], "http://a.b.test/", Reach::Public),
+        (&[&["*", "localhost:3000"]], loopback, Reach::Loopback),
+        (&[&["localhost:3000", "*"]], loopback, Reach::Loopback),
+        (&[&["*", "localhost"]], loopback, Reach::Loopback),
+        (&[&["*", "localhost"]], "http://localhost/", Reach::Public),
+        (&[&["*", "localhost:80"]], loopback, Reach::Public),
+        (
+            &[&["*", "localhost:3000"]],
+            "http://10.0.0.6/",
+            Reach::Public,
+        ),
+        (
+            &[&["*", "10.0.0.5"]],
+            "http://10.0.0.5/",
+            address("10.0.0.5"),
+        ),
+        (&[&["*", "10.0.0.5"]], "http://10.0.0.5:81/", Reach::Public),
+        (
+            &[&["*", "10.0.0.6:81"]],
+            "http://10.0.0.6:81/",
+            address("10.0.0.6"),
+        ),
+        (&[&["*", "10.0.0.6:81"]], "http://10.0.0.6/", Reach::Public),
+        // the run held it by its `*` alone
+        (&[&["*", "10.0.0.7"]], "http://10.0.0.7/", Reach::Public),
+        // each narrowing after goes on from there
+        (&[&["*"], &["*", "localhost:3000"]], loopback, Reach::Public),
+        (&[&["*"], &["localhost:3000"]], loopback, Reach::Public),
+        (&[&["*", "localhost"], &["*"]], loopback, Reach::Public),
+        (
+            &[&["*", "localhost"], &["localhost:3000"]],
+            loopback,
+            Reach::Loopback,
+        ),
+        (
+            &[&["*", "10.0.0.6"], &["*", "10.0.0.6:81"]],
+            "http://10.0.0.6:81/",
+            address("10.0.0.6"),
+        ),
+        (
+            &[&["*", "10.0.0.6:81"], &["*", "10.0.0.6"]],
+            "http://10.0.0.6/",
+            Reach::Public,
+        ),
+        (
+            &[&["*", "10.0.0.6:81"], &["10.0.0.6"]],
+            "http://10.0.0.6:81/",
+            address("10.0.0.6"),
+        ),
+    ] {
+        assert_eq!(reach(&narrowed(hosts), url), reached, "{hosts:?} {url}");
+    }
+}
+
+/// Everything (`-A`) narrowed to `*` reaches public addresses, but for what's
+/// named beside it, which is reached at any address, as one narrowed to that alone
+/// is.
+#[test]
+fn everything_narrowed_to_a_star_reaches_public_addresses() {
+    let all = Hosts::unconfined();
+    let star = all.narrow(["*"]).unwrap();
+    for url in ["http://a.test/", "http://10.0.0.5/", "http://localhost/"] {
+        assert_eq!(reach(&star, url), Reach::Public, "{url}");
+    }
+    let union = all.narrow(["*", "10.0.0.5", "*.lan:80"]).unwrap();
+    for (url, reached) in [
+        ("http://10.0.0.5:81/", Reach::Any),
+        ("http://nas.lan/", Reach::Any),
+        ("http://nas.lan:81/", Reach::Public),
+        ("http://10.0.0.6/", Reach::Public),
+        ("http://a.test/", Reach::Public),
+    ] {
+        assert_eq!(reach(&union, url), reached, "{url}");
+    }
+    // what two narrowings name is what both do
+    for (first, second, url) in [
+        ("*.lan", "b.lan", "http://c.lan/"),
+        ("b.lan", "*.lan", "http://c.lan/"),
+        ("b.lan:81", "b.lan:82", "http://b.lan:81/"),
+        ("b.lan:81", "b.lan:82", "http://b.lan:82/"),
+    ] {
+        let twice = all.narrow(["*", first]).unwrap();
+        let twice = twice.narrow(["*", second]).unwrap();
+        assert_eq!(reach(&twice, url), Reach::Public, "{first} {second} {url}");
+    }
+    let widened = star.narrow(["*", "10.0.0.5"]).unwrap();
+    assert_eq!(reach(&widened, "http://10.0.0.5/"), Reach::Public);
+    let named = union.narrow(["nas.lan", "b.lan:80", "*.a.lan"]).unwrap();
+    for (url, reached) in [
+        ("http://nas.lan/", Reach::Any),
+        ("http://nas.lan:81/", Reach::Public),
+        ("http://b.lan/", Reach::Any),
+        ("http://x.a.lan/", Reach::Any),
+        ("http://x.a.lan:81/", Reach::Public),
+    ] {
+        assert_eq!(reach(&named, url), reached, "{url}");
+    }
+}
+
+/// Naming a host in the run's grant is what a handle lacks only where it asked
+/// for the host by name.
+#[test]
+fn a_handle_asks_for_what_it_was_narrowed_to_by_name() {
+    let run = every();
+    let local = check(&run, "http://localhost:3000/").unwrap();
+    for (hosts, is_asked) in [
+        (run.clone(), true),
+        (run.narrow(["*"]).unwrap(), false),
+        (run.narrow(["*", "localhost"]).unwrap(), true),
+        (run.narrow(["localhost:3000"]).unwrap(), true),
+        (run.narrow(["*", "localhost:80"]).unwrap(), false),
+        (
+            run.narrow(["*"]).unwrap().narrow(["localhost"]).unwrap(),
+            false,
+        ),
+    ] {
+        assert_eq!(hosts.asks_for(&local), is_asked, "{hosts:?}");
+    }
 }
 
 /// A password with a comma cuts a URL into items, and one of them can read as
@@ -510,7 +718,8 @@ fn a_url_cut_at_a_comma_keeps_none_of_its_password() {
         ("user*:1234,5@a.test", 1, HostFault::MoreThanAHost),
         ("user:12,sec*ret,x@a.test", 2, HostFault::MoreThanAHost),
         ("user:25,5@a.test", 1, HostFault::MoreThanAHost),
-        ("b.test,*,*.x,https://user:1@a.test", 3, HostFault::Scheme),
+        ("b.test,*,*x,https://user:1@a.test", 3, HostFault::Scheme),
+        ("*.x,sec*ret,*.y@a.test", 2, HostFault::MoreThanAHost),
     ] {
         assert_eq!(
             Hosts::granted(url.split(',')),
@@ -538,6 +747,14 @@ fn a_host_is_what_its_spelling_reaches() {
         ("B\u{dc}CHER.example", "xn--bcher-kva.example"),
         ("XN--bcher-kva.example", "xn--bcher-kva.example"),
         ("EXAMPLE.com.:8080", "example.com:8080"),
+        // every name under one
+        ("*.example.com", "*.example.com"),
+        ("*.EXAMPLE.com.:080", "*.example.com:80"),
+        ("*.ex%61mple\u{3002}com", "*.example.com"),
+        ("*.B\u{dc}CHER.example", "*.xn--bcher-kva.example"),
+        ("*.\u{5d0}.test", "*.xn--4db.test"),
+        ("*.com", "*.com"),
+        ("*.localhost", "*.localhost"),
         // loopback, however it's spelled
         ("127.0.0.1", "127.0.0.1"),
         ("127.0.0.1.", "127.0.0.1"),
@@ -590,7 +807,7 @@ fn spellings_of_one_name_are_one_grant() {
             for child in group {
                 assert_eq!(
                     only(&[*parent]).narrow([*child]).unwrap(),
-                    only(&[*parent]),
+                    only(&[*parent]).narrow([*parent]).unwrap(),
                     "{parent} covers {child}"
                 );
             }
@@ -642,6 +859,9 @@ fn a_grant_reads_back_as_itself() {
         "0x7f.1:443",
         "[0::1]:9000",
         "[::ffff:127.0.0.1]",
+        "*.example.com",
+        "*.example.com..:80",
+        "*.B\u{fc}cher.example.",
     ] {
         let grant = HostGrant::parse(host).unwrap();
         assert_eq!(HostGrant::parse(&grant.to_string()), Ok(grant), "{host}");
@@ -670,6 +890,166 @@ fn a_host_grant_matches_its_normalized_spellings_any_port() {
     ] {
         assert!(!holds(&hosts, url), "{url}");
     }
+}
+
+/// `*.` and a name is every name under that one, at any depth, and neither
+/// the name nor one that only ends as it does.
+#[test]
+fn a_star_before_a_name_is_every_name_under_it() {
+    let hosts = only(&["*.EXAMPLE.com."]);
+    for url in [
+        "http://api.example.com/",
+        "https://b.a.example.com:8443/",
+        "http://API.Example.COM./",
+        "http://xn--bcher-kva.example.com/",
+        "http://b\u{fc}cher.example.com/",
+        // a name `url` takes, which is under it as any other is
+        "http://*.example.com/",
+        "http://a..example.com/",
+    ] {
+        assert!(holds(&hosts, url), "{url}");
+    }
+    for (url, target) in [
+        ("http://example.com/", "example.com:80"),
+        ("http://example.com./", "example.com:80"),
+        ("http://evilexample.com/", "evilexample.com:80"),
+        ("http://.example.com/", ".example.com:80"),
+        ("http://api.example.com../", "api.example.com..:80"),
+        (
+            "http://api.example.com.evil.test/",
+            "api.example.com.evil.test:80",
+        ),
+        ("http://api.example.co/", "api.example.co:80"),
+        ("http://com/", "com:80"),
+        ("http://127.0.0.1/", "127.0.0.1:80"),
+    ] {
+        assert_eq!(refused(&hosts, url), target);
+    }
+    let one_port = only(&["*.example.com:443"]);
+    assert!(holds(&one_port, "https://api.example.com/"));
+    assert!(holds(&one_port, "http://api.example.com:443/"));
+    assert_eq!(
+        refused(&one_port, "http://api.example.com/"),
+        "api.example.com:80"
+    );
+    // by IDNA on both sides
+    let idna = only(&["*.b\u{fc}cher.example"]);
+    assert!(holds(&idna, "http://a.xn--bcher-kva.example/"));
+    assert!(holds(&idna, "http://a.B\u{dc}CHER.example/"));
+}
+
+/// A `*.` is narrowed to what it holds alone, and no name holds one.
+#[test]
+fn a_star_before_a_name_narrows_to_what_is_under_it() {
+    for (parent, held, not_held) in [
+        (
+            &["*.example.com"][..],
+            &[
+                "*.example.com",
+                "*.example.com:80",
+                "*.api.example.com",
+                "*.b.api.example.com:80",
+                "api.example.com",
+                "b.api.example.com:80",
+            ][..],
+            &[
+                "example.com",
+                "evilexample.com",
+                "*.evilexample.com",
+                "*.com",
+                "127.0.0.1",
+            ][..],
+        ),
+        (
+            &["*.example.com:80"],
+            &[
+                "*.example.com:80",
+                "*.api.example.com:80",
+                "api.example.com:80",
+            ],
+            &["*.example.com", "*.example.com:81", "api.example.com"],
+        ),
+        (
+            &["example.com", "api.example.com"],
+            &["api.example.com"],
+            &["*.example.com", "*.api.example.com", "*.example.com:80"],
+        ),
+        (&["*"], &["*.example.com", "*.com", "*.localhost"], &[]),
+        // the whole of it is held on neither port's grant
+        (
+            &["*.example.com:80", "*.example.com:81"],
+            &["*.example.com:81"],
+            &["*.example.com", "*.example.com:82"],
+        ),
+    ] {
+        let parent = only(parent);
+        for child in held {
+            let narrower = parent.narrow([*child]).unwrap();
+            assert_eq!(narrower.narrow([*child]).unwrap(), narrower, "{child}");
+        }
+        for child in not_held {
+            assert!(is_not_held(&parent, child), "{parent:?} {child}");
+        }
+    }
+    assert!(Hosts::unconfined().narrow(["*.example.com"]).is_ok());
+    let loopback = Hosts::loopback(LoopbackGrant::Whole);
+    assert!(is_not_held(&loopback, "*.localhost"));
+}
+
+/// A `*.` names no address and not `localhost`, so what it holds is reached at
+/// public addresses alone, a handle narrowed from it or to it included.
+#[test]
+fn a_star_before_a_name_reaches_public_addresses_alone() {
+    let hosts = only(&["*.localhost", "*.example.com"]);
+    for (hosts, url) in [
+        (&hosts, "http://app.localhost/"),
+        (&hosts, "http://api.example.com/"),
+        (
+            &hosts.narrow(["app.localhost"]).unwrap(),
+            "http://app.localhost/",
+        ),
+        (
+            &every().narrow(["*.localhost"]).unwrap(),
+            "http://app.localhost/",
+        ),
+    ] {
+        assert_eq!(reach(hosts, url), Reach::Public, "{url}");
+    }
+    for url in ["http://localhost/", "http://127.0.0.1/", "http://[::1]/"] {
+        assert!(!holds(&hosts, url), "{url}");
+    }
+    let named = only(&["*.localhost", "localhost:3000"]);
+    assert_eq!(reach(&named, "http://localhost:3000/"), Reach::Loopback);
+    assert!(!holds(&named, "http://localhost/"));
+}
+
+/// Whether a refusal is of loopback, for which a hint may name a child's `net`:
+/// a name under `localhost` isn't, and neither is every one.
+#[test]
+fn a_star_before_localhost_is_no_loopback() {
+    for (host, is_loopback) in [
+        ("localhost", true),
+        ("LOCALHOST.:80", true),
+        ("127.1", true),
+        ("[::1]:80", true),
+        ("*.localhost", false),
+        ("*.localhost:80", false),
+        ("app.localhost", false),
+    ] {
+        let grant = HostGrant::parse(host).unwrap();
+        assert_eq!(grant.is_loopback(), is_loopback, "{host}");
+    }
+}
+
+/// The helper's box opens the ports of what's held, every one where a `*.` has
+/// none of its own.
+#[test]
+fn a_star_before_a_name_opens_its_port_or_every_one() {
+    assert_eq!(only(&["a.test:80", "*.example.com"]).ports(), None);
+    assert_eq!(
+        only(&["a.test:80", "*.example.com:443"]).ports(),
+        Some([80, 443].into())
+    );
 }
 
 #[test]

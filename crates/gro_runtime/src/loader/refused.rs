@@ -126,6 +126,8 @@ pub enum NotGranted {
 pub enum NetNeed {
     /// The host, which the run's own handle lacks.
     Host,
+    /// Every host, `*`, which the run's own handle was asked to narrow to and lacks.
+    Every,
     /// An address, or `localhost`, named: only `*` holds it.
     Named,
     /// Nothing: a granted name came to an address no grant of a name reaches.

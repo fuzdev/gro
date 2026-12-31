@@ -306,22 +306,24 @@ each a root the run reads and writes, added as the run goes, and nothing else of
 `--allow-net=api.example.com,localhost:3000` grants `@fuzdev/gro/net.ts` to the project's modules, its root handle reaching exactly these hosts ([net](host_modules.md#net-on-gro)).
 
 - **A host** is a hostname, which is every port of it, or `hostname:port`, and grants `http:` and `https:` alike.
-  It's exact, so `example.com` doesn't cover `www.example.com`, and it's normalized as a URL's is (case, IDNA, the forms of an IP address, one trailing dot).
+  It's that name alone, so `example.com` doesn't cover `www.example.com`, and it's normalized as a URL's is (case, IDNA, the forms of an IP address, one trailing dot).
   An IPv6 address goes in brackets, `[::1]:3000`.
+- **`'*.example.com'`** is every name under `example.com`, at any depth, on every port, or on one as `'*.example.com:443'`. It isn't `example.com` itself, which is named beside it.
+  The `*` is the whole first part, before a name and not an address: any other `*` in a host, like `a.*.com` or `*github.com`, is a usage error, but for `'*'` alone. Quote it, as `'*'` is.
+  Under a shared domain, like `*.github.io`, anyone can own a name, so a grant of it reaches whoever takes one, and `*.com` is wider still.
 - **A name reaches public addresses only**, whatever it resolves to: loopback, private networks like `10.0.0.0/8`, link-local ones, a cloud's `169.254.169.254` among them, and every other range that isn't globally routable are refused.
-  `localhost` is the exception, and reaches loopback alone.
+  `localhost` is the exception, and reaches loopback alone. No `*` names it, `*.localhost` included.
   Any other address is reached only as itself, named in the flag, like `--allow-net=192.168.1.20:8080`.
 - **`localhost` is the machine's loopback**, never the run's own, so it doesn't reach a server the run started: that takes the child's `net` ([spawn](spawn.md#a-childs-net)).
   It doesn't cover `127.0.0.1` or `[::1]`, which are hosts of their own.
 - **`'*'`** is every host at a public address, on every port. Quote it, since some shells expand it or refuse it bare.
   It joins with what else is named: `--allow-net='*',localhost:3000` adds one port of the machine's loopback.
   A refusal's `cause` says what a name resolved to, so a run granted `'*'` can learn which names your network's DNS gives a private address, and which address.
-  A `*` within a host, like `*.example.com`, is a usage error.
 - A host given with a scheme, a path, or credentials is a usage error, and so are one holding a `=` and a port the Fetch standard blocks, like 25.
 - **A host it names can be sent whatever the run reads**, and a run in a project reads all of it, its `.env*` files included, with no other flag. So name only hosts you'd trust with those.
   Beside a program, that's also whatever the program prints, and it reads more than the run does: `/etc`, and `git` your git config with any token in it ([box](box.md#what-a-commands-box-admits)).
 - **A server the run asks can send it to any other host named**, by a redirect, and the run reads the answer: under `--allow-net='*',localhost:3000` any server it asks can have it ask that port.
-  `net.narrow` holds a fetch and its redirects to fewer hosts.
+  `net.narrow` holds a fetch and its redirects to fewer hosts, and to public ones alone with `net.narrow({hosts: ['*']})`.
 - **Beside a program**, by `--allow-run=` or `--allow-run-in=`, and in a project whose root is `/`, it needs the run's own process list, and is refused, exit 2, on a machine that makes none ([box](box.md#namespaces) has when, and [how a machine allows it](box.md#how-a-machine-allows-the-list)). `-A` asks for none.
 - **The programs the run starts get none of it**: each still reaches the run's own loopback at most ([box](box.md#namespaces)).
 - **A package's modules get none of it either**: no flag but `-A` grants a package `net`, and the [policy file](authority.md#the-policy-file) can't yet, so the project's code hands one a narrowed handle or its `fetch`.
@@ -764,7 +766,7 @@ An fs refusal's `<need>` is the kind of grant it needed, in its hint's words:
 for a `remove` or `rename`, through a handle that doesn't write, of a path that is, or holds, a root's directory by its text, which the rule keeping each root's directory in place refuses whatever the run grants ([fs](fs.md#on-gro)),
 and two refusals of one path that needed different kinds are two lines.
 
-There's no hint for a name outside a narrowed handle's set, which no flag widens, for any refusal under `-A`, whose roots reach everything,
+There's no hint for a name outside a narrowed handle's set, which no flag widens, for a local host that a `net` handle narrowed to `*` wasn't narrowed to by name too, for any refusal under `-A`, whose roots reach everything,
 or for `pass_env: 'all'`, which no flag grants.
 A refused `import()` of a builtin module gets one in two cases only: the project's own import of a builtin module the flags don't grant, which records the row it needed, and a package's import of one the policy file could accept.
 A package is granted no host module by any flag, and most rules are grantable by nothing.

@@ -370,6 +370,46 @@ fn a_genfile_fetches_from_a_granted_host() {
     }
 }
 
+/// A genfile that narrows to `*` under a grant of less is refused, with the hint a run
+/// of its own gives.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs on gro only from a snapshot build"
+)]
+fn a_genfile_refused_every_host_hints_at_both_ways_out() {
+    if !support::needs_a_process_list("a_genfile_refused_every_host_hints_at_both_ways_out") {
+        return;
+    }
+    let genfile = "import { net } from '@fuzdev/gro/net.ts';\n\
+                   export const gen = () => `// ${typeof net.narrow({hosts: ['*']})}\\n`;\n";
+    let project = linked_project(
+        "verb_gen_net_star",
+        &[
+            ("src/lib/n.gen.ts", genfile),
+            ("src/lib/n.ts", "// object\n"),
+        ],
+    );
+    let (code, stdout, stderr) = run(fgro_in(
+        &project.0,
+        &["gen", "--allow-net=*.b.test", "--check"],
+    ));
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    let hints: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("hint: "))
+        .collect();
+    assert_eq!(
+        hints,
+        [
+            "hint: only a run granted '*' narrows to '*': add --allow-net='*' to grant what net \
+             refused, or narrow to the hosts the run is granted",
+            "hint: grant flags go right after the command word, before any path or other arg",
+        ],
+        "{stdout}{stderr}"
+    );
+}
+
 /// A genfile reads `HOME`, which `gen` grants, in the box of `gen --check`,
 /// and no variable its grants leave out.
 #[test]

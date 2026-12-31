@@ -143,6 +143,110 @@
 			}
 			return { got, b: await lines(net, b) };
 		},
+		async hosts_under_a_name({ net, a, b }) {
+			const names = ['*.b.test', '*.c.test:25', '*.b\u00dccher.test.'];
+			const only = net.narrow({ hosts: [host_of(a), ...names] });
+			const got = {};
+			// a port `fetch` blocks fails with no lookup, and only once its host is held
+			for (const url of [
+				'http://api.b.test:25/',
+				'http://x.api.b.test:25/',
+				'http://API.B.test.:25/',
+				'http://*.b.test:25/',
+				'http://b.test:25/',
+				'http://b.test.:25/',
+				'http://evilb.test:25/',
+				'http://.b.test:25/',
+				'http://api.b.test:22/',
+				'http://api.b.test..:25/',
+				'http://api.b.test.evil.test:25/',
+				'http://api.c.test:25/',
+				'http://api.c.test:22/',
+				'http://c.test:25/',
+				'http://evilc.test:25/',
+				'http://x.b\u00fccher.test:25/',
+				'http://127.0.0.1:25/'
+			]) {
+				const redirected = await settled(only.fetch(a + to(302, url)));
+				got[url] = [await settled(only.fetch(url)), redirected];
+			}
+			return { got, b: await lines(net, b) };
+		},
+		narrow_under_a_name({ net }) {
+			const got = {};
+			for (const [parent, ...children] of [
+				['*.b.test', '*.b.test', '*.b.test:80', '*.api.b.test', 'api.b.test', 'x.api.b.test:80'],
+				['*.b.test', 'b.test', '*.test', '*.evilb.test', 'evilb.test', '127.0.0.1', '*'],
+				['*.b.test:80', '*.b.test:80', '*.api.b.test:80', '*.b.test', '*.b.test:81', 'a.b.test'],
+				['b.test', '*.b.test', '*.b.test:80'],
+				['api.b.test', '*.b.test', '*.api.b.test'],
+				['*.test', '*.b.test', 'b.test', 'test'],
+				['*.localhost', 'app.localhost', 'localhost'],
+				['*', '*', 'b.test', '*.b.test:80', 'localhost', '127.0.0.1:80', '*:80', '%2a'],
+				['b.test', '*']
+			]) {
+				const handle = net.narrow({ hosts: [parent] });
+				for (const child of children) {
+					got[`${parent} to ${child}`] = thrown(() => handle.narrow({ hosts: [child] }));
+				}
+			}
+			// what's before the name is a literal `*.`, and what's after it no address
+			for (const host of [
+				'*.EXAMPLE.com.:080',
+				'*.com',
+				'*.xn--bcher-kva.example',
+				'*.\u05d0.test',
+				'*',
+				'*.',
+				'*..',
+				'*.:80',
+				'*..b.test',
+				'*.%2eb.test',
+				'*.*.com',
+				'a.*.com',
+				'*github.com',
+				'a*.example.com',
+				'%2a.b.test',
+				'\uff0a.b.test',
+				'*\u3002b.test',
+				'*.1.2.3.4',
+				'*.4',
+				'*.0x7f.1',
+				'*.[::1]',
+				'*.[::1]:80',
+				'*.::1',
+				'*.b.test:',
+				'*.b.test/secret',
+				'secret@*.b.test',
+				'*.%2f'
+			]) {
+				got[host] = thrown(() => net.narrow({ hosts: [host] }));
+			}
+			return Promise.resolve(got);
+		},
+		async narrow_to_every_host({ net, a }) {
+			const every = net.narrow({ hosts: ['*'] });
+			const got = {};
+			for (const [name, handle] of Object.entries({
+				every,
+				every_again: every.narrow({ hosts: ['*'] }),
+				every_and_a: net.narrow({ hosts: ['*', host_of(a)] }),
+				a_and_every: net.narrow({ hosts: [host_of(a), '*'] }),
+				a_of_every: every.narrow({ hosts: [host_of(a)] })
+			})) {
+				// a port `fetch` blocks fails with no lookup, and only once its host is held
+				got[name] = {
+					held: [
+						await settled(handle.fetch('http://b.test:25/')),
+						await settled(handle.fetch('http://127.0.0.1:25/')),
+						await settled(handle.fetch('data:,secret'))
+					],
+					a: await settled(handle.fetch(`${a}/ok`)),
+					narrowed: thrown(() => handle.narrow({ hosts: ['*'] }))
+				};
+			}
+			return got;
+		},
 		async a_url_at_fault({ net, a }) {
 			const got = [];
 			for (const [url, init] of [
@@ -857,7 +961,7 @@
 					{ hosts: { length: 0 } },
 					{ hosts: [1] },
 					{ hosts: ['*'] },
-					{ hosts: ['*.b.test'] },
+					{ hosts: ['b.*.test'] },
 					{ hosts: ['http://user:secret@b.test/'] },
 					{ hosts: ['b.test/secret'] },
 					{ hosts: ['b.test:99999'] },

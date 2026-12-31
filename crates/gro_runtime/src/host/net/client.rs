@@ -60,7 +60,7 @@ use super::code;
 use super::connect::{Connector, TIME_LIMITS};
 use super::dial::{Connection, Dialer};
 use super::helper::ReadyHelper;
-use super::hosts::{HostFault, Hosts, NarrowRefusal};
+use super::hosts::{HostFault, Hosts, NarrowRefusal, Requested};
 use super::http1::exchange::{ChunkSource, ExchangeError, RequestBody, ResponseBody, SourceFailed};
 use super::http1::waiting::{WAIT_LIMITS, WaitLimits};
 use super::link::{Link, WAIT_LIMIT};
@@ -273,9 +273,10 @@ fn has_own_loopback(run: &RunState) -> bool {
 fn granted(authority: &Authority) -> Option<Hosts> {
     match authority {
         Authority::Unconfined => Some(Hosts::unconfined()),
-        Authority::Confined { project, .. } => {
-            project.net.as_ref().map(|NetGrant { hosts }| hosts.clone())
-        }
+        Authority::Confined { project, .. } => project
+            .net
+            .as_ref()
+            .map(|NetGrant { hosts }| (**hosts).clone()),
     }
 }
 
@@ -423,7 +424,10 @@ pub fn narrow<'s>(
             throw_type_error(
                 scope,
                 &match invalid.fault {
-                    HostFault::Glob => format!("a host is exact, never a glob: {glob}"),
+                    HostFault::Glob => format!(
+                        "a '*' in a host stands alone, for every host at a public address, or \
+                         is the whole first part of a name, like '*.example.com': {glob}"
+                    ),
                     _ => "a host is `hostname` or `hostname:port`".to_owned(),
                 },
             );
@@ -477,9 +481,14 @@ fn refuse(
 /// What would have let through what `refusal` refused, by the run's root where
 /// `is_root`, if a grant would.
 fn need_of(state: &RunState, refusal: &NetRefusal, is_root: bool) -> Option<NetNeed> {
+    // it's granted everything already
+    if matches!(state.authority, Authority::Unconfined) {
+        return None;
+    }
     match refusal {
         // a handle the program narrowed is widened by no grant
-        NetRefusal::Narrow(_)
+        NetRefusal::Narrow(Requested::Every) => is_root.then_some(NetNeed::Every),
+        NetRefusal::Narrow(Requested::Hosts(_))
         | NetRefusal::Host {
             named_by: NamedBy::Program,
             ..
@@ -499,9 +508,13 @@ fn need_of(state: &RunState, refusal: &NetRefusal, is_root: bool) -> Option<NetN
             (!is_granted && is_public).then_some(NetNeed::Redirect)
         }
         NetRefusal::Address {
-            endpoint, named_by, ..
+            endpoint,
+            named_by,
+            is_asked,
+            ..
         } => match (endpoint.own_addresses(), named_by) {
-            (Some(_), NamedBy::Program) => Some(NetNeed::Named),
+            // a handle narrowed to `*` has it by no name, whatever the run is granted
+            (Some(_), NamedBy::Program) => is_asked.then_some(NetNeed::Named),
             // as for a redirect's host above
             (Some(_), NamedBy::Redirect) => None,
             (None, _) => Some(NetNeed::Address),

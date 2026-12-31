@@ -101,6 +101,21 @@ fn a_location_at_a_refused_host_makes_no_hop() {
     assert_eq!(host_refused(&refusal), "b.test:8002");
 }
 
+/// A `*.` holds a redirect to a name under it, and to no other.
+#[test]
+fn a_location_is_held_by_a_star_before_its_name_as_a_first_request_is() {
+    let hosts = only(&["a.test:8001", "*.b.test"]);
+    let hop = Hop::first(hosts, head("GET", A, &[], Body::None)).unwrap();
+    for host in ["x.b.test", "y.x.b.test"] {
+        let next = follow(&hop, 302, &format!("http://{host}/")).unwrap();
+        assert_eq!(next.endpoint().to_string(), format!("{host}:80"));
+    }
+    for host in ["b.test", "evilb.test", "x.a.test"] {
+        let refusal = follow(&hop, 302, &format!("http://{host}/")).unwrap_err();
+        assert_eq!(host_refused(&refusal), format!("{host}:80"));
+    }
+}
+
 #[test]
 fn a_later_hop_to_a_refused_host_makes_no_hop() {
     let hosts = only(&["a.test:8001"]);

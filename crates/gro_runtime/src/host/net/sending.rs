@@ -279,7 +279,7 @@ pub async fn send<C: ChunkSource>(
             _ => std::mem::replace(&mut body, RequestBody::None),
         };
         let connection = dialer
-            .connect(hop.endpoint(), scheme)
+            .connect(hop.endpoint(), scheme, hop.hosts())
             .await
             .map_err(|error| unconnected(&hop, &error))?;
         let query = head.url.query().map(|query| format!("?{query}"));

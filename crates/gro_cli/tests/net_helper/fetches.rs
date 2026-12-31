@@ -205,8 +205,8 @@ console.log(JSON.stringify(got));",
         sites.members()
     );
     let project = with_program(&format!("fetches_{case}"), &program);
-    // the last two for what a case names and nothing answers
-    let hosts = format!("{},127.0.0.1,b.test,{TRUSTS_OURS}", sites.hosts().join(","));
+    // `*` for the names a case gives, which nothing answers
+    let hosts = format!("{},127.0.0.1,*,{TRUSTS_OURS}", sites.hosts().join(","));
     let args = ["fetches", shown(snapshot), shown(&project), &hosts];
     let run = Spoken::start(again(&args));
     let got = sites.named(&run.hear());

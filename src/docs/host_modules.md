@@ -93,8 +93,16 @@ What follows holds on both, but where it names one; [on gro](#net-on-gro) has th
   (lowercase, IDNA, the IPv4 and IPv6 forms) with one trailing dot dropped, so `example.com.` is `example.com`
   and `127.1` is `127.0.0.1`. A default port is compared as a number, so `example.com:443` covers `https://example.com/`
   and not `http://example.com/`.
-  `*` is a `TypeError`, as for `env.narrow`, and here so is a host that decodes to one, like `%2a`, and anything but a host, like a scheme, a path, userinfo, or an empty port.
-  That `TypeError` repeats a host with a `*`, and no other value, which could be a URL holding a credential.
+- `*.example.com` is every name under `example.com`, at any depth, and not `example.com` itself, on any port or, as `*.example.com:443`, on one.
+  It narrows to a name or a longer `*.` under it, like `api.example.com` or `*.api.example.com`, and no name narrows to one.
+  Under a shared domain, like `*.github.io`, anyone can own a name.
+- `*` alone is every host, which only a handle on every host narrows to, and it joins with what's beside it.
+  On gro that's every host at a public address, and a local one, like `localhost:3000`, is reached only where it's named beside the `*` and the handle narrowed reaches it:
+  under `--allow-net='*',localhost:3000`, `net.narrow({hosts: ['*']})` doesn't reach that port. Under `-A` a name beside the `*` is reached at any address.
+  On Node, which checks a hostname and not its address, `*` keeps out no local one.
+- Any other `*` is a `TypeError`: elsewhere in a host, like `a.*.com`, with a port, as `*:443`, or spelled another way, like `%2a`.
+  So is anything but a host, like a scheme, a path, userinfo, an empty port, or a `*.` before an address.
+  That `TypeError` repeats a host with a `*` out of place, and no other value, which could be a URL holding a credential.
 - Only `http:` and `https:` are sent. `data:`, `blob:`, and every other scheme are `not_granted`, on the root handle too.
   The ports the Fetch standard blocks, like 25, are a `TypeError`, as from any `fetch`, whatever the handle allows.
 - Errors are `NetError`, of kind `not_granted`, its `target` the refused host, with its port unless `narrow` was given none, or scheme, and never a whole URL, which can carry a token.
@@ -456,7 +464,7 @@ It documents each gap rather than weakening the API to match, and its checks are
 
 ### net
 
-- The hostname is checked, not the address it connects to, so a granted name resolving to a private range, or rebinding between requests, isn't refused.
+- The hostname is checked, not the address it connects to, so a granted name resolving to a private range, or rebinding between requests, isn't refused, and `*` holds a local host as any other.
 - The root handle allows every host, where the runtime's holds only the accepted ones.
 - A child's `net` is over the machine's loopback, so any server on the machine answers it.
   Node's resolver gives `localhost`'s addresses, in its order, where gro looks nothing up,
@@ -575,7 +583,6 @@ The [policy file](authority.md#the-policy-file) accepting `env`, `net`, and `spa
 
 - Accept `net` for a package in the [policy file](authority.md#the-policy-file), by host.
 - Name the address a host is reached at in the flag, so a machine on the local network is reached by its name with nothing looked up.
-- Take a wildcard host grant like `*.github.com`, shown as the blanket class, since a multi-tenant domain makes it one.
 
 ### watch
 

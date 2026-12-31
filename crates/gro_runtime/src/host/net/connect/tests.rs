@@ -46,7 +46,9 @@ fn connect(
         port,
     };
     block_on(async {
-        let (stream, address) = connector.connect(&endpoint, Scheme::Http).await?;
+        let (stream, address) = connector
+            .connect(&endpoint, Scheme::Http, Reach::Any)
+            .await?;
         let Server::Plain(stream) = stream else {
             panic!("{stream:?}");
         };
@@ -75,14 +77,45 @@ fn a_connection_is_made_to_a_checked_address_alone() {
     let refused = Err(ConnectFailure::Address(AddressRefusal::of(LOOPBACK)));
     assert_eq!(connect(granted(&["a.test"]), "a.test"), refused);
     assert_eq!(connect(granted(&["*"]), "a.test"), refused);
+    assert_eq!(connect(granted(&["*.test"]), "a.test"), refused);
     // not held, so not looked up: this list never answers for `b.test`
     let not_granted = Err(ConnectFailure::NotGranted);
     assert_eq!(connect(granted(&["a.test"]), "b.test"), not_granted);
     assert_eq!(connect(granted(&["a.test"]), "127.0.0.1"), not_granted);
+    assert_eq!(connect(granted(&["*.a.test"]), "a.test"), not_granted);
+    assert_eq!(connect(granted(&["*.localhost"]), "localhost"), not_granted);
     let other_port = format!("localhost:{}", port ^ 1);
     assert_eq!(connect(granted(&[&other_port]), "localhost"), not_granted);
     let heard = listener.accept().unwrap_err();
     assert_eq!(heard.kind(), io::ErrorKind::WouldBlock);
+}
+
+/// A name's addresses are held to what's asked for within the grant, since one
+/// everything is granted to (`-A`) can be asked for less, and never past the grant.
+#[test]
+fn a_connection_is_made_within_what_is_asked_for() {
+    let (listener, port) = listener();
+    let connect = |hosts: Hosts, addresses: &[IpAddr], within| {
+        let names = vec![("a.test", addresses.to_vec())];
+        let connector =
+            Connector::listed(hosts, trusting_ours(), TIME_LIMITS, names, Duration::ZERO);
+        let host = Host::parse("a.test").unwrap();
+        let connecting = async {
+            connector
+                .connect(&Endpoint { host, port }, Scheme::Http, within)
+                .await
+        };
+        block_on(connecting).map(|(_, address)| address.ip())
+    };
+    let refused = Err(ConnectFailure::Address(AddressRefusal::of(LOOPBACK)));
+    let all = Hosts::unconfined;
+    assert_eq!(connect(all(), &[LOOPBACK], Reach::Public), refused);
+    assert_eq!(connect(granted(&["*"]), &[LOOPBACK], Reach::Any), refused);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    assert_eq!(connect(all(), &[LOOPBACK], Reach::Any), Ok(LOOPBACK));
 }
 
 /// `localhost` is loopback whatever a resolver would say of it, with its
@@ -175,7 +208,7 @@ async fn stalled(
     let host = Host::parse("a.test").unwrap();
     let began = Instant::now();
     let connected = connector
-        .connect(&Endpoint { host, port }, Scheme::Http)
+        .connect(&Endpoint { host, port }, Scheme::Http, Reach::Any)
         .await;
     (connected.map(|(_, address)| address), began.elapsed())
 }

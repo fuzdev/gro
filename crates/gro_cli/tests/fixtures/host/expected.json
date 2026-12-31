@@ -28950,24 +28950,35 @@
 				]
 			],
 			[
-				"the blanket",
+				"every host",
+				null
+			],
+			[
+				"every host at a port",
 				[
 					"TypeError",
-					"a host is exact, never a glob: *"
+					"a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *:80"
 				]
 			],
 			[
 				"a glob",
 				[
 					"TypeError",
-					"a host is exact, never a glob: *.example.com"
+					"a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': a.*.com"
+				]
+			],
+			[
+				"a star before an address",
+				[
+					"TypeError",
+					"a host is `hostname` or `hostname:port`"
 				]
 			],
 			[
 				"an escaped glob",
 				[
 					"TypeError",
-					"a host is exact, never a glob: %2a.example.com"
+					"a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': %2a.example.com"
 				]
 			],
 			[

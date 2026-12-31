@@ -49,8 +49,8 @@ const check_handle_key = (key: symbol): void => {
 };
 
 /**
- * Hostnames allowing any port, and `hostname:port` entries allowing one.
- * Null on the root handle, which allows every host.
+ * Hostnames allowing any port, and `hostname:port` entries allowing one, either after a `*.` for
+ * every name under it, and `*` allowing every host. Null on the root handle, which allows every host.
  */
 type Allowed = Readonly<Record<string, true | undefined>>;
 
@@ -97,6 +97,28 @@ const CROSS_ORIGIN_HEADERS = ['authorization', 'cookie', 'proxy-authorization'];
 /** Removed from a request that loses its body. */
 const BODY_HEADERS = ['content-encoding', 'content-language', 'content-location', 'content-type'];
 
+/**
+ * Whether `allowed` holds `hostname` on `port`, or on every port for an empty one. `hostname` can be
+ * a `*.` and a name, held where every name under that is, or `*`, held only by a `*`. An address is
+ * held only as itself, since `parse_host` refuses a `*.` before one. It goes through the entries and
+ * never the hostname's dots, since a server chooses a redirect's hostname, and `URL` limits neither
+ * its length nor its dots.
+ */
+const allows = (allowed: Allowed, hostname: string, port: string): boolean => {
+	const has = (name: string): boolean =>
+		allowed[name] === true || (port !== '' && allowed[`${name}:${port}`] === true);
+	if (allowed['*'] === true || has(hostname)) return true;
+	for (const key in allowed) {
+		if (!key.startsWith('*.')) continue;
+		const colon = key.indexOf(':');
+		if (colon !== -1 && key.slice(colon + 1) !== port) continue;
+		const suffix = colon === -1 ? key.slice(1) : key.slice(1, colon);
+		// longer, so a name has something before the dot
+		if (hostname.length > suffix.length && hostname.endsWith(suffix)) return true;
+	}
+	return false;
+};
+
 /** The value isn't in the message, since what isn't a host can be a URL, credentials and all. */
 const refuse_host = (): never => {
 	throw new TypeError('a host is `hostname` or `hostname:port`');
@@ -104,39 +126,53 @@ const refuse_host = (): never => {
 
 /**
  * A hostname, as it's compared: one trailing dot dropped, the name `example.com.` and
- * `example.com` both spell, so a grant can't be missed or dodged by a dot.
+ * `example.com` both spell, so a grant can't be missed or dodged by a dot. A name that ends in two is
+ * another, and keeps both.
  */
 const to_hostname = (url: URL): string => {
 	const { hostname } = url;
-	return hostname.endsWith('.') ? hostname.slice(0, -1) : hostname;
+	return hostname.endsWith('.') && !hostname.endsWith('..') ? hostname.slice(0, -1) : hostname;
 };
 
+/** An IPv4 address as `URL` spells one. No name it gives is spelled so. */
+const IPV4_MATCHER = /^\d+\.\d+\.\d+\.\d+$/;
+
 /**
- * The normalized hostname and table key for a host given to `narrow`.
+ * The normalized hostname, after its `*.` when it has one, and port of a host given to `narrow`.
  * `URL` is the parser, so a grant spells a name as a request's URL does (case, IDNA, IP forms);
  * it's refused first for anything `URL` would silently drop or read as more than a host.
- * A `*` is looked for in the parsed hostname, which shows one spelled `%2a`. By then the value is
- * known to be only a host and port, so that message can repeat it.
+ * Only a literal `*` alone is every host, and only a literal `*.` before a name is every name under
+ * it. Any other `*` is looked for in the parsed hostname, which shows one spelled `%2a`. By then the
+ * value is known to be only a host and port, so that message can repeat it.
  */
-const parse_host = (value: unknown): { hostname: string; key: string } => {
+const parse_host = (value: unknown): { hostname: string; port: string } => {
 	if (typeof value !== 'string') throw new TypeError('a host must be a string');
+	if (value === '*') return { hostname: '*', port: '' };
 	if (!value.isWellFormed() || /[\p{Cc}\s/\\?#@]/u.test(value) || value.endsWith(':')) {
 		refuse_host();
 	}
+	const is_under = /^\*\.[^.:]/.test(value);
+	const host = is_under ? value.slice(2) : value;
 	let http_url: URL;
 	let https_url: URL;
 	try {
-		http_url = new URLClass(`http://${value}`);
-		https_url = new URLClass(`https://${value}`);
+		http_url = new URLClass(`http://${host}`);
+		https_url = new URLClass(`https://${host}`);
 	} catch {
 		return refuse_host();
 	}
 	const hostname = to_hostname(http_url);
 	if (hostname === '') refuse_host();
-	if (hostname.includes('*')) throw new TypeError(`a host is exact, never a glob: ${value}`);
+	// an address has nothing under it
+	if (is_under && (hostname.startsWith('[') || IPV4_MATCHER.test(hostname))) refuse_host();
+	if (hostname.includes('*') || (is_under && hostname.startsWith('.'))) {
+		throw new TypeError(
+			`a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': ${value}`
+		);
+	}
 	// `URL` drops a scheme's default port, so `:80` shows only under `https` and `:443` only under `http`
 	const port = http_url.port || https_url.port;
-	return { hostname, key: port === '' ? hostname : `${hostname}:${port}` };
+	return { hostname: is_under ? `*.${hostname}` : hostname, port };
 };
 
 /**
@@ -159,8 +195,8 @@ const check_url = (hosts: NetHosts, url: URL, from_redirect: boolean): void => {
 	if (allowed === null) return;
 	const hostname = to_hostname(url);
 	const effective_port = port === '' ? (protocol === 'https:' ? '443' : '80') : port;
-	const host = `${hostname}:${effective_port}`;
-	if (allowed[hostname] !== true && allowed[host] !== true) {
+	if (!allows(allowed, hostname, effective_port)) {
+		const host = `${hostname}:${effective_port}`;
 		const why =
 			is_loopback && LOOPBACK[hostname] !== true
 				? "isn't on the loopback the program listens on"
@@ -457,8 +493,9 @@ class NodeNet implements Net {
 		const allowed = create_record<Record<string, true>>({});
 		const length = hosts.length;
 		for (let i = 0; i < length; i++) {
-			const { hostname, key } = parse_host(hosts[i]);
-			if (parent !== null && parent[key] !== true && parent[hostname] !== true) {
+			const { hostname, port } = parse_host(hosts[i]);
+			const key = port === '' ? hostname : `${hostname}:${port}`;
+			if (parent !== null && !allows(parent, hostname, port)) {
 				throw new NetError('not_granted', key, {
 					cause: new Error(`${key} isn't in this net's hosts, and narrow only shrinks`)
 				});

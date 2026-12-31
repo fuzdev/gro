@@ -1377,6 +1377,685 @@
 		],
 		"b": []
 	},
+	"hosts_under_a_name": {
+		"got": {
+			"http://api.b.test:25/": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				}
+			],
+			"http://x.api.b.test:25/": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				}
+			],
+			"http://API.B.test.:25/": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				}
+			],
+			"http://*.b.test:25/": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				}
+			],
+			"http://b.test:25/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: b.test:25",
+					"kind": "not_granted",
+					"target": "b.test:25",
+					"cause": "b.test:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: b.test:25",
+					"kind": "not_granted",
+					"target": "b.test:25",
+					"cause": "a redirect leads to b.test:25, which isn't in this net's hosts"
+				}
+			],
+			"http://b.test.:25/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: b.test:25",
+					"kind": "not_granted",
+					"target": "b.test:25",
+					"cause": "b.test:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: b.test:25",
+					"kind": "not_granted",
+					"target": "b.test:25",
+					"cause": "a redirect leads to b.test:25, which isn't in this net's hosts"
+				}
+			],
+			"http://evilb.test:25/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: evilb.test:25",
+					"kind": "not_granted",
+					"target": "evilb.test:25",
+					"cause": "evilb.test:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: evilb.test:25",
+					"kind": "not_granted",
+					"target": "evilb.test:25",
+					"cause": "a redirect leads to evilb.test:25, which isn't in this net's hosts"
+				}
+			],
+			"http://.b.test:25/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: .b.test:25",
+					"kind": "not_granted",
+					"target": ".b.test:25",
+					"cause": ".b.test:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: .b.test:25",
+					"kind": "not_granted",
+					"target": ".b.test:25",
+					"cause": "a redirect leads to .b.test:25, which isn't in this net's hosts"
+				}
+			],
+			"http://api.b.test:22/": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				}
+			],
+			"http://api.b.test..:25/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: api.b.test..:25",
+					"kind": "not_granted",
+					"target": "api.b.test..:25",
+					"cause": "api.b.test..:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: api.b.test..:25",
+					"kind": "not_granted",
+					"target": "api.b.test..:25",
+					"cause": "a redirect leads to api.b.test..:25, which isn't in this net's hosts"
+				}
+			],
+			"http://api.b.test.evil.test:25/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: api.b.test.evil.test:25",
+					"kind": "not_granted",
+					"target": "api.b.test.evil.test:25",
+					"cause": "api.b.test.evil.test:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: api.b.test.evil.test:25",
+					"kind": "not_granted",
+					"target": "api.b.test.evil.test:25",
+					"cause": "a redirect leads to api.b.test.evil.test:25, which isn't in this net's hosts"
+				}
+			],
+			"http://api.c.test:25/": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				}
+			],
+			"http://api.c.test:22/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: api.c.test:22",
+					"kind": "not_granted",
+					"target": "api.c.test:22",
+					"cause": "api.c.test:22 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: api.c.test:22",
+					"kind": "not_granted",
+					"target": "api.c.test:22",
+					"cause": "a redirect leads to api.c.test:22, which isn't in this net's hosts"
+				}
+			],
+			"http://c.test:25/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: c.test:25",
+					"kind": "not_granted",
+					"target": "c.test:25",
+					"cause": "c.test:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: c.test:25",
+					"kind": "not_granted",
+					"target": "c.test:25",
+					"cause": "a redirect leads to c.test:25, which isn't in this net's hosts"
+				}
+			],
+			"http://evilc.test:25/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: evilc.test:25",
+					"kind": "not_granted",
+					"target": "evilc.test:25",
+					"cause": "evilc.test:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: evilc.test:25",
+					"kind": "not_granted",
+					"target": "evilc.test:25",
+					"cause": "a redirect leads to evilc.test:25, which isn't in this net's hosts"
+				}
+			],
+			"http://x.bücher.test:25/": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				}
+			],
+			"http://127.0.0.1:25/": [
+				{
+					"name": "NetError",
+					"message": "not_granted: 127.0.0.1:25",
+					"kind": "not_granted",
+					"target": "127.0.0.1:25",
+					"cause": "127.0.0.1:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: 127.0.0.1:25",
+					"kind": "not_granted",
+					"target": "127.0.0.1:25",
+					"cause": "a redirect leads to 127.0.0.1:25, which isn't in this net's hosts"
+				}
+			]
+		},
+		"b": []
+	},
+	"narrow_under_a_name": {
+		"*.b.test to *.b.test": {
+			"returned": "object"
+		},
+		"*.b.test to *.b.test:80": {
+			"returned": "object"
+		},
+		"*.b.test to *.api.b.test": {
+			"returned": "object"
+		},
+		"*.b.test to api.b.test": {
+			"returned": "object"
+		},
+		"*.b.test to x.api.b.test:80": {
+			"returned": "object"
+		},
+		"*.b.test to b.test": {
+			"name": "NetError",
+			"message": "not_granted: b.test",
+			"kind": "not_granted",
+			"target": "b.test",
+			"cause": "b.test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.b.test to *.test": {
+			"name": "NetError",
+			"message": "not_granted: *.test",
+			"kind": "not_granted",
+			"target": "*.test",
+			"cause": "*.test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.b.test to *.evilb.test": {
+			"name": "NetError",
+			"message": "not_granted: *.evilb.test",
+			"kind": "not_granted",
+			"target": "*.evilb.test",
+			"cause": "*.evilb.test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.b.test to evilb.test": {
+			"name": "NetError",
+			"message": "not_granted: evilb.test",
+			"kind": "not_granted",
+			"target": "evilb.test",
+			"cause": "evilb.test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.b.test to 127.0.0.1": {
+			"name": "NetError",
+			"message": "not_granted: 127.0.0.1",
+			"kind": "not_granted",
+			"target": "127.0.0.1",
+			"cause": "127.0.0.1 isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.b.test to *": {
+			"name": "NetError",
+			"message": "not_granted: *",
+			"kind": "not_granted",
+			"target": "*",
+			"cause": "* isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.b.test:80 to *.b.test:80": {
+			"returned": "object"
+		},
+		"*.b.test:80 to *.api.b.test:80": {
+			"returned": "object"
+		},
+		"*.b.test:80 to *.b.test": {
+			"name": "NetError",
+			"message": "not_granted: *.b.test",
+			"kind": "not_granted",
+			"target": "*.b.test",
+			"cause": "*.b.test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.b.test:80 to *.b.test:81": {
+			"name": "NetError",
+			"message": "not_granted: *.b.test:81",
+			"kind": "not_granted",
+			"target": "*.b.test:81",
+			"cause": "*.b.test:81 isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.b.test:80 to a.b.test": {
+			"name": "NetError",
+			"message": "not_granted: a.b.test",
+			"kind": "not_granted",
+			"target": "a.b.test",
+			"cause": "a.b.test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"b.test to *.b.test": {
+			"name": "NetError",
+			"message": "not_granted: *.b.test",
+			"kind": "not_granted",
+			"target": "*.b.test",
+			"cause": "*.b.test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"b.test to *.b.test:80": {
+			"name": "NetError",
+			"message": "not_granted: *.b.test:80",
+			"kind": "not_granted",
+			"target": "*.b.test:80",
+			"cause": "*.b.test:80 isn't in this net's hosts, and narrow only shrinks"
+		},
+		"api.b.test to *.b.test": {
+			"name": "NetError",
+			"message": "not_granted: *.b.test",
+			"kind": "not_granted",
+			"target": "*.b.test",
+			"cause": "*.b.test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"api.b.test to *.api.b.test": {
+			"name": "NetError",
+			"message": "not_granted: *.api.b.test",
+			"kind": "not_granted",
+			"target": "*.api.b.test",
+			"cause": "*.api.b.test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.test to *.b.test": {
+			"returned": "object"
+		},
+		"*.test to b.test": {
+			"returned": "object"
+		},
+		"*.test to test": {
+			"name": "NetError",
+			"message": "not_granted: test",
+			"kind": "not_granted",
+			"target": "test",
+			"cause": "test isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.localhost to app.localhost": {
+			"returned": "object"
+		},
+		"*.localhost to localhost": {
+			"name": "NetError",
+			"message": "not_granted: localhost",
+			"kind": "not_granted",
+			"target": "localhost",
+			"cause": "localhost isn't in this net's hosts, and narrow only shrinks"
+		},
+		"* to *": {
+			"returned": "object"
+		},
+		"* to b.test": {
+			"returned": "object"
+		},
+		"* to *.b.test:80": {
+			"returned": "object"
+		},
+		"* to localhost": {
+			"returned": "object"
+		},
+		"* to 127.0.0.1:80": {
+			"returned": "object"
+		},
+		"* to *:80": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *:80"
+		},
+		"* to %2a": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': %2a"
+		},
+		"b.test to *": {
+			"name": "NetError",
+			"message": "not_granted: *",
+			"kind": "not_granted",
+			"target": "*",
+			"cause": "* isn't in this net's hosts, and narrow only shrinks"
+		},
+		"*.EXAMPLE.com.:080": {
+			"returned": "object"
+		},
+		"*.com": {
+			"returned": "object"
+		},
+		"*.xn--bcher-kva.example": {
+			"returned": "object"
+		},
+		"*.א.test": {
+			"returned": "object"
+		},
+		"*": {
+			"returned": "object"
+		},
+		"*.": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *."
+		},
+		"*..": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *.."
+		},
+		"*.:80": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *.:80"
+		},
+		"*..b.test": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *..b.test"
+		},
+		"*.%2eb.test": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *.%2eb.test"
+		},
+		"*.*.com": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *.*.com"
+		},
+		"a.*.com": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': a.*.com"
+		},
+		"*github.com": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *github.com"
+		},
+		"a*.example.com": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': a*.example.com"
+		},
+		"%2a.b.test": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': %2a.b.test"
+		},
+		"＊.b.test": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': ＊.b.test"
+		},
+		"*。b.test": {
+			"name": "TypeError",
+			"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': *。b.test"
+		},
+		"*.1.2.3.4": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		},
+		"*.4": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		},
+		"*.0x7f.1": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		},
+		"*.[::1]": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		},
+		"*.[::1]:80": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		},
+		"*.::1": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		},
+		"*.b.test:": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		},
+		"*.b.test/secret": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		},
+		"secret@*.b.test": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		},
+		"*.%2f": {
+			"name": "TypeError",
+			"message": "a host is `hostname` or `hostname:port`"
+		}
+	},
+	"narrow_to_every_host": {
+		"every": {
+			"held": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: data:",
+					"kind": "not_granted",
+					"target": "data:",
+					"cause": "data: isn't http or https"
+				}
+			],
+			"a": {
+				"status": 200,
+				"url": "http://A/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			"narrowed": {
+				"returned": "object"
+			}
+		},
+		"every_again": {
+			"held": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: data:",
+					"kind": "not_granted",
+					"target": "data:",
+					"cause": "data: isn't http or https"
+				}
+			],
+			"a": {
+				"status": 200,
+				"url": "http://A/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			"narrowed": {
+				"returned": "object"
+			}
+		},
+		"every_and_a": {
+			"held": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: data:",
+					"kind": "not_granted",
+					"target": "data:",
+					"cause": "data: isn't http or https"
+				}
+			],
+			"a": {
+				"status": 200,
+				"url": "http://A/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			"narrowed": {
+				"returned": "object"
+			}
+		},
+		"a_and_every": {
+			"held": [
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "TypeError",
+					"message": "fetch failed",
+					"has_cause": true
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: data:",
+					"kind": "not_granted",
+					"target": "data:",
+					"cause": "data: isn't http or https"
+				}
+			],
+			"a": {
+				"status": 200,
+				"url": "http://A/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			"narrowed": {
+				"returned": "object"
+			}
+		},
+		"a_of_every": {
+			"held": [
+				{
+					"name": "NetError",
+					"message": "not_granted: b.test:25",
+					"kind": "not_granted",
+					"target": "b.test:25",
+					"cause": "b.test:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: 127.0.0.1:25",
+					"kind": "not_granted",
+					"target": "127.0.0.1:25",
+					"cause": "127.0.0.1:25 isn't in this net's hosts"
+				},
+				{
+					"name": "NetError",
+					"message": "not_granted: data:",
+					"kind": "not_granted",
+					"target": "data:",
+					"cause": "data: isn't http or https"
+				}
+			],
+			"a": {
+				"status": 200,
+				"url": "http://A/ok",
+				"redirected": false,
+				"text": "ok"
+			},
+			"narrowed": {
+				"name": "NetError",
+				"message": "not_granted: *",
+				"kind": "not_granted",
+				"target": "*",
+				"cause": "* isn't in this net's hosts, and narrow only shrinks"
+			}
+		}
+	},
 	"a_url_at_fault": {
 		"got": [
 			{
@@ -4163,12 +4842,11 @@
 				"message": "a host must be a string"
 			},
 			{
-				"name": "TypeError",
-				"message": "a host is exact, never a glob: *"
+				"returned": "object"
 			},
 			{
 				"name": "TypeError",
-				"message": "a host is exact, never a glob: *.b.test"
+				"message": "a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': b.*.test"
 			},
 			{
 				"name": "TypeError",

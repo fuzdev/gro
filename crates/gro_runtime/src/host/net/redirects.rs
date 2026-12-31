@@ -131,6 +131,11 @@ impl Hop {
         &self.endpoint
     }
 
+    /// What every hop of the fetch is held to.
+    pub const fn hosts(&self) -> &Hosts {
+        &self.hosts
+    }
+
     /// The fetch's refusal when `refused` is what this hop's host came to.
     pub fn refuse_address(&self, refused: AddressRefusal) -> NetRefusal {
         NetRefusal::Address {
@@ -141,6 +146,7 @@ impl Hop {
             } else {
                 NamedBy::Program
             },
+            is_asked: self.hosts.asks_for(&self.endpoint),
         }
     }
 

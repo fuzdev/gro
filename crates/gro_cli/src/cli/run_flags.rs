@@ -229,7 +229,7 @@ impl std::fmt::Display for EnvFlagFault {
 }
 
 /// The hosts `--allow-net=` lists in `hosts`, split at each comma, each as
-/// `Hosts::granted` takes it, or `*`.
+/// `Hosts::granted` takes it.
 ///
 /// # Errors
 ///
@@ -252,7 +252,7 @@ pub(super) fn check_net_flag_hosts(hosts: &str) -> Result<Vec<String>, GrantList
 /// echoed escaped: what isn't a host can be a URL, credentials and all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NetFlagFault {
-    /// A host holding a `*`.
+    /// A host holding a `*` where none goes.
     Glob(String),
     /// Any other fault.
     Fault(GrantFault),
@@ -264,8 +264,8 @@ impl std::fmt::Display for NetFlagFault {
             Self::Glob(item) => {
                 return write!(
                     f,
-                    "an --allow-net host is exact, or '*' alone for every host at a public \
-                     address: {}",
+                    "a '*' in an --allow-net host stands alone, for every host at a public \
+                     address, or is the whole first part of a name, like '*.example.com': {}",
                     escape_controls(item)
                 );
             }

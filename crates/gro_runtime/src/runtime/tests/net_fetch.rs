@@ -56,7 +56,9 @@ fn in_process(hosts: Hosts) -> Reached {
 /// The authority of a run granted `hosts` and nothing else.
 fn granting(hosts: Hosts) -> Authority {
     Authority::confined(Grants {
-        net: Some(NetGrant { hosts }),
+        net: Some(NetGrant {
+            hosts: Box::new(hosts),
+        }),
         ..Grants::default()
     })
 }

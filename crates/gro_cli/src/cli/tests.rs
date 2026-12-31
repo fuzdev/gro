@@ -204,8 +204,8 @@ fn run_parses_its_options_up_to_the_file() {
             Run::AllowNetHost(NetFlagFault::Fault(GrantFault::Host(HostFault::Empty))),
         ),
         (
-            &["run", "--allow-net=a.test,*.test", "a.js"],
-            Run::AllowNetHost(NetFlagFault::Glob("*.test".to_owned())),
+            &["run", "--allow-net=a.test,a.*.test", "a.js"],
+            Run::AllowNetHost(NetFlagFault::Glob("a.*.test".to_owned())),
         ),
         (
             &["run", "--allow-net=a.test", "a.js", "--allow-net="],
@@ -676,7 +676,8 @@ fn the_net_flag_s_faults_each_say_what_a_host_is() {
     let host = "an --allow-net host";
     let more = "holds more than a host, like a path or credentials: name it as example.com or \
                 example.com:8080";
-    let glob = "is exact, or '*' alone for every host at a public address";
+    let star = "a '*' in an --allow-net host stands alone, for every host at a public address, or \
+                is the whole first part of a name, like '*.example.com'";
     for (hosts, fault) in [
         (
             "",
@@ -713,8 +714,18 @@ fn the_net_flag_s_faults_each_say_what_a_host_is() {
             "::1",
             "an --allow-net IPv6 address goes in brackets, like [::1] or [::1]:3000".to_owned(),
         ),
-        ("*.a.test", format!("{host} {glob}: *.a.test")),
-        ("*:80", format!("{host} {glob}: *:80")),
+        ("a.*.com", format!("{star}: a.*.com")),
+        ("*.b.test,*a.test", format!("{star}: *a.test")),
+        ("*:80", format!("{star}: *:80")),
+        ("*.a.test/hunter2", format!("{host} {more}")),
+        (
+            "*.a.test:25",
+            format!("{host}'s port is one net.fetch never reaches: 25"),
+        ),
+        (
+            "*.1.2.3.4",
+            format!("{host} isn't a hostname or hostname:port"),
+        ),
         ("*\u{1b}[2J", format!("{host} {more}")),
         ("hunter2 a", format!("{host} {more}")),
         (
@@ -998,13 +1009,14 @@ Options:
                     that directory
   --allow-net=<hosts>
                     grant the project's modules `@fuzdev/gro/net.ts` with these
-                    hosts, a comma-separated list of exact ones, each a hostname
-                    for any port or hostname:port; repeatable. A name reaches
-                    public addresses only, but localhost, which reaches the
-                    machine's own loopback; any other address is reached only as
-                    itself, named here. '*', quoted for the shell, is every host
-                    at a public address. The programs the run starts get none of
-                    it
+                    hosts, a comma-separated list, each a hostname for any port
+                    or hostname:port; repeatable. A name reaches public addresses
+                    only, but localhost, which reaches the machine's own
+                    loopback; any other address is reached only as itself, named
+                    here. '*.example.com' is every name under example.com, not
+                    example.com itself, and '*' every host at a public address,
+                    each quoted for the shell. The programs the run starts get
+                    none of it
   --allow-run=<names>
                     grant the project's modules `@fuzdev/gro/spawn.ts` making
                     these programs, a comma-separated list of exact names, each

@@ -1,6 +1,7 @@
 import { describe, test, assert, vi, afterEach } from 'vitest';
 
 import { format_error_detail } from '#lib/error_detail.ts';
+import { create_child_net } from '#lib/internal/net_handles.ts';
 import { net, type Net } from '#lib/net.ts';
 import { NetError, is_net_error, type NetErrorKind } from '#lib/net_error.ts';
 
@@ -149,10 +150,14 @@ describe('narrow', () => {
 });
 
 describe('host spelling', () => {
-	test('`*` is a `TypeError`, as for `env.narrow`, however the host spells it', () => {
+	test('a `*` but one alone or before a name is a `TypeError`, however the host spells it', () => {
 		for (const host of [
-			'*',
-			'*.example.com',
+			'*.',
+			'*..example.com',
+			'*.*.com',
+			'a.*.com',
+			'*example.com',
+			'a*.example.com',
 			'exa*mple.com',
 			'*:443',
 			'%2a',
@@ -162,7 +167,11 @@ describe('host spelling', () => {
 			'\uff0a.example.com'
 		]) {
 			for (const handle of [net, narrowed(['example.com'])]) {
-				assert_host_refused(handle, host, `a host is exact, never a glob: ${host}`);
+				assert_host_refused(
+					handle,
+					host,
+					`a '*' in a host stands alone, for every host at a public address, or is the whole first part of a name, like '*.example.com': ${host}`
+				);
 			}
 		}
 	});
@@ -235,6 +244,118 @@ describe('host spelling', () => {
 		assert_net_error(() => narrowed(['localhost']).narrow({ hosts: ['127.0.0.1'] }), 'not_granted');
 	});
 
+	test('`*.` before a name is every name under it, and never the name', async () => {
+		for (const parent of ['*.example.com', '*.EXAMPLE.com.', '*.ex%61mple.com']) {
+			const handle = narrowed([parent]);
+			for (const child of [
+				'*.example.com',
+				'*.a.example.com:80',
+				'a.example.com',
+				'b.a.example.com'
+			]) {
+				assert.ok(handle.narrow({ hosts: [child] }), `${parent} covers ${child}`);
+			}
+			for (const child of ['example.com', 'evilexample.com', '*.com', '*.evilexample.com']) {
+				assert_net_error(() => handle.narrow({ hosts: [child] }), 'not_granted');
+			}
+			await assert_rejects_net_error(handle.fetch('http://example.com/'), 'not_granted');
+			await assert_rejects_net_error(handle.fetch('http://evilexample.com/'), 'not_granted');
+		}
+		const refused = assert_net_error(
+			() => narrowed(['a.example.com']).narrow({ hosts: ['*.Example.com:80'] }),
+			'not_granted'
+		);
+		assert.strictEqual(refused.target, '*.example.com:80');
+		const one_port = narrowed(['*.example.com:80']);
+		assert.ok(one_port.narrow({ hosts: ['a.example.com:80'] }));
+		assert_net_error(() => one_port.narrow({ hosts: ['a.example.com'] }), 'not_granted');
+		assert_net_error(() => one_port.narrow({ hosts: ['evilexample.com:80'] }), 'not_granted');
+		assert_net_error(() => one_port.narrow({ hosts: ['*.example.com:81'] }), 'not_granted');
+	});
+
+	test('`*` alone is every host, and only a handle on every host narrows to it', async () => {
+		for (const handle of [
+			narrowed(['*']),
+			narrowed(['*', 'a.test:80']),
+			narrowed(['a.test', '*']),
+			narrowed(['*']).narrow({ hosts: ['*'] })
+		]) {
+			for (const child of ['*', 'b.test', '*.b.test:80', 'localhost:3000', '[::1]', '*.com']) {
+				assert.ok(handle.narrow({ hosts: [child] }), child);
+			}
+			// held, so the port `fetch` blocks is what's refused
+			for (const url of ['http://b.test:25/', 'http://127.0.0.1:25/']) {
+				const error = await handle.fetch(url).then(
+					() => null,
+					(e: unknown) => e
+				);
+				assert.instanceOf(error, TypeError, url);
+			}
+			await assert_rejects_net_error(handle.fetch('data:,x'), 'not_granted');
+		}
+		for (const handle of [
+			narrowed([]),
+			narrowed(['example.com', '*.com']),
+			narrowed(['*']).narrow({ hosts: ['example.com'] }),
+			create_child_net()
+		]) {
+			const refused = assert_net_error(() => handle.narrow({ hosts: ['*'] }), 'not_granted');
+			assert.strictEqual(refused.target, '*');
+			await assert_rejects_net_error(handle.fetch('http://*/'), 'not_granted');
+		}
+	});
+
+	test('a hostname of many dots takes no more steps to refuse than one of few', () => {
+		const handle = narrowed(['*.example.com', '*.example.org:80', 'a.test']);
+		// how many string methods a refusal calls, a count where a time would vary
+		const count_calls = (host: string): number => {
+			const prototype = String.prototype as any;
+			const names = Object.getOwnPropertyNames(prototype).filter(
+				(name) => name !== 'constructor' && typeof prototype[name] === 'function'
+			);
+			const natives = names.map((name) => prototype[name]);
+			let calls = 0;
+			let refusal: unknown;
+			names.forEach((name, i) => {
+				const native = natives[i];
+				prototype[name] = function (...args: Array<unknown>) {
+					calls++;
+					return Reflect.apply(native, this, args);
+				};
+			});
+			try {
+				handle.narrow({ hosts: [host] });
+			} catch (error) {
+				refusal = error;
+			} finally {
+				names.forEach((name, i) => (prototype[name] = natives[i]));
+			}
+			assert.ok(is_net_error(refusal, 'not_granted'));
+			return calls;
+		};
+		// each longer than what follows a `*`, which a shorter one isn't compared with
+		const few = count_calls('a.other.example.net');
+		assert.isAbove(few, 0);
+		assert.strictEqual(count_calls(`${'a.'.repeat(1000)}example.net`), few);
+	});
+
+	test('a name that ends in two dots keeps both', () => {
+		for (const host of ['b.test..', '*.b.test..', 'b.test..:80']) {
+			const refused = assert_net_error(
+				() => narrowed(['a.test']).narrow({ hosts: [host] }),
+				'not_granted'
+			);
+			assert.strictEqual(refused.target, host);
+			assert.ok(narrowed([host]).narrow({ hosts: [host] }));
+		}
+	});
+
+	test('an address has nothing under it', () => {
+		for (const host of ['*.1.2.3.4', '*.4', '*.[::1]', '*.[::1]:80']) {
+			assert_host_refused(net, host, 'a host is `hostname` or `hostname:port`');
+		}
+	});
+
 	test('a default port is spelled and compared as a number', async () => {
 		const grant_80 = narrowed(['127.0.0.1:80']);
 		const grant_443 = narrowed(['127.0.0.1:443']);
@@ -293,6 +414,21 @@ describe('granted URLs reach the send', () => {
 			'http://example.com/a',
 			'https://example.com.:8443/b',
 			'http://example.com/c'
+		]);
+	});
+
+	test('a `*.` grant matches the names under it, at any depth', async () => {
+		const { net: fresh, sent } = await load_with_stub();
+		const handle = fresh.narrow({ hosts: ['*.example.com', '*.example.org:443'] });
+		await handle.fetch('http://a.example.com:81/a');
+		await handle.fetch('https://B.a.example.com./b');
+		await handle.fetch('https://a.example.org/c');
+		await assert_rejects_net_error(handle.fetch('http://a.example.org/d'), 'not_granted');
+		await assert_rejects_net_error(handle.fetch('http://.example.com/e'), 'not_granted');
+		assert.deepEqual(sent, [
+			'http://a.example.com:81/a',
+			'https://b.a.example.com./b',
+			'https://a.example.org/c'
 		]);
 	});
 

@@ -13,6 +13,7 @@ use rustls::version::{TLS12, TLS13};
 use rustls::{HandshakeKind, ServerConfig, SignatureAlgorithm};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
+use super::super::addresses::Reach;
 use super::super::client::testing::tls_server::{
     AUTHORITY, Certificate, KEY, Serving, TlsSocket, accept, close_notify, reset_on_close,
 };
@@ -71,7 +72,9 @@ async fn connect_by(
     port: u16,
 ) -> Result<Server, ConnectFailure> {
     let endpoint = endpoint(host, port);
-    let connected = connector.connect(&endpoint, Scheme::Https).await;
+    let connected = connector
+        .connect(&endpoint, Scheme::Https, Reach::Any)
+        .await;
     connected.map(|(server, _)| server)
 }
 
@@ -97,7 +100,9 @@ fn on_each_dialer(case: &impl AsyncFn(&Dialer)) {
 
 async fn dial(dialer: &Dialer, port: u16) -> Result<Connection, LinkError> {
     let endpoint = endpoint("localhost", port);
-    dialer.connect(&endpoint, Scheme::Https).await
+    dialer
+        .connect(&endpoint, Scheme::Https, &Hosts::unconfined())
+        .await
 }
 
 /// All a connection gives, and how it was cut where it was.
@@ -708,7 +713,7 @@ fn a_cpu_that_can_t_fails_https_alone() {
     assert_eq!(failure, ConnectFailure::NoTlsCpu);
     let (port, _served) = once(drop);
     let endpoint = endpoint("a.test", port);
-    block_on(connector.connect(&endpoint, Scheme::Http)).unwrap();
+    block_on(connector.connect(&endpoint, Scheme::Http, Reach::Any)).unwrap();
 }
 
 /// A directory of the test's own, removed as it's dropped.
@@ -814,7 +819,7 @@ fn a_bundle_is_read_for_https_alone() {
     let state = || connector.tls().state.lock().unwrap();
     let (port, _served) = once(drop);
     let plain = endpoint("a.test", port);
-    block_on(connector.connect(&plain, Scheme::Http)).unwrap();
+    block_on(connector.connect(&plain, Scheme::Http, Reach::Any)).unwrap();
     assert!(matches!(*state(), State::Unopened));
     let first = connector.tls().config().unwrap();
     assert!(Arc::ptr_eq(&first, &connector.tls().config().unwrap()));

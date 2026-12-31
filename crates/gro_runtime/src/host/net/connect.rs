@@ -26,7 +26,7 @@ use url::Host;
 
 use gro_sys::lookup_error_text;
 
-use super::addresses::{AddressRefusal, Allowed, reachable};
+use super::addresses::{AddressRefusal, Allowed, Reach, reachable};
 use super::code::{self, LOOKUPS};
 use super::dial::DirectStream;
 use super::hosts::{Endpoint, Hosts};
@@ -269,7 +269,7 @@ impl Connector {
     }
 
     /// Connects to `endpoint` for `scheme`, giving the address that took the
-    /// connection.
+    /// connection, one that both the hosts it was granted and `within` reach.
     ///
     /// The certificate is asked for once the connection is made, and a server
     /// whose isn't good is the end of it: no other address is tried.
@@ -280,6 +280,7 @@ impl Connector {
         &self,
         endpoint: &Endpoint,
         scheme: Scheme,
+        within: Reach,
     ) -> Result<(Server, SocketAddr), ConnectFailure> {
         let reach = self
             .hosts
@@ -305,7 +306,9 @@ impl Connector {
                 .await
                 .unwrap_or(Err(ConnectFailure::LookupTime))?,
         };
-        let allowed = reachable(resolved, reach).map_err(ConnectFailure::Address)?;
+        let allowed = reachable(resolved, reach)
+            .and_then(|allowed| reachable(allowed.addresses().iter().copied(), within))
+            .map_err(ConnectFailure::Address)?;
         timeout_at(deadline, async {
             let (stream, address) = self.connect_first(&allowed, endpoint.port).await?;
             let stream = DirectStream::new(stream);

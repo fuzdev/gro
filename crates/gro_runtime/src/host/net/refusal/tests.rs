@@ -90,6 +90,12 @@ fn each_refusal_says_what_was_refused_and_whether_it_fails_the_run() {
             true,
         ),
         (
+            narrow("*"),
+            "*",
+            "* isn't in this net's hosts, and narrow only shrinks",
+            true,
+        ),
+        (
             narrow("b.test:81"),
             "b.test:81",
             "b.test:81 isn't in this net's hosts, and narrow only shrinks",

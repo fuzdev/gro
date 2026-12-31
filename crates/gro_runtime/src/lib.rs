@@ -566,8 +566,8 @@ pub struct EnvGrant {
 /// connects to them is the run's box's to say, never this.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NetGrant {
-    /// The hosts granted.
-    pub(crate) hosts: host::net::hosts::Hosts,
+    /// The hosts granted, boxed for what a [`Grants`] takes.
+    pub(crate) hosts: Box<host::net::hosts::Hosts>,
 }
 
 impl NetGrant {
@@ -575,7 +575,9 @@ impl NetGrant {
     /// where one isn't a host.
     pub fn of<'a>(hosts: impl IntoIterator<Item = &'a str>) -> Option<Self> {
         let hosts = host::net::hosts::Hosts::granted(hosts).ok()?;
-        Some(Self { hosts })
+        Some(Self {
+            hosts: Box::new(hosts),
+        })
     }
 }
 

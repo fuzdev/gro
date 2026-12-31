@@ -172,7 +172,7 @@ today `gro eval` is the hermetic one and `gro run` is confined, or unconfined un
 `gro eval` is hermetic (with the gaps [eval](eval.md#the-graph) lists), as Gro's gen files are designed to be.
 A grant is always a grant of something specific, so granting individually,
 even a blanket network grant, keeps a run confined, with a wider reach shown in the diff.
-A net grant names hosts, or is a blanket grant, `'*'`, which is every host at a public address.
+A net grant names hosts, each alone or, as `*.example.com`, every name under one, or is a blanket grant, `'*'`, which is every host at a public address.
 A hermetic run also gets no storage and no by-name channels, since persistence and cross-run channels break replay.
 Only `-A` and the named unconfined phases below run unconfined.
 Every spawn grant is shown in the diff as bounded by its [box](glossary.md#box) alone,

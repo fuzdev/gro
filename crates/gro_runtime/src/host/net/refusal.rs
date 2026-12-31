@@ -14,7 +14,7 @@ use std::fmt;
 use url::Host;
 
 use super::addresses::AddressRefusal;
-use super::hosts::{Endpoint, HostGrant, LOCALHOST};
+use super::hosts::{Endpoint, LOCALHOST, Requested};
 
 /// The most characters of a redirect's scheme that are kept: whoever answers
 /// chooses it, and its length.
@@ -52,12 +52,15 @@ pub enum NetRefusal {
         named_by: NamedBy,
     },
     /// The handle doesn't hold a host `narrow` was asked for.
-    Narrow(HostGrant),
+    Narrow(Requested),
     /// The handle holds a URL's host, and not at any address it came to.
     Address {
         endpoint: Endpoint,
         refused: AddressRefusal,
         named_by: NamedBy,
+        /// Whether the handle asked for that host by name, or is the run's own
+        /// ([`Hosts::asks_for`](super::hosts::Hosts::asks_for)).
+        is_asked: bool,
     },
 }
 
@@ -91,7 +94,7 @@ impl NetRefusal {
             | Self::OffLoopback { endpoint, .. }
             | Self::NoBox { endpoint, .. }
             | Self::Address { endpoint, .. } => endpoint.to_string(),
-            Self::Narrow(host) => host.to_string(),
+            Self::Narrow(requested) => requested.to_string(),
         }
     }
 
@@ -100,7 +103,7 @@ impl NetRefusal {
     pub fn is_loopback(&self) -> bool {
         match self {
             Self::Host { endpoint, .. } | Self::Address { endpoint, .. } => endpoint.is_loopback(),
-            Self::Narrow(grant) => grant.is_loopback(),
+            Self::Narrow(requested) => requested.is_loopback(),
             Self::Scheme(_) | Self::OffLoopback { .. } | Self::NoBox { .. } => false,
         }
     }
@@ -161,6 +164,7 @@ impl fmt::Display for NetRefusal {
                 endpoint,
                 refused,
                 named_by,
+                ..
             } => {
                 let address = refused.address;
                 match (endpoint.granted_host(), named_by) {

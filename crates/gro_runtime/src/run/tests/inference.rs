@@ -102,7 +102,7 @@ fn grants(kinds: Capabilities) -> Grants {
             exec_roots: BTreeMap::new(),
         }),
         net: has(Capability::Net).then(|| NetGrant {
-            hosts: Hosts::unconfined(),
+            hosts: Box::new(Hosts::unconfined()),
         }),
     }
 }

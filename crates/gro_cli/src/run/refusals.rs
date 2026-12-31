@@ -425,6 +425,10 @@ fn net_hint(need: NetNeed) -> String {
         NetNeed::Host => {
             format!("hint: add {ALLOW_NET} naming the host to grant what net refused")
         }
+        NetNeed::Every => format!(
+            "hint: only a run granted '*' narrows to '*': add {ALLOW_NET}='*' to grant what net \
+             refused, or narrow to the hosts the run is granted"
+        ),
         NetNeed::Named => format!(
             "hint: '*' grants only hosts at public addresses: add {ALLOW_NET} naming the host \
              itself to grant what net refused"

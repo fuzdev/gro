@@ -146,8 +146,13 @@ pub fn case() {
     let project = project("names");
     // every port, and one
     let one_port = "localhost,loopback.test:8000,a.test:8000";
+    let under_a_name = "*.test:8000";
     let runs = CONFIGS.map(|config| ("*", config));
-    for (hosts, (config, transport)) in std::iter::once((one_port, CONFIGS[0])).chain(runs) {
+    for (hosts, (config, transport)) in [one_port, under_a_name]
+        .map(|hosts| (hosts, CONFIGS[0]))
+        .into_iter()
+        .chain(runs)
+    {
         let files = Scratch::new("files", &files);
         std::fs::write(files.0.join("resolv.conf"), config).unwrap();
         let mut command = Command::new("unshare");
@@ -171,6 +176,12 @@ pub fn case() {
         let mut fetch = |host: &str| run.ask(&format!("fetch {host} 8000"));
         assert_eq!(fetch("a.test"), PUBLIC);
         assert_eq!(fetch("loopback.test"), "127.0.0.1 is a loopback address");
+        if hosts == under_a_name {
+            assert_eq!(fetch("private.test"), "10.0.0.5 is a private address");
+            for host in ["test", "localhost", "127.0.0.1", "a.test.other"] {
+                assert_eq!(fetch(host), "the host isn't one the run was granted");
+            }
+        }
         if hosts == "*" {
             assert_eq!(fetch("listed.test"), PUBLIC);
             assert_eq!(fetch("long.test"), PUBLIC);

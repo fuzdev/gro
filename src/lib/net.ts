@@ -21,7 +21,10 @@ take_fetch_globals();
 export interface NetNarrowOptions {
 	/**
 	 * The hosts the new handle reaches, each `hostname` (any port) or `hostname:port`, normalized as
-	 * `URL` does (case, IDNA, IP forms) with one trailing dot dropped. An empty list reaches nothing.
+	 * `URL` does (case, IDNA, IP forms) with one trailing dot dropped. `*.example.com` is every name
+	 * under `example.com`, at any depth, and not `example.com` itself. `*` is every host, and here that's
+	 * local addresses too, since only the hostname is checked, where gro's own `net` holds it to public
+	 * ones. An empty list reaches nothing.
 	 */
 	hosts: ReadonlyArray<string>;
 }
@@ -48,10 +51,12 @@ export interface Net {
 	readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 	/**
 	 * A handle limited to `hosts`, as `env.narrow` limits names. It can only shrink:
-	 * a narrower one holds `hostname:port` beneath a `hostname` it's allowed, never the reverse.
-	 * @throws `TypeError` - for a value that isn't a host in one of its two forms, such as one with a
-	 * `*` (spelled `%2a` too), a scheme, a path, or userinfo
-	 * @throws `NetError` - `not_granted`, a host this handle doesn't allow
+	 * a narrower one holds `hostname:port` beneath a `hostname` it's allowed, a name or a longer
+	 * `*.` beneath a `*.` it's allowed, and anything beneath `*`, never the reverse.
+	 * @throws `TypeError` - for a value that isn't a host in one of these forms, such as one with a
+	 * scheme, a path, or userinfo, or with a `*` anywhere else (spelled `%2a` too)
+	 * @throws `NetError` - `not_granted`, a host this handle doesn't allow, a `*.` with any name it
+	 * doesn't, or `*` where it isn't allowed every host
 	 */
 	narrow(options: NetNarrowOptions): Net;
 }

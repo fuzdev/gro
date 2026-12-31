@@ -644,6 +644,11 @@ fn the_hints_say_what_a_net_refusal_needed() {
             "hint: add --allow-net naming the host to grant what net refused",
         ),
         (
+            NetNeed::Every,
+            "hint: only a run granted '*' narrows to '*': add --allow-net='*' to grant what net \
+             refused, or narrow to the hosts the run is granted",
+        ),
+        (
             NetNeed::Named,
             "hint: '*' grants only hosts at public addresses: add --allow-net naming the host \
              itself to grant what net refused",
@@ -702,6 +707,7 @@ fn the_hints_say_where_flags_go_after_a_flag_to_add_alone() {
         NeededGrant::EntryDirImport,
         NeededGrant::RunIn,
         NeededGrant::Net(NetNeed::Host),
+        NeededGrant::Net(NetNeed::Every),
         NeededGrant::Net(NetNeed::Named),
         NeededGrant::Net(NetNeed::Address),
         NeededGrant::Net(NetNeed::Redirect),

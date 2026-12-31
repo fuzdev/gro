@@ -361,8 +361,8 @@
 			"test": "crates/gro_cli/tests/run_net.rs::a_grant_reaches_what_it_names_alone",
 			"expect": "  left: (Some(0), [\"ok\"])",
 			"file": "crates/gro_runtime/src/host/net/hosts.rs",
-			"old": "grant.host == *host && (grant.port.is_none()",
-			"new": "(grant.host == *host || true) && (grant.port.is_none()"
+			"old": "self.has_port(port) && self.hosts.names(host)",
+			"new": "self.has_port(port) && (self.hosts.names(host) || true)"
 		},
 		{
 			"name": "P18_a_blanket_grant_reaches_any_address",
