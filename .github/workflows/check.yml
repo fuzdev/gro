@@ -89,6 +89,18 @@ jobs:
           cargo --version
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        id: rust_cache
+
+      # The `v8` build script puts the static library in cargo's build
+      # directory under no package's name, so rust-cache drops it from what it
+      # saves. A cached `v8` needs it only to compile again, as it does when a
+      # crate it depends on changed or is gone: where the key isn't a full
+      # match, rust-cache deletes some artifacts over a week old. The build
+      # script, still fresh, wouldn't run to put the library back. Without
+      # `v8`'s own artifacts it runs.
+      - name: Clean v8 where the cache isn't this key's
+        if: steps.rust_cache.outputs.cache-hit != 'true'
+        run: cargo clean --locked -p v8
 
       # The tests of `gro <command>` run gro's CLI from the embed, which
       # resolves gro's peers (fuz_util, fuz_schema) from the project's
@@ -202,6 +214,13 @@ jobs:
           cargo --version
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        id: rust_cache
+
+      # As the rust job does, here in the target directory of the copy the
+      # faults are planted in, the only one this job builds `v8` in.
+      - name: Clean v8 where the cache isn't this key's
+        if: steps.rust_cache.outputs.cache-hit != 'true'
+        run: cargo clean --locked -p v8 --target-dir target/xtask_faults_target
 
       # The `node` run_box resolves on `PATH` for its tools, and the fs walks
       # run the Node twin on, and the checkout's `node_modules`, whose peer
