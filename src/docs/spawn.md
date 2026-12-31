@@ -499,7 +499,7 @@ The runtime's, call by call.
   and so is a `SIGINT` or `SIGHUP` a process sent, by `kill`, `sigqueue`, or `tgkill`, where Node passes neither on;
   the kernel's, a terminal's Ctrl-C or hangup, reaches those children from the terminal already, so passing it on would send it twice, which some programs take as a force quit.
   A process that signals the run's whole group, as a shell's `kill -INT %1` does, reaches those children itself, and the run, which can't tell that from a signal of the run alone, passes it on too, so they may get it twice.
-  No other process the run's programs left is sent one, like a daemon in a group of its own: it lives on after the run, though a run that ends by itself and has a process list of its own ends it too ([box](box.md#the-runs-process-list)).
+  The run sends one to no other process its programs left, like a daemon in a group of its own: it lives on after the run, though a run that ends by itself and has a process list of its own ends it too ([box](box.md#the-runs-process-list)).
   A `SIGTERM` that arrives while a `SIGINT` or `SIGHUP` ends the run is passed on too, unless the run started with `SIGTERM` ignored or it comes once those children are reached;
   a `SIGINT` or `SIGHUP` that arrives then isn't, since what sent it can't be read without taking it.
   The signal's handler waits, for up to a second, for a launch between its child's start and the slot that names the child, so a signal during a burst of launches misses none that arms in time,

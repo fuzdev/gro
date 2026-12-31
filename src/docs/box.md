@@ -89,7 +89,7 @@ Before its box goes up the run enters a private user namespace of its own, keepi
   so a test that binds and connects to `127.0.0.1` passes and nothing outside the run is reached, in or out.
   The run's own code reaches that loopback by a child's `net` ([spawn](spawn.md#a-childs-net)), over HTTP.
   A run that starts no program stays in the host's network with every internet socket refused, since only a program could listen on a loopback of its own,
-  but one granted `/proc` takes a network of its own with its process list, since `/proc` shows the network the run is in.
+  but one that reads `/proc`, by a grant flag or in a project whose root is `/`, takes a network of its own with its process list, since `/proc` shows the network the run is in.
 - **a pid namespace**, for a run that may start a program, or that reads `/proc`, by a grant flag or in a project whose root is `/`: a process list of its own, with a `/proc` of its own,
   so it and what it starts see the run and its programs and no other process of your user's ([the run's process list](#the-runs-process-list)).
 
@@ -105,6 +105,7 @@ that the modes and times aren't held, and that the command lines are readable. O
 
 Where the machine allows the namespaces but not a new `/proc`, as in a container that masks part of its own, or has no pid namespace left to make, the run takes the others and keeps the machine's process list,
 and its `note:` line says why, and that the programs read those command lines and the machine's network state.
+A limit on processes, or no memory for one, isn't such a refusal: the run ends there, exit 1, before any of its code, as `error: failed to make a process for the run's process list: <why>`.
 
 A grant flag that reaches `/proc`, by naming it, a directory in it, or one holding it like `/`, shows a run its own processes, never the machine's.
 So where the run gets no process list of its own, for either reason, such a flag is refused, exit 2, before any of the run's code:
@@ -128,18 +129,19 @@ It's no wall between the run and its programs, which see each other's processes;
 - **After a signal it lives on.** A `SIGINT`, `SIGTERM`, or `SIGHUP` that ends the run ends it at once, and the list lasts until the last process in it has ended, with no bound,
   so a program the signal was passed on to has the time it takes to shut down, and one that ignores it lives on.
   So does a program that was never sent it. The run passes the signal on to the programs its own code started in its group, and kills the groups its other programs lead ([spawn](spawn.md#case-by-case)):
-  anything else isn't told, like a daemon, or what one of those programs started in the background.
+  it tells nothing else, like a daemon, or what one of those programs started in the background, though a terminal's Ctrl-C reaches whatever is still in the run's group.
   With what lives on stay the list's first process and the list's own loopback, which nothing outside reaches, so a server left there answers no one else.
   The run's temporary directory isn't kept for it: a later boxed run that makes its own beside it removes it.
 - **A pid from outside names nothing in it.** `kill` and `pidfd_open` answer `ESRCH` and `/proc/<pid>` isn't there, so a tool that checks the pid in a lock file reads a holder outside the run as gone.
 - **From outside, `ps` shows three `gro` processes for the run.** A `SIGKILL` of the one you started ends the run and everything in it, but a `SIGSTOP` of it alone stops nothing else.
-  What its caller reads of the time and memory it took, as `time` prints them, counts the whole run's, but after a signal that ended the run only its own, since the list may outlive it.
+  What its caller reads of the time and memory it took, as `time` prints them, counts the run's and that of each program that ended before it, not of one killed as the run ended, and after a signal that ended the run only its own, since the list may outlive it.
 - **A program that takes the terminal's foreground can't hand it back itself**, as an interactive shell tries to when it ends:
   the group it took it from is outside the list, so its call fails with `ESRCH`, for which `dash -i` exits 2.
   The process you started gives the foreground back once that program has ended, before the run goes on, to the group that held it before:
   the run's own, so Ctrl-C and Ctrl-Z reach the run again, or your shell's, for a run in the background.
-  It looks before each program that shares the run's streams, and as a stopped run goes on. So a run in the background, not stopped, that `fg` brings forward after that look and before the program takes the terminal
-  has the foreground given to your shell, and gets it no more until it ends.
+  It looks before each program that shares the run's streams, and as a stopped run goes on, so what comes to hold the foreground after that look and before the program takes it isn't given it back:
+  for a run in the background your shell is, though `fg` had brought the run forward, not stopped, whose Ctrl-C then doesn't reach it, or though you had started another job.
+  And a program that takes the terminal the moment a stopped run goes on in the background may take it before that look: the foreground is then given to the run, which holds it from your shell.
   It's a guard against an accident, not a wall: a program can hold the foreground for as long as it runs.
 
 ## The box for runs and children
@@ -507,10 +509,10 @@ there boxed code sees the command line and status of every process your user can
 but the environment, memory, and working directory of a process outside the box stay refused, by the same restriction.
 It also shows the machine's own network, though the box reaches none of it: `/proc/<pid>/net` is the network of the process it names,
 so for one outside the box it lists the machine's interfaces, addresses, routes, neighbors, and open connections.
-The run's own code reads `/proc` only as a grant flag names it, which gives the run a process list of its own or is refused ([namespaces](#namespaces)).
+The run's own code reads `/proc` only as a grant flag names it, which gives the run a process list of its own or is refused ([namespaces](#namespaces)), or in a project whose root is `/`.
 A run that starts no program can read its own process's directory there and nothing else of `/proc`, but what such a flag names, or, in a project whose root is `/`, the whole of it, the machine's where the run gets no process list of its own.
-That directory's `net` is the machine's network state, interfaces, addresses, routes, neighbors, and open connections, since such a run stays in the host's network.
-No host module reads it, so only an engine exploit would.
+Where it has no process list of its own, that directory's `net` is the machine's network state, interfaces, addresses, routes, neighbors, and open connections, since it stays in the host's network.
+No host module reads it but where the project's root is `/`, so elsewhere only an engine exploit would.
 
 #### The core limit
 
