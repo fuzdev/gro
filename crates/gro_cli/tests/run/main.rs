@@ -25,6 +25,7 @@ mod signals;
 mod spawn;
 mod stdio;
 mod streams;
+mod terminal;
 mod typescript;
 mod usage;
 

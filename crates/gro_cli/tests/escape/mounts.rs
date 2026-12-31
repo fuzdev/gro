@@ -374,7 +374,7 @@ fn assert_terminal(
         expected.push((format!("{fd}_opened"), opened));
     }
     expected.push(("read".to_owned(), "typed"));
-    for works in ["raw", "foreground", "named"] {
+    for works in ["raw", "foreground", "handed_back", "named"] {
         expected.push((works.to_owned(), "ok"));
     }
     assert_outcomes(

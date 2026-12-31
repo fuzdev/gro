@@ -60,17 +60,24 @@ def raw():
     assert termios.tcgetattr(2)[3] & termios.ICANON
 
 
+owner = os.tcgetpgrp(2)
+
+
 def foreground():
     signal.signal(signal.SIGTTOU, signal.SIG_IGN)
-    before = os.tcgetpgrp(2)
     os.setpgid(0, 0)
     os.tcsetpgrp(2, os.getpgrp())
-    assert os.tcgetpgrp(2) == os.getpgrp() != before
-    os.tcsetpgrp(2, before)
+    assert os.tcgetpgrp(2) == os.getpgrp() != owner
+
+
+def handed_back():
+    os.tcsetpgrp(2, owner)
+    assert os.tcgetpgrp(2) == owner
 
 
 probe("raw", raw)
 probe("foreground", foreground)
+probe("handed_back", handed_back)
 probe("named", lambda: os.ttyname(2))
 # seen by the launcher where this is still its own opening
 fcntl.fcntl(2, fcntl.F_SETFL, fcntl.fcntl(2, fcntl.F_GETFL) | os.O_NONBLOCK)
