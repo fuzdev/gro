@@ -5,9 +5,8 @@
 //! directory a call names, a real `git`, `stdin` data in a view of a
 //! detached buffer refused before a launch, a herd of children up to the
 //! signal handler's cap, and the descriptors a finished started child lets
-//! go. Each child writes its pid where the test reads
-//! it, and the test waits, bounded, for each process the run must have
-//! killed to be gone.
+//! go. Each child the run must kill takes a [`Lifeline`], and the test
+//! waits, bounded, for its end.
 
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::Path;
@@ -15,71 +14,101 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use super::{run_with, temp_fixtures};
-use crate::support::{self, KillOnDrop, Scratch, fgro_command, spawn};
+use crate::support::{self, KillOnDrop, Lifeline, Scratch, fgro_command, spawn};
 
-/// How long a killed process may take to be gone, and a child to write
-/// its pid.
+/// How long the children a case waits for may take to run, and one to write
+/// what it got.
 const BOUND: Duration = Duration::from_secs(10);
 
 /// The signals a test sends, by Linux's numbers, `libc` being no
 /// dependency of the tests.
 const SIGHUP: i32 = 1;
 const SIGINT: i32 = 2;
+const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
 
-/// Whether `pid` is a process that hasn't exited: present in `/proc` and
-/// no zombie, which an orphan is until its new parent reaps it.
-fn is_running(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-        stat.rsplit_once(')')
-            .is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'))
-    })
+/// The lifelines of the two children [`ENDINGS`] and [`STARTED_ENDINGS`]
+/// start, the one that leads a group of its own, then the one in the run's.
+fn ending_lifelines(fixtures: &Scratch) -> [Lifeline; 2] {
+    ["out/grouped.life", "out/shared.life"].map(|file| Lifeline::new(fixtures, file))
 }
 
-/// Waits, bounded, for `pid`, `what`, to be gone.
-fn await_gone(pid: u32, what: &str) {
-    let gone_by = Instant::now() + BOUND;
-    while is_running(pid) {
-        assert!(Instant::now() < gone_by, "{what} {pid} outlived its run");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+/// Defines `goes_on`, which a program calls last: it prints what it's given
+/// as a line of JSON, then goes on until there's a file `end`
+/// ([`GoingOn`]).
+const GOES_ON: &str = "import { fs } from '@fuzdev/gro/fs.ts';
+const goes_on = async (shown) => {
+\tconsole.log(JSON.stringify(shown));
+\twhile (!(await fs.project.exists('end'))) await new Promise((resolve) => setTimeout(resolve, 5));
+};
+";
+
+/// A run whose program has called `goes_on` ([`GOES_ON`]), so what ends
+/// among its children until [`GoingOn::end`] is ended by a call of its, not
+/// by the run's end.
+struct GoingOn {
+    run: KillOnDrop,
+    stderr: std::thread::JoinHandle<Vec<u8>>,
+    /// The file the program waits for.
+    end: std::path::PathBuf,
 }
 
-/// The pid a child wrote to `file` in `fixtures`, waited for, bounded.
-fn read_pid(fixtures: &Scratch, file: &str) -> u32 {
-    let path = fixtures.0.join(file);
-    let by = Instant::now() + BOUND;
-    loop {
-        if let Some(pid) = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| text.trim().parse().ok())
-        {
-            return pid;
+impl GoingOn {
+    /// Starts `gro run` with `flags` of `main.js` in `fixtures`, returning
+    /// it with what its program printed.
+    #[expect(
+        clippy::panic,
+        reason = "a run whose program prints nothing fails its test by panicking"
+    )]
+    fn start(fixtures: &Scratch, flags: &[&str]) -> (Self, serde_json::Value) {
+        let mut command = fgro_command(&[&["run"], flags, &["main.js"]].concat());
+        command
+            .current_dir(&fixtures.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut run = KillOnDrop(command.spawn().unwrap());
+        let stdout = support::lines(run.stdout.take().unwrap());
+        let stderr = support::drain(run.stderr.take().unwrap());
+        let end = fixtures.0.join("end");
+        let going_on = Self { run, stderr, end };
+        match stdout.recv_timeout(support::DEADLINE) {
+            Ok(line) => (going_on, serde_json::from_str(&line).unwrap()),
+            Err(error) => {
+                drop(going_on.run);
+                let stderr = going_on.stderr.join().unwrap();
+                panic!("{error}: {}", String::from_utf8_lossy(&stderr));
+            }
         }
-        assert!(Instant::now() < by, "no pid in {}", path.display());
-        std::thread::sleep(Duration::from_millis(10));
     }
-}
 
-/// Kills `pid`, a process a test left running on purpose.
-fn kill(pid: u32) {
-    let _ = std::process::Command::new("kill")
-        .args(["-KILL", &pid.to_string()])
-        .status();
+    /// Lets the run end, which it does with 0.
+    fn end(mut self) {
+        std::fs::write(&self.end, "").unwrap();
+        let status = support::wait_bounded("the run let end", &mut self.run);
+        let stderr = self.stderr.join().unwrap();
+        assert_eq!(
+            status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&stderr)
+        );
+    }
 }
 
 /// A run that launches two children and then ends as its first argument
-/// says: a captured one, which leads a group of its own, and a `run`, in
-/// the run's group; each writes its pid, then sleeps, its output going
-/// nowhere, so no pipe of the test's waits for it.
+/// says: a captured one, which leads a group of its own with another
+/// process in it, and a `run`, in the run's group; each takes its lifeline
+/// ([`ending_lifelines`]), then sleeps, its output going nowhere, so no pipe
+/// of the test's waits for it.
 const ENDINGS: &str = "import { args } from '@fuzdev/gro/args.ts';
 import { exit } from '@fuzdev/gro/exit.ts';
 import { spawn } from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
-sh.out(['-c', 'echo $$ > out/grouped.pid; exec sleep 30']);
-sh.run(['-c', 'echo $$ > out/shared.pid; exec sleep 30 > /dev/null 2>&1']);
+sh.out(['-c', 'exec 3> out/grouped.life; sleep 30 & echo >&3; : > out/grouped.held; exec sleep 30']);
+sh.run(['-c', 'exec 3> out/shared.life; echo >&3; : > out/shared.held; exec sleep 30 > /dev/null 2>&1']);
 while (true) {
-\tconst found = await sh.out(['-c', 'test -s out/grouped.pid && test -s out/shared.pid']);
+\tconst found = await sh.out(['-c', 'test -e out/grouped.held && test -e out/shared.held']);
 \tif (found.code === 0) break;
 }
 if (args[0] === 'exit') exit(5);
@@ -97,6 +126,7 @@ fn no_child_outlives_a_run_that_exits_or_throws() {
             &format!("spawn_ending_{ending}"),
             &[("main.js", ENDINGS), ("out/.keep", "")],
         );
+        let [mut grouped, mut shared] = ending_lifelines(&fixtures);
         let mut command = fgro_command(&[
             "run",
             "--allow-run=sh",
@@ -107,26 +137,24 @@ fn no_child_outlives_a_run_that_exits_or_throws() {
         command.current_dir(&fixtures.0);
         let output = spawn(command, b"");
         assert_eq!(output.status.code(), Some(code), "{ending}: {output:?}");
-        await_gone(read_pid(&fixtures, "out/grouped.pid"), "the grouped child");
-        await_gone(
-            read_pid(&fixtures, "out/shared.pid"),
-            "the child sharing the run's group",
-        );
+        grouped.await_gone(&format!("{ending}: the grouped child"));
+        shared.await_gone(&format!("{ending}: the child sharing the run's group"));
     }
 }
 
 /// As [`ENDINGS`], its child in the run's group writing each `SIGINT`,
 /// `SIGTERM`, or `SIGHUP` it gets to `out/shared.signal`, a line each, and
-/// running until it's killed, or for a minute, should a failed case leave
-/// it.
+/// running until its lifeline is dropped.
 fn reporting_endings() -> String {
-    ENDINGS.replace(
-        "echo $$ > out/shared.pid; exec sleep 30 > /dev/null 2>&1",
-        "exec > /dev/null 2>&1; \
+    let endings = ENDINGS.replace(
+        "exec 3> out/shared.life; echo >&3; : > out/shared.held; exec sleep 30 > /dev/null 2>&1",
+        "exec 3> out/shared.life > /dev/null 2>&1; \
          for s in INT HUP TERM; do trap \"echo $s >> out/shared.signal\" $s; done; \
-         echo $$ > out/shared.pid; \
-         i=0; while [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done",
-    )
+         echo >&3; : > out/shared.held; \
+         while echo >&3; do sleep 0.1; done",
+    );
+    assert_ne!(endings, ENDINGS);
+    endings
 }
 
 /// What the child in the run's group wrote to `out/shared.signal` in
@@ -160,6 +188,7 @@ fn a_signal_ending_the_run_kills_its_groups_and_is_passed_on() {
             &format!("spawn_signal_{signal}"),
             &[("main.js", &endings), ("out/.keep", "")],
         );
+        let [mut grouped, mut shared] = ending_lifelines(&fixtures);
         let mut command = std::process::Command::new("env");
         command.arg("--default-signal=INT,TERM,HUP");
         let mut command = support::wrapped_fgro_command(
@@ -179,8 +208,8 @@ fn a_signal_ending_the_run_kills_its_groups_and_is_passed_on() {
             .stderr(Stdio::piped());
         let mut child = KillOnDrop(command.spawn().unwrap());
         let stderr = support::drain(child.stderr.take().unwrap());
-        let grouped = read_pid(&fixtures, "out/grouped.pid");
-        let shared = read_pid(&fixtures, "out/shared.pid");
+        grouped.await_held("the grouped child");
+        shared.await_held("the child sharing the run's group");
         let status = std::process::Command::new("kill")
             .args([&format!("-{signal}"), &child.id().to_string()])
             .status()
@@ -188,9 +217,9 @@ fn a_signal_ending_the_run_kills_its_groups_and_is_passed_on() {
         assert!(status.success());
         let status = support::wait_bounded(signal, &mut child);
         assert_eq!(status.signal(), Some(number), "{signal}: {status}");
-        await_gone(grouped, "the grouped child");
+        grouped.await_gone(&format!("{signal}: the grouped child"));
         let signals = read_signals(&fixtures);
-        kill(shared);
+        drop(shared);
         assert_eq!(
             signals,
             format!("{signal}\n"),
@@ -229,6 +258,7 @@ fn a_terminal_s_interrupt_ends_the_run_and_reaches_a_child_in_its_group() {
         "spawn_signal_terminal",
         &[("main.js", &reporting_endings()), ("out/.keep", "")],
     );
+    let [mut grouped, mut shared] = ending_lifelines(&fixtures);
     let mut run = std::process::Command::new("env");
     run.arg("--default-signal=INT,TERM,HUP");
     let run = support::wrapped_fgro_command(
@@ -270,8 +300,8 @@ fn a_terminal_s_interrupt_ends_the_run_and_reaches_a_child_in_its_group() {
         .stderr(Stdio::null());
     let mut child = KillOnDrop(command.spawn().unwrap());
     let lines = support::lines(child.stdout.take().unwrap());
-    let grouped = read_pid(&fixtures, "out/grouped.pid");
-    let shared = read_pid(&fixtures, "out/shared.pid");
+    grouped.await_held("the grouped child");
+    shared.await_held("the child sharing the run's group");
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(b"\x03").unwrap();
     stdin.flush().unwrap();
@@ -284,9 +314,9 @@ fn a_terminal_s_interrupt_ends_the_run_and_reaches_a_child_in_its_group() {
     };
     // the run died by the terminal's `SIGINT`, as a shell counts it
     assert_eq!(ended, (128 + SIGINT).to_string());
-    await_gone(grouped, "the grouped child");
+    grouped.await_gone("the grouped child");
     let signals = read_signals(&fixtures);
-    kill(shared);
+    drop(shared);
     drop(stdin);
     assert_eq!(
         signals, "INT\n",
@@ -499,32 +529,35 @@ const INTERRUPTED: &str = "note: interrupted; a boxed program that looked stuck 
 /// What a call kills of what its child left behind: a grandchild holding
 /// the pipes past the child's exit is killed with its group at the drain
 /// bound, and one holding them while the child writes past its cap is
-/// killed with the group then; each call's result is `truncated`.
+/// killed with the group then, both while the run goes on; each call's
+/// result is `truncated`.
 #[test]
 fn a_group_left_holding_the_pipes_is_killed_at_the_drain_bound_and_the_cap() {
     let fixtures = temp_fixtures(
         "spawn_drain",
-        &[(
-            "main.js",
-            "import { spawn } from '@fuzdev/gro/spawn.ts';
+        &[
+            ("out/.keep", ""),
+            (
+                "main.js",
+                &format!(
+                    "{GOES_ON}import {{ spawn }} from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
 const started = Date.now();
-const drained = await sh.out(['-c', 'sleep 30 & echo $!']);
+const drained = await sh.out(['-c', 'exec 3> out/drained.life; echo >&3; sleep 30 &']);
 const waited = Date.now() - started;
-const capped = await sh.out(['-c', 'sleep 30 & echo $!; yes'], { max_bytes: 100000 });
-console.log(JSON.stringify({
+const capped = await sh.out(['-c', 'exec 3> out/capped.life; echo >&3; sleep 30 & yes'], {{ max_bytes: 100000 }});
+await goes_on({{
 \tdrained: [drained.kind, drained.code, drained.truncated, waited >= 1900 && waited < 9000],
-\tcapped: [capped.kind, capped.signal, capped.truncated],
-\tpids: [drained.stdout.trim(), capped.stdout.split('\\n')[0]]
-}));
-",
-        )],
+\tcapped: [capped.kind, capped.signal, capped.truncated]
+}});
+"
+                ),
+            ),
+        ],
     );
-    let mut command = fgro_command(&["run", "--allow-run=sh", "main.js"]);
-    command.current_dir(&fixtures.0);
-    let output = spawn(command, b"");
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut drained = Lifeline::new(&fixtures, "out/drained.life");
+    let mut capped = Lifeline::new(&fixtures, "out/capped.life");
+    let (run, printed) = GoingOn::start(&fixtures, &["--allow-run=sh", "--allow-run-write=sh:out"]);
     assert_eq!(
         printed["drained"],
         serde_json::json!(["exited", 0, true, true])
@@ -533,45 +566,43 @@ console.log(JSON.stringify({
         printed["capped"],
         serde_json::json!(["signaled", "SIGKILL", true])
     );
-    for pid in printed["pids"].as_array().unwrap() {
-        let pid: u32 = pid.as_str().unwrap().parse().unwrap();
-        await_gone(pid, "a grandchild holding the pipes");
-    }
+    drained.await_gone("the grandchild holding the pipes at the bound");
+    capped.await_gone("the grandchild holding the pipes past the cap");
+    run.end();
 }
 
 /// A child that ignores the timeout's `SIGTERM` is killed with its group
-/// once the grace has passed: `timed_out` by `SIGKILL`, the call settling
-/// after the grace and well before its child would have ended.
+/// once the grace has passed, while the run goes on: `timed_out` by
+/// `SIGKILL`, the call settling after the grace and well before its child
+/// would have ended.
 #[test]
 fn a_child_that_ignores_the_timeout_s_sigterm_is_killed_after_the_grace() {
     let fixtures = temp_fixtures(
         "spawn_grace",
-        &[(
-            "main.js",
-            "import { spawn } from '@fuzdev/gro/spawn.ts';
+        &[
+            ("out/.keep", ""),
+            (
+                "main.js",
+                &format!(
+                    "{GOES_ON}import {{ spawn }} from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
 const started = Date.now();
-const result = await sh.out(['-c', 'trap \"\" TERM; echo $$; sleep 30'], { timeout_ms: 100 });
+const result = await sh.out(['-c', 'trap \"\" TERM; exec 3> out/child.life; echo >&3; sleep 30'], {{ timeout_ms: 100 }});
 const waited = Date.now() - started;
-console.log(JSON.stringify([result.kind, result.code, result.signal, waited >= 2000 && waited < 9000, result.stdout.trim()]));
-",
-        )],
+await goes_on([result.kind, result.code, result.signal, waited >= 2000 && waited < 9000]);
+"
+                ),
+            ),
+        ],
     );
-    let mut command = fgro_command(&["run", "--allow-run=sh", "main.js"]);
-    command.current_dir(&fixtures.0);
-    let output = spawn(command, b"");
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut child = Lifeline::new(&fixtures, "out/child.life");
+    let (run, printed) = GoingOn::start(&fixtures, &["--allow-run=sh", "--allow-run-write=sh:out"]);
     assert_eq!(
-        printed.as_array().unwrap()[..4],
+        printed,
         serde_json::json!(["timed_out", null, "SIGKILL", true])
-            .as_array()
-            .unwrap()[..]
     );
-    await_gone(
-        printed[4].as_str().unwrap().parse().unwrap(),
-        "the child that ignored the timeout",
-    );
+    child.await_gone("the child that ignored the timeout");
+    run.end();
 }
 
 /// The pin is checked as the child launches: a script whose path now
@@ -1025,63 +1056,57 @@ console.log(JSON.stringify([await show('inherit'), await show('ignore'), await s
 fn a_group_s_grace_kill_outlasts_the_call_s_result() {
     let fixtures = temp_fixtures(
         "spawn_grace_after",
-        &[(
-            "main.js",
-            "import { spawn } from '@fuzdev/gro/spawn.ts';
+        &[
+            ("out/.keep", ""),
+            (
+                "main.js",
+                &format!(
+                    "{GOES_ON}import {{ spawn }} from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
-const result = await sh.out(['-c', 'trap \"exit 0\" TERM; sh -c \"trap \\\\\"\\\\\" TERM; echo \\\\$\\\\$ > out/member.pid; exec sleep 30\" > /dev/null 2>&1 < /dev/null & sleep 30 & wait'], { timeout_ms: 300 });
-console.log(JSON.stringify([result.kind, result.code]));
-await new Promise((resolve) => setTimeout(resolve, 8000));
-",
-        ), ("out/.keep", "")],
+const member = \"trap '' TERM; exec 3> out/member.life; echo >&3; exec sleep 30\";
+const result = await sh.out(['-c', 'trap \"exit 0\" TERM; sh -c \"$0\" > /dev/null 2>&1 < /dev/null & sleep 30 & wait', member], {{ timeout_ms: 300 }});
+await goes_on([result.kind, result.code]);
+"
+                ),
+            ),
+        ],
     );
-    let mut command = fgro_command(&[
-        "run",
-        "--allow-run=sh",
-        "--allow-run-write=sh:out",
-        "main.js",
-    ]);
-    command
-        .current_dir(&fixtures.0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut run = KillOnDrop(command.spawn().unwrap());
-    let member = read_pid(&fixtures, "out/member.pid");
-    await_gone(member, "the group's member past the grace");
-    assert!(
-        run.try_wait().unwrap().is_none(),
-        "the run ended before its group was killed"
-    );
+    let mut member = Lifeline::new(&fixtures, "out/member.life");
+    let (run, printed) = GoingOn::start(&fixtures, &["--allow-run=sh", "--allow-run-write=sh:out"]);
+    assert_eq!(printed, serde_json::json!(["timed_out", 0]));
+    member.await_gone("the group's member past the grace");
+    run.end();
 }
 
-/// The processes running `sleep` with `mark`, its only argument, a value
-/// no other process's is: each a child a run launched, or an orphan of one.
+/// Whether `pid` runs `sleep` with `mark`, its only argument, a value no
+/// other process's is: a child a run launched, or an orphan of one, that
+/// hasn't ended.
+fn is_marked(pid: u32, mark: &str) -> bool {
+    std::fs::read(format!("/proc/{pid}/cmdline"))
+        .is_ok_and(|cmdline| cmdline == format!("sleep\0{mark}\0").as_bytes())
+        && support::runs(pid)
+}
+
+/// The processes marked `mark` ([`is_marked`]), by their ids here.
 fn marked(mark: &str) -> Vec<u32> {
-    let wanted = format!("sleep\0{mark}\0");
-    let Ok(entries) = std::fs::read_dir("/proc") else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| {
-            std::fs::read(format!("/proc/{pid}/cmdline"))
-                .is_ok_and(|cmdline| cmdline == wanted.as_bytes())
-                && is_running(*pid)
-        })
-        .collect()
+    support::processes(|pid, _| is_marked(pid, mark))
 }
 
 /// The children marked `mark` left running once their run has ended,
 /// waited for, bounded, to be gone, then killed: none, unless the run
-/// missed some.
+/// missed some. Each is killed by a pidfd opened before its mark is read
+/// again, so an id since another's is never signaled.
 fn left_running(mark: &str) -> Vec<u32> {
     let gone_by = Instant::now() + Duration::from_secs(2);
     loop {
         let left = marked(mark);
         if left.is_empty() || Instant::now() >= gone_by {
             for pid in &left {
-                kill(*pid);
+                if let Ok(pidfd) = gro_sys::child::Pidfd::open(*pid)
+                    && is_marked(*pid, mark)
+                {
+                    let _ = pidfd.send_signal(SIGKILL);
+                }
             }
             return left;
         }
@@ -1249,10 +1274,10 @@ const STARTED_ENDINGS: &str = "import { args } from '@fuzdev/gro/args.ts';
 import { exit } from '@fuzdev/gro/exit.ts';
 import { spawn } from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
-await sh.start(['-c', 'echo $$ > out/grouped.pid; exec sleep 30'], { stdio: 'ignore' });
-await sh.start(['-c', 'echo $$ > out/shared.pid; exec sleep 30'], { stdio: ['inherit', 'ignore', 'ignore'] });
+await sh.start(['-c', 'exec 3> out/grouped.life; sleep 30 & echo >&3; : > out/grouped.held; exec sleep 30'], { stdio: 'ignore' });
+await sh.start(['-c', 'exec 3> out/shared.life; echo >&3; : > out/shared.held; exec sleep 30'], { stdio: ['inherit', 'ignore', 'ignore'] });
 while (true) {
-\tconst found = await sh.out(['-c', 'test -s out/grouped.pid && test -s out/shared.pid']);
+\tconst found = await sh.out(['-c', 'test -e out/grouped.held && test -e out/shared.held']);
 \tif (found.code === 0) break;
 }
 if (args[0] === 'exit') exit(5);
@@ -1270,6 +1295,7 @@ fn no_started_child_outlives_its_run() {
             &format!("spawn_started_ending_{ending}"),
             &[("main.js", STARTED_ENDINGS), ("out/.keep", "")],
         );
+        let [mut grouped, mut shared] = ending_lifelines(&fixtures);
         let mut command = fgro_command(&[
             "run",
             "--allow-run=sh",
@@ -1280,16 +1306,14 @@ fn no_started_child_outlives_its_run() {
         command.current_dir(&fixtures.0).stdin(Stdio::null());
         let output = spawn(command, b"");
         assert_eq!(output.status.code(), Some(code), "{ending}: {output:?}");
-        await_gone(read_pid(&fixtures, "out/grouped.pid"), "the grouped child");
-        await_gone(
-            read_pid(&fixtures, "out/shared.pid"),
-            "the child in the run's group",
-        );
+        grouped.await_gone(&format!("{ending}: the grouped child"));
+        shared.await_gone(&format!("{ending}: the child in the run's group"));
     }
     let fixtures = temp_fixtures(
         "spawn_started_signal",
         &[("main.js", STARTED_ENDINGS), ("out/.keep", "")],
     );
+    let [mut grouped, mut shared] = ending_lifelines(&fixtures);
     let mut command = std::process::Command::new("env");
     command.arg("--default-signal=INT,TERM,HUP");
     let mut command = support::wrapped_fgro_command(
@@ -1308,8 +1332,8 @@ fn no_started_child_outlives_its_run() {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let mut child = KillOnDrop(command.spawn().unwrap());
-    let grouped = read_pid(&fixtures, "out/grouped.pid");
-    let shared = read_pid(&fixtures, "out/shared.pid");
+    grouped.await_held("the grouped child");
+    shared.await_held("the child in the run's group");
     let status = std::process::Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status()
@@ -1317,8 +1341,8 @@ fn no_started_child_outlives_its_run() {
     assert!(status.success());
     let status = support::wait_bounded("TERM", &mut child);
     assert_eq!(status.signal(), Some(SIGTERM), "{status}");
-    await_gone(grouped, "the grouped child");
-    await_gone(shared, "the child in the run's group");
+    grouped.await_gone("the grouped child");
+    shared.await_gone("the child in the run's group");
 }
 
 /// A started child's stops, each with a real process: `kill` sends its
@@ -1327,59 +1351,63 @@ fn no_started_child_outlives_its_run() {
 /// passed; `timeout_ms` stops one as `run`'s does, `timed_out`; and a
 /// grandchild left holding the piped stdout is killed with its group at
 /// the drain bound, `closed` settling then, the stream ending, what it
-/// held read.
+/// held read. Both are killed while the run goes on.
 #[test]
 fn a_started_child_is_stopped_by_kill_disposal_timeout_and_the_drain_bound() {
     let fixtures = temp_fixtures(
         "spawn_started_stops",
-        &[(
-            "main.js",
-            "import { spawn } from '@fuzdev/gro/spawn.ts';
+        &[
+            ("out/.keep", ""),
+            (
+                "main.js",
+                &format!(
+                    "{GOES_ON}import {{ spawn }} from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
-const read = async (stream) => {
+const read = async (stream) => {{
 \tlet text = '';
 \tfor await (const chunk of stream) text += new TextDecoder().decode(chunk);
 \treturn text;
-};
-const killed = await sh.start(['-c', 'exec sleep 30'], { stdio: 'ignore' });
+}};
+const killed = await sh.start(['-c', 'exec sleep 30'], {{ stdio: 'ignore' }});
 const sent = [killed.kill('SIGUSR1'), (await killed.closed).signal, killed.kill()];
-const stubborn = await sh.start(['-c', 'trap \"\" TERM; echo $$; sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'] });
-const stubborn_pid = (await stubborn.stdout[Symbol.asyncIterator]().next()).value;
+const stubborn = await sh.start(['-c', 'trap \"\" TERM; exec 3> out/stubborn.life; echo >&3; echo up; sleep 30'], {{ stdio: ['ignore', 'pipe', 'ignore'] }});
+await stubborn.stdout[Symbol.asyncIterator]().next();
 let started = Date.now();
 await stubborn[Symbol.asyncDispose]();
 const disposed = [(await stubborn.closed).signal, Date.now() - started >= 1900];
-const timed = await sh.start(['-c', 'exec sleep 30'], { stdio: 'ignore', timeout_ms: 100 });
+const timed = await sh.start(['-c', 'exec sleep 30'], {{ stdio: 'ignore', timeout_ms: 100 }});
 const timed_out = await timed.closed;
-const lingering = await sh.start(['-c', 'sleep 30 & echo $!'], { stdio: ['ignore', 'pipe', 'ignore'] });
+const lingering = await sh.start(['-c', 'exec 3> out/lingering.life; echo >&3; sleep 30 & echo held'], {{ stdio: ['ignore', 'pipe', 'ignore'] }});
 started = Date.now();
 const [held, closed] = await Promise.all([read(lingering.stdout), lingering.closed]);
 const waited = Date.now() - started;
-console.log(JSON.stringify({
+await goes_on({{
 \tsent,
 \tdisposed,
 \ttimed_out: [timed_out.kind, timed_out.signal],
-\tlingering: [closed.kind, closed.code, waited >= 1900 && waited < 9000],
-\tpids: [new TextDecoder().decode(stubborn_pid).trim(), held.trim()]
-}));
-",
-        )],
+\tlingering: [closed.kind, closed.code, waited >= 1900 && waited < 9000, held]
+}});
+"
+                ),
+            ),
+        ],
     );
-    let mut command = fgro_command(&["run", "--allow-run=sh", "main.js"]);
-    command.current_dir(&fixtures.0);
-    let output = spawn(command, b"");
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut stubborn = Lifeline::new(&fixtures, "out/stubborn.life");
+    let mut lingering = Lifeline::new(&fixtures, "out/lingering.life");
+    let (run, printed) = GoingOn::start(&fixtures, &["--allow-run=sh", "--allow-run-write=sh:out"]);
     assert_eq!(printed["sent"], serde_json::json!([true, "SIGUSR1", false]));
     assert_eq!(printed["disposed"], serde_json::json!(["SIGKILL", true]));
     assert_eq!(
         printed["timed_out"],
         serde_json::json!(["timed_out", "SIGTERM"])
     );
-    assert_eq!(printed["lingering"], serde_json::json!(["exited", 0, true]));
-    for pid in printed["pids"].as_array().unwrap() {
-        let pid: u32 = pid.as_str().unwrap().parse().unwrap();
-        await_gone(pid, "a child stopped or a grandchild holding the pipe");
-    }
+    assert_eq!(
+        printed["lingering"],
+        serde_json::json!(["exited", 0, true, "held\n"])
+    );
+    stubborn.await_gone("the child that ignored the disposal's SIGTERM");
+    lingering.await_gone("the grandchild holding the pipe at the bound");
+    run.end();
 }
 
 /// A started child holds no descriptor once it has ended and been reaped,
@@ -1549,32 +1577,32 @@ fn a_started_child_s_stdin_lets_go_when_it_exits() {
             "main.js",
             "import { spawn } from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
-const child = await sh.start(['-c', 'exec 3<&0; sleep 30 <&3 >/dev/null 2>&1 & echo $! >&2; sleep 0.2'], {
-\tstdio: ['pipe', 'ignore', 'pipe']
+// it runs until its lifeline is dropped, past the run's end, as on Node
+const grandchild = 'exec 4> out/grandchild.life; while echo >&4; do sleep 0.1; done';
+const child = await sh.start(['-c', 'exec 3<&0; sh -c \"$0\" <&3 >/dev/null 2>&1 & sleep 0.2', grandchild], {
+\tstdio: ['pipe', 'ignore', 'ignore']
 });
 const started = Date.now();
 const pending = child.stdin.write(new Uint8Array(1024 * 1024));
-const pid = (await child.stderr[Symbol.asyncIterator]().next()).value;
 await child.closed;
 const after = await child.stdin.write('x');
 const written = await pending;
-console.log(JSON.stringify({
-\twrites: [written, after],
-\tsoon: Date.now() - started < 5000,
-\tpid: new TextDecoder().decode(pid).trim()
-}));
+console.log(JSON.stringify({ writes: [written, after], soon: Date.now() - started < 5000 }));
 ",
-        )],
+        ), ("out/.keep", "")],
     );
-    let mut command = fgro_command(&["run", "--allow-run=sh", "main.js"]);
+    let mut grandchild = Lifeline::new(&fixtures, "out/grandchild.life");
+    let mut command = fgro_command(&[
+        "run",
+        "--allow-run=sh",
+        "--allow-run-write=sh:out",
+        "main.js",
+    ]);
     command.current_dir(&fixtures.0);
     let output = spawn(command, b"");
-    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    // the grandchild outlives the run, as on Node, so it's ended here
-    if let Some(pid) = printed["pid"].as_str().and_then(|pid| pid.parse().ok()) {
-        kill(pid);
-    }
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+    grandchild.await_held("the grandchild holding the pipe");
+    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(printed["writes"], serde_json::json!([false, false]));
     assert_eq!(printed["soon"], serde_json::json!(true));
 }
@@ -1583,50 +1611,52 @@ console.log(JSON.stringify({
 /// `SIGTERM`, leaving a member that ignores it with no pipe of the child's,
 /// settles at once, the member still alive when the disposal settles, read
 /// from its `/proc` entry rather than by a clock, and the member is killed
-/// with the group once the grace has passed, the leader held unreaped until
-/// then.
+/// with the group once the grace has passed, while the run goes on, the
+/// leader held unreaped until then.
 #[test]
 fn a_started_group_s_grace_outlasts_its_closed() {
     let fixtures = temp_fixtures(
         "spawn_started_grace",
-        &[(
-            "main.js",
-            "import { fs } from '@fuzdev/gro/fs.ts';
-import { spawn } from '@fuzdev/gro/spawn.ts';
+        &[
+            ("out/.keep", ""),
+            (
+                "main.js",
+                &format!(
+                    "{GOES_ON}import {{ spawn }} from '@fuzdev/gro/spawn.ts';
 const proc = await fs.open_dir('/proc');
 const sh = spawn.program('sh');
-// the member prints its id once it ignores the SIGTERM
-const member = \"trap '' TERM; echo $$ >&2; exec sleep 30 >/dev/null 2>&1\";
-const child = await sh.start(['-c', 'sh -c \"$0\" & sleep 30', member], {
+// the member prints its id, as the run would read it, once it ignores the SIGTERM
+const member = \"trap '' TERM; exec 3> out/member.life; echo >&3; echo $$ >&2; exec sleep 30 >/dev/null 2>&1\";
+const child = await sh.start(['-c', 'sh -c \"$0\" & sleep 30', member], {{
 \tstdio: ['ignore', 'ignore', 'pipe']
-});
+}});
 const pid = new TextDecoder().decode((await child.stderr[Symbol.asyncIterator]().next()).value).trim();
 /** The member's state letter from its `stat`, `null` once it's gone. */
-const state = async () => (await proc.read_text_if_exists(`${pid}/stat`))?.split(') ')[1]?.[0] ?? null;
+const state = async () => (await proc.read_text_if_exists(`${{pid}}/stat`))?.split(') ')[1]?.[0] ?? null;
 await child[Symbol.asyncDispose]();
 const disposed = await state();
-await new Promise((resolve) => setTimeout(resolve, 3000));
-console.log(JSON.stringify({ closed: (await child.closed).signal, disposed, pid }));
-",
-        )],
+await goes_on({{ closed: (await child.closed).signal, disposed }});
+"
+                ),
+            ),
+        ],
     );
-    let mut command = fgro_command(&["run", "--allow-run=sh", "--allow-read=/proc", "main.js"]);
-    command.current_dir(&fixtures.0);
-    let output = spawn(command, b"");
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut member = Lifeline::new(&fixtures, "out/member.life");
+    let (run, printed) = GoingOn::start(
+        &fixtures,
+        &[
+            "--allow-run=sh",
+            "--allow-run-write=sh:out",
+            "--allow-read=/proc",
+        ],
+    );
     assert_eq!(printed["closed"], serde_json::json!("SIGTERM"));
     // alive, not a zombie, when the disposal settled: a disposal that waited
     // out the grace would find it killed
     let disposed = printed["disposed"].as_str().unwrap_or_default();
     assert!(matches!(disposed, "S" | "R" | "D"), "{printed}");
-    let pid: u32 = printed["pid"].as_str().unwrap().parse().unwrap();
-    // gone before the run ended: the grace's kill, not the run's end
-    let running = is_running(pid);
-    if running {
-        kill(pid);
-    }
-    assert!(!running, "the grandchild outlived the grace");
+    member.await_gone("the group's member past the grace");
+    run.end();
 }
 
 /// A stream its reader is behind on at the drain bound keeps what it
@@ -1644,12 +1674,13 @@ fn a_reader_behind_at_the_drain_bound_reads_on_within_the_bound() {
             "import { spawn } from '@fuzdev/gro/spawn.ts';
 const sh = spawn.program('sh');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// it holds the pipe until its lifeline is dropped, past the run's end, as on Node
+const writer = 'exec 3> out/writer.life; head -c 3000000 /dev/zero; while echo >&3; do sleep 0.1; done';
 const child = await sh.start(
-\t['-c', '(head -c 3000000 /dev/zero; exec sleep 8 2>/dev/null) & echo $! >&2; exit 0'],
-\t{ stdio: ['inherit', 'pipe', 'pipe'] }
+\t['-c', 'sh -c \"$0\" & exit 0', writer],
+\t{ stdio: ['inherit', 'pipe', 'ignore'] }
 );
 const iterator = child.stdout[Symbol.asyncIterator]();
-const pid = (await child.stderr[Symbol.asyncIterator]().next()).value;
 await wait(2600);
 const closed = await Promise.race([child.closed.then((result) => result.kind), wait(10).then(() => 'pending')]);
 const resumed = Date.now();
@@ -1659,24 +1690,22 @@ for (;;) {
 \tif (result.done) break;
 \tlength += result.value.length;
 }
-console.log(JSON.stringify({
-\tclosed,
-\tlength,
-\tbounded: Date.now() - resumed < 5000,
-\tpid: new TextDecoder().decode(pid).trim()
-}));
+console.log(JSON.stringify({ closed, length, bounded: Date.now() - resumed < 5000 }));
 ",
-        )],
+        ), ("out/.keep", "")],
     );
-    let mut command = fgro_command(&["run", "--allow-run=sh", "main.js"]);
+    let mut writer = Lifeline::new(&fixtures, "out/writer.life");
+    let mut command = fgro_command(&[
+        "run",
+        "--allow-run=sh",
+        "--allow-run-write=sh:out",
+        "main.js",
+    ]);
     command.current_dir(&fixtures.0);
     let output = spawn(command, b"");
-    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    // the writer is in the run's group, which outlives the run, as on Node
-    if let Some(pid) = printed["pid"].as_str().and_then(|pid| pid.parse().ok()) {
-        kill(pid);
-    }
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+    writer.await_held("the writer holding the pipe");
+    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(printed["closed"], serde_json::json!("exited"));
     assert_eq!(printed["length"], serde_json::json!(3_000_000));
     assert_eq!(printed["bounded"], serde_json::json!(true));

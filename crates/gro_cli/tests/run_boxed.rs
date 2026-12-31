@@ -1375,7 +1375,8 @@ fn only_a_run_that_may_start_a_program_takes_a_network_namespace() {
         "run_boxed_network",
         &[(
             "project/wait.mjs",
-            "console.log('ready');\nawait new Promise((resolve) => setTimeout(resolve, 3000));\n",
+            "import {pid} from '@fuzdev/gro/pid.ts';\nconsole.log(pid);\n\
+             await new Promise((resolve) => setTimeout(resolve, 3000));\n",
         )],
     );
     // a process the box marks not dumpable keeps its namespace links from
@@ -1409,8 +1410,9 @@ fn only_a_run_that_may_start_a_program_takes_a_network_namespace() {
         std::io::BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
-        assert_eq!(line, "ready\n", "{args:?}");
-        let network = interfaces(&child.id().to_string());
+        // the run's own process, by its id here
+        let run = support::pid_here(child.id(), line.trim_end().parse().unwrap());
+        let network = interfaces(&run.to_string());
         assert_eq!(network == own, own_network, "{args:?}");
         let status = support::wait_bounded("the run", &mut child);
         assert!(status.success(), "{args:?}");

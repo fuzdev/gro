@@ -60,15 +60,20 @@ use gro_runtime::confine::run::{RunClosed, RunConfined, RunNetwork, probe_floor}
 use gro_runtime::net_helper::testing::{Client, first_message, grants, serve_trusting};
 use gro_runtime::net_helper::{Asked, HELPER_ARG, ReadyHelper, await_ready, serve, start};
 use gro_runtime::net_testing::tls_server::AUTHORITY;
+use gro_sys::child::Pidfd;
 use gro_sys::helper::{control_pair, peek_message, receive_message, send, send_with_fd};
 
 use support::{
-    DEADLINE, KillOnDrop, Scratch, helper_of, runs, say, signal, stat, wait_bounded, wait_until,
+    DEADLINE, KillOnDrop, Scratch, helper_of, pid_here, runs, say, signal, stat, wait_bounded,
+    wait_until,
 };
 
 /// The host whose grant has a run's helper trust the authority of this test's
 /// servers, and none of the system's. Nothing connects to it.
 const TRUSTS_OURS: &str = "ours.test";
+
+/// `SIGKILL`'s number, `libc` being no dependency of the tests.
+const SIGKILL: i32 = 9;
 
 /// The cases, by name.
 const CASES: [(&str, fn()); 18] = [
@@ -453,12 +458,34 @@ fn kill(pid: u32) {
     signal("-KILL", pid);
 }
 
+/// The program a run started and named by the id it has there ([`hold`]), by its
+/// id here and by a pidfd, both taken while the run waits, holding it, so what's
+/// killed once the run is gone is that program whatever has its id.
+struct Program {
+    pid: u32,
+    pidfd: Pidfd,
+}
+
+impl Program {
+    fn of(run: &Spoken, said: &str) -> Self {
+        let pid = pid_here(run.child.id(), said.parse().unwrap());
+        let pidfd = Pidfd::open(pid).unwrap();
+        Self { pid, pidfd }
+    }
+
+    /// Kills it, which lives on past its run.
+    fn end(self) {
+        assert!(runs(self.pid));
+        self.pidfd.send_signal(SIGKILL).unwrap();
+    }
+}
+
 /// The helper ends with a run that's killed, by the run's pidfd alone: its end
 /// of the pair is still held by a program that lives on.
 fn run_killed() {
     let project = project("killed");
     let mut run = Spoken::start(limited("-Sn 512", &["leak", shown(&project)]));
-    let program: u32 = run.hear().parse().unwrap();
+    let program = Program::of(&run, &run.hear());
     let helper = helper_of(run.child.id());
     // a session of its own, and no terminal, once it has got that far
     wait_until("the helper kept its session", || {
@@ -466,7 +493,7 @@ fn run_killed() {
     });
     // no other process of its user's reads it, as one reads the program, once that
     // has let go of the memory it's started with, the run's, which none reads
-    wait_until("the program isn't readable", || is_readable(program));
+    wait_until("the program isn't readable", || is_readable(program.pid));
     wait_until("the helper is readable", || !is_readable(helper));
     // as many descriptors as it may have, and no memory dumped
     let limits = std::fs::read_to_string(format!("/proc/{helper}/limits")).unwrap();
@@ -481,8 +508,7 @@ fn run_killed() {
     run.child.kill().unwrap();
     run.child.wait().unwrap();
     wait_until("the helper outlived the run", || !runs(helper));
-    assert!(runs(program));
-    kill(program);
+    program.end();
 }
 
 /// The helper ends with a run that's killed though its other thread waits to close
@@ -502,7 +528,8 @@ fn run_killed_stalling() {
     wait_until("the helper wasn't stopped", || {
         stat(helper).is_some_and(|stat| stat[0] == "T")
     });
-    let program: u32 = run.ask("").parse().unwrap();
+    let said = run.ask("");
+    let program = Program::of(&run, &said);
     signal("-CONT", helper);
     // a message that's no request ends it, but for that wait
     std::thread::sleep(Duration::from_millis(200));
@@ -510,8 +537,7 @@ fn run_killed_stalling() {
     run.child.kill().unwrap();
     run.child.wait().unwrap();
     wait_until("the helper outlived the run", || !runs(helper));
-    assert!(runs(program));
-    kill(program);
+    program.end();
 }
 
 /// This binary, run again with `args` under a shell's `ulimit <limit>`.

@@ -3,10 +3,12 @@
 //! runs in a child, this binary run again with the case's name, which takes
 //! the run's steps from its main thread, its only one, with a plan of a run
 //! that writes its root and starts programs, then builds two programs'
-//! boxes, siblings nested in the run's, and launches `sleep`s in them as a
-//! run does, each child it starts printed by its pid. A launch's steps are
-//! observed (`gro_runtime::observe_launch_steps`, the `testing` feature),
-//! so a case signals a thread between two of them.
+//! boxes, siblings nested in the run's, and launches `cat`s in them as a
+//! run does, saying each it starts in a line. Each reads the case's stdin and
+//! holds its stderr, so that stderr ends once the case and every child has,
+//! and a child left alive ends with the stdin: no child is named by its id. A
+//! launch's steps are observed (`gro_runtime::observe_launch_steps`, the
+//! `testing` feature), so a case signals a thread between two of them.
 //!
 //! The injection matrix: two children alive in the sibling boxes, one
 //! leading a group of its own and one sharing the run's, then a third
@@ -112,7 +114,7 @@ const HERD_ALIVE: usize = 4;
 /// milliseconds.
 const HERD_MAX_DELAY_MS: u64 = 25;
 
-/// The program every case launches, and its argument.
+/// The program the `pdeathsig` case launches, and its argument.
 const SLEEP: [&str; 2] = ["/usr/bin/sleep", "600"];
 
 /// The sentence of `src/docs/box.md` the `pdeathsig` case pins.
@@ -351,18 +353,22 @@ fn case_command(case: &str, scratch: &Path) -> Command {
         .arg("child")
         .arg(case)
         .arg(scratch)
-        .stdin(Stdio::null())
+        // held open past the case's end, for the children that read it
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     command
 }
 
-/// Runs `case` to its end, returning its status, stdout, and stderr.
+/// Runs `case` to its end, returning its status, stdout, and stderr, a child
+/// it left alive, as one that fails may, ended by its stdin's end.
 fn run_to_end(case: &str, scratch: &Path) -> (std::process::ExitStatus, String, String) {
     let mut child = KillOnDrop(case_command(case, scratch).spawn().unwrap());
     let stdout = support::drain(child.stdout.take().unwrap());
     let stderr = support::drain(child.stderr.take().unwrap());
     let status = support::wait_bounded(case, &mut child);
+    // before the read of stderr, which a child left holds
+    drop(child.stdin.take());
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
     (
         status,
@@ -375,20 +381,21 @@ fn run_to_end(case: &str, scratch: &Path) -> (std::process::ExitStatus, String, 
 /// sends itself, timed from its `inject` line, or, given `send`, a herd's,
 /// sent to it by its pidfd once its `ready` line and the delay have passed,
 /// and timed from the send. Fails unless it ends by that signal within
-/// [`PROMPT`], having printed no `survived`, with every child it printed by
-/// `child <pid>` dead within [`GONE`]; one that lives is killed.
+/// [`PROMPT`], having printed no `survived`, with every child it said by a
+/// `child` line dead within [`GONE`]; one that lives is ended. Returns how
+/// many it said.
 fn signaled(case: &str, scratch: &Path, send: Option<(i32, Duration)>) -> Result<usize, String> {
     let mut child = KillOnDrop(case_command(case, scratch).spawn().unwrap());
     let lines = support::lines(child.stdout.take().unwrap());
     let stderr = support::drain(child.stderr.take().unwrap());
     let signal = send.map_or(SIGTERM, |(signal, _)| signal);
-    let mut printed = Vec::new();
+    let mut printed = 0;
     let mut sent = None;
     let mut survived = false;
     while let Ok(line) = lines.recv_timeout(support::DEADLINE) {
         let line = line.trim_end();
-        if let Some(pid) = line.strip_prefix("child ") {
-            printed.push(pid.parse::<u32>().unwrap());
+        if line == "child" {
+            printed += 1;
         } else if line == "inject" {
             sent = Some(Instant::now());
         } else if line == "ready"
@@ -406,8 +413,10 @@ fn signaled(case: &str, scratch: &Path, send: Option<(i32, Duration)>) -> Result
     }
     let status = support::wait_bounded(case, &mut child);
     let took = sent.map(|sent| sent.elapsed());
+    // the case has ended, so what holds its stderr yet is a child
+    let gone = until(GONE, || stderr.is_finished());
+    drop(child.stdin.take());
     let stderr = String::from_utf8_lossy(&stderr.join().unwrap()).into_owned();
-    let alive = alive_after(&printed);
     let mut failed = Vec::new();
     if status.signal() != Some(signal) {
         failed.push(format!("ended {status}, not by signal {signal}"));
@@ -421,22 +430,22 @@ fn signaled(case: &str, scratch: &Path, send: Option<(i32, Duration)>) -> Result
         failed.push("its launch outlived the signal".to_owned());
     }
     // a herd's run signaled before its first launch prints none
-    if printed.is_empty() && send.is_none() {
+    if printed == 0 && send.is_none() {
         failed.push("no child printed".to_owned());
     }
-    if !alive.is_empty() {
+    if !gone {
         failed.push(format!(
-            "children alive after it: {alive:?} of {printed:?}, killed now"
+            "a child alive after it, of {printed}, ended now by its stdin's end"
         ));
     }
     if failed.is_empty() {
-        Ok(printed.len())
+        Ok(printed)
     } else {
         Err(format!("{}\nstderr: {stderr}", failed.join("; ")))
     }
 }
 
-/// Whether `pid` is a launched `sleep` still running, not a zombie.
+/// Whether `pid` runs [`SLEEP`] and hasn't ended.
 fn is_alive(pid: u32) -> bool {
     let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
     let expected: Vec<u8> = SLEEP
@@ -452,26 +461,6 @@ fn has_ended(pid: u32) -> bool {
     // the state follows the command's name, in parentheses
     let state = stat.rsplit_once(") ").map(|(_, rest)| rest.chars().next());
     matches!(state, None | Some(Some('Z' | 'X') | None))
-}
-
-/// The children of `printed` alive once [`GONE`] has passed for each, each
-/// killed by its pidfd.
-fn alive_after(printed: &[u32]) -> Vec<u32> {
-    let start = Instant::now();
-    while printed.iter().any(|&pid| is_alive(pid)) && start.elapsed() < GONE {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let alive: Vec<u32> = printed
-        .iter()
-        .copied()
-        .filter(|&pid| is_alive(pid))
-        .collect();
-    for &pid in &alive {
-        if let Ok(pidfd) = gro_sys::child::Pidfd::open(pid) {
-            let _ = pidfd.send_signal(9);
-        }
-    }
-    alive
 }
 
 /// The calling thread's id.
@@ -530,22 +519,21 @@ fn boxed(scratch: &Path) -> (RunConfined, ProgramBox, ProgramBox) {
     (confined, first, second)
 }
 
-/// A `sleep` command.
-fn sleeper() -> Command {
-    let mut command = Command::new(SLEEP[0]);
+/// A `cat` that waits on the case's stdin, holding its stderr.
+fn waiter() -> Command {
+    let mut command = Command::new("/usr/bin/cat");
     command
-        .arg(SLEEP[1])
-        .stdin(Stdio::null())
+        .stdin(Stdio::inherit())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::inherit());
     command
 }
 
-/// Launches a `sleep` in `program_box`, leading a group of its own when
+/// Launches a [`waiter`] in `program_box`, leading a group of its own when
 /// `grouped`; one that starts nothing, since a signal is ending the run, waits
 /// for the run's end, since nothing may unwind while the handler scans.
 fn launch(program_box: &ProgramBox, grouped: bool) -> Spawned {
-    match spawn_held(&mut sleeper(), grouped, Some(program_box)) {
+    match spawn_held(&mut waiter(), grouped, Some(program_box)) {
         Ok(Some(spawned)) => spawned,
         Ok(None) => outlived(),
         Err(error) => panic!("{error}"),
@@ -616,10 +604,10 @@ fn observe(step: LaunchStep) {
         "{step:?} told with {reserving} slots reserved"
     );
     STEPS.lock().unwrap().push((step, tid()));
-    if let LaunchStep::Spawned(pid) = step
+    if let LaunchStep::Spawned(_) = step
         && PRINT_CHILDREN.load(Ordering::SeqCst)
     {
-        say(&format!("child {pid}"));
+        say("child");
     }
     if let LaunchStep::Spawned(pid) = step {
         HELD_CHILD.store(pid, Ordering::SeqCst);
@@ -695,7 +683,7 @@ fn matrix(first: &ProgramBox, second: &ProgramBox, caller: Caller, target: Targe
         injection.armed.store(true, Ordering::SeqCst);
         // refused once the signal began, it starts nothing: the run is
         // ending either way
-        spawn_held(&mut sleeper(), grouped, Some(first))
+        spawn_held(&mut waiter(), grouped, Some(first))
     };
     let launched = match caller {
         Caller::Run => std::thread::scope(|scope| scope.spawn(|| last(true)).join().unwrap()),
@@ -754,7 +742,7 @@ fn steps(program_box: &ProgramBox) {
         [("boxed", Some(program_box), true), ("unboxed", None, false)]
     {
         STEPS.lock().unwrap().clear();
-        let spawned = spawn_held(&mut sleeper(), grouped, program_box)
+        let spawned = spawn_held(&mut waiter(), grouped, program_box)
             .unwrap()
             .unwrap();
         let group = match process_group(spawned.child.id()) {
@@ -856,7 +844,7 @@ fn writes(program_box: &ProgramBox, scratch: &Path) {
 /// A launch in a box whose thread the kernel refuses a signal to the main
 /// thread fails, and starts no child.
 fn hand_off_refused(program_box: &ProgramBox) {
-    match spawn_held(&mut sleeper(), true, Some(program_box)) {
+    match spawn_held(&mut waiter(), true, Some(program_box)) {
         Err(error @ Unspawned::HandOffRefused(_)) => say(&error.to_string()),
         other => panic!("not refused for the hand-off: {other:?}"),
     }

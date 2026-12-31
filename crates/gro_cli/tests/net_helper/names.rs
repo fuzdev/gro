@@ -6,8 +6,8 @@
 
 use std::process::Command;
 
-use crate::support::{Scratch, processes, stat};
-use crate::{HELPER_ARG, Spoken, has_namespaces, project, shown};
+use crate::support::{Scratch, helper_of};
+use crate::{Spoken, has_namespaces, project, shown};
 
 /// A public address, which this namespace has.
 const PUBLIC: &str = "93.184.215.14";
@@ -158,7 +158,7 @@ pub fn case() {
             .args([shown(&files), shown(&project), hosts]);
         let mut run = Spoken::start(command);
         assert_eq!(run.hear(), "host");
-        let helper = helper_beneath(run.child.id());
+        let helper = helper_of(run.child.id());
         assert_no_capability(helper);
         if hosts == one_port {
             // looked up by the thread it has, there by its first answer, with room
@@ -196,20 +196,6 @@ pub fn case() {
         assert!(!asked.contains("listed.test"), "{asked}");
         assert!(!asked.contains("localhost"), "{asked}");
     }
-}
-
-/// The pid of the one helper beneath `ancestor`.
-fn helper_beneath(ancestor: u32) -> u32 {
-    let is_beneath = |pid: u32| {
-        std::iter::successors(Some(pid), |pid| stat(*pid)?[1].parse().ok())
-            .any(|pid| pid == ancestor)
-    };
-    let helpers: Vec<u32> =
-        processes(|pid, args| args.get(1) == Some(&HELPER_ARG.as_bytes()) && is_beneath(pid));
-    let [helper] = helpers[..] else {
-        panic!("{helpers:?}");
-    };
-    helper
 }
 
 /// `helper` has no capability, though it's started with every one of its user

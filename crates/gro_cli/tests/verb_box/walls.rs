@@ -761,12 +761,12 @@ fn a_failed_run_whose_tool_failed_names_the_walls() {
 )]
 fn an_interrupted_command_whose_tool_runs_says_it_ran_boxed() {
     use std::os::unix::process::ExitStatusExt as _;
-    use std::time::{Duration, Instant};
 
     let source = "import {spawn} from '@fuzdev/gro/spawn.ts';\n\
                   export const gen = async () => {\n\
-                  \tawait spawn.program('python3').out(['-I', '-c', 'import os, time; \
-                  open(\"out/ready.txt\", \"w\").write(str(os.getpid())); time.sleep(60)']);\n\
+                  \tawait spawn.program('python3').out(['-I', '-c', 'import time; \
+                  held = open(\"out/tool.life\", \"w\"); print(file=held, flush=True); \
+                  time.sleep(60)']);\n\
                   };\n";
     let project = Scratch::new(
         "verb_box_interrupted",
@@ -777,6 +777,7 @@ fn an_interrupted_command_whose_tool_runs_says_it_ran_boxed() {
         ],
     );
     std::os::unix::fs::symlink(checkout_node_modules(), project.0.join("node_modules")).unwrap();
+    let mut tool = support::Lifeline::new(&project, "out/tool.life");
     let mut env = Command::new("env");
     env.arg("--default-signal=INT,TERM,HUP");
     let mut command = support::wrapped_fgro_command(
@@ -798,18 +799,7 @@ fn an_interrupted_command_whose_tool_runs_says_it_ran_boxed() {
     support::take_trusted(&mut command);
     let mut child = KillOnDrop(command.spawn().unwrap());
     let stderr = support::drain(child.0.stderr.take().unwrap());
-    let ready = project.0.join("out/ready.txt");
-    let by = Instant::now() + support::DEADLINE;
-    let tool: u32 = loop {
-        if let Some(pid) = std::fs::read_to_string(&ready)
-            .ok()
-            .and_then(|text| text.parse().ok())
-        {
-            break pid;
-        }
-        assert!(Instant::now() < by, "the tool never wrote its pid");
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    tool.await_held("the tool");
     let killed = Command::new("kill")
         .args(["-INT", &child.0.id().to_string()])
         .status()
@@ -818,18 +808,7 @@ fn an_interrupted_command_whose_tool_runs_says_it_ran_boxed() {
     let status = support::wait_bounded("an interrupted command", &mut child.0);
     assert_eq!(status.signal(), Some(2), "{status}");
     let stderr = String::from_utf8(stderr.join().unwrap()).unwrap();
-    // gone, or a zombie its new parent hasn't reaped yet
-    let running = || {
-        std::fs::read_to_string(format!("/proc/{tool}/stat")).is_ok_and(|stat| {
-            stat.rsplit_once(')')
-                .is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'))
-        })
-    };
-    let by = Instant::now() + support::DEADLINE;
-    while running() {
-        assert!(Instant::now() < by, "the tool {tool} outlived the command");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    tool.await_gone("the tool");
     assert_eq!(stderr.lines().last(), Some(INTERRUPTED), "{stderr}");
     assert_eq!(
         stderr.lines().filter(|line| *line == INTERRUPTED).count(),

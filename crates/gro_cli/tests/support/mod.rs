@@ -13,7 +13,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::OnceLock;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -758,7 +758,7 @@ pub fn stat(pid: u32) -> Option<Vec<String>> {
     Some(rest.split(' ').map(str::to_owned).collect())
 }
 
-/// The pid of the one network helper `run` started.
+/// The pid of the one network helper beneath the process `run`.
 pub fn helper_of(run: u32) -> u32 {
     let found = helpers_of(run);
     let [helper] = found[..] else {
@@ -767,12 +767,9 @@ pub fn helper_of(run: u32) -> u32 {
     helper
 }
 
-/// The pids of every network helper `run` started and hasn't outlived.
+/// The pids of every network helper beneath the process `run`.
 pub fn helpers_of(run: u32) -> Vec<u32> {
-    let run = run.to_string();
-    processes(|pid, args| {
-        args.get(1) == Some(&HELPER_ARG.as_bytes()) && stat(pid).is_some_and(|stat| stat[1] == run)
-    })
+    processes(|pid, args| args.get(1) == Some(&HELPER_ARG.as_bytes()) && is_beneath(pid, run))
 }
 
 /// The processes that `is_one` of, by their pids and arguments.
@@ -1325,4 +1322,96 @@ pub fn private_dirs(scratch: &Scratch) -> Vec<String> {
         .collect();
     made.sort();
     made
+}
+
+/// A fifo a run's program opens and holds for as long as it lives, so a case
+/// sees it end by the kernel closing it, as an exit or a kill of any kind
+/// does. No process is named by its id, which in another pid namespace is
+/// another process's, and which another may take once it's free.
+///
+/// A program takes it by opening it and writing a line to it, in a shell
+/// `exec 3> out/a.life` then `echo >&3`, and every process it starts from
+/// then on holds it too. One that goes on writing lines to it until it can't
+/// ends soon after it's dropped, or this process ends, so a case that leaves
+/// a program running has nothing to kill.
+#[derive(Debug)]
+pub struct Lifeline {
+    /// This process's own hold, let go once a program has one.
+    own: Option<File>,
+    /// The lines written to it, ending when nothing holds it.
+    lines: Receiver<String>,
+}
+
+impl Lifeline {
+    /// One at `file` in `scratch`, made before the run starts.
+    pub fn new(scratch: &Scratch, file: &str) -> Self {
+        let path = scratch.0.join(file);
+        let made = Command::new("mkfifo").arg(&path).status().unwrap();
+        assert!(made.success(), "mkfifo {}: {made}", path.display());
+        // reading and writing, which waits for no other end, and neither
+        // does a program's open of it then
+        let own = File::options().read(true).write(true).open(&path).unwrap();
+        let lines = lines(File::open(&path).unwrap());
+        Self {
+            own: Some(own),
+            lines,
+        }
+    }
+
+    /// Waits, bounded, until a program has taken it, `what`.
+    pub fn await_held(&mut self, what: &str) {
+        if self.own.is_none() {
+            return;
+        }
+        let taken = self.lines.recv_timeout(DEADLINE);
+        assert!(taken.is_ok(), "{what} never started");
+        self.own = None;
+    }
+
+    /// Waits, bounded, until a program has taken it, then until every
+    /// process that holds it has ended.
+    pub fn await_gone(&mut self, what: &str) {
+        self.await_held(what);
+        let by = Instant::now() + DEADLINE / 4;
+        loop {
+            match self
+                .lines
+                .recv_timeout(by.saturating_duration_since(Instant::now()))
+            {
+                Ok(_) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => panic!("{what} is still running"),
+            }
+        }
+    }
+}
+
+/// Whether `pid` is `ancestor`, or a process beneath it.
+pub fn is_beneath(pid: u32, ancestor: u32) -> bool {
+    std::iter::successors(Some(pid), |pid| stat(*pid)?[1].parse().ok()).any(|pid| pid == ancestor)
+}
+
+/// The process whose id is `inside` to itself, by its id here: `started`, a
+/// process this one started, or one beneath it, which a pid namespace of its
+/// own numbers otherwise (`NSpid`, a process's id in each namespace it's in,
+/// its own last).
+///
+/// # Panics
+///
+/// Panics unless there's exactly one.
+pub fn pid_here(started: u32, inside: u32) -> u32 {
+    let is_inside = |pid: u32| {
+        std::fs::read_to_string(format!("/proc/{pid}/status")).is_ok_and(|status| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("NSpid:"))
+                .and_then(|ids| ids.split_whitespace().last())
+                .is_some_and(|id| id == inside.to_string())
+        })
+    };
+    let found = processes(|pid, _| is_inside(pid) && is_beneath(pid, started));
+    let [pid] = found[..] else {
+        panic!("{inside} beneath {started}: {found:?}");
+    };
+    pid
 }

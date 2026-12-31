@@ -19,6 +19,7 @@ mod support;
 use std::io::Write as _;
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt as _;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Receiver;
 
@@ -29,8 +30,8 @@ use gro_sys::helper::{control_pair, send};
 use support::{
     DEADLINE, FILTER_ENOSYS, FILTER_EPERM, FirstProcess, GRO_FALLBACK, GRO_TEST_UNBOXED,
     KillOnDrop, NETWORK_NOTE, SYS_LANDLOCK_CREATE_RULESET, SYS_UNSHARE, Scratch, fgro_command,
-    first_process_command, helper_of, helpers_of, host_namespace_probe, runs, seccomp_refusing,
-    signal, spawn, stat, wait_bounded, wait_until, wrapped_fgro_command,
+    first_process_command, helper_of, helpers_of, host_namespace_probe, processes, runs,
+    seccomp_refusing, signal, spawn, stat, wait_bounded, wait_until, wrapped_fgro_command,
 };
 
 /// `setsid`, which the helper calls as it starts and the run never does, and
@@ -44,6 +45,11 @@ const SYS_SETSID: u32 = 157;
 const SYS_EPOLL_CREATE1: u32 = 291;
 #[cfg(target_arch = "aarch64")]
 const SYS_EPOLL_CREATE1: u32 = 20;
+
+/// The signals that stop a process and continue it, by Linux's numbers, `libc`
+/// being no dependency of the tests.
+const SIGSTOP: i32 = 19;
+const SIGCONT: i32 = 18;
 
 /// What a run whose helper didn't start prints, before why.
 const NO_HELPER: &str =
@@ -323,8 +329,8 @@ fn the_helper_ends_with_its_run() {
     }
 }
 
-/// A run stopped and continued, as `^Z` and `fg` do, fetches on; its helper, in a
-/// session of its own, never stops.
+/// A run stopped and continued, as `^Z` and `fg` do, every process of its group,
+/// fetches on; its helper, in a session of its own, never stops.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -334,20 +340,31 @@ fn a_run_stopped_and_continued_keeps_its_helper() {
     let project = project("run_net_stopped");
     let site = Site::start().unwrap();
     let ok = format!("{}/ok", site.origin);
-    let command = fgro_command(&["run", "waits.mjs", &ok]);
-    let mut going = Going::start(granted(command, &project, &site.host));
-    assert_eq!(going.hear(), "ok");
-    let (run, helper) = (going.run.id(), helper_of(going.run.id()));
-    // a terminal's `^Z` goes to a whole group
-    let group = |pid: u32| stat(pid).unwrap()[2].clone();
-    assert_ne!(group(run), group(helper));
-    signal("-STOP", run);
-    wait_until("the run wasn't stopped", || stat(run).unwrap()[0] == "T");
-    assert_ne!(stat(helper).unwrap()[0], "T");
-    std::fs::write(project.0.join("ask"), "").unwrap();
-    signal("-CONT", run);
-    assert_eq!(going.hear(), "ok");
-    assert_eq!(wait_bounded("the run", &mut going.run).code(), Some(0));
+    let ask = project.0.join("ask");
+    for flags in BOXED {
+        let mut command = fgro_command(&[flags, &["waits.mjs", &ok]].concat());
+        // the run's group is its own, as a shell's job's is
+        command.process_group(0);
+        let mut going = Going::start(granted(command, &project, &site.host));
+        assert_eq!(going.hear(), "ok");
+        let (run, helper) = (going.run.id(), helper_of(going.run.id()));
+        // a terminal's `^Z` goes to a whole group, each process the run is made of
+        let group = run.to_string();
+        let members = || processes(|pid, _| stat(pid).is_some_and(|stat| stat[2] == group));
+        assert!(!members().contains(&helper), "{flags:?}");
+        gro_sys::signal_process_group(run, SIGSTOP).unwrap();
+        wait_until("the run wasn't stopped", || {
+            let members = members();
+            let is_stopped = |pid: &u32| stat(*pid).is_some_and(|stat| stat[0] == "T");
+            members.contains(&run) && members.iter().all(is_stopped)
+        });
+        assert_ne!(stat(helper).unwrap()[0], "T", "{flags:?}");
+        std::fs::write(&ask, "").unwrap();
+        gro_sys::signal_process_group(run, SIGCONT).unwrap();
+        assert_eq!(going.hear(), "ok", "{flags:?}");
+        assert_eq!(wait_bounded("the run", &mut going.run).code(), Some(0));
+        std::fs::remove_file(&ask).unwrap();
+    }
 }
 
 /// A run started with any of its standard streams closed has its helper.
