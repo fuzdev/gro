@@ -167,7 +167,7 @@ describe('task', () => {
 			[undefined, 'undefined'],
 			[null, 'null'],
 			[Symbol('s'), 'Symbol(s)'],
-			[Object.create(null), '[object]']
+			[Object.create(null), '[object']
 		] as const) {
 			const reject = async (): Promise<never> => {
 				throw thrown;

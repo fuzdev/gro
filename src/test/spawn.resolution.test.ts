@@ -13,7 +13,7 @@ import {
 import { spawnSync } from 'node:child_process';
 import { join, relative } from 'node:path';
 
-import { type FsReadDir } from '#lib/fs.ts';
+import type { FsReadDir } from '#lib/fs.ts';
 import { format_error_detail } from '#lib/error_detail.ts';
 import { spawn, type Spawn } from '#lib/spawn.ts';
 import { is_spawn_error } from '#lib/spawn_error.ts';

@@ -23,7 +23,8 @@ export const append_error_causes = (text: string, error: unknown): string => {
 
 /**
  * `error`'s stack as `print_error` prints it, followed by its causes, colored alike.
- * A value `print_error` throws for, like `undefined`, prints as `Unknown error: undefined`.
+ * A value `print_error` throws for, like one whose getter throws, prints as `Unknown error: ` and
+ * its `format_error_detail`.
  * @param error - any thrown value
  */
 export const print_error_with_causes = (error: unknown): string => {
@@ -33,8 +34,6 @@ export const print_error_with_causes = (error: unknown): string => {
 			print_error(error as Error) + (causes === null ? '' : st('yellow', `\ncause: ${causes}`))
 		);
 	} catch {
-		// such as `undefined`, `null`, or a symbol
-		const text = error === null ? 'null' : format_error_detail(error);
-		return st('yellow', `Unknown error: ${text}`);
+		return st('yellow', `Unknown error: ${format_error_detail(error)}`);
 	}
 };
