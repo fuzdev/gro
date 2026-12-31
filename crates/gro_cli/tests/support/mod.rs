@@ -7,6 +7,7 @@
 #![expect(clippy::unwrap_used, reason = "a test's setup fails by panicking")]
 #![expect(clippy::panic, reason = "a hung child fails its test by panicking")]
 
+use std::fmt::Write as _;
 use std::fs::{File, FileTimes};
 use std::io::{BufRead as _, BufReader, Read, Write as _};
 use std::ops::{Deref, DerefMut};
@@ -712,16 +713,36 @@ pub fn wait_bounded(what: &str, child: &mut Child) -> ExitStatus {
     }
 }
 
-/// The most resident memory the process `pid` has reached, in KiB, as
-/// Linux reports it (`VmHWM`), or 0 when it can't be read.
+/// The most resident memory the process `pid`, or one of its name beneath
+/// it, has reached, in KiB, as Linux reports it (`VmHWM`), or 0 when none
+/// can be read: a process that runs its work in a fork of itself is as
+/// large as that is, and a program it starts is another's.
 fn peak_rss_kib(pid: u32) -> u64 {
-    std::fs::read_to_string(format!("/proc/{pid}/status"))
-        .ok()
-        .and_then(|status| {
-            let line = status.lines().find(|line| line.starts_with("VmHWM:"))?;
-            line.split_whitespace().nth(1)?.parse().ok()
-        })
-        .unwrap_or(0)
+    let field = |status: &str, field: &str| {
+        let line = status.lines().find_map(|line| line.strip_prefix(field))?;
+        Some(line.split_whitespace().next()?.to_owned())
+    };
+    let status = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/status")).ok();
+    let Some(own) = status(pid) else {
+        return 0;
+    };
+    let name = field(&own, "Name:");
+    let mut peak = 0;
+    let mut left = vec![(pid, own)];
+    while let Some((pid, own)) = left.pop() {
+        let reached = field(&own, "VmHWM:").and_then(|kib| kib.parse().ok());
+        peak = peak.max(reached.unwrap_or(0));
+        let beneath = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"));
+        left.extend(
+            beneath
+                .unwrap_or_default()
+                .split_whitespace()
+                .filter_map(|pid| pid.parse().ok())
+                .filter_map(|pid| Some((pid, status(pid)?)))
+                .filter(|(_, status)| field(status, "Name:") == name),
+        );
+    }
+    peak
 }
 
 /// A child killed and reaped when dropped, so a test that fails while it
@@ -1251,66 +1272,130 @@ pub fn python3() -> PathBuf {
         .unwrap()
 }
 
-/// `unshare`'s and `landlock_create_ruleset`'s call numbers, the calls a
-/// host's own seccomp filter refuses in these tests, by the architecture,
-/// since the filter matches the number alone.
-#[cfg(target_arch = "x86_64")]
-pub const SYS_UNSHARE: u32 = 272;
-#[cfg(target_arch = "aarch64")]
-pub const SYS_UNSHARE: u32 = 97;
+/// `landlock_create_ruleset`'s call number, a call a host's own seccomp
+/// filter refuses in these tests.
 pub const SYS_LANDLOCK_CREATE_RULESET: u32 = 444;
+
+/// `unshare`'s, `clone`'s, and `clone3`'s call numbers, by the
+/// architecture, since a filter matches the number alone.
+#[cfg(target_arch = "x86_64")]
+const SYS_NAMESPACES: [u32; 3] = [272, 56, 435];
+#[cfg(target_arch = "aarch64")]
+const SYS_NAMESPACES: [u32; 3] = [97, 220, 435];
+
+/// The flags of `clone` that ask for a namespace: mount, cgroup, UTS, IPC,
+/// user, pid, and network.
+const NAMESPACE_FLAGS: u32 =
+    0x0002_0000 | 0x0200_0000 | 0x0400_0000 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
 
 /// `EPERM` and `ENOSYS`, what such a filter answers.
 pub const FILTER_EPERM: u32 = 1;
 pub const FILTER_ENOSYS: u32 = 38;
 
-/// The script `python3 -I -c` runs for [`seccomp_refusing_args`]: installs
-/// a seccomp filter answering the call `argv[1]` numbers with the error
-/// `argv[2]` numbers and allowing every other call, then execs the rest.
-/// The filter is `struct sock_filter`s: load the call number, the refused
-/// one's returns the error, any other is allowed.
-const SECCOMP_REFUSING: &str = r#"
-import ctypes, os, struct, sys
-number, error = int(sys.argv[1]), int(sys.argv[2])
-code = struct.pack("HBBI", 0x20, 0, 0, 0)
-code += struct.pack("HBBI", 0x15, 0, 1, number)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x00050000 | error)
-code += struct.pack("HBBI", 0x06, 0, 0, 0x7fff0000)
+/// The script `python3 -I -c` runs for [`filtering_args`]: installs the
+/// seccomp filter `argv[1]` holds in hex, `struct sock_filter`s, then
+/// execs the rest.
+const SECCOMP_FILTER: &str = r#"
+import ctypes, os, sys
+code = bytes.fromhex(sys.argv[1])
 buffer = ctypes.create_string_buffer(code)
 class Program(ctypes.Structure):
     _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
-program = Program(4, ctypes.cast(buffer, ctypes.c_void_p))
+program = Program(len(code) // 8, ctypes.cast(buffer, ctypes.c_void_p))
 libc = ctypes.CDLL(None, use_errno=True)
 ulong = ctypes.c_ulong
 assert libc.prctl(38, ulong(1), ulong(0), ulong(0), ulong(0)) == 0
 assert libc.prctl(22, ulong(2), ctypes.byref(program), ulong(0), ulong(0)) == 0
-os.execv(sys.argv[3], sys.argv[3:])
+os.execv(sys.argv[2], sys.argv[2:])
 "#;
 
-/// The command line of `python3` installing a seccomp filter that answers
-/// the call numbered `call` with the error `error` and allows every other,
-/// as a container runtime's profile does, then executing the program and
-/// arguments that follow. For a wrapper that takes a command line; the
-/// filter is one call only, so a test that filters on a call's arguments
-/// writes its own.
-pub fn seccomp_refusing_args(call: u32, error: u32) -> Vec<std::ffi::OsString> {
+/// A `struct sock_filter`: its code, how many instructions a jump skips
+/// when it holds and when it doesn't, and its operand.
+type Instruction = (u16, u8, u8, u32);
+
+/// Loads the 32 bits at an offset of `struct seccomp_data`: the call's
+/// number at 0, and the low half of its first argument at 16.
+const LOAD: u16 = 0x20;
+/// Jumps where what's loaded equals the operand.
+const IF_EQUAL: u16 = 0x15;
+/// Jumps where what's loaded shares a bit with the operand.
+const IF_ANY_BIT: u16 = 0x45;
+/// Answers the call: allows it, or refuses it with the error in the low bits.
+const RETURN: u16 = 0x06;
+const ALLOW: u32 = 0x7fff_0000;
+const REFUSE: u32 = 0x0005_0000;
+
+/// The command line of `python3` installing `filter`, then executing the
+/// program and arguments that follow.
+fn filtering_args(filter: &[Instruction]) -> Vec<std::ffi::OsString> {
+    let mut hex = String::new();
+    for (code, holds, fails, operand) in filter {
+        let mut bytes = code.to_ne_bytes().to_vec();
+        bytes.extend([*holds, *fails]);
+        bytes.extend(operand.to_ne_bytes());
+        for byte in bytes {
+            write!(hex, "{byte:02x}").unwrap();
+        }
+    }
     vec![
         python3().into_os_string(),
         "-I".into(),
         "-c".into(),
-        SECCOMP_REFUSING.into(),
-        call.to_string().into(),
-        error.to_string().into(),
+        SECCOMP_FILTER.into(),
+        hex.into(),
     ]
+}
+
+/// `args` as a command, its program and arguments to add.
+fn command_of(args: &[std::ffi::OsString]) -> Command {
+    let mut command = Command::new(&args[0]);
+    command.args(&args[1..]);
+    command
+}
+
+/// The command line of `python3` installing a seccomp filter that answers
+/// the call numbered `call` with the error `error` and allows every other,
+/// as a container runtime's profile does, then executing the program and
+/// arguments that follow. For a wrapper that takes a command line.
+pub fn seccomp_refusing_args(call: u32, error: u32) -> Vec<std::ffi::OsString> {
+    filtering_args(&[
+        (LOAD, 0, 0, 0),
+        (IF_EQUAL, 0, 1, call),
+        (RETURN, 0, 0, REFUSE | error),
+        (RETURN, 0, 0, ALLOW),
+    ])
 }
 
 /// [`seccomp_refusing_args`] as a command, its program and arguments to
 /// add.
 pub fn seccomp_refusing(call: u32, error: u32) -> Command {
-    let args = seccomp_refusing_args(call, error);
-    let mut command = Command::new(&args[0]);
-    command.args(&args[1..]);
-    command
+    command_of(&seccomp_refusing_args(call, error))
+}
+
+/// [`seccomp_refusing_args`], the filter one that refuses every new
+/// namespace with `EPERM`, as a container runtime's profile does: `unshare`
+/// whole, `clone` where its flags ask for one, and `clone3`, whose flags no
+/// filter can read, as a call the kernel lacks (`ENOSYS`), which the C
+/// library answers by calling `clone`.
+pub fn refusing_namespaces_args() -> Vec<std::ffi::OsString> {
+    let [unshare, clone, clone3] = SYS_NAMESPACES;
+    filtering_args(&[
+        (LOAD, 0, 0, 0),
+        (IF_EQUAL, 5, 0, unshare),
+        (IF_EQUAL, 5, 0, clone3),
+        (IF_EQUAL, 0, 2, clone),
+        (LOAD, 0, 0, 16),
+        (IF_ANY_BIT, 1, 0, NAMESPACE_FLAGS),
+        (RETURN, 0, 0, ALLOW),
+        (RETURN, 0, 0, REFUSE | FILTER_EPERM),
+        (RETURN, 0, 0, REFUSE | FILTER_ENOSYS),
+    ])
+}
+
+/// [`refusing_namespaces_args`] as a command, its program and arguments to
+/// add.
+pub fn refusing_namespaces() -> Command {
+    command_of(&refusing_namespaces_args())
 }
 
 /// The `gro-` private directories in `scratch`'s temporary directory, sorted.

@@ -16,7 +16,7 @@
 //! names where the box lets it write; and a run that fails after a tool it
 //! started failed names the box's walls.
 //!
-//! The same probe runs under a seccomp filter refusing `unshare`, which
+//! The same probe runs under a seccomp filter refusing new namespaces, which
 //! `python3` installs before it execs `fgro`, so the box takes the host's
 //! network with every internet socket refused, and says so. Another filter,
 //! refusing `landlock_create_ruleset` as a kernel without Landlock does,

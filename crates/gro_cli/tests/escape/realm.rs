@@ -10,9 +10,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::kernel::Network;
-use crate::support::{
-    FILTER_EPERM, SYS_UNSHARE, Scratch, fgro_command, seccomp_refusing, wrapped_fgro_command,
-};
+use crate::support::{Scratch, fgro_command, refusing_namespaces, wrapped_fgro_command};
 use crate::{
     Said, Under, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
 };
@@ -260,9 +258,7 @@ fn attack(
     let before = walled(&scratch, walls);
     let command = match network {
         Network::Namespace => fgro_command(args),
-        Network::InetRefused => {
-            wrapped_fgro_command(seccomp_refusing(SYS_UNSHARE, FILTER_EPERM), args)
-        }
+        Network::InetRefused => wrapped_fgro_command(refusing_namespaces(), args),
     };
     let (exit, output) = run(in_tree(command, &scratch));
     assert_outcomes(

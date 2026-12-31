@@ -9,8 +9,8 @@ use std::process::{Command, Stdio};
 use gro_runtime::BINARY_NAME;
 
 use crate::support::{
-    self, FILTER_ENOSYS, FILTER_EPERM, KillOnDrop, SYS_LANDLOCK_CREATE_RULESET, SYS_UNSHARE,
-    Scratch, fgro_command, own_filters, require_modes_bind, version,
+    self, FILTER_ENOSYS, KillOnDrop, SYS_LANDLOCK_CREATE_RULESET, Scratch, fgro_command,
+    own_filters, require_modes_bind, version,
 };
 use crate::{CLEARED, checkout_node_modules, in_tree, probe_args, probe_tree, probed, run};
 
@@ -290,7 +290,7 @@ fn each_wall_holds_from_inside_the_box() {
     }
 }
 
-/// Where a seccomp filter refuses `unshare`, the box takes the host's
+/// Where a seccomp filter refuses every new namespace, the box takes the host's
 /// network with every internet socket refused, and says why, and every
 /// other wall holds as in the run's own network.
 #[test]
@@ -301,7 +301,8 @@ fn each_wall_holds_from_inside_the_box() {
 fn the_box_refuses_internet_sockets_where_the_namespace_is_refused() {
     require_modes_bind("the_box_refuses_internet_sockets_where_the_namespace_is_refused");
     let (code, output, probed, scratch) = probe("verb_box_inet", |_, args| {
-        filtered(SYS_UNSHARE, FILTER_EPERM, None, args)
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        support::wrapped_fgro_command(support::refusing_namespaces(), &args)
     });
     assert_eq!(code, Some(0), "{output}");
     // where AppArmor restricts user namespaces, the box tells it before

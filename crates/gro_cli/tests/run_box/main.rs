@@ -17,12 +17,12 @@
 //! the settings that refuse user namespaces: the run's own namespace where
 //! nothing refuses one, else the host's network with the cause. A seccomp
 //! filter the parent holds from outside the test (a container's) that
-//! refuses `unshare` shows in no setting, so the parent's own probe tells
+//! refuses new namespaces shows in no setting, so the parent's own probe tells
 //! it, and every case expects the host's network there; each count of
 //! filters a case reads is the parent's own plus what the case stacks on
 //! it. Each case
 //! named `_inet_refused` takes the host's network wherever it runs, under a
-//! seccomp filter refusing `unshare` that `python3` installs before it runs
+//! seccomp filter refusing every new namespace that `python3` installs before it runs
 //! the child, so both forms' walls are held on every host. The parent also runs an
 //! `unshare` and its maps on the host with no check first, prints what they
 //! did, and fails unless that agrees with the form the settings gave
@@ -300,7 +300,7 @@ fn host_probe() -> &'static str {
 }
 
 /// Whether a seccomp filter this process holds from outside the test (a
-/// container's, or a harness's) refuses `unshare`, which every child
+/// container's, or a harness's) refuses new namespaces, which every child
 /// inherits, so each case takes the host's network as its `_inet_refused`
 /// twin does. No setting shows such a filter, so the probe is what tells.
 fn filtered_outside() -> bool {
@@ -715,7 +715,9 @@ fn run_case(
     }
     let secret = scratch.join("outside/secret.txt");
     let mut command = if case.ends_with("_inet_refused") {
-        filtered(support::SYS_UNSHARE)
+        let mut command = support::refusing_namespaces();
+        command.arg("/bin/sh");
+        command
     } else if case.ends_with("_open_tree_refused") {
         filtered(SYS_OPEN_TREE)
     } else if case.ends_with("_setattr_refused") {

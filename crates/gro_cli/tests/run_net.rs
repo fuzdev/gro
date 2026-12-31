@@ -29,9 +29,10 @@ use gro_runtime::net_testing::site::Site;
 use gro_sys::helper::{control_pair, send};
 use support::{
     DEADLINE, FILTER_ENOSYS, FILTER_EPERM, FirstProcess, GRO_FALLBACK, GRO_TEST_UNBOXED,
-    KillOnDrop, NETWORK_NOTE, SYS_LANDLOCK_CREATE_RULESET, SYS_UNSHARE, Scratch, fgro_command,
-    first_process_command, helper_of, helpers_of, host_namespace_probe, processes, runs,
-    seccomp_refusing, signal, spawn, stat, wait_bounded, wait_until, wrapped_fgro_command,
+    KillOnDrop, NETWORK_NOTE, SYS_LANDLOCK_CREATE_RULESET, Scratch, fgro_command,
+    first_process_command, helper_of, helpers_of, host_namespace_probe, processes,
+    refusing_namespaces, runs, seccomp_refusing, signal, spawn, stat, wait_bounded, wait_until,
+    wrapped_fgro_command,
 };
 
 /// `setsid`, which the helper calls as it starts and the run never does, and
@@ -227,7 +228,7 @@ fn a_box_without_namespaces_has_its_helper() {
     let site = Site::start().unwrap();
     let ok = format!("{}/ok", site.origin);
     for flags in BOXED {
-        let filter = seccomp_refusing(SYS_UNSHARE, FILTER_EPERM);
+        let filter = refusing_namespaces();
         let command = wrapped_fgro_command(filter, &[flags, &["main.mjs", &ok]].concat());
         assert_eq!(
             ended(granted(command, &project, &site.host)),

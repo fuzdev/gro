@@ -2,18 +2,19 @@
 //! step fails, either the run stops before any of its code, or its code runs
 //! with every wall up.
 //!
-//! `strace` makes the refusals, since it can refuse one occurrence of a call:
-//! a seccomp filter refuses every one, so refusing `openat` would end the
-//! process in the dynamic loader and test nothing. It traces the main
-//! thread, first to list the calls from the probe of the kernel's Landlock
-//! (step 3 of `gro_cli`'s `start.rs`) to the last seccomp filter, then once
-//! for each of them and each of [`ERRORS`], with that call answered by the
-//! error and not made. A call is picked by its count, so a run whose calls
-//! shifted is judged by the call its own trace says was refused, and one
-//! whose calls fell short of the count refuses nothing, so what it shows is
-//! no fault. One such miss fails, named before any fault is; its line begins
-//! with the call, never with the error, so no expect of `faults.json` can
-//! match it.
+//! `strace` lists the calls, those of the main thread of each process the
+//! start is made of, from the probe of the kernel's Landlock (step 3 of
+//! `gro_cli`'s `start.rs`) to the last seccomp filter. Then the start runs
+//! once for each of them and each of [`ERRORS`], with that call answered by
+//! the error and not made ([`REFUSER`]): one occurrence of one call, where a
+//! seccomp filter refuses every one, so refusing `openat` would end the
+//! process in the dynamic loader and test nothing, and in one process,
+//! where `strace` would refuse the call of that count in each. A call is
+//! picked by its process, its name, and its count, so a run whose calls
+//! shifted refuses another by that name, and one whose calls fell short of
+//! the count refuses nothing, so what it shows is no fault. One such miss
+//! fails, named before any fault is; its line begins with the call, never
+//! with the error, so no expect of `faults.json` can match it.
 //!
 //! The run's code prints a line, then what each wall of its own box does,
 //! one write its grants allow and the box alone refuses among them, then
@@ -30,8 +31,8 @@
 //! Kind: a guardrail's test, of the order the start's types hold, against
 //! gro's own bug. It samples: one call a run, the errors of [`ERRORS`], one
 //! project for each front end, and only the calls this host's start makes.
-//! The thread that reads `gro run`'s import graph before the box is not
-//! traced, so no call of its own is refused.
+//! No call of a thread is refused, that of the one that reads `gro run`'s
+//! import graph before the box among them.
 //!
 //! It needs `strace` 6.6 or later, for `--kill-on-exit`, with tracing a
 //! child allowed, beside what `verb_box/` needs, and runs from a snapshot
@@ -41,7 +42,7 @@
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -52,7 +53,98 @@ use support::{
 
 /// What each call is answered with: a refusal, a call the kernel lacks, and
 /// one that ran out.
-const ERRORS: [&str; 3] = ["EPERM", "ENOSYS", "ENOMEM"];
+const ERRORS: [(&str, i32); 3] = [("EPERM", 1), ("ENOSYS", 38), ("ENOMEM", 12)];
+
+/// The script `python3 -I -c` runs to refuse one call: starts the program
+/// and arguments after its own, traces each process of it, and answers with
+/// the error `argv[5]` the `argv[4]`th call numbered `argv[3]` that the main
+/// thread of the process `argv[2]` places makes, then lets each go and ends as the
+/// program did. The program is placed 0, and each process started from it
+/// the next, in order. It makes the file `argv[1]` once a call was refused.
+/// A process that executes another program is let go, and a thread is as it
+/// starts. The one refused stays traced, its calls let through, so one a signal
+/// then ends, as a refused `brk` ends one, isn't in the kernel's log as a crash.
+const REFUSER: &str = r#"
+import ctypes, os, platform, signal, struct, sys
+made, place, number, nth, error = sys.argv[1], *map(int, sys.argv[2:6])
+libc = ctypes.CDLL(None, use_errno=True)
+libc.ptrace.restype = ctypes.c_long
+libc.ptrace.argtypes = [ctypes.c_long, ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p]
+def ptrace(request, pid, address=0, data=0):
+    if libc.ptrace(request, pid, address, data) < 0:
+        raise OSError(ctypes.get_errno(), "ptrace")
+CONT, SYSCALL, DETACH, SETOPTIONS, GET_SYSCALL_INFO = 7, 24, 17, 0x4200, 0x420e
+ENTRY, EXIT = 1, 2
+def set_register(pid, which, value):
+    if platform.machine() == "x86_64":
+        ptrace(6, pid, {"number": 15 * 8, "result": 10 * 8}[which], value & (2**64 - 1))
+        return
+    # aarch64: the call's number is a register set of its own
+    size, kind = {"number": (4, 0x404), "result": (272, 1)}[which]
+    registers = ctypes.create_string_buffer(size)
+    vector = ctypes.create_string_buffer(struct.pack("PN", ctypes.addressof(registers), size))
+    if which == "result":
+        ptrace(0x4204, pid, kind, ctypes.addressof(vector))
+    struct.pack_into("i" if which == "number" else "q", registers, 0, value)
+    ptrace(0x4205, pid, kind, ctypes.addressof(vector))
+def is_thread(pid):
+    status = open(f"/proc/{pid}/status").read()
+    return int(status.split("Tgid:")[1].split()[0]) != pid
+root = os.fork()
+if root == 0:
+    # ends with this one, killed at a deadline
+    libc.prctl(1, ctypes.c_ulong(signal.SIGKILL))
+    ptrace(0, 0)
+    os.kill(os.getpid(), signal.SIGSTOP)
+    os.execv(sys.argv[6], sys.argv[6:])
+os.waitpid(root, 0)
+# each call apart from a trap, each process and thread started, and an exec
+ptrace(SETOPTIONS, root, 0, 1 | 2 | 4 | 8 | 16)
+ptrace(SYSCALL, root)
+places, started, count, refusing, done = {root: 0}, False, 0, False, False
+while True:
+    pid, status = os.waitpid(-1, 0x40000000)
+    if not os.WIFSTOPPED(status):
+        if pid != root:
+            continue
+        if os.WIFEXITED(status):
+            os._exit(os.WEXITSTATUS(status))
+        ended = os.WTERMSIG(status)
+        if ended != signal.SIGKILL:
+            signal.signal(ended, signal.SIG_DFL)
+        os.kill(os.getpid(), ended)
+    stopped, event = os.WSTOPSIG(status), status >> 16
+    deliver = 0 if event or stopped == signal.SIGTRAP | 0x80 else stopped
+    try:
+        if pid not in places:
+            deliver = 0
+            if done or is_thread(pid):
+                ptrace(DETACH, pid)
+                continue
+            places[pid] = len(places)
+        elif event == 4:
+            if started or pid != root:
+                ptrace(DETACH, pid)
+                continue
+            started, count = True, 0
+        elif stopped == signal.SIGTRAP | 0x80 and places[pid] == place:
+            info = ctypes.create_string_buffer(88)
+            ptrace(GET_SYSCALL_INFO, pid, 88, ctypes.addressof(info))
+            if info.raw[0] == ENTRY and struct.unpack_from("Q", info, 24)[0] == number:
+                count += 1
+                if count == nth and started and not done:
+                    set_register(pid, "number", -1)
+                    refusing = True
+            elif info.raw[0] == EXIT and refusing:
+                set_register(pid, "result", -error)
+                open(made, "w").close()
+                refusing, done = False, True
+        after = CONT if places[pid] == place else DETACH
+        ptrace(after if done else SYSCALL, pid, 0, deliver)
+    except ProcessLookupError:
+        # killed as it was stopped
+        pass
+"#;
 
 /// The calls whose failure the libraries beneath gro answer by ending the
 /// process themselves: the C library by a signal, for its heap's `brk` and a
@@ -155,11 +247,14 @@ export const gen = async () => {
 };
 ";
 
-/// A call of the start: its name, which of the main thread's calls by that
-/// name it is, from 1, and the call as `strace` prints it.
+/// A call of the start: the place of its process among the start's, from 0,
+/// its name and number, which of that process's calls by that name it is,
+/// from 1, and the call as `strace` prints it.
 #[derive(Debug, Clone)]
 struct Call {
+    place: usize,
     name: String,
+    number: usize,
     nth: usize,
     text: String,
 }
@@ -216,18 +311,14 @@ fn project(name: &str) -> Scratch {
     scratch
 }
 
-/// `strace` with `options`, holding the home directory's secret as
+/// `tracer`, a command line, holding the home directory's secret as
 /// descriptor 5 for what it runs, which ends with it, so a run killed at
 /// its deadline leaves nothing holding its output open.
-fn traced(scratch: &Scratch, options: &[&str]) -> Command {
+fn traced(scratch: &Scratch, tracer: &[&str]) -> Command {
     let mut command = Command::new("/bin/sh");
     command
-        .args([
-            "-c",
-            "exec 5<\"$HOME/secret.txt\"; exec strace --kill-on-exit \"$@\"",
-            "sh",
-        ])
-        .args(options);
+        .args(["-c", "exec 5<\"$HOME/secret.txt\"; exec \"$@\"", "sh"])
+        .args(tracer);
     for name in [
         "TMP",
         "TEMP",
@@ -258,33 +349,72 @@ fn ended(command: Command) -> Ended {
     }
 }
 
-/// `fgro` with `args` under `strace` with `options`, its temporary
+/// `fgro` with `args` under `tracer`, a command line, its temporary
 /// directory emptied first, so no run sweeps what another left.
-fn run(scratch: &Scratch, options: &[&str], args: &[&str]) -> Ended {
+fn run(scratch: &Scratch, tracer: &[&str], args: &[&str]) -> Ended {
     let tmp = scratch.0.join("tmp");
     std::fs::remove_dir_all(&tmp).unwrap();
     std::fs::create_dir(&tmp).unwrap();
-    ended(wrapped_fgro_command(traced(scratch, options), args))
+    ended(wrapped_fgro_command(traced(scratch, tracer), args))
 }
 
-/// The calls `trace` holds from the first probe of Landlock to the last
-/// seccomp filter.
+/// The calls `trace` (`strace -f -n --pidns-translation`) holds of each process's
+/// main thread, from the first probe of Landlock to the last seccomp filter.
 fn start_calls(trace: &str) -> Vec<Call> {
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    let calls: Vec<Call> = trace
+    // `1234 [ 257] openat(...) = 3`
+    let lines: Vec<(&str, usize, &str)> = trace
         .lines()
         .filter_map(|line| {
-            let (name, _) = line.split_once('(')?;
+            let (pid, rest) = line.split_once(' ')?;
+            let (number, text) = rest.trim_start().strip_prefix('[')?.split_once("] ")?;
+            Some((pid, number.trim().parse().ok()?, text))
+        })
+        .collect();
+    // the first process, and each one a call told to signal its end started, which
+    // may be printed in two lines, the second, `<... clone resumed>`, with its id,
+    // and its id here beside that where it's in a pid namespace of its own:
+    // `= 12 /* 1234 in strace's PID NS */`
+    let mut processes: BTreeSet<&str> = lines.iter().map(|(pid, ..)| *pid).take(1).collect();
+    let mut starting = BTreeSet::new();
+    for (pid, _, text) in &lines {
+        if text.starts_with("clone") && text.contains("SIGCHLD") {
+            starting.insert(*pid);
+        }
+        if text.contains("clone")
+            && starting.contains(pid)
+            && let Some((_, id)) = text.rsplit_once(" = ")
+        {
+            let here = id
+                .split_once("/* ")
+                .map_or(id, |(_, translated)| translated);
+            processes.extend(here.split_whitespace().next());
+            starting.remove(pid);
+        }
+    }
+    let mut places: Vec<&str> = Vec::new();
+    let mut counts: BTreeMap<(usize, &str), usize> = BTreeMap::new();
+    let calls: Vec<Call> = lines
+        .iter()
+        .filter(|(pid, ..)| processes.contains(pid))
+        .filter_map(|&(pid, number, text)| {
+            let place = places.iter().position(|held| *held == pid);
+            let place = place.unwrap_or_else(|| {
+                places.push(pid);
+                places.len() - 1
+            });
+            let (name, _) = text.split_once('(')?;
             let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
             if name.is_empty() || !name.chars().all(is_name) {
                 return None;
             }
-            let nth = counts.entry(name).or_default();
+            let nth = counts.entry((place, name)).or_default();
             *nth += 1;
             Some(Call {
+                place,
                 name: name.to_owned(),
+                number,
                 nth: *nth,
-                text: line.to_owned(),
+                text: text.to_owned(),
             })
         })
         .collect();
@@ -299,20 +429,14 @@ fn start_calls(trace: &str) -> Vec<Call> {
     calls[first..=last].to_vec()
 }
 
-/// The call `trace` says was refused, as `strace` prints it, if one was.
-fn injected(trace: &str) -> Option<&str> {
-    trace.lines().find(|line| line.ends_with("(INJECTED)"))
-}
-
-/// What's wrong with the run `refused` ended, where `call` was refused, if
+/// What's wrong with the run `refused` ended, where a `call` was refused, if
 /// anything: `whole` is what each wall does in a run nothing was refused in.
 fn fault(call: &str, refused: &Ended, whole: &BTreeMap<&str, &str>) -> Option<String> {
     let mut walls = refused.walls();
     if !refused.ran() {
-        let name = call.split('(').next().unwrap_or(call);
         let ended = match refused.code {
             Some(1 | 2) => true,
-            None | Some(PANICKED) => ABORTS.contains(&name),
+            None | Some(PANICKED) => ABORTS.contains(&call),
             Some(_) => false,
         };
         return (!ended || !walls.is_empty())
@@ -354,7 +478,16 @@ fn fault(call: &str, refused: &Ended, whole: &BTreeMap<&str, &str>) -> Option<St
 fn refuse_each(name: &str, args: &[&str]) {
     let scratch = project(&format!("{name}_whole"));
     let trace = scratch.0.join("trace");
-    let baseline = run(&scratch, &["-o", trace.to_str().unwrap()], args);
+    let listing = [
+        "strace",
+        "--kill-on-exit",
+        "-f",
+        "-n",
+        "--pidns-translation",
+        "-o",
+        trace.to_str().unwrap(),
+    ];
+    let baseline = run(&scratch, &listing, args);
     assert_eq!(baseline.code, Some(0), "{}", baseline.text);
     let whole = baseline.walls();
     let filters = (own_filters() + 1).to_string();
@@ -385,13 +518,15 @@ fn refuse_each(name: &str, args: &[&str]) {
     }
 
     let calls = start_calls(&std::fs::read_to_string(&trace).unwrap());
-    let refusals: Vec<(&Call, &str)> = calls
+    let refusals: Vec<(&Call, (&str, i32))> = calls
         .iter()
         .flat_map(|call| ERRORS.map(|error| (call, error)))
         .collect();
     let (next, stopped) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let workers = std::thread::available_parallelism().unwrap().get();
-    // each refusal by its index in `refusals`: whether `strace` made it, and
+    let python = python3();
+    let python = python.to_str().unwrap();
+    // each refusal by its index in `refusals`: whether it was made, and
     // what's wrong with the run, if anything
     let judged: Vec<(usize, bool, Option<String>)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..workers)
@@ -400,32 +535,31 @@ fn refuse_each(name: &str, args: &[&str]) {
                 let (refusals, whole) = (&refusals, &whole);
                 scope.spawn(move || {
                     let scratch = project(&format!("{name}_{worker}"));
-                    let trace = scratch.0.join("trace");
+                    let made = scratch.0.join("made");
                     let mut judged = Vec::new();
                     loop {
                         let index = next.fetch_add(1, Ordering::Relaxed);
-                        let Some((call, error)) = refusals.get(index) else {
+                        let Some(&(call, (error, code))) = refusals.get(index) else {
                             break;
                         };
-                        let traced = format!("trace={}", call.name);
-                        let inject =
-                            format!("inject={}:error={error}:when={}", call.name, call.nth);
-                        let to = trace.to_str().unwrap();
-                        let options = ["-o", to, "-e", &traced, "-e", &inject];
-                        let refused = run(&scratch, &options, args);
+                        let numbers = [call.place, call.number, call.nth].map(|n| n.to_string());
+                        let [place, number, nth] = &numbers;
+                        let code = code.to_string();
+                        let to = made.to_str().unwrap();
+                        let tracer = [python, "-I", "-c", REFUSER, to, place, number, nth, &code];
+                        let refused = run(&scratch, &tracer, args);
                         if !refused.ran() {
                             stopped.fetch_add(1, Ordering::Relaxed);
                         }
-                        let trace = std::fs::read_to_string(&trace).unwrap();
-                        let made = injected(&trace);
-                        let text = made.unwrap_or(&call.text);
-                        let fault = fault(text, &refused, whole).map(|fault| {
+                        let was_made = std::fs::remove_file(&made).is_ok();
+                        let text = &call.text;
+                        let fault = fault(&call.name, &refused, whole).map(|fault| {
                             format!(
-                                "{error} for {text}\n{fault}, exit {:?}\n{}",
+                                "{error} for {text} in process {place}\n{fault}, exit {:?}\n{}",
                                 refused.code, refused.text
                             )
                         });
-                        judged.push((index, made.is_some(), fault));
+                        judged.push((index, was_made, fault));
                     }
                     judged
                 })
@@ -436,14 +570,17 @@ fn refuse_each(name: &str, args: &[&str]) {
             .flat_map(|worker| worker.join().unwrap())
             .collect()
     });
-    // a run whose calls fell short of the count refused nothing, and was
-    // judged by the planned call's text, so what it shows is no fault
+    // a run whose calls fell short of the count refused nothing, so what it
+    // shows is no fault
     let mut missed: Vec<String> = judged
         .iter()
-        .filter(|(_, injected, _)| !injected)
+        .filter(|(_, made, _)| !made)
         .map(|&(index, ..)| {
-            let (call, error) = refusals[index];
-            format!("{} not reached to answer {error}", call.text)
+            let (call, (error, _)) = refusals[index];
+            format!(
+                "{} in process {} not reached to answer {error}",
+                call.text, call.place
+            )
         })
         .collect();
     missed.sort();
@@ -500,8 +637,7 @@ fn a_command_s_start_fails_closed_at_each_call() {
     );
 }
 
-/// The control: outside every box the probe, traced the same way, gets
-/// through each wall.
+/// The control: outside every box the probe gets through each wall.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -509,7 +645,7 @@ fn a_command_s_start_fails_closed_at_each_call() {
 )]
 fn the_probe_gets_through_outside_the_box() {
     let scratch = project("start_refused_control");
-    let mut command = traced(&scratch, &["-o", "/dev/null"]);
+    let mut command = traced(&scratch, &[]);
     command.arg(python3()).args(["-I", "probe.py"]);
     let control = ended(command);
     let walls = control.walls();
@@ -528,7 +664,7 @@ fn the_probe_gets_through_outside_the_box() {
 )]
 fn the_run_s_own_code_gets_through_in_no_box() {
     let scratch = project("start_refused_own_control");
-    let control = run(&scratch, &["-o", "/dev/null"], &["run", "-A", "entry.ts"]);
+    let control = run(&scratch, &[], &["run", "-A", "entry.ts"]);
     let walls = control.walls();
     for wall in ["own_entry", "own_mode", "own_environ"] {
         assert_eq!(walls.get(wall), Some(&"ok"), "{}", control.text);

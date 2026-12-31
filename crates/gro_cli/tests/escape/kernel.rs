@@ -41,8 +41,8 @@ use gro_runtime::confine::seccomp::denylist::{
 
 use crate::realm::{SVELTE_KIT_AND_VITEST_DIRS, SVELTE_KIT_DIRS, holds};
 use crate::support::{
-    FILTER_EPERM, KillOnDrop, SYS_UNSHARE, Scratch, fgro_command, require_modes_bind,
-    run_takes_a_network_namespace, seccomp_refusing, seccomp_refusing_args, wrapped_fgro_command,
+    KillOnDrop, Scratch, fgro_command, refusing_namespaces, refusing_namespaces_args,
+    require_modes_bind, run_takes_a_network_namespace, wrapped_fgro_command,
 };
 use crate::{
     Said, Under, assert_outcomes, assert_unchanged, contents, in_tree, outcomes, planted_tree, run,
@@ -1530,7 +1530,7 @@ fn a_run_s_programs_reach_only_what_the_docs_state() {
 /// host's network with every internet socket refused, and the host's mounts,
 /// where Landlock alone refuses each write and nothing holds a mode, times,
 /// or attribute flags: `python3` installs
-/// a seccomp filter refusing `unshare` before it execs gro.
+/// a seccomp filter refusing every new namespace before it execs gro.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -1540,7 +1540,7 @@ fn a_run_s_programs_reach_no_network_where_the_namespace_is_refused() {
     let vantages = vec![python("run", &[RUN_WRITE])];
     let scratch = run_tree("escape_run_inet_refused", &vantages);
     let mut wrapper = holder();
-    wrapper.args(seccomp_refusing_args(SYS_UNSHARE, FILTER_EPERM));
+    wrapper.args(refusing_namespaces_args());
     attack(
         "gro run, no namespace",
         &scratch,
@@ -1787,7 +1787,7 @@ fn a_tool_writing_the_root_writes_no_policy_file() {
         ),
         (
             "escape_root_writes_no_namespace",
-            wrapped_fgro_command(seccomp_refusing(SYS_UNSHARE, FILTER_EPERM), &ROOT_RUN),
+            wrapped_fgro_command(refusing_namespaces(), &ROOT_RUN),
             Network::InetRefused,
         ),
     ] {

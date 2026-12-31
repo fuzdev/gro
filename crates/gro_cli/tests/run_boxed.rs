@@ -2606,15 +2606,17 @@ console.log(JSON.stringify(out));
     let machine = MachineServer::start();
     let port = machine.port.to_string();
     let args = ["run", "--allow-run=true", "main.mjs", &port];
-    let refusing = |call, error| {
-        let command = support::seccomp_refusing(call, error);
-        let mut command = support::wrapped_fgro_command(command, &args);
+    let refusing = |filter| {
+        let mut command = support::wrapped_fgro_command(filter, &args);
         in_env(&mut command, &scratch, &dir);
         command
     };
     let hosts = ["localhost", "127.0.0.1", "[::1]"];
 
-    let mut command = refusing(SYS_LANDLOCK_CREATE_RULESET, FILTER_ENOSYS);
+    let mut command = refusing(support::seccomp_refusing(
+        SYS_LANDLOCK_CREATE_RULESET,
+        FILTER_ENOSYS,
+    ));
     command.env("GRO_FALLBACK", "all");
     let (code, stdout, stderr) = run(command);
     let got: Vec<String> = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{stderr}"));
@@ -2633,7 +2635,7 @@ console.log(JSON.stringify(out));
     assert_eq!(code, Some(1), "{stderr}");
     assert_eq!(machine.taken(), 0);
 
-    let (code, stdout, stderr) = run(refusing(support::SYS_UNSHARE, support::FILTER_EPERM));
+    let (code, stdout, stderr) = run(refusing(support::refusing_namespaces()));
     let got: Vec<String> = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{stderr}"));
     let no_loopback = "fetch failed: the box refuses every internet socket here, so no program \
                        the run starts can listen";

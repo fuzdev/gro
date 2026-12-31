@@ -743,8 +743,8 @@
 			"case": "walls_inet_refused",
 			"expect": "connect outside: ECONNREFUSED",
 			"file": "crates/gro_cli/tests/support/mod.rs",
-			"old": "code += struct.pack(\"HBBI\", 0x06, 0, 0, 0x00050000 | error)",
-			"new": "code += struct.pack(\"HBBI\", 0x06, 0, 0, 0x7fff0000)"
+			"old": "const REFUSE: u32 = 0x0005_0000;",
+			"new": "const REFUSE: u32 = ALLOW;"
 		},
 		{
 			"name": "suite_census_module_undeclared",
