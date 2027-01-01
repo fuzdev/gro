@@ -137,6 +137,9 @@ pub struct EvalOptions {
     /// that passes another fails as `internal`. Without one, the process
     /// still exits 1 out of memory, with no envelope.
     pub backstop: Option<Arc<File>>,
+    /// Whether the console escapes what it writes to stderr for a terminal
+    /// ([`ConsoleStream::escapes`](crate::ConsoleStream::escapes)).
+    pub escapes_stderr: bool,
     /// Whether the envelope carries the module graph ([`GraphField`]).
     pub graph: bool,
     /// The process's data limit (`RLIMIT_DATA`'s soft value), in bytes, as
@@ -351,6 +354,7 @@ fn options(entry: &Path, cwd: &Path) -> EvalOptions {
         runtime: RuntimeInfo::new("0.0.0", None),
         timeout: DEFAULT_TIMEOUT,
         backstop: None,
+        escapes_stderr: false,
         graph: false,
         data_limit: u64::MAX,
     }

@@ -379,8 +379,9 @@ Code that must be treated as hostile belongs in WASM or a separate process, not 
 - FFI is designed to load its library in a process of its own, as `gro eval` runs in one.
 
 The terminal is a channel too, since confined output can carry escape sequences.
-The host is designed to escape a run's own console output (a child's inherited terminal stays unescaped, and gro escapes none yet, [run](run.md#what-a-run-reaches)),
-and never to print a grant diff inside a run's output ([box](box.md#designed)).
+A run's console output to one is escaped, but for colors and styles,
+while the stdout and stderr modules and a child that inherits the terminal still write to it raw ([box](box.md#the-terminal)).
+The host prints no grant diff inside a run's output.
 
 ### What holds today, asset by asset
 
@@ -403,7 +404,7 @@ A package handed a handle, or one that patches the shared prototypes while those
 | your other files | unreadable but what a flag names, the directories this machine trusts, the programs the run pins, and what git reads there, a linked worktree's main checkout's `.git` among it, for a command that may start a program, and what cargo and rustup read there for a command granted them; unwritable but what a write flag names and the run's temp directory | the same, git's reads only for a run granted `git`, cargo's and rustup's only for their programs | [box](box.md#what-a-commands-box-admits) |
 | the network | the run's own loopback for a command that may start a program, where unprivileged user namespaces are allowed, and otherwise no internet socket at all; the project's config and genfiles also the hosts `--allow-net=` names, through a process outside the box | the same for a run that may start a program; the script reaches that loopback over HTTP by a child's `net`, and through a process outside the box the hosts `--allow-net=` names, at public addresses but where it names the address or `localhost` | [box](box.md#network), [net](host_modules.md#net-on-gro) |
 | other processes | the command line and status of the run's other processes read through `/proc`, and of every process of the machine's where the run gets no process list of its own; the environment, memory, and working directory of a process outside one's own box, and a signal to one, refused | the same for a run that may start a program; the script reads `/proc` only as a flag names it, which shows the run's own processes and is refused where the run gets no list of its own, or, in a project whose root is `/`, whole, which shows the machine's where the run gets none | [box](box.md#proc) |
-| the terminal | output written unescaped, to the terminal and to the logs that keep it, CI's public ones included; a child that inherits the terminal writes to it raw but can't inject input or set it exclusive | the same | [box](box.md#the-terminal) |
+| the terminal | text and colors from any module, its other control characters escaped on a terminal and written as they are to a pipe or a log, CI's public ones included; raw output from Gro's own code, the project's config, genfiles, and listed tasks, a package's accepted `stdout` or `stderr`, and a child that inherits the terminal, which can't inject input or set it exclusive | the same, raw output being the project's modules', a package's accepted `stdout` or `stderr`, and a child's | [box](box.md#the-terminal) |
 
 In either run's box, these stay open beside the table ([what the release leaves](#what-the-release-leaves)):
 

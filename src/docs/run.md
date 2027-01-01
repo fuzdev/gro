@@ -98,7 +98,8 @@ Under `GRO_FALLBACK=all` it runs in no box after a `note:` that says why, and th
 A `GRO_FALLBACK` naming no policy is refused, as for a command of Gro's, except under `-A`, which doesn't read the variable.
 
 There are no resource limits, and the JIT is on.
-Console output reaches the terminal unescaped. It's the program's own, and can imitate gro's lines, such as an `error:` or a `hint:`.
+Console output to a terminal has its control characters escaped, but for colors and styles, except under `-A` ([the console](#the-console)).
+It's the program's own text, and can imitate gro's lines, such as an `error:` or a `hint:`.
 
 ### How a run ends
 
@@ -528,7 +529,8 @@ Each child inherits the raised limit. A raise the kernel refuses leaves the limi
   - `NetError`: a host outside a `net` handle's
 
   A handle's reach outside its own directory is `outside_root`, which doesn't fail the run ([a refusal fails the run](#a-refusal-fails-the-run)).
-- **The console isn't gated**, so the `stdout` and `stderr` grants bound raw writes, not what reaches the terminal.
+- **The console isn't gated**, so the `stdout` and `stderr` grants bound raw writes, not what text reaches the terminal.
+  A console message to a terminal is escaped ([the console](#the-console)), and a write by either module isn't.
   Both write through the path the console writes by, so output keeps program order ([the process modules](process_modules.md#stdout-and-stderr)).
 - **A builtin module's script runs the first time a run imports it.**
   A first `import()` made with less than 96 KiB of stack left runs the script from the event loop instead,
@@ -925,6 +927,17 @@ A console write whose reader has left, as in a run piped to `head`, is dropped, 
 So a run that never ends on its own runs until signalled.
 Any other failed write, like one to a full disk, throws an `Error` naming the stream, where Node's console drops it.
 
+On a stream that is a terminal, the console escapes each control character it's given, such as `\u{1b}` for an escape and `\u{d}` for a carriage return, where Node's writes them raw.
+
+- A newline, a tab, and a color or style sequence pass. That sequence is `ESC [`, then only digits, `;`, and `:`, then `m`. One cut short has its `ESC` escaped.
+- C0 controls, DEL, and C1 controls are escaped. Format characters, like a zero-width joiner or a bidirectional override, print as they are, so an override can show a line's text in another order.
+- Where the console sent a style, gro resets the terminal's styles before the first line its native code prints as the run ends, so one left on doesn't hide them. [The box](box.md#the-terminal) says what the reset doesn't cover.
+- `console.clear()` does nothing, and leaves a group's indentation.
+- A stream that is no terminal, like a pipe or a file, is written as it is, and so is every stream under `-A`.
+- `@fuzdev/gro/stdout.ts` and `stderr.ts` write raw, for a progress bar or a full-screen program ([the process modules](process_modules.md#stdout-and-stderr)).
+
+[The box](box.md#the-terminal) says what this holds and what it doesn't.
+
 The console prints `<redacted>` in place of what may be a credential:
 
 - **A `Request` or a `Response`** prints its method or its status and status text, then its URL, `bodyUsed`, and headers, never its body.
@@ -1031,5 +1044,5 @@ The seal on the global object is designed ([authority](authority.md#by-construct
 `.wasm` imports wait on WASM's ES module integration, which comes later.
 The rest of Web Crypto is later.
 
-Also designed are caps on a run's heap, time, and output, console output escaped for the terminal ([box](box.md#designed)),
+Also designed are caps on a run's heap, time, and output ([box](box.md#designed)),
 and the grant flags of the host modules to come ([authority](authority.md#how-grants-are-proposed-and-accepted)).

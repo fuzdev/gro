@@ -307,6 +307,12 @@ pub struct RunOutcome {
     /// Kind: a review signal the run's code controls, which can throw the
     /// `ReferenceError` itself.
     pub free_global: Option<FreeGlobal>,
+    /// Whether the console sent a stream it's escaped for
+    /// ([`ConsoleStream::escapes`](crate::ConsoleStream::escapes)) a color or
+    /// style, which can be one it left on, like concealed text, so an
+    /// embedder can reset it before what it prints next. A raw write's or a
+    /// child's isn't known.
+    pub styled: bool,
 }
 
 impl RunOutcome {
@@ -321,6 +327,7 @@ impl RunOutcome {
             node_builtin_refused: false,
             child_failed: None,
             free_global: None,
+            styled: false,
         }
     }
 }
@@ -720,6 +727,7 @@ fn run_resolved(
     }
     phases::mark(Phase::Teardown);
     let exit_code = runtime.as_mut().and_then(SpentRuntime::exit_code);
+    let styled = runtime.as_mut().is_some_and(SpentRuntime::is_styled);
     let (result, refused, free_global) = outcome(result, loader.take_refused());
     RunOutcome {
         result,
@@ -729,6 +737,7 @@ fn run_resolved(
         node_builtin_refused: loader.node_builtin_refused(),
         child_failed,
         free_global,
+        styled,
     }
 }
 

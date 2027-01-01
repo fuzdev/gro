@@ -37,6 +37,9 @@ pub struct Exit {
     /// What was refused by rule so far, which fails the run as it does one
     /// that ends on its own ([`RunOutcome`](crate::RunOutcome)).
     pub refused: Refusals,
+    /// Whether the console sent a terminal a color or style
+    /// ([`RunOutcome::styled`](crate::RunOutcome::styled)).
+    pub styled: bool,
 }
 
 /// The step that ends the process for a program's `exit`, given by the
@@ -79,11 +82,13 @@ impl ExitState {
 
     /// Ends the process by the embedder's step, given `code` or none: with
     /// the code given, else the one set, else 0, and the refusals the run
-    /// recorded so far, `refusals`.
-    pub fn exit(&self, code: Option<u8>, refusals: &RefusalLog) -> ! {
+    /// recorded so far, `refusals`, and whether its console sent a style,
+    /// `styled`.
+    pub fn exit(&self, code: Option<u8>, refusals: &RefusalLog, styled: bool) -> ! {
         (self.step)(&Exit {
             code: code.or_else(|| self.code()).unwrap_or(0),
             refused: refusals.take(),
+            styled,
         })
     }
 }

@@ -13,6 +13,7 @@ mod support;
 
 mod basics;
 mod color;
+mod console_escapes;
 mod env;
 mod fetch_classes;
 mod fetch_request;

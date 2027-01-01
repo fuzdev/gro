@@ -20,6 +20,7 @@
 //! So whoever tears a runtime down has [`release`](RunState::release) drop
 //! each first, and a new table of weak references joins it there.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -89,6 +90,9 @@ pub struct RunState {
     pub later: LaterState,
     /// The exit module's state, for a run that grants it.
     pub exit: Option<ExitState>,
+    /// Whether the console sent a stream it's escaped for a color or style,
+    /// which can be one it left on ([`RunOutcome::styled`](crate::RunOutcome::styled)).
+    pub styled: Cell<bool>,
 }
 
 /// What a run's start gives its [`RunState`], the rest of which starts
@@ -153,6 +157,7 @@ impl RunState {
                 state.external_ops_tracker.clone(),
             ),
             exit,
+            styled: Cell::new(false),
         }
     }
 

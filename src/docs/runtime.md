@@ -424,7 +424,7 @@ where the host modules and grants land with their first consumer.
   - handle probes: a narrowed handle can't be widened back, one handle can't reach another,
     and a transferred or revoked one is dead in its old holder
   - probes for a symlink and a hard link out of the roots, each killed syscall, a same-realm `then` patch,
-    an escape sequence in confined output, and a child reaching a unix socket
+    and a child reaching a unix socket
   - the type strip fuzzed over real packages, since it runs on `node_modules`
 - [ ] startup: Gro's own code embedded in the binary, stripped at build time and loaded when a run first imports it,
       with V8's code cache of it and of the peer files it loads made at build time.
@@ -482,7 +482,7 @@ Built so far of the security gate:
 - **The escape suite's kernel and realm batteries**, run from each place code runs, under `gro run` and under each command that runs on gro.
   The grant sets are enumerated from the grants table, with a vantage for each plan, program box, and command.
 - **Every route to a host module**, tried from each origin.
-- **Single probes:** a symlink and a hard link out of the roots, a same-realm `then` patch, and a child reaching a unix socket.
+- **Single probes:** a symlink and a hard link out of the roots, a same-realm `then` patch, a child reaching a unix socket, and an escape sequence in confined output.
 - **Syscalls:** the killed ones sampled by family, and every call eval's filters refuse, made under them.
 - **Handles:** every method of every kind of handle, called on each other kind and on forgeries of its own.
 - **Imports:** the static imports Gro reads of a module, compared with those V8 requests.

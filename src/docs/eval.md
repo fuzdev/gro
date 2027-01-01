@@ -208,7 +208,7 @@ which the module can patch, and runs no JS: no getter, no proxy trap, no `toJSON
 
 Written:
 
-- `null`, booleans, and strings, escaped as `JSON.stringify` escapes them
+- `null`, booleans, and strings, escaped as `JSON.stringify` escapes them, with DEL and the C1 controls as `\u00xx` too
 - finite numbers as JS writes them, with `-0` as `0`
 - arrays whose prototype is `Array.prototype`, every index from 0 to the length;
   an array's other properties are left out, as `JSON.stringify` leaves them
@@ -243,7 +243,10 @@ Eval writes one JSON object to stdout, on one line, once it has started.
 
 - **A usage error** (a flag) prints to stderr with no envelope.
 - **A module refused at resolution**, or one that isn't a project's own, exits 2 with a `resolve` envelope.
-- **Stderr** is text the evaluated code chose, escape sequences included, and a caller shows it as such.
+- **Stderr** is text the evaluated code chose, and a caller shows it as such.
+  On a terminal its control characters are escaped, as [a run's console](run.md#the-console) escapes them. Anywhere else it's written as it is, escape sequences included.
+
+Every string in the envelope has its control characters escaped, DEL and the C1 controls as `\u00xx` among them, so one shown on a terminal sends it none.
 
 Console output goes to stderr, so the machine channel carries only the host's writes.
 That separation is the runtime's, not the kernel's: the box allows `write` on every open descriptor.
@@ -281,7 +284,8 @@ A cache still checks its inputs when it looks an entry up, to notice a changed f
   A failure before the driver is read names `export` as `default` and has a null `driver_blake3`, though `--driver` was passed.
 - `value` is present when `ok` is true. `error` takes its place when it's false: `{kind, message, at?, specifier?, importer?, hint?}`.
   - `at` is the JS path the serializer refused, or the `url:line:column` of a load failure.
-    That's a strip's position in the module, or a failed import's in its importer, whose line and column can be wrong after non-ASCII text there.
+    A key in that path that isn't an identifier is written as a JSON string, its control characters escaped.
+    A load failure's is a strip's position in the module, or a failed import's in its importer, whose line and column can be wrong after non-ASCII text there.
   - `specifier` and `importer` name the import that failed to resolve or load.
   - Where `at`, `specifier`, or `importer` names a module by its URL, the URL is percent-encoded, for a program to parse.
   - `message` is for a person, so it prints every position and module it names decoded, as a frame does ([run](run.md#the-report)).

@@ -67,6 +67,15 @@ impl SpentRuntime {
         state.run.as_ref()?.exit.as_ref()?.code()
     }
 
+    /// Whether the run's console sent a stream it's escaped for a color or
+    /// style ([`RunOutcome::styled`](crate::RunOutcome::styled)).
+    pub(crate) fn is_styled(&mut self) -> bool {
+        self.runtime
+            .as_mut()
+            .and_then(|runtime| state_of(runtime.v8_isolate()))
+            .is_some_and(|state| state.run.as_ref().is_some_and(|run| run.styled.get()))
+    }
+
     /// Leaves the runtime as it is and never tears it down: its memory
     /// and threads stay until the process exits. For a process about to
     /// exit, as `gro` is after a run or an eval; one that goes on running

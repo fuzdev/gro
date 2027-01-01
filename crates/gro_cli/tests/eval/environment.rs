@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::support::Scratch;
+use crate::support::{Scratch, wrapped_fgro_command};
 use crate::{command, eval, parse, spawn};
 
 /// A project, `project/`, whose module imports a package linked into its
@@ -312,4 +312,56 @@ fn deno_cores_import_graph_variable_is_ignored() {
         set.stderr
     );
     assert!(!graph.exists());
+}
+
+/// The console's control characters are escaped where stderr is a terminal,
+/// `console.clear()` doing nothing there, and the envelope's text stays as
+/// JSON writes it. A stderr that is no terminal is written as it is.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_console_is_escaped_where_stderr_is_a_terminal() {
+    let scratch = Scratch::new(
+        "eval_console_escapes",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            ("on_terminal.py", include_str!("../fixtures/on_terminal.py")),
+            (
+                "main.js",
+                "console.log('log \\x1b[2J\\x1b[31mred\\x1b[39m');\nconsole.clear();\n\
+                 console.error('error \\x9b2J');\n\
+                 export default {'\\x9bk': '\\x7f\\x9d'};\n",
+            ),
+        ],
+    );
+    let run = |on: &str| {
+        let mut python = std::process::Command::new("python3");
+        python.args(["-I", "on_terminal.py", on]);
+        let mut command = wrapped_fgro_command(python, &["eval", "main.js"]);
+        command.current_dir(&scratch.0);
+        let output = crate::support::spawn(command, b"");
+        assert!(output.status.success(), "{output:?}");
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let (shown, envelope) = run("stderr");
+    assert_eq!(
+        shown,
+        "log \\u{1b}[2J\x1b[31mred\x1b[39m\nerror \\u{9b}2J\n"
+    );
+    assert!(!envelope.trim_end().chars().any(char::is_control));
+    let parsed: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+    assert_eq!(
+        parsed["value"],
+        serde_json::json!({"\u{9b}k": "\u{7f}\u{9d}"})
+    );
+    let (_, piped) = run("stdout");
+    assert_eq!(
+        piped,
+        "log \x1b[2J\x1b[31mred\x1b[39m\n\x1b[1;1H\x1b[0Jerror \u{9b}2J\n"
+    );
 }

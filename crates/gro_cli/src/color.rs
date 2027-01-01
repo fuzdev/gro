@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 use std::io::IsTerminal;
 
-use gro_runtime::ConsoleOptions;
+use gro_runtime::{ConsoleOptions, ConsoleStream};
 
 /// The environment's verdict on console color, before any stream is asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,26 +65,32 @@ impl ColorEnv {
     }
 }
 
-/// The console options for `gro run`: [`color_env`]'s rule over the process
-/// environment, deciding per stream, each stream asked whether it's a
-/// terminal only when the environment leaves it to the stream; every level
-/// writes to its default stream.
-pub fn console_options() -> ConsoleOptions {
+/// The console's colors: [`color_env`]'s rule over the process environment,
+/// deciding per stream, each stream asked whether it's a terminal only when
+/// the environment leaves it to the stream. Every level writes to its default
+/// stream, and nothing is escaped, which `run.rs` decides.
+pub fn console_colors() -> ConsoleOptions {
     let env = color_env(|name| std::env::var_os(name));
     ConsoleOptions {
-        color_stdout: env.resolve(|| std::io::stdout().is_terminal()),
-        color_stderr: env.resolve(|| std::io::stderr().is_terminal()),
+        stdout: ConsoleStream {
+            colors: env.resolve(|| std::io::stdout().is_terminal()),
+            escapes: false,
+        },
+        stderr: ConsoleStream {
+            colors: env.resolve(|| std::io::stderr().is_terminal()),
+            escapes: false,
+        },
         ..ConsoleOptions::default()
     }
 }
 
-/// Whether Gro's CLI colors its output: both streams' [`console_options`]
+/// Whether Gro's CLI colors its output: both streams' [`console_colors`]
 /// colored, the one decision its logger and its printed styles take, so
 /// what gro answers natively matches what Gro's CLI prints on the runtime,
 /// where the root reads it as `stdout.colors && stderr.colors`.
 pub fn colors() -> bool {
-    let options = console_options();
-    options.color_stdout && options.color_stderr
+    let options = console_colors();
+    options.stdout.colors && options.stderr.colors
 }
 
 #[cfg(test)]

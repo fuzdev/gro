@@ -176,7 +176,12 @@ const captured_core = ObjectAssign({ __proto__: null }, core, {
 	loadExtScript: load,
 	// the namespace of a script already loaded, for one that asks whether a
 	// value is of a class of its, which none is until it loads
-	loadedExtScript: (/** @type {string} */ specifier) => loaded[specifier]
+	loadedExtScript: (/** @type {string} */ specifier) => loaded[specifier],
+	// the console's write, which the host escapes for a terminal, in place of
+	// deno_core's, which writes raw: what the streams' script reports an error
+	// of its own by
+	print: (/** @type {string} */ message, /** @type {boolean} */ is_err) =>
+		host_print(message, is_err)
 });
 /** @type {any} */
 const captured_bootstrap = {
@@ -667,6 +672,7 @@ for (const group of LAZY_GROUPS) {
 let all_to_stderr = false;
 let color_stdout = false;
 let color_stderr = false;
+let keeps_screen = false;
 
 // deno_web asks the first for the levels that go to stdout by default and the
 // second for the rest, so each answers for the stream its levels actually
@@ -1383,6 +1389,14 @@ const globals = {
 		print_table(rows_of(data) ?? data, properties);
 	};
 	printer.table = table;
+
+	// nothing at all where the console's output is escaped for a terminal, the
+	// group's indentation kept, as Node's does where stdout is no terminal
+	const clear_screen = printer.clear;
+	const clear = () => {
+		if (!keeps_screen) clear_screen();
+	};
+	printer.clear = clear;
 }
 
 // the web's shape for interface objects and operations: writable,
@@ -1513,6 +1527,7 @@ let denied = true;
 			all_to_stderr,
 			color_stdout,
 			color_stderr,
+			keeps_screen,
 			deny: denied
 		} = host);
 		const { load_script } = host;

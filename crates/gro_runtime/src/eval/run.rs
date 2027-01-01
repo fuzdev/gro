@@ -19,14 +19,20 @@ use super::{AFTER_DRAIN, DEFAULT_EXPORT, EvalOptions, MAX_ENVELOPE_SIZE, seriali
 use crate::loader::Loader;
 use crate::prices::{self, EvalDefault};
 use crate::runtime::{SpentRuntime, start_eval_runtime};
-use crate::{ConsoleOptions, ConsoleRouting, phases};
+use crate::{ConsoleOptions, ConsoleRouting, ConsoleStream, phases};
 
-/// The console eval writes with: every level to stderr, uncolored.
-const CONSOLE: ConsoleOptions = ConsoleOptions {
-    routing: ConsoleRouting::Stderr,
-    color_stdout: false,
-    color_stderr: false,
-};
+/// The console eval writes with: every level to stderr, uncolored, and
+/// escaped as the embedder says ([`EvalOptions::escapes_stderr`]).
+fn console(options: &EvalOptions) -> ConsoleOptions {
+    ConsoleOptions {
+        routing: ConsoleRouting::Stderr,
+        stderr: ConsoleStream {
+            colors: false,
+            escapes: options.escapes_stderr,
+        },
+        ..ConsoleOptions::default()
+    }
+}
 
 /// The driver's exports the host calls, read once it has evaluated.
 struct Driver {
@@ -58,9 +64,13 @@ pub(super) fn evaluate(
     };
     let mut started = None;
     let result = event_loop.block_on(async {
-        let (runtime, array_buffers) =
-            start_eval_runtime(options.snapshot, options.web_scripts, CONSOLE, loader)
-                .map_err(|message| Failed::new(Step::Start, message))?;
+        let (runtime, array_buffers) = start_eval_runtime(
+            options.snapshot,
+            options.web_scripts,
+            console(options),
+            loader,
+        )
+        .map_err(|message| Failed::new(Step::Start, message))?;
         let runtime = started.insert(runtime);
         run_steps(runtime, options, entry, driver_url, stopped, array_buffers).await
     });

@@ -676,6 +676,39 @@ const PROMISES: &[Promise] = &[
              connection: P13 holds every other socket.",
         ),
     },
+    Promise {
+        id: "P19",
+        kind: Kind::Boundary,
+        intent: "In a run whose grants hold, no package that holds neither the stdout nor the \
+                 stderr module's handle, and starts no program, sends a terminal a control \
+                 sequence but color and style through the console",
+        stated: Stated::Said(&[said(
+            "box.md",
+            "**A console message to a terminal can't send it a control sequence but color and \
+             style**, in a run whose grants hold, in its box or under `GRO_FALLBACK=all`.",
+        )]),
+        held_by: &[
+            "crates/gro_runtime/src/bootstrap/terminal/tests.rs::text_breaks_tabs_and_styles_pass_uncopied",
+            "crates/gro_runtime/src/bootstrap/terminal/tests.rs::exactly_the_other_controls_are_escaped",
+            "crates/gro_runtime/src/bootstrap/terminal/tests.rs::a_sequence_that_styles_nothing_is_escaped",
+            "crates/gro_runtime/src/bootstrap/terminal/tests.rs::a_style_cut_short_is_escaped",
+            "crates/gro_cli/tests/run/console_escapes.rs::a_console_s_controls_are_escaped_for_a_terminal",
+            "crates/gro_cli/tests/run/console_escapes.rs::every_console_method_is_escaped",
+            "crates/gro_cli/tests/run/console_escapes.rs::clear_does_nothing_where_the_console_is_escaped",
+            "crates/gro_runtime/src/process_tests.rs::a_streams_error_is_printed_as_the_console_prints",
+            "crates/gro_cli/tests/eval/environment.rs::the_console_is_escaped_where_stderr_is_a_terminal",
+            "crates/gro_cli/tests/escape/limits.rs::a_terminal_gets_what_a_run_writes_and_its_foreground",
+        ],
+        leaves: Some(
+            "Text, which can imitate any line gro prints, in any color, and format characters, \
+             which can reorder it. A style left on, which gro resets before the lines it prints \
+             as the run ends, but for a signal's and what Gro's commands print through the \
+             console. What a stream that is no terminal keeps for one that shows it later. Raw writes by the modules' handles and by a program the \
+             run starts. Text of the project's own raw writes, which a package's patch of an \
+             intrinsic can choose. A terminal that doesn't read UTF-8.",
+        ),
+        gap: None,
+    },
 ];
 
 /// The sentences the promises quote, which the docs must hold.

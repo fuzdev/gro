@@ -11,7 +11,7 @@
 //! What it writes:
 //!
 //! - `null`, `true`, `false`, and strings, escaped as `JSON.stringify`
-//!   escapes them
+//!   escapes them, and DEL and the C1 controls as `\u00xx` too
 //! - finite numbers, as JS's `Number::toString` writes them (V8's own), so
 //!   `-0` is `0`; a safe integer is written by the walk itself, digit for
 //!   digit what V8 writes, and any other number by V8
@@ -831,7 +831,8 @@ fn is_identifier(key: &str) -> bool {
 
 /// Appends `text` as a JSON string, escaped as `JSON.stringify` escapes:
 /// `"` and `\`, the short forms `\b`, `\f`, `\n`, `\r`, and `\t`, and the
-/// other control characters as `\u00xx`; everything else as itself.
+/// other control characters as `\u00xx`, those it leaves as they are
+/// among them ([`is_late_control`]); everything else as itself.
 fn push_json_string(out: &mut String, text: &str) {
     out.push('"');
     for c in text.chars() {
@@ -867,6 +868,12 @@ fn push_utf16_json_string(out: &mut String, units: &[u16], max: usize) -> Result
     Ok(())
 }
 
+/// Whether `c` is a control character JSON lets a string hold as it is, DEL or
+/// a C1 control, which a terminal the envelope is shown on may act on.
+pub(super) const fn is_late_control(c: char) -> bool {
+    matches!(c, '\u{7f}'..='\u{9f}')
+}
+
 /// Appends `c` as it's written inside a JSON string.
 fn push_json_char(out: &mut String, c: char) {
     match c {
@@ -877,7 +884,7 @@ fn push_json_char(out: &mut String, c: char) {
         '\n' => out.push_str("\\n"),
         '\r' => out.push_str("\\r"),
         '\t' => out.push_str("\\t"),
-        c if u32::from(c) < 0x20 => {
+        c if u32::from(c) < 0x20 || is_late_control(c) => {
             let _ = write!(out, "\\u{:04x}", u32::from(c));
         }
         c => out.push(c),

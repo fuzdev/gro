@@ -360,13 +360,24 @@ That's the config and genfiles, and the commands a repository's own config names
 
 A terminal is a channel in both directions, and code in a box can still write to it.
 Escape sequences can set the clipboard, change the title, disguise a link, or redraw lines the host printed.
-So a dependency's output could forge a denial, a diff, or a copyable fix in the host's own format.
-
-Gro escapes none of a run's console output for the terminal yet ([run](run.md#what-a-run-reaches)), and a child that inherits the terminal writes to it raw.
-Escaping it, and a copyable fix under the host's grant diffs, are [designed](#designed).
+Plain text can imitate the host's own format: a denial, a diff, or a copyable fix.
 
 What's built:
 
+- **A console message to a terminal can't send it a control sequence but color and style**, in a run whose grants hold, in its box or under `GRO_FALLBACK=all`.
+  Every other control character prints as its escape, like `\u{1b}`, a carriage return among them, and `console.clear()` does nothing ([run](run.md#the-console)).
+  - It's a [boundary](glossary.md#boundary) against a package that isn't accepted `stdout` or `stderr`, isn't handed either's handle, and starts no program.
+    The runtime decides it natively as the run starts, and no code of the run's changes it.
+    It doesn't hold what the project's own raw writes send, whose text a package can change by patching a shared prototype.
+  - It bounds control sequences, not text. So a message can still imitate any line gro prints, in any color.
+    A format character, like a bidirectional override or a zero-width space, prints as it is, and an override can show a line's text in another order.
+  - A style a message leaves on, like concealed text, applies to what the terminal shows next.
+    So where the console sent one, gro resets the terminal's styles before the first line its native code prints as the run ends, like an uncaught error, a refusal, or a hint.
+    What Gro's own commands print through the console, like a failed task's error, comes with no reset.
+    It doesn't reset one sent only by a raw write or a child, and the line gro prints when a signal ends the run comes with no reset.
+    A run that ends with no line from gro leaves the style on.
+  - It holds for the stream the run was given. Output piped or saved, and shown on a terminal later, is as the run wrote it. It assumes a terminal that reads UTF-8.
+  - Raw output is a grant of its own: [the `stdout` and `stderr` modules](process_modules.md#stdout-and-stderr) write what they're given, and a child that inherits the terminal does too.
 - **Gro has no prompts.** A Deno-style permission prompt on the same terminal is the sharpest case of what output could forge.
 - **A run's hints** of what would let a refusal through print as it ends. Each is made from what the host recorded of a refusal, never from a message's text.
   - A hint names a flag, with a variable's or a program's name, or, for what the [policy file](authority.md#the-policy-file) could accept, a package's name and the kind of grant.
@@ -1301,13 +1312,9 @@ What the box doesn't have yet, and what's undecided. [status](status.md) has wha
 
 - **A write-deny overlay** would refuse Gro's own code a write into `node_modules/$app` ([tool directories](#tool-directories)).
   The project's Vite config, which `svelte-kit` runs, would still make it.
-- **The terminal** ([what's built of it](#the-terminal)):
-  - Confined console output to a terminal would have its control characters escaped, apart from the colors the host itself emits.
-    A run that needs raw terminal output (a TUI) would take a grant for it.
-    A child that inherits the terminal would still write to it raw, outside this escaping unless the host pipes it.
-  - The host prints grant diffs only from its own commands (`gro check`, `gro policy`), never inside a run's output stream.
-    Their copyable fix would be a fixed command with no arguments, which recomputes the diff itself.
-    So copying a forged one would widen nothing beyond the real diff.
+- **A copyable fix** under the grant diffs ([the terminal](#the-terminal)), which the host prints only from its own commands (`gro check`, `gro policy`), never inside a run's output stream.
+  It would be a fixed command with no arguments, which recomputes the diff itself.
+  So copying a forged one would widen nothing beyond the real diff.
 - **Resource limits** ([what's built](#resource-limits)): a heap cap, a wall clock, and output caps per run kind, and a hard deadline behind eval's cooperative stop.
 - **An unconfined phase** ([runtime](runtime.md#gros-workflow-on-the-runtime)), like Gro's `publish` and `deploy`, would unbox the whole invocation, including the build it runs.
   Confining the build and unboxing only the pinned git and npm commands is the lean.

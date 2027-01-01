@@ -427,7 +427,7 @@ native_members! {
                 if let Some(spawn) = state.data.spawn.as_deref() {
                     spawn.kill_children();
                 }
-                exit.exit(code, &state.refusals)
+                exit.exit(code, &state.refusals, state.styled.get())
             }
             (Some(_), None) => throw_error(scope, NO_EXIT_STATE),
         }

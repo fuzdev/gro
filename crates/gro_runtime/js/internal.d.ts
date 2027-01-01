@@ -179,6 +179,8 @@ interface BootstrapHost {
 	readonly deny: boolean;
 	/** The digest of `data` by the algorithm at `algorithm` in the bootstrap's list. */
 	readonly digest: (algorithm: number, data: ArrayBuffer | ArrayBufferView) => ArrayBuffer;
+	/** Whether `console.clear()` does nothing. */
+	readonly keeps_screen: boolean;
 	/**
 	 * Runs the web script `specifier` with `bootstrap` and returns its exports. What its top level
 	 * throws is thrown as it is, and each call runs it again.

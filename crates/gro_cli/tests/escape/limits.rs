@@ -1,6 +1,7 @@
 //! Stated limits of the box, each a row that gets through and quotes the
 //! sentence of `src/docs/` that states it, with the refusal beside it where
-//! the limit is a flag's: what a run prints to a terminal, carried raw; a
+//! the limit is a flag's: what a run's stream modules and programs write to a
+//! terminal, carried raw where its console's output is escaped; a
 //! program taking the terminal's foreground; a flag naming `.git`, which
 //! lets its subject write there; a web script's first load after a patch
 //! of `Object.prototype`, which reads through it, and runs no patch of the
@@ -13,7 +14,7 @@ use crate::{Said, assert_outcomes, in_tree, outcomes, planted_tree, run, run_tol
 
 const ESCAPES: Said = Said {
     doc: "authority.md",
-    text: "a child's inherited terminal stays unescaped, and gro escapes none yet",
+    text: "the stdout and stderr modules and a child that inherits the terminal still write to it raw",
 };
 
 const FOREGROUND: Said = Said {
@@ -170,8 +171,8 @@ set_foreground("foreground", os.getpgrp())
 set_foreground("handed_back", before)
 "#;
 
-/// A title change by the console, by the stdout and stderr host modules,
-/// and by a program that inherits the terminal, each written raw, and the
+/// A title change by the console, escaped, and by the stdout and stderr host
+/// modules and by a program that inherits the terminal, each written raw, and the
 /// terminal's foreground taken by that program and handed back where the group it
 /// took it from has an id in the run's process list: on a terminal of the run's
 /// own, which a pseudo-terminal stands in for.
@@ -205,7 +206,7 @@ await spawn.program('python3').run(['-I', 'foreground.py']);
     assert_outcomes(
         "a run's terminal",
         [
-            ("console", "raw"),
+            ("console", "escaped"),
             ("stdout", "raw"),
             ("stderr", "raw"),
             ("child", "raw"),

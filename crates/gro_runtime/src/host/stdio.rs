@@ -98,8 +98,8 @@ impl Stream {
     /// [`ConsoleOptions`](crate::ConsoleOptions) decided.
     fn colors(self, scope: &v8::PinScope<'_, '_>) -> bool {
         state_of(scope).is_some_and(|state| match self {
-            Self::Stdout => state.console.color_stdout,
-            Self::Stderr => state.console.color_stderr,
+            Self::Stdout => state.console.stdout.colors,
+            Self::Stderr => state.console.stderr.colors,
         })
     }
 

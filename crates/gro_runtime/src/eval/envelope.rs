@@ -3,9 +3,11 @@
 use std::io::{self, Write};
 
 use serde::Serialize;
+use serde_json::ser::Formatter;
 
 use super::dump::GraphDump;
 use super::limits::format_size;
+use super::serialize::is_late_control;
 use super::{DEFAULT_EXPORT, EvalOptions, MAX_ENVELOPE_SIZE};
 use crate::loader::graph::{FailureReason, Graph};
 use crate::resolver::Resolution;
@@ -301,7 +303,8 @@ impl Envelope {
     /// `eval_protocol`, `ok`, `runtime`, `entry`, then `value` or `error`,
     /// then `access` (`null` when unset), then `graph` when it was asked
     /// for (`null` when unavailable). The value is spliced in as the
-    /// serializer wrote it.
+    /// serializer wrote it. Its strings hold no control character, each
+    /// one written as an escape.
     ///
     /// # Errors
     ///
@@ -338,9 +341,9 @@ impl Envelope {
             self.is_ok()
         )
         .map_err(serde_json::Error::io)?;
-        serde_json::to_writer(&mut *out, &self.runtime)?;
+        part(&mut *out, &self.runtime)?;
         raw(out, ",\"entry\":")?;
-        serde_json::to_writer(&mut *out, &self.entry)?;
+        part(&mut *out, &self.entry)?;
         match &self.result {
             Ok(value) => {
                 raw(out, ",\"value\":")?;
@@ -348,17 +351,17 @@ impl Envelope {
             }
             Err(error) => {
                 raw(out, ",\"error\":")?;
-                serde_json::to_writer(&mut *out, error)?;
+                part(&mut *out, error)?;
             }
         }
         raw(out, ",\"access\":")?;
-        serde_json::to_writer(&mut *out, &self.access)?;
+        part(&mut *out, &self.access)?;
         match &self.graph {
             GraphField::Omitted => {}
             GraphField::Unavailable => raw(out, ",\"graph\":null")?,
             GraphField::Dumped(graph) => {
                 raw(out, ",\"graph\":")?;
-                serde_json::to_writer(&mut *out, graph)?;
+                part(&mut *out, graph)?;
             }
         }
         raw(out, "}")
@@ -394,6 +397,35 @@ pub(super) fn access(graph: &Graph) -> Access {
         })
         .collect();
     Access { dynamic }
+}
+
+/// Writes `part` to `out` as compact JSON, its strings escaped as
+/// [`EnvelopeFormatter`] escapes them.
+fn part(out: &mut impl Write, part: &impl Serialize) -> serde_json::Result<()> {
+    part.serialize(&mut serde_json::Serializer::with_formatter(
+        out,
+        EnvelopeFormatter,
+    ))
+}
+
+/// serde's compact JSON, with DEL and the C1 controls of its strings as
+/// `\u00xx`, as the value's are ([`is_late_control`]).
+struct EnvelopeFormatter;
+
+impl Formatter for EnvelopeFormatter {
+    fn write_string_fragment<W: ?Sized + Write>(
+        &mut self,
+        writer: &mut W,
+        fragment: &str,
+    ) -> io::Result<()> {
+        let mut rest = fragment;
+        while let Some((at, control)) = rest.char_indices().find(|(_, c)| is_late_control(*c)) {
+            let (before, after) = rest.split_at(at);
+            write!(writer, "{before}\\u{:04x}", u32::from(control))?;
+            rest = after.get(control.len_utf8()..).unwrap_or_default();
+        }
+        writer.write_all(rest.as_bytes())
+    }
 }
 
 /// Writes `text` to `out` as it is.
@@ -606,6 +638,65 @@ mod tests {
                 envelope.json_len().unwrap(),
                 envelope.to_json().unwrap().len()
             );
+        }
+    }
+
+    /// Every string of every part has DEL and the C1 controls escaped, a
+    /// success's and a failure's, the graph's keys among them, and a parser
+    /// reads the same text.
+    #[test]
+    fn no_control_is_left_in_any_part() {
+        let text = "a\u{7f}\u{80}é\u{9b}2J\u{9f}\u{a0}".to_owned();
+        let mut error = EvalError::new(ErrorKind::LateRejection, text.clone());
+        error.at = Some(text.clone());
+        error.specifier = Some(text.clone());
+        error.importer = Some(text.clone());
+        error.hint = Some(text.clone());
+        let graph = || {
+            GraphField::Dumped(Box::new(GraphDump {
+                graph_version: super::super::GRAPH_VERSION,
+                roots: vec![text.clone()],
+                modules: Vec::new(),
+                consulted: Vec::new(),
+                absent: vec![text.clone()],
+                local: super::super::DumpLocal {
+                    project: text.clone(),
+                    box_roots: vec![text.clone()],
+                    paths: [(text.clone(), text.clone())].into(),
+                },
+            }))
+        };
+        for result in [Ok("1".to_owned()), Err(error)] {
+            let mut envelope = envelope(result);
+            envelope.graph = graph();
+            envelope.runtime.version.clone_from(&text);
+            envelope.entry.id.clone_from(&text);
+            envelope.access = Some(Access {
+                dynamic: vec![DynamicImport {
+                    specifier: text.clone(),
+                    importer: text.clone(),
+                }],
+            });
+            let json = envelope.to_json().unwrap();
+            assert!(!json.chars().any(char::is_control), "{json:?}");
+            assert!(json.contains(r"a\u007f\u0080é\u009b2J\u009f"), "{json}");
+            let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let mut read = vec![
+                &parsed["runtime"]["version"],
+                &parsed["entry"]["id"],
+                &parsed["access"]["dynamic"][0]["specifier"],
+                &parsed["access"]["dynamic"][0]["importer"],
+                &parsed["graph"]["roots"][0],
+                &parsed["graph"]["local"]["paths"][&text],
+            ];
+            if !envelope.is_ok() {
+                let error = &parsed["error"];
+                read.extend(["message", "at", "specifier", "importer", "hint"].map(|f| &error[f]));
+            }
+            for value in read {
+                assert_eq!(value, &text, "{json}");
+            }
+            assert_eq!(envelope.json_len().unwrap(), json.len());
         }
     }
 

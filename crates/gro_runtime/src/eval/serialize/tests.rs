@@ -108,7 +108,7 @@ fn data_is_written_as_json_stringify_writes_it() {
             "Number.MAX_VALUE",
             "Number.MIN_VALUE",
             "''",
-            r#""q\"\\\n\t\b\f\r\u0001\u001f\u007f  é😀""#,
+            r#""q\"\\\n\t\b\f\r\u0001\u001f  é😀""#,
             "[]",
             "{}",
             "[1, 'two', null, true, [[]], {}]",
@@ -126,6 +126,27 @@ fn data_is_written_as_json_stringify_writes_it() {
             "(() => { let v = Array.from({length: 1500}, (_, i) => i); for (let i = 0; i < 900; i++) v = [i, v, {i}]; return v; })()",
         ] {
             realm.assert_as_stringify(expression);
+        }
+    });
+}
+
+/// DEL and the C1 controls are escaped, in a value, a key, and text past
+/// ASCII alike, where `JSON.stringify` leaves them, and the characters beside
+/// them aren't; what a parser reads is the same.
+#[test]
+fn the_controls_json_leaves_are_escaped() {
+    on_eval_stack(|| {
+        let mut realm = Realm::new();
+        for (expression, expected) in [
+            (r"'~\x7f\x80'", r#""~\u007f\u0080""#),
+            (r"'\x9b2J\x9f\xa0'", "\"\\u009b2J\\u009f\u{a0}\""),
+            (r"({'\x85': ['é\x9d']})", r#"{"\u0085":["é\u009d"]}"#),
+        ] {
+            let written = realm.serialize(expression).unwrap();
+            assert_eq!(written, expected, "{expression}");
+            let plain = realm.string(&format!("JSON.stringify({expression})"));
+            let parse = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+            assert_eq!(parse(&written), parse(&plain), "{expression}");
         }
     });
 }

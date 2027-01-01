@@ -24,8 +24,8 @@ use crate::resolver::BUILTINS;
 use crate::snapshot::{OpFunction, SnapshotError, make_snapshot, make_snapshot_of};
 use crate::test_support::TestDir;
 use crate::{
-    Authority, ConsoleOptions, ConsoleRouting, Grants, PassEnvGrant, ProgramGrant, RuntimeOptions,
-    STACK_SIZE, SpawnGrant, StderrGrant, StdoutGrant, run_main,
+    Authority, ConsoleOptions, ConsoleRouting, ConsoleStream, Grants, PassEnvGrant, ProgramGrant,
+    RuntimeOptions, STACK_SIZE, SpawnGrant, StderrGrant, StdoutGrant, run_main,
 };
 
 /// The full path of [`child`] in the test binary, which libtest's `--exact`
@@ -58,6 +58,12 @@ console.log(`colors ${stdout.colors} ${stderr.colors}`);
 /// the test can't pass by the host's choice. (`en-US`, the one eval sets,
 /// is ICU's default under `LANG=C`.)
 const LOCALE: &str = "fr_CA";
+
+/// A stream the console colors.
+const COLORED: ConsoleStream = ConsoleStream {
+    colors: true,
+    escapes: false,
+};
 
 /// Runs `source` as an `.mjs` entry in a fresh directory on `engine`, on a
 /// thread reserving [`STACK_SIZE`] as `run_main` requires.
@@ -130,6 +136,49 @@ fn console_case(console: ConsoleOptions) {
     run_source(engine, "console", CONSOLE_SOURCE, options);
 }
 
+/// Makes a stream, its script changed to meet an internal error of its own as
+/// it loads, one whose message holds a control sequence, in a run whose
+/// console is escaped on stderr. No program is known to reach one.
+fn streams_error_case() {
+    const REPORTS: &str = "function rethrowAssertionErrorRejection(e) {";
+    let scripts = TestDir::in_system_temp("streams_error_scripts");
+    for entry in std::fs::read_dir(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../vendor/deno_web"
+    ))
+    .unwrap()
+    {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|extension| extension == "js") {
+            std::fs::copy(&path, scripts.path().join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let streams = scripts.path().join("06_streams.js");
+    let source = std::fs::read_to_string(&streams).unwrap();
+    assert_eq!(source.matches(REPORTS).count(), 1);
+    let error = "rethrowAssertionErrorRejection(new AssertionError('met \\x1b[2J'));\n";
+    std::fs::write(
+        &streams,
+        source.replace(REPORTS, &format!("{error}{REPORTS}")),
+    )
+    .unwrap();
+    let options = RuntimeOptions {
+        console: ConsoleOptions {
+            stderr: ConsoleStream {
+                colors: false,
+                escapes: true,
+            },
+            ..ConsoleOptions::default()
+        },
+        web_scripts: Some(crate::snapshot::WebScripts::in_dir(
+            scripts.path().to_str().unwrap(),
+        )),
+        ..crate::test_support::source_options()
+    };
+    let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
+    run_source(engine, "streams_error", "new ReadableStream();\n", options);
+}
+
 fn colors_case(console: ConsoleOptions) {
     let options = RuntimeOptions {
         console,
@@ -154,25 +203,26 @@ fn child() {
     match case.to_str().unwrap() {
         "console_default" => console_case(ConsoleOptions::default()),
         "console_color_stderr" => console_case(ConsoleOptions {
-            color_stderr: true,
+            stderr: COLORED,
             ..ConsoleOptions::default()
         }),
         "console_color_stdout" => console_case(ConsoleOptions {
-            color_stdout: true,
+            stdout: COLORED,
             ..ConsoleOptions::default()
         }),
         "console_stderr" => console_case(ConsoleOptions {
             routing: ConsoleRouting::Stderr,
-            color_stderr: true,
-            color_stdout: false,
+            stderr: COLORED,
+            ..ConsoleOptions::default()
         }),
+        "streams_error" => streams_error_case(),
         "colors_default" => colors_case(ConsoleOptions::default()),
         "colors_stdout" => colors_case(ConsoleOptions {
-            color_stdout: true,
+            stdout: COLORED,
             ..ConsoleOptions::default()
         }),
         "colors_stderr" => colors_case(ConsoleOptions {
-            color_stderr: true,
+            stderr: COLORED,
             ..ConsoleOptions::default()
         }),
         "spawn_all" => spawn_all_case(),
@@ -425,6 +475,20 @@ fn the_console_can_write_every_level_to_stderr() {
     assert!(stdout.is_empty(), "{stdout:?}");
     let colored: Vec<String> = (1001..=1005).map(|n| number(n, true)).collect();
     assert_eq!(stderr, colored);
+}
+
+/// What the streams' script prints of an internal error of its own, whose
+/// `stack` is text, goes by the console's write, so it's escaped as a message
+/// is.
+#[test]
+fn a_streams_error_is_printed_as_the_console_prints() {
+    let output = run_child("streams_error");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("[error]: Internal Error: ") && stderr.contains("met \\u{1b}[2J"),
+        "{stderr:?}"
+    );
+    assert!(!stderr.contains('\u{1b}'), "{stderr:?}");
 }
 
 /// The `colors` line [`COLORS_SOURCE`] printed in `case`.

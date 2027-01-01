@@ -28,7 +28,7 @@
 //!   on each forgery, every copy channel tried on each, and each scope
 //!   reached past
 //! - `limits.rs`, the box's stated limits a flag or the terminal opens: what
-//!   a run prints carried raw, a program taking the terminal's foreground,
+//!   the stream modules and a program write carried raw, a program taking the terminal's foreground,
 //!   and a flag naming `.git` letting its subject write there
 //! - `mounts.rs`, what the run's mounts leave open, each change of a mode or
 //!   time the docs state, beside the refusal where they reach, and the errors

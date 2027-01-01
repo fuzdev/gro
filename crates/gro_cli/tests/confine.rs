@@ -773,6 +773,7 @@ mod confined {
             runtime: RuntimeInfo::new("0.0.0", None),
             timeout: Duration::from_secs(30),
             backstop: None,
+            escapes_stderr: false,
             graph: false,
             data_limit: u64::MAX,
         };

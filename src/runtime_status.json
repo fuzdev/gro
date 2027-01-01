@@ -243,10 +243,11 @@
 					]
 				},
 				{
-					"what": "a run's console output escaped for the terminal",
-					"state": "designed",
+					"what": "a run's console output to a terminal: its control characters escaped, but for color and style sequences",
+					"state": "built",
 					"docs": [
-						"box.md#designed"
+						"box.md#the-terminal",
+						"run.md#the-console"
 					]
 				},
 				{

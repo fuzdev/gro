@@ -27,7 +27,7 @@
 //! process `gro` reads once, as the run starts, and hands in through
 //! [`RuntimeOptions`] ([`runtime_options`]):
 //!
-//! - color, decided from the environment ([`color::console_options`]), as
+//! - color, decided from the environment ([`color::console_colors`]), as
 //!   `RuntimeOptions::console`;
 //! - the working directory, read here and passed beside the entry (a
 //!   verb's, the project's root its pre-pass read), and `gro`'s own name
@@ -69,6 +69,7 @@ mod refusals;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
+use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 
 use gro_runtime::confine::Confinement;
@@ -84,10 +85,10 @@ use gro_runtime::resolver::{
 };
 use gro_runtime::verb::table::BuiltinGrantsTable;
 use gro_runtime::{
-    ArgsGrant, Authority, BINARY_NAME, CHILD_BASE_ENV, ChildFailure, EnvGrant, EnvPattern, EnvVars,
-    ExecRootGrant, Exit, ExitGrant, FileEntry, FsGrant, GrantedDir, Grants, NetGrant, PassEnvGrant,
-    ProgramGrant, RunError, RunOutcome, RunPins, RuntimeOptions, SpawnGrant, StderrGrant,
-    StdinGrant, StdoutGrant, env_name_fault, resolve_file_entry,
+    ArgsGrant, Authority, BINARY_NAME, CHILD_BASE_ENV, ChildFailure, ConsoleOptions, EnvGrant,
+    EnvPattern, EnvVars, ExecRootGrant, Exit, ExitGrant, FileEntry, FsGrant, GrantedDir, Grants,
+    NetGrant, PassEnvGrant, ProgramGrant, RunError, RunOutcome, RunPins, RuntimeOptions,
+    SpawnGrant, StderrGrant, StdinGrant, StdoutGrant, env_name_fault, resolve_file_entry,
 };
 
 use crate::cli::{FlagDirs, ListFlag, NamedGrant, RUN, RunGrant, RunInvocation};
@@ -95,7 +96,7 @@ use crate::color;
 use crate::embed::load_embed;
 use crate::error::{CliError, DirFault, HomeRootBy};
 use crate::listing::NativeAnswer;
-use crate::print::{escape_controls, stderr_line};
+use crate::print::{escape_controls, reset_styles_before_next_line, stderr_line};
 use crate::snapshot::{STARTUP_SNAPSHOT, build_web_scripts};
 use crate::start::{BoxStartError, FrontEnd, RunStart, answer_natively, run_boxed};
 use crate::thread::{Joined, on_sized_thread};
@@ -516,7 +517,8 @@ pub struct Ending {
 /// built-in in it, then `ending.walls` when the run failed after a program
 /// it started ended other than by exiting 0, or `ending.interrupted` in its
 /// place when one was interrupted, returning the exit code
-/// ([`exit_code`]).
+/// ([`exit_code`]). Where the console sent a terminal a style, the first line
+/// printed resets it ([`reset_styles_before_next_line`]).
 ///
 /// Kind of the hint and the note: review signals the run's code controls,
 /// which can set the hint's flag by resolving or importing a Node built-in
@@ -532,6 +534,7 @@ pub fn finish(started: Result<RunOutcome, CliError>, ending: &Ending) -> u8 {
         node_builtin_refused,
         child_failed,
         free_global,
+        styled,
     } = match started {
         Ok(outcome) => outcome,
         Err(error) => return error.report(),
@@ -540,6 +543,9 @@ pub fn finish(started: Result<RunOutcome, CliError>, ending: &Ending) -> u8 {
     // is never torn down
     if let Some(runtime) = runtime {
         runtime.forget();
+    }
+    if styled {
+        reset_styles_before_next_line();
     }
     let ended = match result {
         Ok(()) => Ended::Completed(set),
@@ -574,6 +580,9 @@ pub fn finish(started: Result<RunOutcome, CliError>, ending: &Ending) -> u8 {
 /// own does, then ends the process with [`exit_code`]'s code,
 /// by the step every command exits by.
 fn exit_now(exit: &Exit) -> ! {
+    if exit.styled {
+        reset_styles_before_next_line();
+    }
     // the hint naming an entry's own directory needs the embedder's root,
     // which the step isn't handed, so the fixed one stands in
     report_refused(&exit.refused, None);
@@ -1051,10 +1060,22 @@ pub fn runtime_options(
         snapshot: STARTUP_SNAPSHOT,
         web_scripts: build_web_scripts(),
         embed: Some(load_embed),
-        console: color::console_options(),
+        console: console_options(spec.grant),
         args: spec.args.to_vec(),
         runtime_version: RUNTIME_VERSION.to_owned(),
     }
+}
+
+/// The console of a run granted `grant`: colored by the environment and each
+/// stream ([`color::console_colors`]), and, unless it's `-A`'s, escaped on a
+/// stream that is a terminal, in a run's box or in none.
+fn console_options(grant: &RunGrant) -> ConsoleOptions {
+    let mut console = color::console_colors();
+    if !matches!(grant, RunGrant::All) {
+        console.stdout.escapes = std::io::stdout().is_terminal();
+        console.stderr.escapes = std::io::stderr().is_terminal();
+    }
+    console
 }
 
 /// The authority `spec`'s grant gives: unconfined for `-A`, which reads

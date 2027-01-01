@@ -143,9 +143,10 @@
 //! run's [`ConsoleOptions`](crate::ConsoleOptions), which the embedder puts
 //! in the runtime's state: the bootstrap is handed the colors once, and
 //! the console writes through [`print()`], which reads the routing at
-//! each write and drops a message whose reader has left, so a run piped to
-//! `head` goes on to its own exit code. This module reads no environment and
-//! asks no stream whether it's a terminal.
+//! each write, escapes what a terminal may not be sent where the options say
+//! to ([`terminal`]), and drops a message whose reader has left, so a run
+//! piped to `head` goes on to its own exit code. This module reads no
+//! environment and asks no stream whether it's a terminal.
 //!
 //! So does eval's [`Determinism`]: denied, the start installs
 //! `determinism: deny` (the bootstrap's `deny`, which refuses the clock,
@@ -163,6 +164,8 @@
 //! ones it refuses.
 
 use std::borrow::Cow;
+use std::cell::Cell;
+use std::io;
 use std::sync::OnceLock;
 
 use deno_core::error::JsError;
@@ -172,7 +175,7 @@ use deno_core::{
 };
 
 use crate::bootstrap::functions::passed;
-use crate::host::copied::utf8_of;
+use crate::host::copied::{Unallocated, utf8_of};
 use crate::host::native::Holder;
 use crate::host::{stdio, throw_error, throw_range_error};
 use crate::loader::headroom::{Headroom, LAZY_SCRIPT_STACK};
@@ -435,6 +438,48 @@ fn is_all_stderr(scope: &v8::PinScope<'_, '_>) -> bool {
     state_of(scope).is_none_or(|state| state.console.routing == ConsoleRouting::Stderr)
 }
 
+/// The stream a console message goes to, stderr for one of a level that
+/// writes there by default (`stderr`), and whether it's escaped for it, as it is
+/// where the runtime has no [`ConsoleOptions`](crate::ConsoleOptions).
+fn console_target(scope: &v8::PinScope<'_, '_>, stderr: bool) -> (stdio::Stream, bool) {
+    let console = state_of(scope).map(|state| state.console);
+    if stderr || is_all_stderr(scope) {
+        let escapes = console.is_none_or(|console| console.stderr.escapes);
+        (stdio::Stream::Stderr, escapes)
+    } else {
+        let escapes = console.is_none_or(|console| console.stdout.escapes);
+        (stdio::Stream::Stdout, escapes)
+    }
+}
+
+/// Writes `message`, UTF-8, whole to `stream` ([`stdio::write_all`]), from a
+/// copy when `escapes` and it holds a control character to escape
+/// ([`terminal::escaped`]). Where it `escapes`, a message that sends a color
+/// or style marks the run `styled`
+/// ([`RunState::styled`](crate::runtime_state::RunState::styled)), which eval
+/// has none of.
+fn write_message(
+    stream: stdio::Stream,
+    escapes: bool,
+    styled: Option<&Cell<bool>>,
+    message: &[u8],
+) -> Result<io::Result<()>, Unallocated> {
+    let escaped = if escapes {
+        terminal::escaped(message)?
+    } else {
+        None
+    };
+    let message = escaped.as_deref().unwrap_or(message);
+    if escapes
+        && let Some(styled) = styled
+        && !styled.get()
+        && terminal::is_styled(message)
+    {
+        styled.set(true);
+    }
+    Ok(stdio::write_all(stream, message))
+}
+
 /// Writes a console message to stderr when `stderr` is true (`warn`, `error`,
 /// and `trace`) or the run's [`ConsoleOptions`](crate::ConsoleOptions) send
 /// every level there, as eval's do, and to stdout otherwise: the host
@@ -450,31 +495,29 @@ fn is_all_stderr(scope: &v8::PinScope<'_, '_>) -> bool {
 /// among them, throws an `Error` naming the stream and the system's error.
 ///
 /// An ASCII message is written from V8's own bytes, and any other from its
-/// UTF-8, a `RangeError` when that can't be allocated.
+/// UTF-8 ([`write_message`]), a `RangeError` when a copy can't be allocated.
 fn print<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     [message, stderr]: [v8::Local<'s, v8::Value>; 2],
 ) -> Option<v8::Local<'s, v8::Value>> {
     let message = passed::<v8::String>(scope, message)?;
-    let stderr = stderr.is_true() || is_all_stderr(scope);
-    let stream = if stderr {
-        stdio::Stream::Stderr
-    } else {
-        stdio::Stream::Stdout
-    };
+    let (stream, escapes) = console_target(scope, stderr.is_true());
+    let state = state_of(scope);
+    let run = state.as_ref().and_then(|state| state.run.as_ref());
+    let styled = run.map(|run| &run.styled);
     // no call into V8 is made while the view lives, which may move the string
     let ascii = v8::ValueView::new(scope, message)
         .as_str()
-        .map(|message| stdio::write_all(stream, message.as_bytes()));
-    let written = if let Some(written) = ascii {
-        written
-    } else {
-        match utf8_of(scope, message) {
-            Ok(message) => stdio::write_all(stream, &message),
-            Err(unallocated) => {
-                throw_range_error(scope, unallocated.message());
-                return None;
-            }
+        .map(|message| write_message(stream, escapes, styled, message.as_bytes()));
+    let written = ascii.unwrap_or_else(|| {
+        let message = utf8_of(scope, message)?;
+        write_message(stream, escapes, styled, &message)
+    });
+    let written = match written {
+        Ok(written) => written,
+        Err(unallocated) => {
+            throw_range_error(scope, unallocated.message());
+            return None;
         }
     };
     if let Err(error) = written
@@ -771,6 +814,7 @@ pub fn start(runtime: &mut JsRuntime) -> Result<(), Box<JsError>> {
 
 pub mod functions;
 pub mod template;
+pub mod terminal;
 #[cfg(test)]
 pub mod web_scripts;
 

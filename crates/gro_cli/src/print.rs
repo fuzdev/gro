@@ -4,7 +4,8 @@
 
 use std::borrow::Cow;
 use std::fmt::Display;
-use std::io::Write as _;
+use std::io::{IsTerminal as _, Write as _};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cli::ALLOW_NET;
 
@@ -19,11 +20,32 @@ pub fn stdout_line(line: impl Display) -> std::io::Result<()> {
     stdout.flush()
 }
 
-/// Writes `line` and a newline to stderr, ignoring a failure, which has
+/// What undoes every style a terminal was sent: `0` resets the colors and
+/// styles, and `10` the font, which the Linux console keeps through a `0`.
+const STYLE_RESET: &str = "\x1b[0;10m";
+
+/// Whether the next [`stderr_line`] starts with [`STYLE_RESET`].
+static RESETS_STYLES: AtomicBool = AtomicBool::new(false);
+
+/// Has the next [`stderr_line`] reset the terminal's styles first, where
+/// stderr is one, so a style a run's console left on, like concealed text,
+/// hides nothing printed as the run ends. With no line after it, nothing is
+/// reset.
+pub fn reset_styles_before_next_line() {
+    RESETS_STYLES.store(std::io::stderr().is_terminal(), Ordering::Relaxed);
+}
+
+/// Writes `line` and a newline to stderr, after the reset
+/// [`reset_styles_before_next_line`] asked for, ignoring a failure, which has
 /// nowhere left to be reported.
 pub fn stderr_line(line: impl Display) {
+    let reset = if RESETS_STYLES.swap(false, Ordering::Relaxed) {
+        STYLE_RESET
+    } else {
+        ""
+    };
     // stderr is unbuffered, so there's nothing to flush
-    drop(writeln!(std::io::stderr().lock(), "{line}"));
+    drop(writeln!(std::io::stderr().lock(), "{reset}{line}"));
 }
 
 /// `text` with each character [`is_escaped`] names written as its `\u{…}`

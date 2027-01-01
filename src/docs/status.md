@@ -56,7 +56,7 @@ The rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | machine trust of the directories outside a project its box reads | built | [box](box.md#machine-trust) |
 | caps on a run's heap, time, and output | designed | [box](box.md#designed) |
 | the terminal of a run in its box: nothing in the run injects input into it or sets it exclusive. Nothing changes the mode or times of its file either, where the run has mounts of its own and gro could open the terminal again on them | built | [box](box.md#seccomp), [box](box.md#the-runs-mounts) |
-| a run's console output escaped for the terminal | designed | [box](box.md#designed) |
+| a run's console output to a terminal: its control characters escaped, but for color and style sequences | built | [box](box.md#the-terminal), [run](run.md#the-console) |
 | the security gate: escape probes under every grant set, with the authority map as their oracle | in part | [runtime](runtime.md#the-runtime), [authority](authority.md#the-authority-map) |
 
 ## Loading and the realm

@@ -2,7 +2,7 @@
 //! thread of its own, and the envelope written to stdout.
 
 use std::fs::File;
-use std::io::Read as _;
+use std::io::{IsTerminal as _, Read as _};
 use std::os::fd::AsFd as _;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -137,6 +137,8 @@ fn confine_eval(args: EvalInvocation) -> Result<(Prepass<BoxRoots>, EvalConfined
             .try_clone_to_owned()
             .ok()
             .map(|fd| Arc::new(File::from(fd))),
+        // asked before the box
+        escapes_stderr: std::io::stderr().is_terminal(),
         graph,
         // a failure returns below, before the limit is read
         data_limit: *limited.as_ref().unwrap_or(&u64::MAX),

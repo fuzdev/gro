@@ -31,7 +31,7 @@
 use deno_core::JsRuntime;
 use deno_core::error::JsError;
 
-use super::{Determinism, Ops, is_all_stderr, throw_refused};
+use super::{Determinism, Ops, console_target, is_all_stderr, throw_refused};
 use crate::host::native::arguments;
 use crate::host::throw_type_error;
 use crate::report::report_js;
@@ -152,8 +152,8 @@ fn refused(
 /// there: with [`Ops::Refused`], eval's, each function eval refuses is
 /// [`refused`]. The runtime's state must be in place, since the object holds
 /// the choices the bootstrap's start reads: each stream's color, whether
-/// every level of the console goes to stderr, and whether the start installs
-/// `determinism: deny`.
+/// every level of the console goes to stderr, whether `console.clear()` does
+/// nothing, and whether the start installs `determinism: deny`.
 ///
 /// # Errors
 ///
@@ -177,13 +177,14 @@ fn handed(scope: &v8::PinScope<'_, '_>, ops: Ops) -> Option<()> {
     let choices = [
         (
             "color_stdout",
-            console.is_some_and(|console| console.color_stdout),
+            console.is_some_and(|console| console.stdout.colors),
         ),
         (
             "color_stderr",
-            console.is_some_and(|console| console.color_stderr),
+            console.is_some_and(|console| console.stderr.colors),
         ),
         ("all_to_stderr", is_all_stderr(scope)),
+        ("keeps_screen", console_target(scope, false).1),
         (
             "deny",
             state

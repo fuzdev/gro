@@ -196,7 +196,7 @@ What each needs:
   - `--allow-env=` gives it to the project's own modules, for the variables it names. `gro <command>` gives it for its closure's variables too.
   - `-A` gives it to every module, for every variable.
   - A package is refused it otherwise, and the policy file can't accept it for one.
-- The `stdout` and `stderr` grants bound raw writes to the streams. They don't bound what reaches the terminal, since the console isn't gated ([below](#stdout-and-stderr)).
+- The `stdout` and `stderr` grants bound raw writes to the streams. They don't bound what text reaches the terminal, since the console isn't gated ([below](#stdout-and-stderr)).
 
 What isn't there:
 
@@ -312,7 +312,10 @@ and one that patches what the project's reads pass through can catch what they g
 
 **What the grants bound.** The `stdout` and `stderr` grants bound raw writes to the stream, not the stream.
 The console isn't gated, and writes to the same descriptors from every module of a run, a package's included.
-So the link-time check is a boundary on what imports the modules, not on what reaches the terminal.
+So the link-time check is a boundary on what imports the modules, not on what text reaches the terminal.
+
+`write` sends its data as it is, control sequences included. On a terminal the console escapes them, but for colors and styles ([run](run.md#the-console)).
+So a progress bar or a full-screen program writes through these modules, whose import is its grant.
 
 **A write is inline and synchronous**, through the one path the console writes by.
 The bytes reach the kernel before `write` returns its promise, which is already settled.

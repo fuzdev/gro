@@ -847,6 +847,56 @@
 			"new": "#[test]\n#[ignore]\nfn the_plan_refuses_what_no_box_holds()"
 		},
 		{
+			"name": "P19_grants_that_hold_escape_nothing",
+			"promise": "P19",
+			"what": "a run whose grants hold escapes nothing its console sends a terminal",
+			"test": "crates/gro_cli/tests/run/console_escapes.rs::a_console_s_controls_are_escaped_for_a_terminal",
+			"expect": "  left: \"clipboard \\u{1b}]52",
+			"file": "crates/gro_cli/src/run.rs",
+			"old": "    if !matches!(grant, RunGrant::All) {\n        console.stdout",
+			"new": "    if false {\n        console.stdout"
+		},
+		{
+			"name": "P19_any_sequence_of_digits_passes",
+			"promise": "P19",
+			"what": "a sequence of digits passes whatever ends it, so one moves the cursor or erases what's shown",
+			"test": "crates/gro_runtime/src/bootstrap/terminal/tests.rs::a_sequence_that_styles_nothing_is_escaped",
+			"expect": "assertion `left == right` failed: \"\\u{1b}[2J",
+			"file": "crates/gro_runtime/src/bootstrap/terminal.rs",
+			"old": "(parameters.get(end) == Some(&b'm')).then_some(end + 1)",
+			"new": "Some(end + 1)"
+		},
+		{
+			"name": "P19_c1_controls_pass",
+			"promise": "P19",
+			"what": "a C1 control passes, which a terminal may read as the start of a sequence",
+			"test": "crates/gro_runtime/src/bootstrap/terminal/tests.rs::exactly_the_other_controls_are_escaped",
+			"expect": "assertion `left == right` failed: '\\u{80}'",
+			"file": "crates/gro_runtime/src/bootstrap/terminal.rs",
+			"old": "0x1f | 0x7f | C1_LEAD)",
+			"new": "0x1f | 0x7f)"
+		},
+		{
+			"name": "P19_clear_prints",
+			"promise": "P19",
+			"what": "`console.clear()` prints where the console is escaped",
+			"test": "crates/gro_cli/tests/run/console_escapes.rs::clear_does_nothing_where_the_console_is_escaped",
+			"expect": "  left: \"a\\n\\\\u{1b}[1;1H",
+			"file": "crates/gro_runtime/js/bootstrap.js",
+			"old": "if (!keeps_screen) clear_screen();",
+			"new": "clear_screen();"
+		},
+		{
+			"name": "P19_streams_print_raw",
+			"promise": "P19",
+			"what": "the streams' script prints an internal error of its own raw, its message among it",
+			"test": "crates/gro_runtime/src/process_tests.rs::a_streams_error_is_printed_as_the_console_prints",
+			"expect": "\"[error]: Internal Error: ",
+			"file": "crates/gro_runtime/js/bootstrap.js",
+			"old": "host_print(message, is_err)",
+			"new": "core.print(message, is_err)"
+		},
+		{
 			"name": "suite_census_test_renamed",
 			"promise": null,
 			"what": "a named test renamed",

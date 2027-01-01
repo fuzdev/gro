@@ -411,19 +411,32 @@ pub struct DeniedWriteCause {
     pub writable: Vec<PathBuf>,
 }
 
-/// The console's output: which stream each level writes to, and whether each
-/// stream is colored.
+/// The console's output: which stream each level writes to, and how each
+/// stream is written.
 ///
-/// Decided per runtime, read when it starts, never carried in a snapshot. The
-/// default writes by level, uncolored.
+/// Decided per runtime, before it starts, never carried in a snapshot. The
+/// default writes by level, uncolored and unescaped.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ConsoleOptions {
     /// Which stream each level writes to.
     pub routing: ConsoleRouting,
-    /// Whether output to stdout is colored.
-    pub color_stdout: bool,
-    /// Whether output to stderr is colored.
-    pub color_stderr: bool,
+    /// How stdout is written.
+    pub stdout: ConsoleStream,
+    /// How stderr is written.
+    pub stderr: ConsoleStream,
+}
+
+/// How the console writes one of its streams.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConsoleStream {
+    /// Whether output to it is colored.
+    pub colors: bool,
+    /// Whether the console escapes every control character it would write
+    /// there but a newline, a tab, and what color and style sequences are made
+    /// of, and `console.clear()` does nothing: what an embedder asks for a
+    /// terminal, when the run's grants hold. What the stdout and stderr host
+    /// modules write is never escaped.
+    pub escapes: bool,
 }
 
 /// Which stream each console level writes to. Output is colored by the
