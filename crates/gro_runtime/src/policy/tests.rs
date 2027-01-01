@@ -30,6 +30,7 @@ fn a_policy_lists_what_each_package_is_accepted() {
     let all = AcceptedGrants {
         args: Some(ArgsGrant {}),
         exit: Some(ExitGrant {}),
+        stdin: Some(StdinGrant {}),
         stdout: Some(StdoutGrant {}),
         stderr: Some(StderrGrant {}),
         fs: None,
@@ -39,7 +40,7 @@ fn a_policy_lists_what_each_package_is_accepted() {
         packages(
             r#"{"packages": {
                 "z": {"stdout": true},
-                "@a/b.c": {"args": true, "exit": true, "stdout": true, "stderr": true}
+                "@a/b.c": {"args": true, "exit": true, "stdin": true, "stdout": true, "stderr": true}
             }}"#
         ),
         [
@@ -61,6 +62,7 @@ fn each_acceptable_kind_is_accepted_alone() {
     let kinds = [
         Capability::Args,
         Capability::Exit,
+        Capability::Stdin,
         Capability::Stdout,
         Capability::Stderr,
         Capability::Env,
@@ -143,7 +145,7 @@ fn a_fault_names_its_json_path() {
     for value in [
         "false", "1", "-1", "1.5", "null", "\"true\"", "[true]", "{}",
     ] {
-        for kind in ["args", "exit", "stdout", "stderr"] {
+        for kind in ["args", "exit", "stdin", "stdout", "stderr"] {
             assert_eq!(
                 fault(&format!(
                     "{{\"packages\": {{\"a\": {{\"{kind}\": {value}}}}}}}"
@@ -176,12 +178,12 @@ fn a_kind_no_package_can_be_accepted_is_refused() {
         ))
     };
     for value in ["true", "[\"HOME\"]", "{}"] {
-        for kind in ["env", "spawn", "watch", "stdin"] {
+        for kind in ["env", "spawn", "watch"] {
             assert_eq!(
                 key(kind, value),
                 format!(
                     "packages[\"a\"].{kind} can't be accepted for a package yet, only args, exit, \
-                     stdout, stderr, fs, and net can"
+                     stdin, stdout, stderr, fs, and net can"
                 )
             );
         }
@@ -210,7 +212,7 @@ fn a_kind_no_package_can_be_accepted_is_refused() {
                 key(unknown, value),
                 format!(
                     "packages[\"a\"]{path} is no kind of grant: a package can be accepted args, \
-                     exit, stdout, stderr, fs, and net"
+                     exit, stdin, stdout, stderr, fs, and net"
                 )
             );
         }
@@ -1041,7 +1043,10 @@ fn a_task_fault_names_its_json_path() {
 #[test]
 fn the_list_texts_name_each_item_of_their_lists() {
     assert_eq!(listable_text(), "format, gen, lint, test, and typecheck");
-    assert_eq!(acceptable_text(), "args, exit, stdout, stderr, fs, and net");
+    assert_eq!(
+        acceptable_text(),
+        "args, exit, stdin, stdout, stderr, fs, and net"
+    );
 }
 
 /// A `net` entry names the hosts a package reaches, as `--allow-net=` does.

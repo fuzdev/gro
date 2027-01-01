@@ -558,7 +558,7 @@ fn a_refusal_exits_2_and_an_unread_tree_1() {
             String::new(),
             format!(
                 "error: {}: packages[\"a\"].env can't be accepted for a package yet, only args, \
-                 exit, stdout, stderr, fs, and net can\n",
+                 exit, stdin, stdout, stderr, fs, and net can\n",
                 bad.0.join("gro.policy.json").display()
             )
         )

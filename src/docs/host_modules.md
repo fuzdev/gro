@@ -37,7 +37,7 @@ This table is the reference for which are builtin modules on gro yet, and a test
 | `env.ts`             | the environment                         | built, the `env` grant    |
 | `args.ts`            | the script's arguments                  | built, the `args` grant   |
 | `exit.ts`            | how the run ends                        | built, the `exit` grant   |
-| `stdin.ts`           | standard input                          | not yet                   |
+| `stdin.ts`           | standard input                          | built, the `stdin` grant  |
 | `stdout.ts`          | standard output                         | built, the `stdout` grant |
 | `stderr.ts`          | standard error                          | built, the `stderr` grant |
 | `cwd.ts`             | nothing: the working directory, a value | built, no grant           |

@@ -23,6 +23,7 @@ mod reports;
 mod resolution;
 mod signals;
 mod spawn;
+mod stdin;
 mod stdio;
 mod streams;
 mod terminal;

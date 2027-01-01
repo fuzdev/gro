@@ -34,7 +34,7 @@ The rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | the grant flags of the host modules to come | designed | [authority](authority.md#how-grants-are-proposed-and-accepted) |
 | a refusal that fails the run, caught or not: an `import()` refused by a rule, or a call that `env`, `fs`, `spawn`, or `net` refuses `not_granted`, except one a server's answer brought | built | [run](run.md#errors-and-exit-codes) |
 | a child's `net`, HTTP over loopback to the servers a run starts, in a run with a network of its own or under `-A`. It needs no grant past the one that started the child | built | [spawn](spawn.md#a-childs-net) |
-| the policy file's `packages`, accepting `args`, `exit`, `stdout`, `stderr`, `fs`, and `net` for a package | built | [authority](authority.md#the-policy-file) |
+| the policy file's `packages`, accepting `args`, `exit`, `stdin`, `stdout`, `stderr`, `fs`, and `net` for a package | built | [authority](authority.md#the-policy-file) |
 | the policy file's `packages`, accepting `env` and `spawn` for a package | designed | [authority](authority.md#the-policy-file) |
 | the policy file's `tasks`, the project tasks `gro task <path>` runs on gro, each with the builtins it may invoke | built | [authority](authority.md#its-tasks) |
 | the policy diff in `gro check`, failing on a need the file could accept | built | [authority](authority.md#in-gro-check) |
@@ -107,9 +107,9 @@ from the list the runtime's own table is pinned to:
 
 | | modules |
 | --- | --- |
-| built, each its own grant | `args`, `exit`, `env`, `fs`, `spawn`, `stdout`, `stderr`, `net` |
+| built, each its own grant | `args`, `exit`, `env`, `fs`, `spawn`, `stdin`, `stdout`, `stderr`, `net` |
 | built, no grant | `cwd`, `pid`, `runtime_version`, `blake3`, `tsv` |
-| not yet | `watch`, `stdin` |
+| not yet | `watch` |
 
 Each module's error module, like `fs_error.ts`, is built beside it and needs no grant.
 

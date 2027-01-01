@@ -142,8 +142,8 @@ describe("host_modules.md's table", () => {
 		assert.deepEqual(differences(doc_rows, PINNED + '@fuzdev/gro/clock.ts grant-free\n'), [
 			'clock.ts is not in the doc'
 		]);
-		assert.deepEqual(differences(doc_rows, mutate(PINNED, '@fuzdev/gro/stdin.ts unbuilt\n', '')), [
-			'stdin.ts is no host module'
+		assert.deepEqual(differences(doc_rows, mutate(PINNED, '@fuzdev/gro/watch.ts unbuilt\n', '')), [
+			'watch.ts is no host module'
 		]);
 		// an error module is grant-free, and a module that needs no grant reaches nothing
 		assert.deepEqual(

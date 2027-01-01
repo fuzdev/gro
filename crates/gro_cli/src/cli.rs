@@ -393,8 +393,8 @@ pub enum RunGrant {
 }
 
 /// What a run's flags name, short of `-A`: the project's modules granted
-/// `args`, `exit`, `stdout`, `stderr`, and `fs`, which reads the project's
-/// tree and the directories `--allow-read=` lists and writes those
+/// `args`, `exit`, `stdin`, `stdout`, `stderr`, and `fs`, which reads the
+/// project's tree and the directories `--allow-read=` lists and writes those
 /// `--allow-write=` lists ([`FlagDirs`]), and `env` for the names
 /// `--allow-env=` listed, when it listed any, and fresh temporary
 /// directories when `--allow-temp` was given, `net` for the hosts

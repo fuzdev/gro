@@ -19,6 +19,8 @@ it saw, a line each. The first argument is the case:
 - `background_takes`, the same, the foreground taken by `takes.py`
 - `moved`, the job stopped by `^Z` as a program starts and continued as `bg` does,
   then the foreground taken by `takes.py`
+- `reads_itself`, the job in the background reading the terminal by itself, then
+  given the foreground and a line, and ended by `^C` as it reads the next
 
 It learns of the job only by what a process outside the run's own list of
 processes would: how the processes it started stop and end, the terminal's
@@ -339,6 +341,20 @@ def moved(command):
     say("after", f"{once('going_on', 'going on')}, {foreground()} in the foreground")
 
 
+def reads_itself(command):
+    start([command], background=True)
+    say("in the background", changes("the job to read the terminal"))
+    os.tcsetpgrp(terminal, group)
+    os.killpg(group, signal.SIGCONT)
+    type_keys(b"typed\n")
+    once("read", "the run to read the terminal")
+    # written whole by one call, but made before it
+    await_some("the line", lambda: read("read") or None)
+    say("read", read("read").strip())
+    type_keys(b"\x03")
+    say("^C", changes("the job to end"))
+
+
 def end():
     """Ends what the case left running, which is nothing once it passes."""
     try:
@@ -375,6 +391,7 @@ try:
             "background": background,
             "background_takes": background_takes,
             "moved": moved,
+            "reads_itself": reads_itself,
         }[case](command)
 except Late as late:
     say("waited too long for", late)

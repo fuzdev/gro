@@ -25,7 +25,7 @@
 
 use std::fmt;
 
-use super::builtin::{SPLIT_MODULES, find_builtin};
+use super::builtin::SPLIT_MODULES;
 use super::error::{NodeGroFix, ResolveErrorKind, write_specifiers};
 use super::roots::{Origin, Root, Roots};
 
@@ -240,19 +240,12 @@ fn counterpart(name: &str) -> Option<Counterpart> {
     }
 }
 
-/// The process modules on gro, each by its `.ts` specifier, in
-/// the table's order, and how many there are, built or not.
-fn process_modules() -> (Vec<&'static str>, usize) {
-    let all = SPLIT_MODULES
+/// The process modules, each by its `.ts` specifier.
+fn process_modules() -> &'static [&'static str] {
+    SPLIT_MODULES
         .iter()
         .find(|split| split.stem == "@fuzdev/gro/process")
-        .map_or(&[][..], |split| split.modules);
-    let built = all
-        .iter()
-        .copied()
-        .filter(|module| find_builtin(module).is_some())
-        .collect();
-    (built, all.len())
+        .map_or(&[][..], |split| split.modules)
 }
 
 /// Writes the refusal of the Node built-in `name`, named by a `node:`
@@ -264,7 +257,6 @@ pub(super) fn write_refusal(
     name: &str,
     bare: bool,
     importer: &BuiltinImporter,
-    binary: &str,
 ) -> fmt::Result {
     if bare {
         let package = name.split('/').next().unwrap_or(name);
@@ -293,11 +285,11 @@ pub(super) fn write_refusal(
                  built-in, run this {node_gro}"
             ),
             BuiltinImporter::EvalProject | BuiltinImporter::EvalPackage { .. } => {
-                write_fix(f, name, importer, binary)
+                write_fix(f, name, importer)
             }
         };
     }
-    write_fix(f, name, importer, binary)
+    write_fix(f, name, importer)
 }
 
 /// Writes the refusal of the `#` specifier `key`, whose `"imports"`
@@ -309,14 +301,13 @@ pub(super) fn write_imports_refusal(
     target: &str,
     name: &str,
     importer: &BuiltinImporter,
-    binary: &str,
 ) -> fmt::Result {
     write!(
         f,
         "the \"imports\" target {target} for '{key}' names the Node built-in 'node:{name}', \
          and there is no Node compat"
     )?;
-    write_fix(f, name, importer, binary)
+    write_fix(f, name, importer)
 }
 
 /// Writes the fix for a refused import of the Node built-in `name` by
@@ -326,12 +317,7 @@ pub(super) fn write_imports_refusal(
 /// version of the package or the Node gro its importer names. In an eval's graph, the
 /// project's module is told to do without the built-in, and a package's
 /// only to use another version of the package.
-fn write_fix(
-    f: &mut fmt::Formatter<'_>,
-    name: &str,
-    importer: &BuiltinImporter,
-    binary: &str,
-) -> fmt::Result {
+fn write_fix(f: &mut fmt::Formatter<'_>, name: &str, importer: &BuiltinImporter) -> fmt::Result {
     let node_gro = match importer {
         BuiltinImporter::Project { node_gro } => node_gro,
         BuiltinImporter::GroSource => {
@@ -369,20 +355,9 @@ fn write_fix(
              run this {node_gro}"
         ),
         Some(Counterpart::ProcessModules) => {
-            let (built, count) = process_modules();
-            if built.is_empty() {
-                return write!(
-                    f,
-                    ". Gro's process modules aren't on {binary} yet. Fix: run this {node_gro}"
-                );
-            }
+            let modules = process_modules();
             f.write_str(". Fix: import what you use from Gro's process modules, ")?;
-            if built.len() < count {
-                write!(f, "of which {binary} has ")?;
-                write_specifiers(f, built.iter().copied(), built.len(), "and")?;
-            } else {
-                write_specifiers(f, built.iter().copied(), built.len(), "or")?;
-            }
+            write_specifiers(f, modules.iter().copied(), modules.len(), "or")?;
             write!(f, ", or run this {node_gro}")
         }
         None => write!(

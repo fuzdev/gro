@@ -498,6 +498,8 @@ pub struct Grants {
     pub args: Option<ArgsGrant>,
     /// The exit host module's.
     pub exit: Option<ExitGrant>,
+    /// The stdin host module's.
+    pub stdin: Option<StdinGrant>,
     /// The stdout host module's.
     pub stdout: Option<StdoutGrant>,
     /// The stderr host module's.
@@ -518,6 +520,7 @@ impl Grants {
         match capability {
             Capability::Args => self.args.is_some(),
             Capability::Exit => self.exit.is_some(),
+            Capability::Stdin => self.stdin.is_some(),
             Capability::Stdout => self.stdout.is_some(),
             Capability::Stderr => self.stderr.is_some(),
             Capability::Env => self.env.is_some(),
@@ -538,6 +541,11 @@ pub struct ArgsGrant {}
 /// embedder's, given beside it ([`RuntimeOptions::exit_step`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExitGrant {}
+
+/// The stdin host module's grant: reads of the process's standard input. It
+/// scopes nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StdinGrant {}
 
 /// The stdout host module's grant: raw writes to the process's standard
 /// output. It scopes nothing. It doesn't gate the console, which writes

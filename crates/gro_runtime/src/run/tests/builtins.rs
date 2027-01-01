@@ -1082,12 +1082,7 @@ for (const [specifier, words] of cases) {
              of their own, and its specifier never resolves to a package. Fix: import what you \
              use from '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
              '@fuzdev/gro/stdin.ts', '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', \
-             '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', or '@fuzdev/gro/runtime_version.ts'; of \
-             these, only '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
-             '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
-             '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts' are on {BINARY_NAME} \
-             yet, so for the others, run this unconfined on the Node gro (node_modules/.bin/gro \
-             <args> at the root of a project that installs @fuzdev/gro)",
+             '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', or '@fuzdev/gro/runtime_version.ts'",
             file_url(&graph.roots().project().dir)
         )),
         "{report}"

@@ -72,8 +72,8 @@ const MESSAGES: ChunkMessages = ChunkMessages {
     detached: "stdio can't write a view of a detached buffer",
 };
 
-/// What `StdioError`'s kind is for a write that failed other than by the
-/// reader going.
+/// What `StdioError`'s kind is for a read that failed, and a write that failed
+/// other than by the reader going.
 const IO_ERROR: &str = "io_error";
 
 /// A stream the process writes.
@@ -248,25 +248,23 @@ pub fn write<'s>(
         Ok(()) => Some(v8::Boolean::new(scope, true).into()),
         Err(error) if is_reader_gone(&error) => Some(v8::Boolean::new(scope, false).into()),
         Err(error) => {
-            throw_io_error(state, scope, stream, &error, errors);
+            throw_io_error(state, scope, stream.name(), &error, errors);
             None
         }
     }
 }
 
-/// Throws `StdioError` `io_error` about `stream` through `scope`, its
+/// Throws `StdioError` `io_error` about the stream named `target` through `scope`, its
 /// `cause` an `Error` holding what the OS said of `error`.
-fn throw_io_error(
+pub(super) fn throw_io_error(
     state: &RunState,
     scope: &v8::PinScope<'_, '_>,
-    stream: Stream,
+    target: &str,
     error: &io::Error,
     errors: DeclaredFamily,
 ) {
-    let (Some(target), Some(cause)) = (
-        string(scope, stream.name()),
-        string(scope, &error.to_string()),
-    ) else {
+    let (Some(target), Some(cause)) = (string(scope, target), string(scope, &error.to_string()))
+    else {
         return;
     };
     let cause = v8::Exception::error(scope, cause);

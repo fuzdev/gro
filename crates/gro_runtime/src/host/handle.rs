@@ -252,6 +252,22 @@ pub const NET: HandleKind = HandleKind {
     fields: &[Field::data("fetch")],
 };
 
+/// The stdin host module's handle, its `ProcessInput`, holding whether stdin
+/// is a terminal as its `is_terminal`.
+pub const STDIN: HandleKind = HandleKind {
+    brand: "@fuzdev/gro/stdin.ts#ProcessInput",
+    parent: None,
+    fields: &[Field::data("is_terminal")],
+};
+
+/// The iterator of stdin, what its `[Symbol.asyncIterator]()` returns, a
+/// TypeScript `AsyncIterator`, as the Node module's is.
+pub const STDIN_ITERATOR: HandleKind = HandleKind {
+    brand: "@fuzdev/gro/stdin.ts#AsyncIterator",
+    parent: None,
+    fields: &[],
+};
+
 /// The stdout host module's handle, its `ProcessOutput`, holding whether
 /// the stream is a terminal as its `is_terminal`, and whether output to it
 /// is colored as its `colors`.

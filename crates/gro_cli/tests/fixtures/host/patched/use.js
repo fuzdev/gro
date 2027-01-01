@@ -297,6 +297,11 @@ const EXERCISES = new Map([
 			[{ __proto__: null }]
 		]
 	],
+	// stdin's iterator, which the first call takes and the rest are refused, its `next()` reading,
+	// with its end, and its `return()`
+	['@fuzdev/gro/stdin.ts stdin.Symbol(Symbol.asyncIterator)', []],
+	['@fuzdev/gro/stdin.ts stdin.Symbol(Symbol.asyncIterator)().next', []],
+	['@fuzdev/gro/stdin.ts stdin.Symbol(Symbol.asyncIterator)().return', []],
 	// data of no bytes, a string's and an array's, so a write puts nothing between the reports
 	// this run prints on its stdout and stderr
 	['@fuzdev/gro/stdout.ts stdout.write', [[''], [new Uint8Array(0)]]],

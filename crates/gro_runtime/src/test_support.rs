@@ -9,7 +9,7 @@ use crate::embed::EmbedContents;
 use crate::snapshot::WebScripts;
 use crate::{
     ArgsGrant, Authority, EnvGrant, Exit, ExitGrant, FsGrant, Grants, NetGrant, ProgramGrant,
-    SpawnGrant, StderrGrant, StdoutGrant,
+    SpawnGrant, StderrGrant, StdinGrant, StdoutGrant,
 };
 
 /// The contents of an embed: its modules, `(path, code)`, the paths left
@@ -64,8 +64,8 @@ pub fn never_exits(exit: &Exit) -> ! {
 }
 
 /// The authority `gro run --allow-env=GRO_TEST_ENV --allow-net=gro.test
-/// --allow-run=gro_test_program` gives: `args`, `exit`, `stdout`,
-/// `stderr`, `env` for that one variable, which no test's environment sets,
+/// --allow-run=gro_test_program` gives: `args`, `exit`, `stdin`,
+/// `stdout`, `stderr`, `env` for that one variable, which no test's environment sets,
 /// `fs`, the project's tree to read, `spawn` for that one program,
 /// which no test's `PATH` has, and `net` for that one host, which has no
 /// address, granted. A run that holds it is given the
@@ -74,6 +74,7 @@ pub fn run_authority() -> Authority {
     Authority::confined(Grants {
         args: Some(ArgsGrant {}),
         exit: Some(ExitGrant {}),
+        stdin: Some(StdinGrant {}),
         stdout: Some(StdoutGrant {}),
         stderr: Some(StderrGrant {}),
         env: Some(EnvGrant {

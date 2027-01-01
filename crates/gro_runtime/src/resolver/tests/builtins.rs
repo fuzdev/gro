@@ -12,8 +12,8 @@ use crate::BINARY_NAME;
 use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
     BUILTINS, HostModule, NodeGroFix, Origin, Reserved, ResolveErrorKind, Resolved, Root,
-    SPLIT_MODULES, SplitModule, UNBUILT_HOST_MODULES, find_builtin, find_host_module_file,
-    find_reserved, gro_module_path, host_modules,
+    SPLIT_MODULES, UNBUILT_HOST_MODULES, find_builtin, find_host_module_file, find_reserved,
+    gro_module_path, host_modules,
 };
 
 /// The line `tests/host_modules.txt` pins `module` as: its `.ts`
@@ -240,27 +240,30 @@ fn the_reserved_specifiers_are_pinned() {
         ("@fuzdev/gro/net.ts", None),
         (
             "@fuzdev/gro/net.js",
-            Some(Reserved::JsSpelling(&BUILTINS[17])),
+            Some(Reserved::JsSpelling(&BUILTINS[18])),
         ),
         ("@fuzdev/gro/net_error.ts", None),
         (
             "@fuzdev/gro/net_error.js",
-            Some(Reserved::JsSpelling(&BUILTINS[16])),
+            Some(Reserved::JsSpelling(&BUILTINS[17])),
         ),
         ("@fuzdev/gro/watch.ts", unbuilt("@fuzdev/gro/watch")),
         ("@fuzdev/gro/watch.js", unbuilt("@fuzdev/gro/watch")),
         ("@fuzdev/gro/env.ts", None),
-        ("@fuzdev/gro/stdin.ts", unbuilt("@fuzdev/gro/stdin")),
-        ("@fuzdev/gro/stdin.js", unbuilt("@fuzdev/gro/stdin")),
+        ("@fuzdev/gro/stdin.ts", None),
+        (
+            "@fuzdev/gro/stdin.js",
+            Some(Reserved::JsSpelling(&BUILTINS[14])),
+        ),
         ("@fuzdev/gro/stdout.ts", None),
         (
             "@fuzdev/gro/stdout.js",
-            Some(Reserved::JsSpelling(&BUILTINS[14])),
+            Some(Reserved::JsSpelling(&BUILTINS[15])),
         ),
         ("@fuzdev/gro/stderr.ts", None),
         (
             "@fuzdev/gro/stderr.js",
-            Some(Reserved::JsSpelling(&BUILTINS[15])),
+            Some(Reserved::JsSpelling(&BUILTINS[16])),
         ),
         ("@fuzdev/gro/stdio_error.ts", None),
         (
@@ -336,10 +339,7 @@ fn the_reserved_specifiers_are_pinned() {
         assert!(!in_lib(&format!("{}.ts", split.stem)), "{}", split.stem);
         for module in split.modules {
             assert!(in_lib(module), "{module}");
-            assert!(
-                !matches!(find_reserved(module), Some(Reserved::Split(_))),
-                "{module}"
-            );
+            assert!(find_builtin(module).is_some(), "{module}");
         }
     }
 }
@@ -458,13 +458,6 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                  {NODE_GRO}",
             ),
             (
-                "@fuzdev/gro/stdin.ts",
-                Reserved::Unbuilt("@fuzdev/gro/stdin"),
-                "it names Gro's host module '@fuzdev/gro/stdin.ts', which isn't on \
-                 {BINARY_NAME} yet, and a host module's specifier never resolves to a package. \
-                 Fix: run this {NODE_GRO}",
-            ),
-            (
                 "@fuzdev/gro/process.ts",
                 Reserved::Split(&SPLIT_MODULES[0]),
                 "it names '@fuzdev/gro/process.ts', which isn't one of Gro's modules: its members \
@@ -472,11 +465,7 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                  import what you use from '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', \
                  '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdin.ts', '@fuzdev/gro/stdout.ts', \
                  '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', or \
-                 '@fuzdev/gro/runtime_version.ts'; of these, only '@fuzdev/gro/env.ts', \
-                 '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdout.ts', \
-                 '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and \
-                 '@fuzdev/gro/runtime_version.ts' are on {BINARY_NAME} yet, so for the \
-                 others, run this {NODE_GRO}",
+                 '@fuzdev/gro/runtime_version.ts'",
             ),
             (
                 "@fuzdev/gro/process_error.js",
@@ -662,42 +651,6 @@ fn a_respelled_specifier_is_reserved() {
         "other/f%73.ts",
     ] {
         assert_eq!(find_reserved(specifier), None, "{specifier:?}");
-    }
-}
-
-/// A module split only into modules not on gro yet sends code that uses
-/// them to the Node gro, the checkout's in Gro's own checkout and an
-/// installed Gro's in any other.
-#[test]
-fn a_split_module_with_none_on_gro_names_the_node_gro() {
-    static UNBUILT_ONLY: SplitModule = SplitModule {
-        stem: "@fuzdev/gro/io",
-        modules: &["@fuzdev/gro/watch.ts", "@fuzdev/gro/stdin.ts"],
-    };
-    for (node_gro, on_node_gro) in [
-        (
-            NodeGroFix::Checkout,
-            "unconfined on the Node gro from the checkout's root (./dist/src/gro.js <args>)",
-        ),
-        (
-            NodeGroFix::Installed,
-            "unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project \
-             that installs @fuzdev/gro)",
-        ),
-    ] {
-        assert_eq!(
-            ResolveErrorKind::Reserved {
-                reserved: Reserved::Split(&UNBUILT_ONLY),
-                node_gro,
-            }
-            .to_string(),
-            format!(
-                "it names '@fuzdev/gro/io.ts', which isn't one of Gro's modules: its members are \
-                 modules of their own, and its specifier never resolves to a package. Fix: \
-                 import what you use from '@fuzdev/gro/watch.ts' or '@fuzdev/gro/stdin.ts'; none \
-                 of them is on {BINARY_NAME} yet, so run this {on_node_gro}"
-            )
-        );
     }
 }
 

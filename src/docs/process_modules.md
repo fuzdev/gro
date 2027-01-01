@@ -17,8 +17,8 @@ for await (const chunk of stdin) await stdout.write(chunk); // bytes
 if (args.includes('--fail')) set_exit_code(1);
 ```
 
-> **status**: built on both runtimes, but for `stdin` on gro, where importing it is refused.
-> [On gro](#on-gro), [case by case](#case-by-case), and [designed](#designed) are about the runtime, and [the Node implementation's gaps](#the-node-implementations-gaps) about Node.
+> **status**: built on both runtimes.
+> [On gro](#on-gro) and [case by case](#case-by-case) are about the runtime, and [the Node implementation's gaps](#the-node-implementations-gaps) about Node.
 > The other sections describe the Node implementation, which gro matches except where the sections about gro say otherwise.
 
 Each module exports a binding of its own name:
@@ -177,6 +177,7 @@ The process modules [the table](host_modules.md#the-modules) marks built are bui
   Under `gro <command>` it's the command line without its grant flags.
 - `exit.ts`: `exit` ends the run, and `set_exit_code` sets the code for a run that ends on its own ([below](#exit)).
 - `env.ts`: `env` reads the variables `--allow-env=` grants ([below](#env)).
+- `stdin.ts`: the handle reads the process's standard input ([below](#stdin)).
 - `stdout.ts` and `stderr.ts`: the handles write the process's standard output and error ([below](#stdout-and-stderr)).
 - `cwd.ts`: `cwd` is a frozen function returning the directory gro was started in.
 - `pid.ts`: `pid` is gro's process id.
@@ -185,7 +186,7 @@ The process modules [the table](host_modules.md#the-modules) marks built are bui
 
 What each needs:
 
-- **`args`, `exit`, `stdout`, and `stderr`** each need the grant of their name, which `gro run` gives the project's own modules.
+- **`args`, `exit`, `stdin`, `stdout`, and `stderr`** each need the grant of their name, which `gro run` gives the project's own modules.
   - A module of an installed or linked package is refused the import, naming the package.
     It's let through where the project's [policy file](authority.md#the-policy-file) accepts the module for that package,
     and under `-A`, which grants every module of the run each builtin module ([run](run.md#the-grant-flags)).
@@ -199,7 +200,6 @@ What each needs:
 
 What isn't there:
 
-- `stdin` isn't on gro yet, and is refused as [the modules](host_modules.md#the-modules) says.
 - `gro eval` imports no builtin module, the grant-free ones included ([eval](eval.md)).
 - An `import()` in code compiled from a string is refused, whatever it names ([run](run.md#code-compiled-from-a-string)).
 - `@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts` don't exist, and are refused in either spelling.
@@ -281,6 +281,33 @@ Nothing is flushed, because nothing is buffered: the console and the stream modu
 **Children.** On Node, `exit` runs the spawn module's child cleanup.
 On gro it kills every child the run started and hasn't reaped, and the group of each child that leads one, before the process ends ([spawn on gro](spawn.md#on-gro)).
 
+### stdin
+
+**A `next()` is one read**, of up to 64 KiB, begun when it's asked for.
+Nothing is read ahead, so a child that inherits stdin after a loop is left starts where the last chunk ended, where on Node it can start past it.
+Each chunk is a buffer of its own, never a view of memory the runtime reuses.
+
+**Calls are taken in order.** A `next()` or a `return()` made while a `next()` is pending waits for it, as on Node, so a `return()` cuts no read short.
+Once the input has ended, a read has failed, or a `return()` was taken, every later `next()` is done and reads nothing.
+
+**A pending read keeps the run alive**, awaited or not, as on Node. It never holds back an end:
+`exit`, an uncaught error, and a signal each end the run at once with a read still waiting, because the read is on a thread of its own that nothing waits for.
+
+**What it reads from.**
+
+- A descriptor something else made non-blocking is waited for when it has nothing.
+- A read the OS refuses rejects with `StdioError` `io_error`, its `cause` what the OS said.
+  A directory is one in a run in no box, where Node reads it as empty. A boxed run refuses to start with one there ([box](box.md)).
+- A stdin that was closed when gro started is empty, as on Node.
+- A terminal gives a line once it's entered, and its keys act as on any program: `^D` on an empty line ends the input, and `^C` ends the run.
+  A run in the background that reads it is stopped by `SIGTTIN`.
+
+`is_terminal` is the handle's own frozen data, asked of the OS once, when a run first imports the module.
+
+**What the grant bounds.** Importing the module is the grant, a boundary for a package the policy file doesn't accept it for.
+The project's own modules hold it by default. A package handed the handle can read with it, as with any handle,
+and one that patches what the project's reads pass through can catch what they give ([authority](authority.md#the-policy-file)).
+
 ### stdout and stderr
 
 **What the grants bound.** The `stdout` and `stderr` grants bound raw writes to the stream, not the stream.
@@ -358,9 +385,3 @@ By design, these differ from Node:
 - The prototype's methods are enumerable, as an object literal makes them, where a class's aren't.
 
 The methods are frozen on both runtimes, as the prototype is, since every holder of a handle shares them. Writing a property on one is a `TypeError`.
-
-## Designed
-
-### stdin
-
-- Return chunks as owned buffers, never a view of memory the runtime reuses.

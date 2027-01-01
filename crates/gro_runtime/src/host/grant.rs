@@ -10,7 +10,7 @@ use crate::resolver::Capability;
 use crate::runtime_state::RunState;
 use crate::{
     ArgsGrant, Authority, EnvGrant, ExitGrant, FsGrant, NetGrant, SpawnGrant, StderrGrant,
-    StdoutGrant,
+    StdinGrant, StdoutGrant,
 };
 
 /// A host module's grant, as [`Grants`](crate::Grants) holds it.
@@ -25,6 +25,10 @@ impl Grant for ArgsGrant {
 
 impl Grant for ExitGrant {
     const CAPABILITY: Capability = Capability::Exit;
+}
+
+impl Grant for StdinGrant {
+    const CAPABILITY: Capability = Capability::Stdin;
 }
 
 impl Grant for StdoutGrant {

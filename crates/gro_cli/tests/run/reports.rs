@@ -799,8 +799,8 @@ fn an_uncaught_free_global_hints_at_what_stands_for_it() {
             "error: Uncaught (in promise) ReferenceError: process is not defined\n    at \
              {url}/process.js:1:13\nhint: {BINARY_NAME} has no global 'process': Gro's process \
              modules are imports, and {BINARY_NAME} has '@fuzdev/gro/env.ts', \
-             '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdout.ts', \
-             '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and \
+             '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdin.ts', \
+             '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and \
              '@fuzdev/gro/runtime_version.ts'\n"
         )
     );

@@ -211,8 +211,10 @@ break without noticing, each with the file that owns it.
   that ends on its own hands its runtime back first (`SpentRuntime`), and
   `run::exit_code` alone decides a run's exit code. A host module that buffered
   stdout or stderr would have to write it before the runtime is handed back and
-  before `exit`; none buffers (`host/stdio.rs`). No in-process test grants an
-  exit step that returns. A run with a process list of its own goes on in a new
+  before `exit`; none buffers (`host/stdio.rs`). Nothing waits for the thread
+  that reads stdin, which a pipe nobody writes would hold: it's none of tokio's,
+  whose pool is waited for as its runtime is dropped (`host/stdin.rs`). No
+  in-process test grants an exit step that returns. A run with a process list of its own goes on in a new
   process: the one it started as ends inside `gro_sys` (`process_list.rs`), by the
   run's code or signal, never through `end`.
 - A refusal by rule, or for a grant a handle lacks, fails the run caught or

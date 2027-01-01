@@ -23786,6 +23786,256 @@
 			}
 		}
 	},
+	"stdin": {
+		"code": 0,
+		"output": {
+			"namespace": {
+				"type": "object",
+				"prototype": null,
+				"frozen": false,
+				"own": {
+					"stdin": {
+						"type": "object",
+						"writable": true,
+						"enumerable": true,
+						"configurable": false
+					},
+					"Symbol(Symbol.toStringTag)": {
+						"type": "string",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"handle": {
+				"type": "object",
+				"prototype": "other",
+				"frozen": true,
+				"own": {}
+			},
+			"prototype": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"constructor": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"is_terminal": {
+						"accessor": true,
+						"enumerable": false,
+						"configurable": false
+					},
+					"Symbol(Symbol.asyncIterator)": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"is_terminal": false,
+			"iterate": {
+				"type": "function",
+				"prototype": "Function.prototype",
+				"frozen": true,
+				"own": {
+					"length": {
+						"type": "number",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"name": {
+						"type": "string",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"iterate_name": "[Symbol.asyncIterator]",
+			"iterate_length": 0,
+			"iterate_new": "TypeError",
+			"receivers": {
+				"plain": "TypeError",
+				"undefined": "TypeError",
+				"copy": "TypeError",
+				"proxy": "TypeError"
+			},
+			"again": "TypeError",
+			"iterator": {
+				"type": "object",
+				"prototype": "other",
+				"frozen": true,
+				"own": {}
+			},
+			"iterator_prototype": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"constructor": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"next": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"return": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"next_name": "next",
+			"next_length": 0,
+			"return_name": "return",
+			"return_length": 0,
+			"promise": true,
+			"iterator_receivers": {
+				"next_plain": "TypeError",
+				"next_undefined": "TypeError",
+				"next_stdin": "TypeError",
+				"return_plain": "TypeError",
+				"return_proxy": "TypeError"
+			},
+			"first": {
+				"type": "object",
+				"prototype": null,
+				"frozen": false,
+				"own": {
+					"done": {
+						"type": "boolean",
+						"writable": true,
+						"enumerable": true,
+						"configurable": true
+					},
+					"value": {
+						"type": "object",
+						"writable": true,
+						"enumerable": true,
+						"configurable": true
+					}
+				}
+			},
+			"chunk": {
+				"plain": true,
+				"owned": true
+			},
+			"end": {
+				"type": "object",
+				"prototype": null,
+				"frozen": false,
+				"own": {
+					"done": {
+						"type": "boolean",
+						"writable": true,
+						"enumerable": true,
+						"configurable": true
+					},
+					"value": {
+						"type": "undefined",
+						"writable": true,
+						"enumerable": true,
+						"configurable": true
+					}
+				}
+			},
+			"end_value": true,
+			"read": "one\ntwoé",
+			"after": true,
+			"returned": {
+				"type": "object",
+				"prototype": null,
+				"frozen": false,
+				"own": {
+					"done": {
+						"type": "boolean",
+						"writable": true,
+						"enumerable": true,
+						"configurable": true
+					},
+					"value": {
+						"type": "undefined",
+						"writable": true,
+						"enumerable": true,
+						"configurable": true
+					}
+				}
+			}
+		}
+	},
+	"stdin_empty": {
+		"code": 0,
+		"output": [
+			[
+				"next",
+				true,
+				null
+			],
+			[
+				"return",
+				true,
+				null
+			],
+			[
+				"next",
+				true,
+				null
+			],
+			[
+				"return",
+				true,
+				null
+			]
+		]
+	},
+	"stdin_left": {
+		"code": 0,
+		"output": {
+			"read": [
+				"one"
+			],
+			"again": "TypeError"
+		}
+	},
+	"stdin_queued": {
+		"code": 0,
+		"output": [
+			[
+				"next",
+				false,
+				"one"
+			],
+			[
+				"return",
+				true,
+				null
+			],
+			[
+				"next",
+				true,
+				null
+			],
+			[
+				"return",
+				true,
+				null
+			]
+		]
+	},
 	"stdout": {
 		"code": 0,
 		"output": {

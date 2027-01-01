@@ -28,7 +28,7 @@ What such a run depends on is known, so it can be replayed and its output cached
 >   Each runs in a kernel box, except `gro run -A`. Where the box can't go up, each is refused.
 >   Under `GRO_FALLBACK=all`, `gro run` runs in no box and a check command runs on the Node gro. `gro eval` is still refused.
 > - **What code can use today:** its module graph, the [pure globals](glossary.md#pure-globals), and the host modules [marked built](host_modules.md#the-modules).
-> - **Not built:** the `watch` and `stdin` host modules, the policy file past what [it accepts so far](authority.md#the-policy-file), and the [seal](glossary.md#seal) on the global object.
+> - **Not built:** the `watch` host module, the policy file past what [it accepts so far](authority.md#the-policy-file), and the [seal](glossary.md#seal) on the global object.
 > - **Runs no JS, in no box:** `gro --version`, `gro policy`, `gro trust`, `gro untrust`, and the help of gro and of its own commands. A builtin's `--help`, like `gro check --help`, runs in the box.
 >
 > The design doesn't have every answer yet ([open questions](#open-questions)),
@@ -116,7 +116,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   When a dependency bump newly imports a host module, that's a new edge, attributed to the package.
 - **The source proposes, the policy file authorizes.** What a package's modules import is what it asks for.
   The committed [policy file](authority.md#the-policy-file), `gro.policy.json`, records what a person accepted, written by hand.
-  So far it can accept a package `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`.
+  So far it can accept a package `args`, `exit`, `stdin`, `stdout`, `stderr`, `fs`, and `net`.
   `gro check` on gro infers what the packages it runs need.
   Like a lockfile check, it fails before any JS runs on a need the file could accept and doesn't.
   The loader checks every edge as it links, and an `import()`, literal or computed, when it's called,

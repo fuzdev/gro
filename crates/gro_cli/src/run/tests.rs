@@ -282,6 +282,7 @@ fn the_run_grants_args_exit_the_streams_and_fs() {
         gro_runtime::Authority::confined(gro_runtime::Grants {
             args: Some(gro_runtime::ArgsGrant {}),
             exit: Some(gro_runtime::ExitGrant {}),
+            stdin: Some(gro_runtime::StdinGrant {}),
             stdout: Some(gro_runtime::StdoutGrant {}),
             stderr: Some(gro_runtime::StderrGrant {}),
             env: None,
@@ -327,6 +328,7 @@ fn allow_env_grants_and_reads_exactly_its_names() {
         gro_runtime::Authority::confined(gro_runtime::Grants {
             args: Some(gro_runtime::ArgsGrant {}),
             exit: Some(gro_runtime::ExitGrant {}),
+            stdin: Some(gro_runtime::StdinGrant {}),
             stdout: Some(gro_runtime::StdoutGrant {}),
             stderr: Some(gro_runtime::StderrGrant {}),
             env: Some(gro_runtime::EnvGrant {
@@ -1008,7 +1010,8 @@ fn each_free_global_s_hint_says_what_stands_for_it() {
             format!(
                 "hint: {BINARY_NAME} has no global 'process': Gro's process modules are imports, \
                  and {BINARY_NAME} has '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', \
-                 '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', \
+                 '@fuzdev/gro/exit.ts', '@fuzdev/gro/stdin.ts', '@fuzdev/gro/stdout.ts', \
+                 '@fuzdev/gro/stderr.ts', \
                  '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts'"
             ),
             format!("hint: {BINARY_NAME} has no global 'Deno': {host}"),

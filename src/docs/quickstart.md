@@ -199,7 +199,7 @@ error: a refusal fails the run, whether or not the program caught it
 hint: add the directory to packages["reader"].fs.read in the project's gro.policy.json to grant what fs refused package 'reader'
 ```
 
-So far the file can accept a package `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`, by the hosts it reaches.
+So far the file can accept a package `args`, `exit`, `stdin`, `stdout`, `stderr`, `fs`, and `net`, by the hosts it reaches.
 It can't accept `env` or `spawn` yet, so a package that imports either fails to link on gro, short of `gro run -A`.
 The refusal names the ways through: the project's code can hand the package what it needs, or the project can use a version that doesn't import it
 ([the policy file](authority.md#the-policy-file)).

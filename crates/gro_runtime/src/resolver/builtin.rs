@@ -53,6 +53,8 @@ pub enum Capability {
     Args,
     /// The exit host module's: how the run ends, and the code it ends with.
     Exit,
+    /// The stdin host module's: reads of standard input.
+    Stdin,
     /// The stdout host module's: raw writes to standard output.
     Stdout,
     /// The stderr host module's: raw writes to standard error.
@@ -72,6 +74,7 @@ impl fmt::Display for Capability {
         f.write_str(match self {
             Self::Args => "args",
             Self::Exit => "exit",
+            Self::Stdin => "stdin",
             Self::Stdout => "stdout",
             Self::Stderr => "stderr",
             Self::Env => "env",
@@ -175,6 +178,11 @@ macro_rules! builtin_rows {
                 ["StdioError", "is_stdio_error"]
             ),
             $row!(
+                "@fuzdev/gro/stdin.ts",
+                Some($crate::resolver::Capability::Stdin),
+                ["stdin"]
+            ),
+            $row!(
                 "@fuzdev/gro/stdout.ts",
                 Some($crate::resolver::Capability::Stdout),
                 ["stdout"]
@@ -234,7 +242,7 @@ pub fn find_builtin(specifier: &str) -> Option<&'static Builtin> {
 ///
 /// None resolves to the package's copy before its row lands. A module joins
 /// the table's rows when it's built, and leaves this list.
-pub const UNBUILT_HOST_MODULES: &[&str] = &["@fuzdev/gro/watch", "@fuzdev/gro/stdin"];
+pub const UNBUILT_HOST_MODULES: &[&str] = &["@fuzdev/gro/watch"];
 
 /// A host module: a row of the table, or one it reserves unbuilt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

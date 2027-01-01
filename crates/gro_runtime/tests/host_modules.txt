@@ -12,9 +12,9 @@
 @fuzdev/gro/spawn.ts grant spawn
 @fuzdev/gro/tsv.ts grant-free
 @fuzdev/gro/stdio_error.ts error StdioError
+@fuzdev/gro/stdin.ts grant stdin
 @fuzdev/gro/stdout.ts grant stdout
 @fuzdev/gro/stderr.ts grant stderr
 @fuzdev/gro/net_error.ts error NetError
 @fuzdev/gro/net.ts grant net
 @fuzdev/gro/watch.ts unbuilt
-@fuzdev/gro/stdin.ts unbuilt

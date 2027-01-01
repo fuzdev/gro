@@ -474,7 +474,7 @@ fn a_diff_prints_each_state() {
                         &[data, "/p/src/lib/watching.ts"],
                     ),
                     refusal(
-                        Some("@fuzdev/gro/stdin.ts"),
+                        Some("@fuzdev/gro/clock.ts"),
                         false,
                         RefusalWhy::Unbuilt,
                         &[data, "/p/src/lib/watching.ts"],
@@ -629,7 +629,7 @@ fn a_diff_prints_each_state() {
                         &[data, "/p/node_modules/fetcher/b.js"],
                     ),
                     (
-                        Need::Unbuilt("@fuzdev/gro/stdin"),
+                        Need::Unbuilt("@fuzdev/gro/clock"),
                         &[data, "/p/node_modules/fetcher/c.js"],
                     ),
                 ]),
@@ -683,9 +683,9 @@ needs what gro.policy.json can't accept:
     env: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/env.js
     spawn: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/index.js -> \
          node_modules/@fuzdev/fuz_repos/dist/git.js
-  fetcher: watch, stdin (watch and stdin aren't on gro yet)
+  fetcher: watch, clock (watch and clock aren't on gro yet)
     watch: src/routes/data.gen.ts -> node_modules/fetcher/b.js
-    stdin: src/routes/data.gen.ts -> node_modules/fetcher/c.js
+    clock: src/routes/data.gen.ts -> node_modules/fetcher/c.js
   inner at node_modules/a/node_modules/inner: exit (a copy no entry can accept)
     exit: src/routes/data.gen.ts -> node_modules/a/node_modules/inner/i.js
   e\\u{1b}[2J at /elsewhere/e: args, watch (watch isn't on gro yet; no entry can name the package, \
@@ -724,7 +724,7 @@ the project's own modules reach fs
 refused if its import() runs:
   src/routes/data.gen.ts
     -> import() src/lib/watching.ts
-      imports \"@fuzdev/gro/watch.ts\" and \"@fuzdev/gro/stdin.ts\", host modules not on gro yet
+      imports \"@fuzdev/gro/watch.ts\" and \"@fuzdev/gro/clock.ts\", host modules not on gro yet
       imports \"node:util\" by import(), a Node built-in
       imports \"node:url\", a Node built-in
   src/lib/report.task.ts (listed)

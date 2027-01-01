@@ -40,6 +40,9 @@
 //! - [`exit_now`] ends the process by `_exit`, running none of its teardown.
 //! - [`write_unbuffered`] writes to a descriptor by one `write`, where std's
 //!   `Stdout` buffers what a write leaves and writes it ahead of the next.
+//! - [`read_unbuffered`] reads from a descriptor by one `read`, where std's
+//!   `Stdin` reads ahead of what it's asked for, and [`wait_readable`] waits for
+//!   one to have something to read.
 //! - [`may_execute`] asks whether the process may execute a file, by
 //!   `access`, as `execve` would judge it.
 //! - [`beneath`] makes the filesystem calls confined beneath a directory
@@ -244,6 +247,54 @@ pub fn write_unbuffered(fd: std::os::fd::BorrowedFd<'_>, bytes: &[u8]) -> io::Re
     // readable for `length` bytes, which `write` only reads
     let written = unsafe { libc::write(fd.as_raw_fd(), bytes.as_ptr().cast(), length) };
     usize::try_from(written).map_err(|_| io::Error::last_os_error())
+}
+
+/// Reads what one `read(2)` of `fd` gives into `buffer`, returning how many
+/// bytes it put there, 0 at the end.
+///
+/// std reads stdin through a buffer it fills past what it's asked for, so a
+/// child that inherits the descriptor would miss what the buffer took; a read
+/// here takes no more than `buffer` holds.
+///
+/// # Errors
+///
+/// Returns the call's error: `EAGAIN` (`WouldBlock`) on a descriptor
+/// something made non-blocking, `EINTR` when a signal interrupted it before
+/// it read anything, and the like.
+#[expect(
+    unsafe_code,
+    reason = "std reads a borrowed descriptor only through its buffer or a duplicate"
+)]
+pub fn read_unbuffered(fd: std::os::fd::BorrowedFd<'_>, buffer: &mut [u8]) -> io::Result<usize> {
+    use std::os::fd::AsRawFd as _;
+    // as for a write
+    let length = buffer.len().min(isize::MAX.unsigned_abs());
+    // SAFETY: `fd` is open for as long as it's borrowed, and `buffer` is
+    // writable for `length` bytes, which are all `read` writes
+    let read = unsafe { libc::read(fd.as_raw_fd(), buffer.as_mut_ptr().cast(), length) };
+    usize::try_from(read).map_err(|_| io::Error::last_os_error())
+}
+
+/// Waits on this thread until a read of `fd` wouldn't, for one something made
+/// non-blocking: until it has bytes, its end, or an error to give.
+///
+/// # Errors
+///
+/// Returns `poll`'s error: `EINTR` when a signal interrupted it, or `ENOMEM`.
+#[expect(unsafe_code, reason = "std has no `poll`, and a libc call is `unsafe`")]
+pub fn wait_readable(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    let mut polled = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: `poll` reads and writes the one `pollfd` it's told of, a live,
+    // writable local
+    if unsafe { libc::poll(&raw mut polled, 1, -1) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// `error`, of the same kind, its message prefixed with `what`.

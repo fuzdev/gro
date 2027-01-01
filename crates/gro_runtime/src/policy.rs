@@ -69,7 +69,7 @@ use parse::parse_policy;
 use crate::host::net::hosts::HostList;
 use crate::prose::{Conjunction, prose_list};
 use crate::resolver::{Capability, GRO_PACKAGE, ResolveErrorKind, SourceTree, find_installed_root};
-use crate::{ArgsGrant, ExitGrant, StderrGrant, StdoutGrant};
+use crate::{ArgsGrant, ExitGrant, StderrGrant, StdinGrant, StdoutGrant};
 
 /// The policy file's name, in a project's root.
 pub const POLICY_FILE: &str = "gro.policy.json";
@@ -112,6 +112,7 @@ pub const fn is_acceptable(capability: Capability) -> bool {
     match capability {
         Capability::Args
         | Capability::Exit
+        | Capability::Stdin
         | Capability::Stdout
         | Capability::Stderr
         | Capability::Fs
@@ -121,9 +122,10 @@ pub const fn is_acceptable(capability: Capability) -> bool {
 }
 
 /// Every kind of grant, in the order `gro policy` names them.
-pub const CAPABILITIES: [Capability; 8] = [
+pub const CAPABILITIES: [Capability; 9] = [
     Capability::Args,
     Capability::Exit,
+    Capability::Stdin,
     Capability::Stdout,
     Capability::Stderr,
     Capability::Env,
@@ -134,20 +136,21 @@ pub const CAPABILITIES: [Capability; 8] = [
 
 /// A set of kinds of grant, listed in [`CAPABILITIES`]'s order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Capabilities(u8);
+pub struct Capabilities(u16);
 
 impl Capabilities {
     /// The bit of `capability`.
-    const fn bit(capability: Capability) -> u8 {
+    const fn bit(capability: Capability) -> u16 {
         match capability {
             Capability::Args => 1,
             Capability::Exit => 1 << 1,
-            Capability::Stdout => 1 << 2,
-            Capability::Stderr => 1 << 3,
-            Capability::Env => 1 << 4,
-            Capability::Fs => 1 << 5,
-            Capability::Spawn => 1 << 6,
-            Capability::Net => 1 << 7,
+            Capability::Stdin => 1 << 2,
+            Capability::Stdout => 1 << 3,
+            Capability::Stderr => 1 << 4,
+            Capability::Env => 1 << 5,
+            Capability::Fs => 1 << 6,
+            Capability::Spawn => 1 << 7,
+            Capability::Net => 1 << 8,
         }
     }
 
@@ -191,6 +194,8 @@ pub struct AcceptedGrants {
     pub args: Option<ArgsGrant>,
     /// The exit host module's.
     pub exit: Option<ExitGrant>,
+    /// The stdin host module's.
+    pub stdin: Option<StdinGrant>,
     /// The stdout host module's.
     pub stdout: Option<StdoutGrant>,
     /// The stderr host module's.
@@ -207,6 +212,7 @@ impl AcceptedGrants {
         match capability {
             Capability::Args => self.args.is_some(),
             Capability::Exit => self.exit.is_some(),
+            Capability::Stdin => self.stdin.is_some(),
             Capability::Stdout => self.stdout.is_some(),
             Capability::Stderr => self.stderr.is_some(),
             Capability::Fs => self.fs.is_some(),

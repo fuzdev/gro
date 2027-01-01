@@ -3,7 +3,7 @@
 
 use std::os::unix::fs::symlink;
 
-use crate::support::{GRANT_FLAGS_GO, Scratch, fgro_command};
+use crate::support::{GRANT_FLAGS_GO, Scratch, fgro_command, spawn};
 use crate::{REFUSALS_FAIL, Run, run_command, run_in, run_with, temp_fixtures};
 
 /// The policy file's name.
@@ -23,11 +23,13 @@ const DEP: [(&str, &str); 5] = [
         "node_modules/dep/static.js",
         "import { args } from '@fuzdev/gro/args.ts';\n\
          import { set_exit_code } from '@fuzdev/gro/exit.ts';\n\
+         import { stdin } from '@fuzdev/gro/stdin.ts';\n\
          import { stdout } from '@fuzdev/gro/stdout.ts';\n\
          import { stderr } from '@fuzdev/gro/stderr.ts';\n\
          export const speak = async () => {\n\
          \tawait stdout.write(`out ${args.length}\\n`);\n\
          \tawait stderr.write('err\\n');\n\
+         \tfor await (const chunk of stdin) await stdout.write(chunk);\n\
          \tset_exit_code(6);\n\
          };\n",
     ),
@@ -42,8 +44,7 @@ const DEP: [(&str, &str); 5] = [
 ];
 
 /// Every kind a package can be accepted, for `dep`.
-const ALL: &str =
-    r#"{"packages": {"dep": {"args": true, "exit": true, "stdout": true, "stderr": true}}}"#;
+const ALL: &str = r#"{"packages": {"dep": {"args": true, "exit": true, "stdin": true, "stdout": true, "stderr": true}}}"#;
 
 /// A project named `name` of [`DEP`]'s packages with `main.js` as `main`, and
 /// the policy `policy` unless unset.
@@ -73,19 +74,25 @@ fn loads(package: &str, kinds: &[&str]) -> String {
 }
 
 /// An accepted package imports each kind it's accepted, statically and by
-/// `import()`, and uses what it got: the streams are written, and the code is
-/// the one it set.
+/// `import()`, and uses what it got: the streams are written, stdin is read, and
+/// the code is the one it set.
 #[test]
 fn an_accepted_package_imports_what_it_s_accepted() {
-    let kinds = ["args", "exit", "stdout", "stderr"];
+    let kinds = ["args", "exit", "stdin", "stdout", "stderr"];
     let fixtures = project("policy_accepted", &loads("dep", &kinds), Some(ALL));
     assert_eq!(
         said(&run_in(&fixtures, "main.js")),
-        (0, "true\ntrue\ntrue\ntrue\n", "")
+        (0, "true\ntrue\ntrue\ntrue\ntrue\n", "")
     );
     let main = "import { speak } from 'dep/static.js';\nawait speak();\n";
     let fixtures = project("policy_accepted_static", main, Some(ALL));
-    assert_eq!(said(&run_in(&fixtures, "main.js")), (6, "out 0\n", "err\n"));
+    let mut command = fgro_command(&["run", "main.js"]);
+    command.current_dir(&fixtures.0);
+    let output = spawn(command, b"typed\n");
+    assert_eq!(
+        (output.status.code(), &output.stdout[..], &output.stderr[..]),
+        (Some(6), &b"out 0\ntyped\n"[..], &b"err\n"[..])
+    );
 }
 
 /// Each kind a package isn't accepted is refused, failing the run, with one
@@ -241,8 +248,8 @@ fn a_refused_file_runs_nothing() {
         ),
         (
             r#"{"packages": {"dep": {"env": ["HOME"]}}}"#,
-            "packages[\"dep\"].env can't be accepted for a package yet, only args, exit, stdout, \
-             stderr, fs, and net can",
+            "packages[\"dep\"].env can't be accepted for a package yet, only args, exit, stdin, \
+             stdout, stderr, fs, and net can",
         ),
         (
             r#"{"packages": {"dep": {"fs": {"write": ["out"]}}}}"#,
@@ -273,7 +280,7 @@ fn a_refused_file_runs_nothing() {
         (
             "{\"packages\": {\"dep\": {\"\\u001b[31m\": true}}}",
             "packages[\"dep\"][\"\\u001b[31m\"] is no kind of grant: a package can be accepted \
-             args, exit, stdout, stderr, fs, and net",
+             args, exit, stdin, stdout, stderr, fs, and net",
         ),
     ] {
         std::fs::write(&path, text).unwrap();

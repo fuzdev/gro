@@ -7,7 +7,7 @@ use super::{
     GroModuleFault, MapField, NodeGroFix, PeerFault, ResolveErrorKind, TargetFault, UrlFault,
     write_specifiers,
 };
-use crate::resolver::builtin::{GRO_PACKAGE, Reserved, UNBUILT_HOST_MODULES};
+use crate::resolver::builtin::{GRO_PACKAGE, Reserved};
 use crate::resolver::node_builtin::{write_imports_refusal, write_refusal};
 use crate::resolver::roots::Origin;
 use crate::resolver::tree::ReadRefusal;
@@ -34,7 +34,7 @@ impl fmt::Display for ResolveErrorKind {
                 name,
                 bare,
                 importer,
-            } => write_refusal(f, name, *bare, importer, BINARY_NAME),
+            } => write_refusal(f, name, *bare, importer),
             Self::Registry => f.write_str(
                 "it is a registry specifier; only files on disk load. \
                  Fix: install the package into node_modules and import it by name \
@@ -138,7 +138,7 @@ impl fmt::Display for ResolveErrorKind {
                 target,
                 name,
                 importer,
-            } => write_imports_refusal(f, key, target, name, importer, BINARY_NAME),
+            } => write_imports_refusal(f, key, target, name, importer),
             Self::Reserved {
                 reserved: Reserved::JsSpelling(builtin),
                 ..
@@ -167,7 +167,7 @@ impl fmt::Display for ResolveErrorKind {
             ),
             Self::Reserved {
                 reserved: Reserved::Split(split),
-                node_gro,
+                ..
             } => {
                 write!(
                     f,
@@ -176,31 +176,7 @@ impl fmt::Display for ResolveErrorKind {
                      what you use from ",
                     split.stem
                 )?;
-                write_specifiers(f, split.modules.iter().copied(), split.modules.len(), "or")?;
-                // the ones refused on gro, which the fix can't promise there
-                let is_unbuilt = |module: &str| {
-                    module
-                        .strip_suffix(".ts")
-                        .is_some_and(|stem| UNBUILT_HOST_MODULES.contains(&stem))
-                };
-                let available = split.modules.iter().filter(|module| !is_unbuilt(module));
-                let count = available.clone().count();
-                if count == split.modules.len() {
-                    return Ok(());
-                }
-                if count == 0 {
-                    return write!(
-                        f,
-                        "; none of them is on {BINARY_NAME} yet, so run this {node_gro}"
-                    );
-                }
-                f.write_str("; of these, only ")?;
-                write_specifiers(f, available.copied(), count, "and")?;
-                let verb = if count == 1 { "is" } else { "are" };
-                write!(
-                    f,
-                    " {verb} on {BINARY_NAME} yet, so for the others, run this {node_gro}"
-                )
+                write_specifiers(f, split.modules.iter().copied(), split.modules.len(), "or")
             }
             Self::GroModule { path, fault } => match fault {
                 GroModuleFault::NodeOnly(node_gro) => write!(

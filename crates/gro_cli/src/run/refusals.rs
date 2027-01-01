@@ -417,6 +417,7 @@ fn module_hint(capability: Capability) -> Option<String> {
         Capability::Net => format!("{ALLOW_NET} naming each host the run reaches"),
         Capability::Args
         | Capability::Exit
+        | Capability::Stdin
         | Capability::Stdout
         | Capability::Stderr
         | Capability::Fs => return None,

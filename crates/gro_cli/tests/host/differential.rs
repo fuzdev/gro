@@ -42,8 +42,8 @@ fn read_json(file: &str) -> Value {
 /// which holds nothing else, a `{cwd}` in a value the copy of the fixtures
 /// it runs in, the unix sockets that listen while it runs, by path
 /// relative to the fixtures, which git can't hold, the directory it
-/// writes in, the values that differ by design on gro, and the lines
-/// gro prints for what its rules refused, which fail the run there,
+/// writes in, what it reads on stdin, the values that differ by design on
+/// gro, and the lines gro prints for what its rules refused, which fail the run there,
 /// where Node has no such rule.
 struct Case {
     name: String,
@@ -53,6 +53,7 @@ struct Case {
     env: Vec<(String, String)>,
     sockets: Vec<String>,
     scratch: Option<ScratchDir>,
+    input: String,
     differs: Vec<Difference>,
     refused: Vec<String>,
 }
@@ -213,6 +214,7 @@ fn cases() -> Vec<Case> {
                     .collect(),
                 to_unnamed: scratch.get("to_unnamed").map(text),
             }),
+            input: case["input"].as_str().unwrap_or_default().to_owned(),
             differs: case["differs"]
                 .as_array()
                 .expect("an array of differences")
@@ -366,7 +368,7 @@ fn each_case_matches_the_node_implementation_but_for_its_named_differences() {
         if let Some(scratch) = &case.scratch {
             scratch.make(&started_in);
         }
-        let output = spawn(command, b"");
+        let output = spawn(command, case.input.as_bytes());
         if let Some(scratch) = &case.scratch {
             scratch.remove(&started_in);
         }

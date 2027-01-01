@@ -337,14 +337,7 @@ fn a_module_s_code_is_checked_when_read() {
 fn host_module_paths_are_the_rows_and_the_unbuilt() {
     let paths = host_module_paths();
     assert_eq!(paths.len(), BUILTINS.len() + UNBUILT_HOST_MODULES.len());
-    for path in [
-        "fs.ts",
-        "fs_error.ts",
-        "tsv.ts",
-        "net.ts",
-        "watch.ts",
-        "stdin.ts",
-    ] {
+    for path in ["fs.ts", "fs_error.ts", "tsv.ts", "net.ts", "watch.ts"] {
         assert!(paths.contains(path), "{path}");
     }
     assert!(

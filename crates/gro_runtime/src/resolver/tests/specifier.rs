@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use url::Url;
 
 use super::{from_entry, importer, kind, ok, resolve, roots, tree};
+use crate::ON_NODE_GRO;
 use crate::resolver::{
     BuiltinImporter, ConsultedFile, ModuleFormat, NodeGroFix, Origin, PackageField, PackageFields,
     ResolveErrorKind, Root, Roots, UrlFault, module_format, resolve_entry,
 };
-use crate::{BINARY_NAME, ON_NODE_GRO};
 
 #[test]
 fn relative() {
@@ -470,14 +470,13 @@ fn messages() {
         (
             "process",
             bare("process"),
-            format!(
-                ". Fix: import what you use from Gro's process modules, of which {BINARY_NAME} has \
-                 '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
-                 '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', '@fuzdev/gro/cwd.ts', \
-                 '@fuzdev/gro/pid.ts', and '@fuzdev/gro/runtime_version.ts', or run this \
-                 unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project \
-                 that installs @fuzdev/gro)"
-            ),
+            ". Fix: import what you use from Gro's process modules, \
+             '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts', '@fuzdev/gro/exit.ts', \
+             '@fuzdev/gro/stdin.ts', '@fuzdev/gro/stdout.ts', '@fuzdev/gro/stderr.ts', \
+             '@fuzdev/gro/cwd.ts', '@fuzdev/gro/pid.ts', or '@fuzdev/gro/runtime_version.ts', or run \
+             this unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a \
+             project that installs @fuzdev/gro)"
+                .to_owned(),
         ),
         (
             "node:https",

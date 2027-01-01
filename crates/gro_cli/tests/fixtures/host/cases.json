@@ -1138,6 +1138,54 @@
 		]
 	},
 	{
+		"name": "stdin",
+		"module": "stdin",
+		"args": [],
+		"input": "one\ntwo\u00e9",
+		"differs": [
+			{
+				"at": "/namespace/own/default",
+				"fgro": {"type": "undefined", "writable": true, "enumerable": true, "configurable": false},
+				"why": "a builtin module's namespace has a default export of undefined, where a Node module has none"
+			},
+			{
+				"at": "/handle/own",
+				"fgro": {"is_terminal": {"type": "boolean", "writable": false, "enumerable": true, "configurable": false}},
+				"why": "is_terminal is the handle's own frozen data, fixed when the run first imports the module, where Node's is a getter on the prototype that asks the descriptor each time"
+			},
+			{
+				"at": "/prototype/own",
+				"fgro": {"Symbol(Symbol.asyncIterator)": {"type": "function", "writable": false, "enumerable": true, "configurable": false}},
+				"why": "a handle's prototype is the host's frozen null-prototype record of native methods, each an enumerable property as an object literal's is, with no constructor and no getter, is_terminal being the handle's own"
+			},
+			{
+				"at": "/iterator_prototype/own",
+				"fgro": {"next": {"type": "function", "writable": false, "enumerable": true, "configurable": false}, "return": {"type": "function", "writable": false, "enumerable": true, "configurable": false}},
+				"why": "a handle's prototype is the host's frozen null-prototype record of native methods, each an enumerable property as an object literal's is, with no constructor"
+			}
+		]
+	},
+	{
+		"name": "stdin_empty",
+		"module": "stdin",
+		"args": ["queued"],
+		"differs": []
+	},
+	{
+		"name": "stdin_left",
+		"module": "stdin",
+		"args": ["left"],
+		"input": "one",
+		"differs": []
+	},
+	{
+		"name": "stdin_queued",
+		"module": "stdin",
+		"args": ["queued"],
+		"input": "one",
+		"differs": []
+	},
+	{
 		"name": "stdout",
 		"module": "stdout",
 		"args": [],

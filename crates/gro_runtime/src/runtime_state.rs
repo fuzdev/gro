@@ -37,6 +37,7 @@ use crate::host::fs::FsState;
 use crate::host::later::LaterState;
 use crate::host::native::NativeNamespaces;
 use crate::host::net::client::NetState;
+use crate::host::stdin::StdinState;
 use crate::host::tsv::TsvState;
 use crate::loader::RefusalLog;
 use crate::web_script::WebScriptSources;
@@ -80,6 +81,8 @@ pub struct RunState {
     pub fs: FsState,
     /// The net module's handles and the fetches under way.
     pub net: NetState,
+    /// The stdin module's reader.
+    pub stdin: StdinState,
     /// The tsv module's ignore stacks.
     pub tsv: TsvState,
     /// The pending settlements.
@@ -143,6 +146,7 @@ impl RunState {
             fetched: FetchedState::default(),
             fs: FsState::default(),
             net: NetState::default(),
+            stdin: StdinState::default(),
             tsv: TsvState::default(),
             later: LaterState::new(
                 state.borrow::<V8CrossThreadTaskSpawner>().clone(),

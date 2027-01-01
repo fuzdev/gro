@@ -14,7 +14,7 @@ use super::{
 };
 use crate::host::net::hosts::{GrantFault, HostFault, HostList, InvalidGrant};
 use crate::resolver::{BUILTINS, Capability, UNBUILT_HOST_MODULES, gro_module_path};
-use crate::{ArgsGrant, ExitGrant, StderrGrant, StdoutGrant};
+use crate::{ArgsGrant, ExitGrant, StderrGrant, StdinGrant, StdoutGrant};
 
 /// A JSON value as the policy reads one: an object's members in order, a key
 /// given twice kept twice, so the reading of it decides nothing.
@@ -295,6 +295,7 @@ fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGran
         match capability {
             Capability::Args => accepted.args = Some(ArgsGrant {}),
             Capability::Exit => accepted.exit = Some(ExitGrant {}),
+            Capability::Stdin => accepted.stdin = Some(StdinGrant {}),
             Capability::Stdout => accepted.stdout = Some(StdoutGrant {}),
             Capability::Stderr => accepted.stderr = Some(StderrGrant {}),
             // `fs` and `net` are read above, and none other is acceptable

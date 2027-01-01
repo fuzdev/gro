@@ -18,7 +18,8 @@
 // make empty before it runs, but for the symlinks its `links` name, by name with their targets,
 // and remove after, so a case that writes starts from the same tree on both. A scratch's
 // `to_unnamed`, when it has one, is the name of one more symlink there, to a directory beside it
-// whose name is the byte `ff`, which isn't UTF-8, so neither git nor JSON holds it.
+// whose name is the byte `ff`, which isn't UTF-8, so neither git nor JSON holds it. Its `input`
+// is what it reads on stdin, empty without one.
 //
 // A kernel box that refuses unix sockets, like the one `gro test` runs its tools in, refuses
 // making a case's socket with `EPERM`; `--check` skips that case there, naming it, and checks the
@@ -100,7 +101,7 @@ if (!modes_bind()) {
 const dir = realpathSync(import.meta.dirname);
 const expected_path = join(dir, 'expected.json');
 
-/** @typedef {{name: string, module: string, args: Array<string>, env?: Record<string, string>, sockets?: Array<string>, scratch?: Scratch}} Case */
+/** @typedef {{name: string, module: string, args: Array<string>, env?: Record<string, string>, sockets?: Array<string>, scratch?: Scratch, input?: string}} Case */
 /** @typedef {{dir: string, links: Record<string, string>, to_unnamed?: string}} Scratch */
 
 /** @type {Array<Case>} */
@@ -188,6 +189,7 @@ const run = async (test_case) => {
 	const result = spawnSync(process.execPath, [join(dir, 'on_node.js'), test_case.module, ...args], {
 		cwd: work,
 		env,
+		input: test_case.input ?? '',
 		encoding: 'utf8'
 	});
 	if (test_case.scratch) reset_scratch(test_case.scratch, false);

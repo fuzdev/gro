@@ -118,7 +118,7 @@
 					]
 				},
 				{
-					"what": "the policy file's `packages`, accepting `args`, `exit`, `stdout`, `stderr`, `fs`, and `net` for a package",
+					"what": "the policy file's `packages`, accepting `args`, `exit`, `stdin`, `stdout`, `stderr`, `fs`, and `net` for a package",
 					"state": "built",
 					"docs": [
 						"authority.md#the-policy-file"

@@ -145,7 +145,7 @@ The loader does, when the graph links, for a static import and `import()` alike:
 
 `gro run` grants the project's modules:
 
-- `args`, `exit`, `stdout`, `stderr`, and `fs`
+- `args`, `exit`, `stdin`, `stdout`, `stderr`, and `fs`
 - `env`, with the variables `--allow-env=` names
 - `net`, with the hosts `--allow-net=` names
 - `spawn`, with the programs `--allow-run=` and `--allow-run-in=` name ([run](run.md#what-a-run-reaches))
@@ -287,7 +287,7 @@ So none of them changes meaning when its builtin module is built.
 - **A host module not built on gro yet,** in either spelling, like `@fuzdev/gro/watch.ts`.
   [Host modules](host_modules.md#the-modules) marks each one "not yet", and the message says so.
 - **`@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`,** in either spelling. Gro has neither, since their members are modules of their own.
-  The message names those modules (the process modules, or `env_error.ts` and `stdio_error.ts`) and says which of them gro has so far.
+  The message names those modules: the process modules, or `env_error.ts` and `stdio_error.ts`.
 - **A respelling of any of these, or of a builtin module's specifier:** one whose subpath a package's `"exports"` would turn into the same path.
   - It can be percent-encoded (`@fuzdev/gro/arg%73.ts`), or have a query or fragment (`@fuzdev/gro/fs.js?.ts`), a tab, or a line break.
   - The resolver reads the subpath as URL parsing and path decoding do, whatever patterns an installed package has.

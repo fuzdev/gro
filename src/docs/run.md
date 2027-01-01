@@ -53,7 +53,7 @@ Two of those commands, `gro` alone and `gro -v` alone, are answered natively, ru
 ## What a run reaches
 
 A script reaches files, the environment, programs, and the network only through gro's [builtin modules](glossary.md#builtin-module) ([host modules](host_modules.md#the-modules) lists them).
-Every run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`.
+Every run grants the project's own modules `args`, `exit`, `stdin`, `stdout`, `stderr`, and `fs`.
 The grant flags widen that, for that run only. [Usage](#usage) shows each flag, and [the grant flags](#the-grant-flags) has its rules.
 
 - **Arguments:** `args`, from `import {args} from '@fuzdev/gro/args.ts'`.
@@ -70,7 +70,7 @@ The grant flags widen that, for that run only. [Usage](#usage) shows each flag, 
   (`-A`, or `GRO_FALLBACK=all` where the box can't go up).
 
 `-A` grants every variable, file, program, and host.
-No flag grants stdin, which user code can't read, and there is no `process`, `Deno`, or `Bun` global.
+There is no `process`, `Deno`, or `Bun` global.
 
 An entry in no project starts with less: it reads and writes its own directory only as a flag names it ([an entry in no project](#an-entry-in-no-project)).
 These grants are for the project's own modules, and [what loads](#what-loads) says what a package's modules may import.
@@ -122,10 +122,10 @@ In a run in no box, one of those variables names a file the process writes outsi
   TypeScript is stripped of its types in process ([typescript](typescript.md)).
 - **JSON modules:** a `.json` file imported `with {type: 'json'}` ([import attributes](#import-attributes)).
 - **The [builtin modules](glossary.md#builtin-module)**, `@fuzdev/gro/<name>.ts`, which gro resolves ahead of package lookup.
-  - Every run grants the project's own modules `args`, `exit`, `stdout`, `stderr`, and `fs`. Only a flag grants `env`, `net`, and `spawn`.
+  - Every run grants the project's own modules `args`, `exit`, `stdin`, `stdout`, `stderr`, and `fs`. Only a flag grants `env`, `net`, and `spawn`.
   - `cwd`, `pid`, `runtime_version`, `blake3`, `tsv`, and the error modules need no grant.
   - A package's import of one that needs a grant is refused when the graph links, unless the run is under `-A` or the [policy file](authority.md#the-policy-file) accepts it.
-    The policy file can accept only `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`.
+    The policy file can accept only `args`, `exit`, `stdin`, `stdout`, `stderr`, `fs`, and `net`.
 - **Gro's library:** any other specifier of `@fuzdev/gro` loads from the binary's own copy, never from a package, or is refused naming why
   ([the builtin modules and Gro's library](#the-builtin-modules-and-gros-library) has each).
 
@@ -512,7 +512,7 @@ Each child inherits the raised limit. A raise the kernel refuses leaves the limi
 
 [Host modules](host_modules.md#the-modules) lists the builtin modules, and [fs](fs.md), [spawn](spawn.md), and [the process modules](process_modules.md) have pages of their own. How a run grants and loads them:
 
-- **Granted to the project's own modules by every run:** `args`, `exit`, `stdout`, `stderr`, and `fs`.
+- **Granted to the project's own modules by every run:** `args`, `exit`, `stdin`, `stdout`, `stderr`, and `fs`.
   gro resolves each ahead of package lookup, reading no `package.json`.
   A module of an installed or linked package is refused it when the graph links, the message naming the grant and the package,
   unless the project's [policy file](authority.md#the-policy-file) accepts it for that package or the run is under `-A` ([resolver](resolver.md#builtin-modules)).
@@ -540,7 +540,7 @@ Some specifiers of `@fuzdev/gro` are refused ahead of package lookup, naming the
 and never loaded from the npm package's Node implementation:
 
 - a builtin module's `.js` spelling (`@fuzdev/gro/args.js`)
-- the host modules not on gro yet (`@fuzdev/gro/watch.ts` and `stdin`, either spelling)
+- the host module not on gro yet (`@fuzdev/gro/watch.ts`, either spelling)
 - `@fuzdev/gro/process.ts` and `process_error.ts`, which Gro has none of (either spelling)
 - a respelling of these or of a builtin module's specifier (`@fuzdev/gro/arg%73.ts`)
 

@@ -47,6 +47,7 @@ pub mod native;
 )]
 pub mod net;
 pub mod spawn;
+pub mod stdin;
 pub mod stdio;
 pub mod tsv;
 
@@ -58,7 +59,7 @@ use gro_v8::PendingArrayBuffer;
 use handle::{
     BLAKE3_HASHER, ENV_HANDLE, FS_DIR, FS_LISTING, FS_READ_DIR, FS_READ_FILE, FS_ROOT, FS_TEMP_DIR,
     FS_WRITE_FILE, NET, SPAWN, SPAWN_CHILD, SPAWN_NET, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR,
-    SPAWN_PROGRAM, SPAWN_STDIN, STDERR, STDOUT, TSV_IGNORE_STACK,
+    SPAWN_PROGRAM, SPAWN_STDIN, STDERR, STDIN, STDIN_ITERATOR, STDOUT, TSV_IGNORE_STACK,
 };
 use native::native_members;
 use native::{ASYNC_DISPOSE, ASYNC_ITERATOR};
@@ -66,7 +67,7 @@ use native::{ASYNC_DISPOSE, ASYNC_ITERATOR};
 use crate::runtime_state::state_of;
 use crate::{
     ArgsGrant, EnvGrant, EnvVars, ExitGrant, FsGrant, NetGrant, SpawnGrant, StderrGrant,
-    StdoutGrant,
+    StdinGrant, StdoutGrant,
 };
 
 /// What `exit`'s functions throw in a runtime started without the exit
@@ -1142,6 +1143,35 @@ native_members! {
     /// of `kind` when it's given ([`error_class::guard`]).
     fn is_stdio_error(state; scope, error, kind) for "@fuzdev/gro/stdio_error.ts" {
         error_class::guard(scope, &STDIO_ERROR, error, kind)
+    }
+
+    /// `stdin`, the handle of the process's standard input ([`stdin::input`]).
+    value stdin(state, _granted: StdinGrant; scope) for "@fuzdev/gro/stdin.ts"
+        handle STDIN(prototype)
+    {
+        stdin::input(scope, prototype)
+    }
+
+    /// `stdin[Symbol.asyncIterator]()`, called on `handle` ([`stdin::iterate`]).
+    fn [ASYNC_ITERATOR](state, _granted: StdinGrant; scope) for "@fuzdev/gro/stdin.ts"
+        on STDIN(handle)
+    {
+        stdin::iterate(state, scope, handle)
+    }
+
+    /// Stdin's iterator's `next()`, called on `iterator` ([`stdin::next`]).
+    later next(state, _granted: StdinGrant; scope) for "@fuzdev/gro/stdin.ts"
+        on STDIN_ITERATOR(iterator) throws STDIO_ERROR(errors)
+    {
+        stdin::next(state, scope, iterator, errors)
+    }
+
+    /// Stdin's iterator's `return()`, called on `iterator`
+    /// ([`stdin::iterator_return`]).
+    later return(state, _granted: StdinGrant; scope) for "@fuzdev/gro/stdin.ts"
+        on STDIN_ITERATOR(iterator)
+    {
+        stdin::iterator_return(state, scope, iterator)
     }
 
     /// `stdout`, the handle of the process's standard output

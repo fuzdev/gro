@@ -12,7 +12,7 @@
 >   - the policy file for what [it accepts so far](#the-policy-file), with `gro policy` and `gro check`'s diff of it
 >   - the kernel [box](box.md) under `gro eval`, every `gro run` but `-A`, and every command of Gro's that gro runs, where the box can go up
 > - **Not built:**
->   - the `watch` and `stdin` host modules
+>   - the `watch` host module
 >   - a package's `env` and `spawn`, and a task's or a script's own grants
 >   - this machine's acceptance of anything but linked directories, and the command that accepts a package
 >   - the deny overlays, the seal, and lockdown
@@ -41,7 +41,7 @@ That section has the policy file's rules, its tasks, what `gro policy` and `gro 
 ## Secure by default
 
 Code starts with nothing and gets only what it's granted, by a flag, the policy file, or a run's defaults.
-Today the defaults give the project's own modules `args`, `exit`, `stdout`, `stderr`, and an `fs` reading the whole project ([run](run.md#what-a-run-reaches)).
+Today the defaults give the project's own modules `args`, `exit`, `stdin`, `stdout`, `stderr`, and an `fs` reading the whole project ([run](run.md#what-a-run-reaches)).
 A program a run starts is bounded by its box, and the run's grants only shape that box.
 
 Confinement is the default, with no flag to turn it on.
@@ -60,7 +60,7 @@ As designed, a run gets these, with what's built marked:
   - writes in the project, but to what the box leaves out
   - the programs it starts
   - the public env names it declares (`HOME`, `LANG`, `TERM`, `TZ`, and `CI`)
-  - any host module a dependency imports (built for a package's `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`)
+  - any host module a dependency imports (built for a package's `args`, `exit`, `stdin`, `stdout`, `stderr`, `fs`, and `net`)
 - **Once this machine accepts it too**, since a cloned repo's file can't vouch for itself:
   - reads and writes outside the project
   - writes into `.git`, `node_modules`, or another top-level dot-entry
@@ -93,7 +93,7 @@ A tool that runs several entries in one invocation, like Gro's tasks, holds thei
 It's the same shape as a lockfile change.
 `gro check` on gro fails on that bump before any JS runs, within two limits ([in `gro check`](#in-gro-check)):
 
-- It fails for a kind a package can be accepted: `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`.
+- It fails for a kind a package can be accepted: `args`, `exit`, `stdin`, `stdout`, `stderr`, `fs`, and `net`.
   A package's new `env` or `spawn`, which no entry accepts yet, prints without failing it.
 - It fails only where what it runs from the project reaches the package: the config, the genfiles, and the listed tasks, never a `gro run` script.
 
@@ -138,7 +138,7 @@ A project's policy file, `gro.policy.json` beside its `package.json`, accepts pa
 
 Built so far are these package grants:
 
-- `args`, `exit`, `stdout`, and `stderr`, which scope nothing, each `true`
+- `args`, `exit`, `stdin`, `stdout`, and `stderr`, which scope nothing, each `true`
 - `fs`, an object whose `read` and `write` are each a list of the project's directories and whose `temp` is `true`
 - `net`, an object whose `hosts` is a list of hosts spelled as [`--allow-net=`](run.md#the-grant-flags) takes them
 

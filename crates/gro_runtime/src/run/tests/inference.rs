@@ -22,7 +22,7 @@ use crate::resolver::Capability;
 use crate::test_support::{TestDir, never_exits};
 use crate::{
     ArgsGrant, Authority, EnvGrant, ExitGrant, FsGrant, Grants, NetGrant, RuntimeOptions,
-    STACK_SIZE, SpawnGrant, StderrGrant, StdoutGrant,
+    STACK_SIZE, SpawnGrant, StderrGrant, StdinGrant, StdoutGrant,
 };
 
 /// One origin's need of one kind: the project's, or a package's by its name
@@ -94,6 +94,7 @@ fn grants(kinds: Capabilities) -> Grants {
     Grants {
         args: has(Capability::Args).then_some(ArgsGrant {}),
         exit: has(Capability::Exit).then_some(ExitGrant {}),
+        stdin: has(Capability::Stdin).then_some(StdinGrant {}),
         stdout: has(Capability::Stdout).then_some(StdoutGrant {}),
         stderr: has(Capability::Stderr).then_some(StderrGrant {}),
         env: has(Capability::Env).then(EnvGrant::default),
@@ -115,6 +116,7 @@ fn accepted(kinds: Capabilities) -> AcceptedGrants {
     AcceptedGrants {
         args: has(Capability::Args).then_some(ArgsGrant {}),
         exit: has(Capability::Exit).then_some(ExitGrant {}),
+        stdin: has(Capability::Stdin).then_some(StdinGrant {}),
         stdout: has(Capability::Stdout).then_some(StdoutGrant {}),
         stderr: has(Capability::Stderr).then_some(StderrGrant {}),
         fs: has(Capability::Fs).then(|| PackageFsGrant {

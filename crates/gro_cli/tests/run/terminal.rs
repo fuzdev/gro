@@ -19,6 +19,7 @@ const TAKES_PY: &str = include_str!("../fixtures/run/terminal/takes.py");
 const READS_PY: &str = include_str!("../fixtures/run/terminal/reads.py");
 const TAKES: &str = include_str!("../fixtures/run/terminal/takes.js");
 const SETS_MODES_PY: &str = include_str!("../fixtures/run/terminal/sets_modes.py");
+const READS_ITSELF: &str = include_str!("../fixtures/run/terminal/reads_itself.js");
 const INHERITS_PY: &str = include_str!("../fixtures/run/terminal/inherits.py");
 
 /// What `shell.py`'s `case` printed of `gro run` on `file`, given the case's name,
@@ -33,6 +34,7 @@ fn shell_saw(case: &str, file: &str) -> (String, String) {
             ("hand_back.js", HAND_BACK),
             ("takes.py", TAKES_PY),
             ("reads.py", READS_PY),
+            ("reads_itself.js", READS_ITSELF),
             ("takes.js", TAKES),
             ("sets_modes.py", SETS_MODES_PY),
             ("inherits.py", INHERITS_PY),
@@ -237,6 +239,21 @@ fn a_program_of_a_run_moved_to_the_background_leaves_the_foreground_to_the_shell
         "^Z: stopped by SIGTSTP\n\
          while taken: another group in the foreground\n\
          after: going on, the shell in the foreground\n",
+        "{shown}"
+    );
+}
+
+/// A run that reads the terminal itself is stopped there in the background, as any
+/// program is, and reads the line typed once it has the foreground; `^C` ends it
+/// with its next read waiting.
+#[test]
+fn a_run_that_reads_the_terminal_answers_to_job_control() {
+    let (seen, shown) = shell_saw("reads_itself", "reads_itself.js");
+    assert_eq!(
+        seen,
+        "in the background: stopped by SIGTTIN\n\
+         read: typed\n\
+         ^C: ended by SIGINT\n",
         "{shown}"
     );
 }

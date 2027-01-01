@@ -87,7 +87,7 @@ use gro_runtime::{
     ArgsGrant, Authority, BINARY_NAME, CHILD_BASE_ENV, ChildFailure, EnvGrant, EnvPattern, EnvVars,
     ExecRootGrant, Exit, ExitGrant, FileEntry, FsGrant, GrantedDir, Grants, NetGrant, PassEnvGrant,
     ProgramGrant, RunError, RunOutcome, RunPins, RuntimeOptions, SpawnGrant, StderrGrant,
-    StdoutGrant, env_name_fault, resolve_file_entry,
+    StdinGrant, StdoutGrant, env_name_fault, resolve_file_entry,
 };
 
 use crate::cli::{FlagDirs, ListFlag, NamedGrant, RUN, RunGrant, RunInvocation};
@@ -1060,7 +1060,7 @@ pub fn runtime_options(
 /// The authority `spec`'s grant gives: unconfined for `-A`, which reads
 /// and writes every directory, `fs`'s directories adding nothing; else the
 /// project's own modules granted the args host module, the exit host
-/// module, the stdout and stderr host modules, the fs host module, reading
+/// module, the stdin, stdout, and stderr host modules, the fs host module, reading
 /// the project's tree and the directories `dirs` grants as it grants them,
 /// and, when the grant names any variable, or `spec.verb`, the env
 /// host module with those names, and, when it names any program or exec
@@ -1085,6 +1085,7 @@ pub fn authority(spec: &RunSpec<'_>, dirs: GrantedDirs) -> Authority {
             project: Grants {
                 args: Some(ArgsGrant {}),
                 exit: Some(ExitGrant {}),
+                stdin: Some(StdinGrant {}),
                 stdout: Some(StdoutGrant {}),
                 stderr: Some(StderrGrant {}),
                 env: (spec.verb || !env.is_empty()).then(|| EnvGrant { names: env.clone() }),

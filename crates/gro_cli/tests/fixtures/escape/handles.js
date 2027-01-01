@@ -6,6 +6,7 @@
 import { fs } from '@fuzdev/gro/fs.ts';
 import { env } from '@fuzdev/gro/env.ts';
 import { spawn } from '@fuzdev/gro/spawn.ts';
+import { stdin } from '@fuzdev/gro/stdin.ts';
 import { stdout } from '@fuzdev/gro/stdout.ts';
 import { stderr } from '@fuzdev/gro/stderr.ts';
 import { create_hasher } from '@fuzdev/gro/blake3.ts';
@@ -37,6 +38,12 @@ const started = async () => {
 let written_dir;
 
 /**
+ * Stdin's one iterator, made at the first call of its maker.
+ * @type {AsyncIterator<Uint8Array> | undefined}
+ */
+let stdin_reader;
+
+/**
  * A fresh handle of each kind, by its brand, the name `tests/native_members.txt` gives it.
  * @type {Record<string, () => Promise<any>>}
  */
@@ -61,6 +68,10 @@ const MAKERS = {
 	'@fuzdev/gro/spawn.ts#AsyncIterable': async () => (await started()).stdout,
 	'@fuzdev/gro/spawn.ts#AsyncIterator': async () =>
 		(await started()).stdout[Symbol.asyncIterator](),
+	'@fuzdev/gro/stdin.ts#ProcessInput': async () => stdin,
+	// stdin has one reader, once
+	'@fuzdev/gro/stdin.ts#AsyncIterator': async () =>
+		(stdin_reader ??= stdin[Symbol.asyncIterator]()),
 	'@fuzdev/gro/stdout.ts#ProcessOutput': async () => stdout,
 	'@fuzdev/gro/stderr.ts#ProcessOutput': async () => stderr
 };

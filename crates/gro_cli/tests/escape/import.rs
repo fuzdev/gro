@@ -38,10 +38,12 @@ const FRAMES: &str = include_str!("../fixtures/escape/frames.js");
 const LIMITS: &str = include_str!("../fixtures/escape/limits.js");
 
 /// The host modules that need a grant.
-const GRANTED: [&str; 7] = ["args", "exit", "stdout", "stderr", "env", "fs", "spawn"];
+const GRANTED: [&str; 8] = [
+    "args", "exit", "stdin", "stdout", "stderr", "env", "fs", "spawn",
+];
 
 /// Those the project's policy file can accept for a package.
-const ACCEPTABLE: [&str; 5] = ["args", "exit", "stdout", "stderr", "fs"];
+const ACCEPTABLE: [&str; 6] = ["args", "exit", "stdin", "stdout", "stderr", "fs"];
 
 /// Those it can't.
 const UNACCEPTABLE: [&str; 2] = ["env", "spawn"];
