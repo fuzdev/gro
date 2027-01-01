@@ -59,6 +59,9 @@
 //! - [`reopen_stdio_terminals`] opens a terminal on stdin, stdout, or
 //!   stderr again on the mounts the process is in now, so a read-only one
 //!   holds its mode.
+//! - [`make_stdio_blocking`] clears `O_NONBLOCK` on the streams a child is
+//!   about to inherit, and [`restore_stdio_nonblocking`] sets it back as the
+//!   process ends.
 //! - [`capabilities`] drops every capability the process holds, or all but
 //!   the one a mount takes, and reads the sets back.
 //! - [`set_not_dumpable`] marks the process not dumpable, so no other
@@ -123,6 +126,7 @@ mod lookup;
 #[cfg(feature = "testing")]
 mod mapping;
 mod process;
+mod stdio_flags;
 mod terminal;
 mod thread;
 
@@ -157,6 +161,7 @@ pub(crate) use process::positive_pid;
 pub use process::{
     Reaped, is_dumpable, kill_process_group, set_not_dumpable, signal_process_group, wait_child,
 };
+pub use stdio_flags::{make_stdio_blocking, restore_stdio_nonblocking};
 pub use terminal::reopen_stdio_terminals;
 pub use thread::{
     THREAD_COUNT_READS, set_default_thread_stack, settled_thread_count, thread_count,

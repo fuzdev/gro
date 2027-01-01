@@ -29,7 +29,7 @@ use std::io;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd};
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 
-use crate::fds::{stat, status_flags};
+use crate::fds::{set_status_flags, stat, status_flags};
 
 /// Opens each of stdin, stdout, and stderr that is a terminal again, through
 /// the mounts the process is in now, and puts it in the old one's place.
@@ -96,7 +96,7 @@ fn reopen(old: BorrowedFd<'_>) -> io::Result<()> {
     options.custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK);
     let path = link(handle.as_fd());
     let new = open_past_exclusive(old, || options.open(&path))?;
-    set_status_flags(new.as_fd(), flags & !libc::O_ASYNC)?;
+    set_status_flags(new.as_raw_fd(), flags & !libc::O_ASYNC)?;
     // still that terminal, and one that answers
     if terminal_number(new.as_fd())? != number {
         return Err(io::Error::other("it opened as another terminal"));
@@ -285,22 +285,6 @@ fn on_read_only_mount(fd: BorrowedFd<'_>) -> io::Result<bool> {
     // it's borrowed
     if unsafe { libc::fstatvfs(fd.as_raw_fd(), &raw mut mount) } == 0 {
         Ok(mount.f_flag & libc::ST_RDONLY != 0)
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-
-/// Sets the status flags of `fd` to those among `flags` that can be set
-/// after an open.
-#[expect(
-    unsafe_code,
-    reason = "std sets no status flags, and a libc call is `unsafe`"
-)]
-fn set_status_flags(fd: BorrowedFd<'_>, flags: libc::c_int) -> io::Result<()> {
-    // SAFETY: `F_SETFL` takes an integer and reads or writes none of this
-    // process's memory, and `fd` is open while it's borrowed
-    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags) } == 0 {
-        Ok(())
     } else {
         Err(io::Error::last_os_error())
     }

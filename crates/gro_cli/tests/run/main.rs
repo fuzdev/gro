@@ -18,6 +18,7 @@ mod env;
 mod fetch_classes;
 mod fetch_request;
 mod form_data;
+mod nonblocking;
 mod policy;
 mod refusals;
 mod reports;

@@ -724,6 +724,11 @@ A child is started by `posix_spawn`, with no code run between its fork and its e
   In a box, signals 32 and 33 start ignored too, the two the C library keeps below `SIGRTMIN`.
   The box refuses `clone3`, and the C library's `clone` fallback ignores them in the child.
 - **The signal mask** is the launching thread's, the one gro was started with.
+- **A non-blocking stream.** A stdin, stdout, or stderr the child inherits is made blocking first, if something had made it non-blocking, as on Node.
+  Most programs fail on a non-blocking one, as `cat` does on a pipe with nothing in it yet.
+  - The setting belongs to the open file, not to the child. So every process that holds that file, the one that made it non-blocking included, finds it blocking too, until the run ends or something sets it again.
+  - Each of the three that was non-blocking before the run's first child to inherit a stream is made so again as the run ends, by itself, by `exit`, or by a `SIGINT`, `SIGTERM`, or `SIGHUP`.
+    A program that handles the signal and goes on finds it non-blocking again. Any other signal, or a crash, leaves it blocking.
 
 Node's child starts with every signal at its default and none blocked ([designed](#designed) has gro's launch resetting both).
 

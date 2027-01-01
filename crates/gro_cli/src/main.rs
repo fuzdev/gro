@@ -192,13 +192,15 @@ fn exit_on_signals_as_process_1() {
     }
 }
 
-/// Ends the process with `code`, after a phases build writes its file: the
-/// one step every command exits by, a program's `exit` included, which
-/// reaches it from inside its member (`run::exit_now`). Eval's
-/// out-of-memory backstop is the exception: it ends the process from V8's
-/// out-of-memory callback without reaching this. Nothing a run or an eval
-/// made is torn down before it: their runtimes were left as they were for
-/// the OS to reclaim, which costs less than tearing them down.
+/// Ends the process with `code`, after a phases build writes its file and
+/// each of stdin, stdout, and stderr made blocking for a child is as it was
+/// before (`gro_sys::restore_stdio_nonblocking`): the one step every command
+/// exits by, a program's `exit` included, which reaches it from inside its
+/// member (`run::exit_now`). Eval's out-of-memory backstop is the exception:
+/// it ends the process from V8's out-of-memory callback without reaching
+/// this. Nothing a run or an eval made is torn down before it: their
+/// runtimes were left as they were for the OS to reclaim, which costs less
+/// than tearing them down.
 ///
 /// It takes only a code and reaches no runtime. Console output is written
 /// and flushed as it's printed, so nothing is buffered here today; a later
@@ -207,6 +209,7 @@ fn exit_on_signals_as_process_1() {
 /// step, or keep the buffer where this can reach it.
 fn end(code: u8) -> ! {
     phases::finish();
+    gro_sys::restore_stdio_nonblocking();
     std::process::exit(i32::from(code))
 }
 

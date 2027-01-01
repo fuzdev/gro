@@ -420,6 +420,22 @@ pub fn status_flags(fd: libc::c_int) -> io::Result<libc::c_int> {
     }
 }
 
+/// Sets the status flags of the descriptor `fd` to those among `flags` that
+/// can be set after an open, by `fcntl(F_SETFL)`.
+#[expect(
+    unsafe_code,
+    reason = "std sets no status flags, and a libc call is `unsafe`"
+)]
+pub fn set_status_flags(fd: libc::c_int, flags: libc::c_int) -> io::Result<()> {
+    // SAFETY: `F_SETFL` takes an integer and reads or writes none of this
+    // process's memory; the number needn't be open (it fails with `EBADF`)
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// The descriptors of stdin, stdout, and stderr a box would leave past its
 /// walls, as [`UnboxedDescriptors::stdio`] lists them. One that is closed
 /// isn't listed.

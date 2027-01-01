@@ -347,11 +347,13 @@ fn assert_terminal(
     };
     let prefix = if boxed { "tool" } else { "control" };
     let mut expected = Vec::new();
-    for (fd, opened) in [
-        (0, "reads_blocking"),
-        (1, "writes_non_blocking"),
-        (2, "both_blocking"),
-    ] {
+    // opened non-blocking, which a run's launch clears for its child
+    let stdout = if boxed {
+        "writes_blocking"
+    } else {
+        "writes_non_blocking"
+    };
+    for (fd, opened) in [(0, "reads_blocking"), (1, stdout), (2, "both_blocking")] {
         let is_file = file == Some(fd);
         for change in ["moded", "retimed", "link_moded"] {
             // a file's stays the run's to change

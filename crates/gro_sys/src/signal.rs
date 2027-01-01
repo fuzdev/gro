@@ -17,7 +17,7 @@
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU8, AtomicU32, Ordering};
 
-use crate::positive_pid;
+use crate::{positive_pid, restore_stdio_nonblocking};
 
 /// The most process groups [`GroupGuard`]s guard at once.
 pub const GUARDED_GROUPS: usize = 1024;
@@ -464,14 +464,16 @@ impl ForwardReservation {
 /// however many threads run it, and only from the thread that goes on to
 /// end the process, so a handler that hands its signal off writes
 /// nothing; it writes after the kills, so a stderr slow to take it never
-/// delays them, and gives up on a stderr not writable within a bound.
+/// delays them, and gives up on a stderr not writable within a bound. Last
+/// it sets back what [`make_stdio_blocking`](crate::make_stdio_blocking)
+/// cleared.
 ///
 /// The handler is async-signal-safe: it reads the ids and the note from
 /// fixed arrays of atomics and one atomic pointer, records a hand-off's
 /// sender in another, and its calls are `getpid`, `gettid`, `kill`,
 /// `tgkill`, `nanosleep`, `clock_gettime`, `sigemptyset`, `sigaddset`,
-/// `sigpending`, `sigismember`, `sigaction`, `poll`, `write`, `raise`,
-/// `pthread_sigmask`, and `_exit`. A signal the process ignores
+/// `sigpending`, `sigismember`, `sigaction`, `poll`, `write`, `fcntl`,
+/// `raise`, `pthread_sigmask`, and `_exit`. A signal the process ignores
 /// (`SIG_IGN`, as `nohup` leaves `SIGHUP`) stays ignored, and installing
 /// again is harmless. A `SIGKILL` of this process still orphans the groups.
 ///
@@ -564,8 +566,9 @@ pub fn note_on_signal(note: Vec<u8>) -> io::Result<()> {
 /// `SIGTERM` or one a process sent ([`sent_by_a_process`]), then a
 /// `SIGTERM` pending behind any other signal and not ignored
 /// ([`term_pending`]), writes the note when a slot held a child
-/// ([`write_note`]), and ends the process ([`end_by`]). Only a handler that
-/// handed its signal on returns.
+/// ([`write_note`]), sets back the flags cleared for a child
+/// ([`restore_stdio_nonblocking`]), and ends the process ([`end_by`]). Only
+/// a handler that handed its signal on returns.
 #[expect(
     unsafe_code,
     reason = "a signal handler calls libc's async-signal-safe calls, which are `unsafe`"
@@ -624,6 +627,7 @@ extern "C" fn on_guarding_signal(
     if held {
         write_note();
     }
+    restore_stdio_nonblocking();
     end_by(signal)
 }
 

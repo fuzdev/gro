@@ -29,7 +29,12 @@
 //! and in the run's. The
 //! parent runs [`HERD_RUNS`] of each; `boxed_launch herds <n>` runs `n`.
 //!
-//! Then the launch's own cases: its steps all taken on one thread, not the
+//! Every case's stdin is non-blocking, which a launch clears for its child
+//! (`gro_sys::make_stdio_blocking`), and each run a signal ends must leave it
+//! so again, whatever step the signal met.
+//!
+//! Then the launch's own cases: that stdin blocking from the spawn and not
+//! before the slot is reserved; its steps all taken on one thread, not the
 //! caller's, and with no box on the caller's; a child's blocked signals
 //! none (`SigBlk` 0), since std's spawn hands the thread's mask to the
 //! child; the program running in its box, refused a write the run's box
@@ -61,7 +66,8 @@
 mod support;
 
 use std::io::{Read as _, Write as _};
-use std::os::fd::AsFd as _;
+use std::os::fd::{AsFd as _, AsRawFd as _, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -202,6 +208,10 @@ const CASES: &[(&str, &str)] = &[
          group\n\
          unboxed: reserved spawned armed, on the caller's, the run's group\n",
     ),
+    (
+        "stdin_flags",
+        "restricted: non-blocking\nreserved: non-blocking\nspawned: blocking\narmed: blocking\n",
+    ),
     ("sigblk", "SigBlk:\t0000000000000000\n"),
     (
         "writes",
@@ -335,8 +345,11 @@ os.execvp(sys.argv[1], sys.argv[1:])
 "#;
 
 /// The command running `case` in a child, every guarding signal at its
-/// default, the `hand_off_refused` case under its filter.
-fn case_command(case: &str, scratch: &Path) -> Command {
+/// default, the `hand_off_refused` case under its filter, and its stdin,
+/// non-blocking as it starts.
+fn case_command(case: &str, scratch: &Path) -> (Command, CaseStdin) {
+    let (given, held) = UnixStream::pair().unwrap();
+    given.set_nonblocking(true).unwrap();
     let mut command = if case == "hand_off_refused" {
         let mut command = Command::new("python3");
         command.args(["-I", "-c", HAND_OFF_REFUSED, "env"]);
@@ -354,22 +367,41 @@ fn case_command(case: &str, scratch: &Path) -> Command {
         .arg("child")
         .arg(case)
         .arg(scratch)
-        // held open past the case's end, for the children that read it
-        .stdin(Stdio::piped())
+        .stdin(OwnedFd::from(given.try_clone().unwrap()))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    command
+    (command, CaseStdin { given, held })
+}
+
+/// A case's stdin.
+struct CaseStdin {
+    /// This process's own handle on the open file the case was given.
+    given: UnixStream,
+    /// The other end, held open past the case's end, for the children that
+    /// read it.
+    held: UnixStream,
+}
+
+/// Whether the descriptor `fd` of this process is non-blocking, by Linux's
+/// `O_NONBLOCK`.
+fn is_nonblocking(fd: i32) -> bool {
+    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")).unwrap();
+    let flags = info.lines().find_map(|line| line.strip_prefix("flags:"));
+    i32::from_str_radix(flags.unwrap().trim(), 8).unwrap() & 0o4000 != 0
 }
 
 /// Runs `case` to its end, returning its status, stdout, and stderr, a child
 /// it left alive, as one that fails may, ended by its stdin's end.
 fn run_to_end(case: &str, scratch: &Path) -> (std::process::ExitStatus, String, String) {
-    let mut child = KillOnDrop(case_command(case, scratch).spawn().unwrap());
+    let (mut command, stdin) = case_command(case, scratch);
+    let mut child = KillOnDrop(command.spawn().unwrap());
+    // it holds the case's stdin and its pipes' ends
+    drop(command);
     let stdout = support::drain(child.stdout.take().unwrap());
     let stderr = support::drain(child.stderr.take().unwrap());
     let status = support::wait_bounded(case, &mut child);
     // before the read of stderr, which a child left holds
-    drop(child.stdin.take());
+    drop(stdin.held);
     let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
     (
         status,
@@ -382,11 +414,15 @@ fn run_to_end(case: &str, scratch: &Path) -> (std::process::ExitStatus, String, 
 /// sends itself, timed from its `inject` line, or, given `send`, a herd's,
 /// sent to it by its pidfd once its `ready` line and the delay have passed,
 /// and timed from the send. Fails unless it ends by that signal within
-/// [`PROMPT`], having printed no `survived`, with every child it said by a
+/// [`PROMPT`], having printed no `survived`, its stdin non-blocking again as
+/// it was given, with every child it said by a
 /// `child` line dead within [`GONE`]; one that lives is ended. Returns how
 /// many it said.
 fn signaled(case: &str, scratch: &Path, send: Option<(i32, Duration)>) -> Result<usize, String> {
-    let mut child = KillOnDrop(case_command(case, scratch).spawn().unwrap());
+    let (mut command, stdin) = case_command(case, scratch);
+    let mut child = KillOnDrop(command.spawn().unwrap());
+    // it holds the case's stdin and its pipes' ends
+    drop(command);
     let lines = support::lines(child.stdout.take().unwrap());
     let stderr = support::drain(child.stderr.take().unwrap());
     let signal = send.map_or(SIGTERM, |(signal, _)| signal);
@@ -416,7 +452,8 @@ fn signaled(case: &str, scratch: &Path, send: Option<(i32, Duration)>) -> Result
     let took = sent.map(|sent| sent.elapsed());
     // the case has ended, so what holds its stderr yet is a child
     let gone = until(GONE, || stderr.is_finished());
-    drop(child.stdin.take());
+    let set_back = is_nonblocking(stdin.given.as_raw_fd());
+    drop(stdin.held);
     let stderr = String::from_utf8_lossy(&stderr.join().unwrap()).into_owned();
     let mut failed = Vec::new();
     if status.signal() != Some(signal) {
@@ -433,6 +470,9 @@ fn signaled(case: &str, scratch: &Path, send: Option<(i32, Duration)>) -> Result
     // a herd's run signaled before its first launch prints none
     if printed == 0 && send.is_none() {
         failed.push("no child printed".to_owned());
+    }
+    if !set_back {
+        failed.push("its stdin was left blocking".to_owned());
     }
     if !gone {
         failed.push(format!(
@@ -504,7 +544,7 @@ fn boxed(scratch: &Path, keeps_pid: bool) -> (RunConfined, ProgramBox, ProgramBo
         closed.enter_network()
     };
     let hardened = networked.unwrap().harden().unwrap();
-    let parent: std::os::fd::OwnedFd = std::fs::File::open(scratch.join("tmp")).unwrap().into();
+    let parent: OwnedFd = std::fs::File::open(scratch.join("tmp")).unwrap().into();
     let private = hardened
         .make_private_dir(parent.as_fd(), &scratch.join("tmp"))
         .unwrap();
@@ -524,6 +564,9 @@ fn boxed(scratch: &Path, keeps_pid: bool) -> (RunConfined, ProgramBox, ProgramBo
     (confined, first, second)
 }
 
+/// Which of stdin, stdout, and stderr a [`waiter`] inherits.
+const WAITER_INHERITS: [bool; 3] = [true, false, true];
+
 /// A `cat` that waits on the case's stdin, holding its stderr.
 fn waiter() -> Command {
     let mut command = Command::new("/usr/bin/cat");
@@ -538,7 +581,7 @@ fn waiter() -> Command {
 /// `grouped`; one that starts nothing, since a signal is ending the run, waits
 /// for the run's end, since nothing may unwind while the handler scans.
 fn launch(program_box: &ProgramBox, grouped: bool) -> Spawned {
-    match spawn_held(&mut waiter(), grouped, Some(program_box)) {
+    match spawn_held(&mut waiter(), grouped, WAITER_INHERITS, Some(program_box)) {
         Ok(Some(spawned)) => spawned,
         Ok(None) => outlived(),
         Err(error) => panic!("{error}"),
@@ -584,6 +627,10 @@ static STEPS: Mutex<Vec<(LaunchStep, i32)>> = Mutex::new(Vec::new());
 /// the parent checks it whatever the signal ends.
 static PRINT_CHILDREN: AtomicBool = AtomicBool::new(false);
 
+/// Whether the observer prints, at each step, whether stdin is non-blocking,
+/// for the `stdin_flags` case.
+static PRINT_STDIN: AtomicBool = AtomicBool::new(false);
+
 /// Whether the observer holds the next launch at its last step until its
 /// child runs [`SLEEP`], for the `pdeathsig` case.
 static HOLD_UNTIL_EXEC: AtomicBool = AtomicBool::new(false);
@@ -609,6 +656,14 @@ fn observe(step: LaunchStep) {
         "{step:?} told with {reserving} slots reserved"
     );
     STEPS.lock().unwrap().push((step, tid()));
+    if PRINT_STDIN.load(Ordering::SeqCst) {
+        let flag = if is_nonblocking(0) {
+            "non-blocking"
+        } else {
+            "blocking"
+        };
+        say(&format!("{}: {flag}", step_name(step)));
+    }
     if let LaunchStep::Spawned(_) = step
         && PRINT_CHILDREN.load(Ordering::SeqCst)
     {
@@ -657,6 +712,7 @@ fn child(case: &str, scratch: &Path) {
     match case {
         "herd_term" | "herd_int" => herd(&first, &second),
         "steps" => steps(&first),
+        "stdin_flags" => stdin_flags(&first),
         "sigblk" => sigblk(&first),
         "writes" => writes(&first, scratch),
         "hand_off_refused" => hand_off_refused(&first),
@@ -688,7 +744,7 @@ fn matrix(first: &ProgramBox, second: &ProgramBox, caller: Caller, target: Targe
         injection.armed.store(true, Ordering::SeqCst);
         // refused once the signal began, it starts nothing: the run is
         // ending either way
-        spawn_held(&mut waiter(), grouped, Some(first))
+        spawn_held(&mut waiter(), grouped, WAITER_INHERITS, Some(first))
     };
     let launched = match caller {
         Caller::Run => std::thread::scope(|scope| scope.spawn(|| last(true)).join().unwrap()),
@@ -726,6 +782,16 @@ fn herd(first: &ProgramBox, second: &ProgramBox) {
     });
 }
 
+/// The name of `step`.
+const fn step_name(step: LaunchStep) -> &'static str {
+    match step {
+        LaunchStep::Restricted => "restricted",
+        LaunchStep::Reserved => "reserved",
+        LaunchStep::Spawned(_) => "spawned",
+        LaunchStep::Armed => "armed",
+    }
+}
+
 /// A launch in a box takes its steps on one thread, not the caller's, and
 /// one with none on the caller's; a grouped launch's child leads a group of
 /// its own, and another's is in the run's.
@@ -733,12 +799,7 @@ fn steps(program_box: &ProgramBox) {
     let names = |steps: &[(LaunchStep, i32)]| {
         steps
             .iter()
-            .map(|(step, _)| match step {
-                LaunchStep::Restricted => "restricted",
-                LaunchStep::Reserved => "reserved",
-                LaunchStep::Spawned(_) => "spawned",
-                LaunchStep::Armed => "armed",
-            })
+            .map(|(step, _)| step_name(*step))
             .collect::<Vec<_>>()
             .join(" ")
     };
@@ -747,7 +808,7 @@ fn steps(program_box: &ProgramBox) {
         [("boxed", Some(program_box), true), ("unboxed", None, false)]
     {
         STEPS.lock().unwrap().clear();
-        let spawned = spawn_held(&mut waiter(), grouped, program_box)
+        let spawned = spawn_held(&mut waiter(), grouped, WAITER_INHERITS, program_box)
             .unwrap()
             .unwrap();
         let group = match process_group(spawned.child.id()) {
@@ -768,6 +829,14 @@ fn steps(program_box: &ProgramBox) {
     }
 }
 
+/// A launch in a box makes the stdin its child inherits blocking once the
+/// slot is reserved, so a signal's handler, which waits for that slot, sets
+/// it back after and never before.
+fn stdin_flags(program_box: &ProgramBox) {
+    PRINT_STDIN.store(true, Ordering::SeqCst);
+    end(launch(program_box, true));
+}
+
 /// The process group of the process `pid`, read from `/proc`.
 fn process_group(pid: u32) -> u32 {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
@@ -786,7 +855,7 @@ fn sigblk(program_box: &ProgramBox) {
         .stdout(Stdio::piped());
     let Spawned {
         mut child, guard, ..
-    } = spawn_held(&mut command, true, Some(program_box))
+    } = spawn_held(&mut command, true, [false; 3], Some(program_box))
         .unwrap()
         .unwrap();
     let mut out = String::new();
@@ -817,7 +886,7 @@ fn writes(program_box: &ProgramBox, scratch: &Path) {
             .stdout(Stdio::piped());
         let Spawned {
             mut child, guard, ..
-        } = spawn_held(&mut command, true, program_box)
+        } = spawn_held(&mut command, true, [false; 3], program_box)
             .unwrap()
             .unwrap();
         let mut out = String::new();
@@ -849,7 +918,7 @@ fn writes(program_box: &ProgramBox, scratch: &Path) {
 /// A launch in a box whose thread the kernel refuses a signal to the main
 /// thread fails, and starts no child.
 fn hand_off_refused(program_box: &ProgramBox) {
-    match spawn_held(&mut waiter(), true, Some(program_box)) {
+    match spawn_held(&mut waiter(), true, WAITER_INHERITS, Some(program_box)) {
         Err(error @ Unspawned::HandOffRefused(_)) => say(&error.to_string()),
         other => panic!("not refused for the hand-off: {other:?}"),
     }
@@ -900,7 +969,7 @@ fn pdeathsig(program_box: &ProgramBox) {
     HOLD_UNTIL_EXEC.store(true, Ordering::SeqCst);
     let Spawned {
         mut child, guard, ..
-    } = spawn_held(&mut held, true, Some(program_box))
+    } = spawn_held(&mut held, true, [false; 3], Some(program_box))
         .unwrap()
         .unwrap();
     let pid = child.id();
@@ -923,7 +992,7 @@ fn pdeathsig(program_box: &ProgramBox) {
         .stdin(Stdio::piped());
     setpriv(&mut later);
     let threads = thread_count();
-    let mut spawned = spawn_held(&mut later, true, Some(program_box))
+    let mut spawned = spawn_held(&mut later, true, [false; 3], Some(program_box))
         .unwrap()
         .unwrap();
     let pid = spawned.child.id();

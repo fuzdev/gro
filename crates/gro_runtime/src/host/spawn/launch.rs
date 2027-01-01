@@ -26,6 +26,10 @@
 //!   the handler guards against has begun ending the run, no slot is
 //!   reserved and no child started, and the call's promise stays pending,
 //!   as every other does then (`later.rs`).
+//! - With the slot reserved, each stream the child inherits is made blocking
+//!   where something made it non-blocking, for every process that holds it, as Node does in its
+//!   child, and set back as the process ends
+//!   (`gro_sys::make_stdio_blocking`); one that can't be is left.
 //! - The child is started by std's `Command`, on `posix_spawn`, with no
 //!   code run between its fork and its exec: a native binary by its pin's
 //!   descriptor (`/proc/self/fd/N`), so the file pinned is the file run
@@ -523,7 +527,9 @@ pub enum Unspawned {
 ///
 /// It sets the command to lead a process group of its own when `grouped`,
 /// so the slot and the group always agree, reserves the child's slot of
-/// the signal handler's tables, spawns it, holds it by its pidfd, and arms
+/// the signal handler's tables, makes each of stdin, stdout, and stderr that
+/// `inherited` says the command inherits blocking
+/// (`gro_sys::make_stdio_blocking`), spawns it, holds it by its pidfd, and arms
 /// the slot with its id. With no `program_box`, on the calling thread.
 /// Given one, on a thread of its own, which installs the box on itself
 /// first ([`ProgramBox::restrict_thread`]), checks that it may hand a
@@ -577,13 +583,14 @@ pub enum Unspawned {
 pub fn spawn_held(
     command: &mut Command,
     grouped: bool,
+    inherited: [bool; 3],
     program_box: Option<&ProgramBox>,
 ) -> Result<Option<Spawned>, Unspawned> {
     if grouped {
         command.process_group(0);
     }
     let Some(program_box) = program_box else {
-        return spawn_here(command, grouped);
+        return spawn_here(command, grouped, inherited);
     };
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new()
@@ -594,7 +601,7 @@ pub fn spawn_held(
                 gro_sys::signal::check_hand_off().map_err(Unspawned::HandOffRefused)?;
                 #[cfg(feature = "testing")]
                 testing::observe(LaunchStep::Restricted);
-                spawn_here(command, grouped)
+                spawn_here(command, grouped, inherited)
             })
             .map_err(Unspawned::Thread)?;
         thread
@@ -604,7 +611,11 @@ pub fn spawn_held(
 }
 
 /// [`spawn_held`]'s steps on the calling thread.
-fn spawn_here(command: &mut Command, grouped: bool) -> Result<Option<Spawned>, Unspawned> {
+fn spawn_here(
+    command: &mut Command,
+    grouped: bool,
+    inherited: [bool; 3],
+) -> Result<Option<Spawned>, Unspawned> {
     let reserved = if grouped {
         GroupGuard::reserve().map(Reserved::Group)
     } else {
@@ -617,6 +628,8 @@ fn spawn_here(command: &mut Command, grouped: bool) -> Result<Option<Spawned>, U
     };
     #[cfg(feature = "testing")]
     testing::observe(LaunchStep::Reserved);
+    // with the slot reserved, so a signal ending the run sets them back after
+    gro_sys::make_stdio_blocking(inherited);
     let mut child = command.spawn().map_err(Unspawned::Spawn)?;
     let pid = child.id();
     #[cfg(feature = "testing")]
@@ -780,7 +793,8 @@ pub(super) fn launch_child(
             inner: unlaunched.inner.map(Inner::Text),
         })?;
     let path = pin.run_path.as_str();
-    let grouped = !stdio.contains(&Stream::Inherit);
+    let inherited = stdio.map(|stream| stream == Stream::Inherit);
+    let grouped = !inherited.contains(&true);
     run.guard_on_signal()
         .map_err(|error| not_started(program, path, error))?;
     let cwd = match cwd {
@@ -834,7 +848,7 @@ pub(super) fn launch_child(
     if !grouped {
         run.children.note_foreground();
     }
-    let spawned = spawn_held(&mut command, grouped, program_box.as_deref())
+    let spawned = spawn_held(&mut command, grouped, inherited, program_box.as_deref())
         .map_err(|unspawned| not_started(program, path, unspawned.to_string()))?;
     let Some(Spawned {
         mut child,
