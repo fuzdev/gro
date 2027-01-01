@@ -114,7 +114,7 @@ A dependency built to steal goes around it without importing, by being handed a 
 or by patching a shared prototype in the same realm to catch one passing through project code
 (the runtime's [threat model](authority.md#threat-model) says where the bound is then).
 And of all this, the omissions, the link-time check, and the diff of what packages need are built.
-The policy file is built for a package's `fs` and the grants that scope nothing.
+The policy file is built for a package's `fs`, its `net`, and the grants that scope nothing.
 Inferring a run's own grants, and writing the file from the diff, are designed.
 The cells [below](#by-axis) mark each.
 

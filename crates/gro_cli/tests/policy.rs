@@ -102,7 +102,7 @@ fn a_project_s_packages_list_against_its_policy_file() {
             ("package.json", r#"{"name": "p", "type": "module"}"#),
             (
                 "gro.policy.json",
-                r#"{"packages": {"a": {"stdout": true, "exit": true}, "gone": {"args": true}}}"#,
+                r#"{"packages": {"a": {"stdout": true, "exit": true}, "gone": {"args": true, "fs": {"read": ["src"], "temp": true}, "net": {"hosts": ["*.b.test", "a.test"]}}}}"#,
             ),
             ("src/x.ts", "import {fs} from '@fuzdev/gro/fs.ts';"),
             (
@@ -143,13 +143,13 @@ fn a_project_s_packages_list_against_its_policy_file() {
                 "{RUNS_NOTHING}
 accepted, needed by nothing gro runs:
   a: exit, stdout
-  gone: args (not installed)
+  gone: args, fs (reads src; temp), net (a.test, *.b.test) (not installed)
 {LISTING}
 accepted and named:
   a: stdout
 accepted, named by no file read:
   a: exit
-  gone: args (not installed)
+  gone: args, fs (reads src; temp), net (a.test, *.b.test) (not installed)
 named, not accepted:
   a: args
 named by a copy no entry can accept:
@@ -558,7 +558,7 @@ fn a_refusal_exits_2_and_an_unread_tree_1() {
             String::new(),
             format!(
                 "error: {}: packages[\"a\"].env can't be accepted for a package yet, only args, \
-                 exit, stdout, stderr, and fs can\n",
+                 exit, stdout, stderr, fs, and net can\n",
                 bad.0.join("gro.policy.json").display()
             )
         )

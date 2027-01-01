@@ -139,8 +139,10 @@ break without noticing, each with the file that owns it.
   builtins. `-A` lifts no refusal but a grant's.
 - The policy file (`policy.rs`) is read once, before the box and any JS. Its
   `packages` widen no run, box, pin, or fallback.
-- A package accepted `fs` imports an instance of its own (`bootstrap.rs`'s
-  `Instances`), never the project's namespace.
+- A package accepted `fs` or `net` imports an instance of its own
+  (`bootstrap.rs`'s `Instances`), never the project's namespace. Its `net`
+  reaches the overlap of its entry and the run's grant; the network helper is
+  sent the run's grant alone.
 - `bootstrap::extensions` drops what `deno_core` would load past the loader's
   refusal, so a synthetic module's name must be one the resolver refuses from
   source.

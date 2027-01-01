@@ -50,11 +50,14 @@ use std::path::{Path, PathBuf};
 
 use tsv_ts::{Goal, ImportsOptions};
 
-use super::{AcceptedPackage, CAPABILITIES, Capabilities, Installed, Unnameable, check_nameable};
+use super::{
+    AcceptedPackage, CAPABILITIES, Capabilities, Installed, PackageFsGrant, Unnameable,
+    check_nameable,
+};
 use crate::loader::prepass::loading_records;
 use crate::resolver::{
-    GRO_PACKAGE, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ResolveErrorKind, SourceTree,
-    find_builtin, module_format,
+    Capability, GRO_PACKAGE, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, ResolveErrorKind,
+    SourceTree, find_builtin, module_format,
 };
 
 /// The directory a project's packages are installed in.
@@ -479,9 +482,27 @@ pub(super) fn unnamed_of(
         Listed {
             name: package.name.clone(),
             capabilities: unnamed,
+            fs: accepted_fs(package, unnamed),
+            hosts: accepted_hosts(package, unnamed),
         },
         why,
     ))
+}
+
+/// The directories `package`'s entry accepts, where `listed`, kinds it accepts,
+/// holds `fs`.
+fn accepted_fs(package: &AcceptedPackage, listed: Capabilities) -> Option<PackageFsGrant> {
+    let fs = package.accepted.fs.as_ref()?;
+    listed.contains(Capability::Fs).then(|| fs.clone())
+}
+
+/// The hosts `package`'s entry accepts, where `listed`, kinds it accepts, holds
+/// `net`.
+fn accepted_hosts(package: &AcceptedPackage, listed: Capabilities) -> Option<String> {
+    let net = package.accepted.net.as_ref()?;
+    listed
+        .contains(Capability::Net)
+        .then(|| net.hosts.to_string())
 }
 
 /// What looking for a package found, where its entry accepts a kind of grant
@@ -504,6 +525,12 @@ pub struct Listed {
     pub name: String,
     /// The kinds of grant.
     pub capabilities: Capabilities,
+    /// The directories its entry accepts, where the kinds are ones it accepts and
+    /// `fs` is among them.
+    pub fs: Option<PackageFsGrant>,
+    /// The hosts its entry accepts, normalized, where the kinds are ones it accepts
+    /// and `net` is among them.
+    pub hosts: Option<String>,
 }
 
 /// A copy of a package no entry can name, and the kinds of grant its files
@@ -595,16 +622,31 @@ pub fn list(
     unacceptable.sort_by(|a, b| (&a.name, &a.root).cmp(&(&b.name, &b.root)));
     computed.sort();
     computed.dedup();
-    let listed = |group: BTreeMap<String, Capabilities>| {
-        group
-            .into_iter()
-            .map(|(name, capabilities)| Listed { name, capabilities })
-            .collect()
-    };
+    let accepted_named = accepted_named
+        .into_iter()
+        .map(|(name, capabilities)| {
+            let entry = packages.iter().find(|package| package.name == name);
+            Listed {
+                fs: entry.and_then(|entry| accepted_fs(entry, capabilities)),
+                hosts: entry.and_then(|entry| accepted_hosts(entry, capabilities)),
+                name,
+                capabilities,
+            }
+        })
+        .collect();
+    let named_unaccepted = named_unaccepted
+        .into_iter()
+        .map(|(name, capabilities)| Listed {
+            name,
+            capabilities,
+            fs: None,
+            hosts: None,
+        })
+        .collect();
     PolicyListing {
-        accepted_named: listed(accepted_named),
+        accepted_named,
         accepted_unnamed,
-        named_unaccepted: listed(named_unaccepted),
+        named_unaccepted,
         unacceptable,
         computed,
     }

@@ -47,8 +47,8 @@ use gro_runtime::policy::listing::{
     Census, CensusError, Listed, NotRead, PolicyListing, Unnamed, census, list,
 };
 use gro_runtime::policy::{
-    AcceptedPackage, Capabilities, POLICY_FILE, Policy, UNREAD_NAME, Unnameable, accepted_packages,
-    is_acceptable, read_policy,
+    AcceptedPackage, Capabilities, POLICY_FILE, PackageFsGrant, Policy, UNREAD_NAME, Unnameable,
+    accepted_packages, is_acceptable, read_policy,
 };
 use gro_runtime::prose::{Conjunction, prose_list};
 use gro_runtime::resolver::{
@@ -397,14 +397,63 @@ const REVIEW_SIGNAL: &str = "this lists what files import by name, a review sign
 /// What a listing says where the project has no `node_modules`.
 const NO_NODE_MODULES: &str = "the project has no node_modules, so no package's files were read";
 
-/// Pushes the line of `listed`, `suffix` after its kinds of grant.
+/// Pushes the line of `listed`, `suffix` after its kinds of grant, an accepted `fs`
+/// with its directories and an accepted `net` with its hosts:
+/// `dep: fs (reads src; writes src/out; temp), net (example.com, *.example.org)`.
 fn push_listed(out: &mut String, listed: &Listed, suffix: &str) {
+    let kinds: Vec<String> = listed
+        .capabilities
+        .iter()
+        .map(|capability: Capability| {
+            let scope = match capability {
+                Capability::Fs => listed.fs.as_ref().map(directories),
+                Capability::Net => listed
+                    .hosts
+                    .as_deref()
+                    .map(|hosts| escape_controls(hosts).into_owned()),
+                _ => None,
+            };
+            scope.map_or_else(
+                || capability.to_string(),
+                |scope| format!("{capability} ({scope})"),
+            )
+        })
+        .collect();
     let _ = writeln!(
         out,
         "  {}: {}{suffix}",
         escape_controls(&listed.name),
-        names(listed.capabilities).join(", ")
+        kinds.join(", ")
     );
+}
+
+/// What an accepted `fs` reaches, each part the entry has: `reads src, static;
+/// writes static/out; temp`.
+fn directories(fs: &PackageFsGrant) -> String {
+    let mut parts = Vec::new();
+    for (verb, dirs) in [("reads", &fs.read), ("writes", &fs.write)] {
+        if !dirs.is_empty() {
+            let dirs: Vec<String> = dirs.iter().map(|dir| directory(dir)).collect();
+            parts.push(format!("{verb} {}", dirs.join(", ")));
+        }
+    }
+    if fs.temp {
+        parts.push("temp".to_owned());
+    }
+    parts.join("; ")
+}
+
+/// `dir` as a listing's line shows it: itself where it's ASCII with no space and none of
+/// the line's own punctuation, and else quoted as JSON quotes it and escaped, so a name
+/// never reads as the end of its list, and one that isn't ASCII is marked by its quotes.
+fn directory(dir: &str) -> String {
+    let is_plain = dir
+        .chars()
+        .all(|c| c.is_ascii_graphic() && !matches!(c, ',' | ';' | '(' | ')' | '"'));
+    if is_plain {
+        return dir.to_owned();
+    }
+    escape_controls(&serde_json::Value::from(dir).to_string()).into_owned()
 }
 
 /// What follows a package the policy file accepts and nothing names, as

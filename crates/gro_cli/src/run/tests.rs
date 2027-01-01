@@ -670,6 +670,96 @@ fn the_hints_say_what_a_net_refusal_needed() {
     assert_eq!(hints(&[NetNeed::Child]), [child]);
 }
 
+/// What `net` refused a package has a line for each kind of need its entry lacks,
+/// by the entry's path and naming no host, then what the run lacks; an import not
+/// accepted has its own.
+#[test]
+fn the_hints_say_what_a_package_s_net_refusal_needed() {
+    use gro_runtime::resolver::Capability;
+    use gro_runtime::{NeededGrant, NetNeed, Refusals};
+
+    let hints = |needed: Vec<NeededGrant>| {
+        super::refusals::grant_hints(
+            &Refusals {
+                needed,
+                ..Refusals::default()
+            },
+            None,
+        )
+    };
+    let entry = |name: &str, need| NeededGrant::PackageNet {
+        name: name.to_owned(),
+        need,
+    };
+    let import = |name: &str| NeededGrant::Package {
+        name: name.to_owned(),
+        capability: Capability::Net,
+    };
+    let go = "hint: grant flags go right after the command word, before any path or other arg";
+    for (need, hint) in [
+        (
+            NetNeed::Host,
+            "hint: add the host to packages[\"dep\"].net.hosts in the project's gro.policy.json \
+             to grant what net refused package 'dep'",
+        ),
+        (
+            NetNeed::Every,
+            "hint: only a package accepted '*' narrows to '*': add '*' to \
+             packages[\"dep\"].net.hosts in the project's gro.policy.json to grant what net \
+             refused package 'dep', or narrow to the hosts it's accepted",
+        ),
+        (
+            NetNeed::Named,
+            "hint: '*' accepts only hosts at public addresses: add the host itself to \
+             packages[\"dep\"].net.hosts in the project's gro.policy.json to grant what net \
+             refused package 'dep'",
+        ),
+        (
+            NetNeed::Redirect,
+            "hint: a redirect led to a host package 'dep' isn't accepted: add it to \
+             packages[\"dep\"].net.hosts in the project's gro.policy.json to follow it",
+        ),
+    ] {
+        assert_eq!(hints(vec![entry("dep", need)]), [hint]);
+        assert_eq!(hints(vec![entry("not a name", need)]), Vec::<String>::new());
+    }
+    assert_eq!(
+        hints(vec![entry("dep", NetNeed::Address)]),
+        [
+            "hint: no grant of that name reaches an address that isn't public: have package \
+             'dep' fetch the address itself, and name it both in packages[\"dep\"].net.hosts in \
+             the project's gro.policy.json and in --allow-net",
+            go
+        ]
+    );
+    assert_eq!(
+        hints(vec![
+            entry("dep", NetNeed::Host),
+            NeededGrant::Net(NetNeed::Host)
+        ]),
+        [
+            "hint: add the host to packages[\"dep\"].net.hosts in the project's gro.policy.json \
+             to grant what net refused package 'dep'",
+            "hint: add --allow-net naming the host to grant what net refused",
+            go
+        ]
+    );
+    assert_eq!(
+        hints(vec![import("dep")]),
+        [
+            "hint: add packages[\"dep\"].net, naming the hosts it reaches, in the project's \
+             gro.policy.json to grant what packages imported"
+        ]
+    );
+    assert_eq!(
+        hints(vec![import("dep"), import("@s/b")]),
+        [
+            "hint: add packages[\"dep\"].net and packages[\"@s/b\"].net, naming the hosts each \
+             reaches, in the project's gro.policy.json to grant what packages imported"
+        ]
+    );
+}
+
 /// Each need alone ends its hints with the line saying where grant flags
 /// go when its hint names a flag to add, an entry's own directory named by
 /// its flag or not, and never when it names none: a symlink's, a handle's,
@@ -1268,6 +1358,26 @@ fn a_listed_refusal_names_what_refused_it_and_an_fs_one_its_need() {
             "not_granted: 10.0.0.5:80"
         ),
         "error: net refused 10.0.0.5, a private address: not_granted: 10.0.0.5:80"
+    );
+    let of_package = |by: RefusedBy, name: &str, message: &str| {
+        refusal_line(&Refusal {
+            by,
+            message: message.to_owned(),
+            package: Some(name.to_owned()),
+        })
+    };
+    assert_eq!(
+        of_package(RefusedBy::Net(None), "dep", "not_granted: b.test:443"),
+        "error: net refused package 'dep': not_granted: b.test:443"
+    );
+    assert_eq!(
+        of_package(
+            RefusedBy::Net(Some(AddressRefusal::of([10, 0, 0, 5].into()))),
+            "a\u{1b}",
+            "not_granted: 10.0.0.5:80"
+        ),
+        "error: net refused package 'a\\u{1b}' the address 10.0.0.5, a private address: not_granted: \
+         10.0.0.5:80"
     );
     assert_eq!(
         line(RefusedBy::Import, "cannot resolve 'ext:x'"),

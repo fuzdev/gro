@@ -8,10 +8,11 @@ use std::fmt;
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use super::{
-    AcceptedGrants, INVOKES, LISTABLE, PACKAGES, PackageFsGrant, Policy, PolicyFault, PolicyTask,
-    TASKS, acceptable_text, directory_fault, is_acceptable, listable_text, name_fault,
-    package_path, task_entry_path, task_key_fault,
+    AcceptedGrants, INVOKES, LISTABLE, PACKAGES, PackageFsGrant, PackageNetGrant, Policy,
+    PolicyFault, PolicyTask, TASKS, acceptable_text, directory_fault, is_acceptable, listable_text,
+    name_fault, package_path, task_entry_path, task_key_fault,
 };
+use crate::host::net::hosts::{GrantFault, HostFault, HostList, InvalidGrant};
 use crate::resolver::{BUILTINS, Capability, UNBUILT_HOST_MODULES, gro_module_path};
 use crate::{ArgsGrant, ExitGrant, StderrGrant, StdoutGrant};
 
@@ -284,6 +285,10 @@ fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGran
             accepted.fs = Some(parse_fs(&grant_path, value)?);
             continue;
         }
+        if capability == Capability::Net {
+            accepted.net = Some(parse_net(&grant_path, value)?);
+            continue;
+        }
         if !matches!(value, Node::True) {
             return Err(format!("{grant_path} must be true"));
         }
@@ -292,7 +297,7 @@ fn parse_grants(path: &str, members: Vec<(String, Node)>) -> Result<AcceptedGran
             Capability::Exit => accepted.exit = Some(ExitGrant {}),
             Capability::Stdout => accepted.stdout = Some(StdoutGrant {}),
             Capability::Stderr => accepted.stderr = Some(StderrGrant {}),
-            // `fs` is read above, and none other is acceptable
+            // `fs` and `net` are read above, and none other is acceptable
             Capability::Fs | Capability::Env | Capability::Spawn | Capability::Net => {}
         }
     }
@@ -378,6 +383,106 @@ fn parse_directories(path: &str, value: Node) -> Result<Vec<String>, String> {
         dirs.push(dir);
     }
     Ok(dirs)
+}
+
+/// An entry's `net`'s one key.
+const HOSTS: &str = "hosts";
+
+/// What an entry's `net` at the JSON path `path`, `value`, accepts, or what's
+/// wrong with it: an object whose one key, `hosts`, lists hosts as
+/// `--allow-net=` does ([`HostList::parse`]), at least one, each written once, with a
+/// plain name ([`HostList::plainly_named`]), and only as it's read
+/// ([`HostList::misspelled`]).
+///
+/// The plain name and the one spelling make the file a review signal: what's reviewed is what's
+/// accepted, where the flag takes every spelling, typed by whoever runs it.
+///
+/// No fault shows what's written there, which can be a URL, credentials and all;
+/// one for a spelling shows what was read as a host.
+fn parse_net(path: &str, value: Node) -> Result<PackageNetGrant, String> {
+    let Node::Object(members) = value else {
+        return Err(format!(
+            "{path} must be an object, like {{\"{HOSTS}\": [\"example.com\"]}}"
+        ));
+    };
+    let hosts_path = key_path(path, HOSTS);
+    let mut hosts = None;
+    for (key, value) in members {
+        if key != HOSTS {
+            return Err(format!(
+                "{path} has a key that isn't \"{HOSTS}\", the only one it takes"
+            ));
+        }
+        if hosts.is_some() {
+            return Err(format!("{hosts_path} is given twice"));
+        }
+        hosts = Some(parse_hosts(&hosts_path, value)?);
+    }
+    let hosts = hosts.ok_or_else(|| {
+        format!("{path} accepts nothing: list hosts in its \"{HOSTS}\", or remove it")
+    })?;
+    Ok(PackageNetGrant { hosts })
+}
+
+/// The hosts the list at the JSON path `path`, `value`, names, or what's wrong
+/// with it.
+fn parse_hosts(path: &str, value: Node) -> Result<HostList, String> {
+    let Node::Array(elements) = value else {
+        return Err(format!("{path} must be an array of hosts"));
+    };
+    if elements.is_empty() {
+        return Err(format!(
+            "{path} lists nothing: name a host, or remove net from the entry"
+        ));
+    }
+    let mut hosts: Vec<String> = Vec::new();
+    for (at, element) in elements.into_iter().enumerate() {
+        let Node::Text(host) = element else {
+            return Err(format!("{path}[{at}] must be a string"));
+        };
+        if hosts.contains(&host) {
+            return Err(format!("{path}[{at}] is given twice"));
+        }
+        hosts.push(host);
+    }
+    let listed = || hosts.iter().map(String::as_str);
+    let parsed = HostList::parse(listed())
+        .and_then(|parsed| HostList::plainly_named(listed()).map(|()| parsed));
+    let parsed = parsed.map_err(|InvalidGrant { index, fault }| {
+        let fault = match fault {
+            GrantFault::BlockedPort(port) => {
+                return format!("{path}[{index}] has a port net.fetch never reaches: {port}");
+            }
+            GrantFault::Host(fault) => fault,
+        };
+        let fault = match fault {
+            HostFault::Empty => "is empty: name a host, as example.com or example.com:8080",
+            HostFault::Scheme => {
+                "has a scheme: name the host alone, as example.com, which accepts http and https"
+            }
+            HostFault::MoreThanAHost => {
+                "holds more than a host, like a path or credentials: name it as example.com or \
+                 example.com:8080"
+            }
+            HostFault::Port => "has a port that isn't a number up to 65535",
+            HostFault::UnbracketedIpv6 => {
+                "is an IPv6 address without its brackets: write it like [::1] or [::1]:3000"
+            }
+            HostFault::Glob => {
+                "has a '*' out of place: one stands alone, for every host at a public address, or \
+                 is the whole first part of a name, like '*.example.com'"
+            }
+            HostFault::NotAHost => "isn't a hostname or hostname:port",
+        };
+        format!("{path}[{index}] {fault}")
+    })?;
+    // after every other fault, so what's shown was read as a host
+    match HostList::misspelled(listed()) {
+        Some((index, read)) => Err(format!(
+            "{path}[{index}] is read as {read}: write it that way"
+        )),
+        None => Ok(parsed),
+    }
 }
 
 /// Whether the accepted directory `outer` is `inner` or holds it, by their

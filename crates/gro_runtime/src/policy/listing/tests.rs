@@ -5,8 +5,9 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use super::*;
+use crate::host::net::hosts::HostList;
 use crate::policy::parse::parse_policy;
-use crate::policy::{AcceptedGrants, accepted_packages};
+use crate::policy::{AcceptedGrants, PackageFsGrant, PackageNetGrant, accepted_packages};
 use crate::resolver::{Capability, DiskTree};
 use crate::test_support::{TestDir, require_modes_bind};
 use crate::{ArgsGrant, StdoutGrant};
@@ -650,6 +651,8 @@ fn a_listing_with_no_file_accepts_nothing() {
             named_unaccepted: vec![Listed {
                 name: "a".to_owned(),
                 capabilities: std::iter::once(Capability::Args).collect(),
+                fs: None,
+                hosts: None,
             }],
             ..PolicyListing::default()
         }
@@ -670,10 +673,116 @@ fn a_listing_with_no_file_accepts_nothing() {
             Listed {
                 name: "b".to_owned(),
                 capabilities: [Capability::Args, Capability::Stdout].into_iter().collect(),
+                fs: None,
+                hosts: None,
             },
             Unnamed::Unread(Box::new(ResolveErrorKind::InvalidPackageName))
         )]
     );
+}
+
+/// The hosts an entry accepts are beside its `net` where a listing says it's
+/// accepted, named by the package's files or not, and in no other row.
+#[test]
+fn a_listing_holds_the_hosts_of_an_accepted_net() {
+    let dir = TestDir::on_disk("listing_net");
+    let import = "import '@fuzdev/gro/net.ts';";
+    let root = project(
+        &dir,
+        &[
+            ("node_modules/a/x.js", import),
+            ("node_modules/b/x.js", import),
+            ("node_modules/c/x.js", "import '@fuzdev/gro/args.ts';"),
+        ],
+    );
+    let census = census(&root).unwrap().unwrap();
+    let accepted = |name: &str| AcceptedPackage {
+        name: name.to_owned(),
+        installed: Installed::At(root.join("node_modules").join(name)),
+        accepted: AcceptedGrants {
+            stdout: Some(StdoutGrant {}),
+            net: Some(PackageNetGrant {
+                hosts: HostList::parse(["b.test", "*.a.test"]).unwrap(),
+            }),
+            ..AcceptedGrants::default()
+        },
+    };
+    let listing = list(&DiskTree, &root, &[accepted("a"), accepted("c")], &census);
+    let row = |name: &str, capabilities: &[Capability], hosts: Option<&str>| Listed {
+        name: name.to_owned(),
+        capabilities: capabilities.iter().copied().collect(),
+        fs: None,
+        hosts: hosts.map(str::to_owned),
+    };
+    let hosts = Some("b.test, *.a.test");
+    let (net, stdout) = (Capability::Net, Capability::Stdout);
+    assert_eq!(listing.accepted_named, [row("a", &[net], hosts)]);
+    let unnamed: Vec<_> = listing
+        .accepted_unnamed
+        .into_iter()
+        .map(|(listed, _)| listed)
+        .collect();
+    assert_eq!(
+        unnamed,
+        [row("a", &[stdout], None), row("c", &[stdout, net], hosts)]
+    );
+    assert_eq!(
+        listing.named_unaccepted,
+        [row("b", &[net], None), row("c", &[Capability::Args], None)]
+    );
+}
+
+/// The directories an entry accepts are beside its `fs` where a listing says it's
+/// accepted, named by the package's files or not, and in no other row.
+#[test]
+fn a_listing_holds_the_directories_of_an_accepted_fs() {
+    let dir = TestDir::on_disk("listing_fs");
+    let import = "import '@fuzdev/gro/fs.ts';";
+    let root = project(
+        &dir,
+        &[
+            ("node_modules/a/x.js", import),
+            ("node_modules/b/x.js", import),
+            ("node_modules/c/x.js", ""),
+        ],
+    );
+    let census = census(&root).unwrap().unwrap();
+    let fs = PackageFsGrant {
+        read: vec!["src".to_owned()],
+        write: Vec::new(),
+        temp: true,
+    };
+    let accepted = |name: &str| AcceptedPackage {
+        name: name.to_owned(),
+        installed: Installed::At(root.join("node_modules").join(name)),
+        accepted: AcceptedGrants {
+            stdout: Some(StdoutGrant {}),
+            fs: Some(fs.clone()),
+            ..AcceptedGrants::default()
+        },
+    };
+    let listing = list(&DiskTree, &root, &[accepted("a"), accepted("c")], &census);
+    let row = |name: &str, capabilities: &[Capability], fs: Option<&PackageFsGrant>| Listed {
+        name: name.to_owned(),
+        capabilities: capabilities.iter().copied().collect(),
+        fs: fs.cloned(),
+        hosts: None,
+    };
+    let (kind, stdout) = (Capability::Fs, Capability::Stdout);
+    assert_eq!(listing.accepted_named, [row("a", &[kind], Some(&fs))]);
+    let unnamed: Vec<_> = listing
+        .accepted_unnamed
+        .into_iter()
+        .map(|(listed, _)| listed)
+        .collect();
+    assert_eq!(
+        unnamed,
+        [
+            row("a", &[stdout], None),
+            row("c", &[stdout, kind], Some(&fs))
+        ]
+    );
+    assert_eq!(listing.named_unaccepted, [row("b", &[kind], None)]);
 }
 
 /// A file or directory inside a package whose name isn't UTF-8 is read as
@@ -822,6 +931,8 @@ fn a_copy_named_outside_npm_s_form_is_unnameable() {
         [Listed {
             name: "React".to_owned(),
             capabilities: std::iter::once(Capability::Stderr).collect(),
+            fs: None,
+            hosts: None,
         }]
     );
     let mut unacceptable: Vec<_> = listing

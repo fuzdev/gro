@@ -12,9 +12,10 @@
 //! Its `packages` widen no run. A package it accepts holds the overlap of
 //! what's accepted and what the run grants the project, checked as an import
 //! links (`loader/grant.rs`): nothing but that check reads them, and, for a
-//! package accepted `fs`, the instance of the row the run declares for it
-//! (`bootstrap.rs`'s `Instances`) and the view its handles reach
-//! (`host/fs/roots.rs`), each the overlap again.
+//! package accepted `fs` or `net`, the instance of the row the run declares for
+//! it (`bootstrap.rs`'s `Instances`) and what its handles reach, a view of the
+//! project's files (`host/fs/roots.rs`) or a set of hosts
+//! (`host/net/client.rs`), each the overlap again.
 //!
 //! Its `tasks` list the project's tasks `gro task <path>` runs on gro, each
 //! by its path ([`task_key_fault`] has the keys it takes) with the builtins
@@ -37,9 +38,11 @@
 //! export handed to it, or one interposed on through a patched intrinsic, it
 //! doesn't bound. A package's `fs` view is a guardrail until the intrinsics
 //! are frozen (asset: the project's files): a patched intrinsic a project
-//! handle passes through catches it. A listed task's grants are the verb's
-//! closure's, a boundary whose bound is the union its entry chose. The file
-//! itself, read in a diff, is a review signal. No boxed run of its project
+//! handle passes through catches it. So is the set of hosts a package's `net`
+//! reaches (asset: what the run can send, and where): the process that connects
+//! for the run is sent the run's hosts alone. A listed task's grants are the
+//! verb's closure's, a boundary whose bound is the union its entry chose. The
+//! file itself, read in a diff, is a review signal. No boxed run of its project
 //! writes it: the run's box gives it no rule, a boundary, the kernel's,
 //! against every process in the run (a top-level file the run may write,
 //! renamed onto its name by a process outside the run, outside the threat
@@ -63,6 +66,7 @@ use std::path::{Path, PathBuf};
 
 use parse::parse_policy;
 
+use crate::host::net::hosts::HostList;
 use crate::prose::{Conjunction, prose_list};
 use crate::resolver::{Capability, GRO_PACKAGE, ResolveErrorKind, SourceTree, find_installed_root};
 use crate::{ArgsGrant, ExitGrant, StderrGrant, StdoutGrant};
@@ -110,8 +114,9 @@ pub const fn is_acceptable(capability: Capability) -> bool {
         | Capability::Exit
         | Capability::Stdout
         | Capability::Stderr
-        | Capability::Fs => true,
-        Capability::Env | Capability::Spawn | Capability::Net => false,
+        | Capability::Fs
+        | Capability::Net => true,
+        Capability::Env | Capability::Spawn => false,
     }
 }
 
@@ -192,6 +197,8 @@ pub struct AcceptedGrants {
     pub stderr: Option<StderrGrant>,
     /// The fs host module's.
     pub fs: Option<PackageFsGrant>,
+    /// The net host module's.
+    pub net: Option<PackageNetGrant>,
 }
 
 impl AcceptedGrants {
@@ -203,7 +210,8 @@ impl AcceptedGrants {
             Capability::Stdout => self.stdout.is_some(),
             Capability::Stderr => self.stderr.is_some(),
             Capability::Fs => self.fs.is_some(),
-            Capability::Env | Capability::Spawn | Capability::Net => false,
+            Capability::Net => self.net.is_some(),
+            Capability::Env | Capability::Spawn => false,
         }
     }
 
@@ -211,7 +219,7 @@ impl AcceptedGrants {
     /// instance of its own, a namespace whose handles act as the package:
     /// a grant with a scope, accepted.
     pub const fn has_instance(&self, capability: Capability) -> bool {
-        matches!(capability, Capability::Fs) && self.fs.is_some()
+        matches!(capability, Capability::Fs | Capability::Net) && self.accepts(capability)
     }
 }
 
@@ -230,6 +238,14 @@ pub struct PackageFsGrant {
     /// Whether `fs.temp_dir` makes it temporary directories, where the run
     /// grants them.
     pub temp: bool,
+}
+
+/// The net grant a package is accepted: the hosts it reaches, where the run
+/// reaches them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageNetGrant {
+    /// The hosts accepted, at least one.
+    pub hosts: HostList,
 }
 
 /// A policy file, parsed: no packages and no tasks for a project with none.

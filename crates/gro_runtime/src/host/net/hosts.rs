@@ -20,6 +20,10 @@
 //! is reached further only where the run named it and so did each narrowing on
 //! the way to the handle. [`Hosts::reach`] says what addresses a host is reached
 //! at. `addresses` checks them.
+//!
+//! A package reaches what both its entry in the policy file and the run's grant
+//! hold ([`Hosts::overlap`]), each a [`HostList`] read by the one parser, and by
+//! the same rule a host at an address that isn't public is named in both.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -34,13 +38,17 @@ use super::refusal::{NamedBy, NetRefusal};
 /// The hosts a handle reaches.
 ///
 /// It's made as what a run was granted, [`Hosts::granted`] or
-/// [`Hosts::unconfined`], and from there by [`Hosts::narrow`] alone, so no
-/// set holds a host the one it came from doesn't.
+/// [`Hosts::unconfined`], and from there by [`Hosts::overlap`] and
+/// [`Hosts::narrow`] alone, so no set holds a host the one it came from doesn't.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hosts {
     held: HostSet,
+    /// The hosts a package's entry names, by a `*.` or whole, where the set is one's,
+    /// and every host where it isn't. Only these are reached as the run named them,
+    /// and any other at public addresses alone.
+    accepted: HostSet,
     /// The hosts asked for by name, by a `*.` or whole, at each narrowing since
-    /// the run's own set, which is every one. Only these are reached as the run
+    /// the root's own set, which is every one. Only these are reached as the run
     /// named them, and any other at public addresses alone.
     asked: HostSet,
     /// The run's grant, which narrowing hands on as it is: a host is named
@@ -113,32 +121,34 @@ pub enum LoopbackGrant {
     Named(Option<Box<Hosts>>),
 }
 
-impl Hosts {
-    /// Every host, at any address, as `-A` grants.
-    pub const fn unconfined() -> Self {
-        Self {
-            held: HostSet::Every,
-            asked: HostSet::Every,
-            granted: Granted::Any,
-        }
-    }
+/// A list of hosts as a run's flag or a package's entry gives it, read.
+///
+/// Its `Display` is `*` where it lists that, then each host it names, normalized
+/// and once, joined by `, `.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostList {
+    /// Whether it lists `*`.
+    is_every: bool,
+    /// The hosts it names.
+    named: Arc<BTreeSet<HostGrant>>,
+}
 
-    /// What a run is granted by `listed`: each a host, `*.` and a name for
-    /// every name under it, or `*` for every host at a public address. No items
-    /// grant no host.
+impl HostList {
+    /// What `listed` lists: each a host, `*.` and a name for every name under it, or
+    /// `*` for every host at a public address.
     ///
     /// The items can be one URL cut at the commas in its password, so one
     /// that holds an `@` is the fault, whatever those before it are.
     ///
     /// A name holding a `=`, which `url` takes, is refused after every other
     /// fault: the form is kept for what a later grant says of a name, so that no
-    /// flag changes its meaning. [`Hosts::narrow`] takes one.
+    /// list changes its meaning. [`Hosts::narrow`] takes one.
     ///
     /// # Errors
     ///
     /// Returns the first item at fault, but one that holds an `@` before any
     /// other, and a name that holds a `=` after every other.
-    pub fn granted<'a>(listed: impl IntoIterator<Item = &'a str>) -> Result<Self, InvalidGrant> {
+    pub fn parse<'a>(listed: impl IntoIterator<Item = &'a str>) -> Result<Self, InvalidGrant> {
         let listed: Vec<&str> = listed.into_iter().collect();
         if let Some(index) = listed.iter().position(|text| text.contains('@'))
             && let Err(fault) = HostGrant::parse(listed[index])
@@ -178,16 +188,121 @@ impl Hosts {
                 fault: GrantFault::Host(HostFault::NotAHost),
             });
         }
-        let named = Arc::new(named);
         Ok(Self {
+            is_every,
+            named: Arc::new(named),
+        })
+    }
+
+    /// Holds each name of `listed`, a list [`Self::parse`] takes, to `a` to `z`, `0` to
+    /// `9`, `.`, `-` and `_`, as it's read and not as it's written: `url` takes more, like
+    /// the `,` of `a.test,b.test`, one host that reads as two.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first item whose name holds another character.
+    pub fn plainly_named<'a>(
+        listed: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(), InvalidGrant> {
+        for (index, text) in listed.into_iter().enumerate() {
+            if let Ok(Requested::Hosts(grant)) = Requested::parse(text)
+                && let Some(name) = grant.hosts.name()
+                && !name
+                    .bytes()
+                    .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_'))
+            {
+                return Err(InvalidGrant {
+                    index,
+                    fault: GrantFault::Host(HostFault::NotAHost),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The first of `listed`, a list [`Self::parse`] takes, written another way than
+    /// it's read as, by its place, with how it's read: `a.test` for `A.test.`,
+    /// `%61.test` or `a.test` with a character `url` maps to one of its, `127.0.0.1`
+    /// for `127.1`.
+    ///
+    /// What it returns is what was read as a host, never the text itself.
+    pub fn misspelled<'a>(listed: impl IntoIterator<Item = &'a str>) -> Option<(usize, String)> {
+        listed.into_iter().enumerate().find_map(|(index, text)| {
+            let read = Requested::parse(text).ok()?.to_string();
+            (read != text).then_some((index, read))
+        })
+    }
+}
+
+impl fmt::Display for HostList {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut separator = if self.is_every {
+            f.write_str("*")?;
+            ", "
+        } else {
+            ""
+        };
+        for grant in self.named.iter() {
+            write!(f, "{separator}{grant}")?;
+            separator = ", ";
+        }
+        Ok(())
+    }
+}
+
+impl From<HostList> for Hosts {
+    /// What a run is granted by the list, or an entry accepts by it. No items hold
+    /// no host.
+    fn from(HostList { is_every, named }: HostList) -> Self {
+        Self {
             held: if is_every {
                 HostSet::Every
             } else {
                 HostSet::Only(Arc::clone(&named))
             },
+            accepted: HostSet::Every,
             asked: HostSet::Every,
             granted: Granted::Named(named),
-        })
+        }
+    }
+}
+
+impl Hosts {
+    /// Every host, at any address, as `-A` grants.
+    pub const fn unconfined() -> Self {
+        Self {
+            held: HostSet::Every,
+            accepted: HostSet::Every,
+            asked: HostSet::Every,
+            granted: Granted::Any,
+        }
+    }
+
+    /// What a run is granted by `listed`, as [`HostList::parse`] reads it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the item it refuses.
+    pub fn granted<'a>(listed: impl IntoIterator<Item = &'a str>) -> Result<Self, InvalidGrant> {
+        HostList::parse(listed).map(Self::from)
+    }
+
+    /// What both this set, a run's own, and `entry`, what a package is accepted,
+    /// hold, by host and port. A host at an address that isn't public is reached
+    /// only where both name it, since `*` in either is every host at a public
+    /// address.
+    #[must_use]
+    pub fn overlap(&self, entry: &HostList) -> Self {
+        Self {
+            held: if entry.is_every {
+                self.held.clone()
+            } else {
+                self.held.cut_to(&entry.named)
+            },
+            accepted: self.accepted.cut_to(&entry.named),
+            asked: self.asked.clone(),
+            granted: self.granted.clone(),
+        }
     }
 
     /// The loopback a run's programs listen on, `localhost`, `127.0.0.1`, and
@@ -199,6 +314,7 @@ impl Hosts {
         });
         Self {
             held: HostSet::Only(Arc::new(named.into())),
+            accepted: HostSet::Every,
             asked: HostSet::Every,
             granted: Granted::Loopback(grant),
         }
@@ -208,6 +324,11 @@ impl Hosts {
     /// ([`Self::loopback`]), narrowed or not.
     pub const fn is_loopback(&self) -> bool {
         matches!(self.granted, Granted::Loopback(_))
+    }
+
+    /// Whether [`Self::narrow`] takes `requested`.
+    pub fn holds(&self, requested: &Requested) -> bool {
+        self.held.covers(requested)
     }
 
     /// The set of exactly `requested`, each a host, `*.` and a name, or `*`, as
@@ -231,7 +352,7 @@ impl Hosts {
         for (index, text) in requested.into_iter().enumerate() {
             let requested = Requested::parse(text)
                 .map_err(|fault| NarrowRefusal::Invalid(InvalidHost { index, fault }))?;
-            if !self.held.covers(&requested) {
+            if !self.holds(&requested) {
                 return Err(NarrowRefusal::NotGranted(NetRefusal::Narrow(requested)));
             }
             match requested {
@@ -243,6 +364,7 @@ impl Hosts {
         }
         let only = Arc::new(only);
         Ok(Self {
+            accepted: self.accepted.clone(),
             asked: self.asked.cut_to(&only),
             held: if is_every {
                 HostSet::Every
@@ -296,7 +418,7 @@ impl Hosts {
         if !self.held.has(&host, port) {
             return None;
         }
-        if !self.asked.has(&host, port) {
+        if !(self.accepted.has(&host, port) && self.asked.has(&host, port)) {
             return Some(Reach::Public);
         }
         let named = match &self.granted {
@@ -326,8 +448,9 @@ impl Hosts {
         })
     }
 
-    /// Whether `endpoint`'s host was asked for at each narrowing since the run's
-    /// own set, so that the run naming it is all it takes to reach it.
+    /// Whether `endpoint`'s host was asked for at each narrowing since the root's own
+    /// set, so that the run naming it, and a package's entry where the set is one's,
+    /// is all it takes to reach it.
     pub fn asks_for(&self, endpoint: &Endpoint) -> bool {
         self.asked
             .has(&endpoint.granted_host(), Some(endpoint.port))
@@ -678,7 +801,7 @@ impl fmt::Display for Endpoint {
 ///
 /// None keeps the string. A [`Self::Glob`]'s alone may be printed: it reads as
 /// a host and a port, so it has no part a URL's credentials go in, and
-/// [`Hosts::granted`] finds none in a list where any item has an `@`.
+/// [`HostList::parse`] finds none in a list where any item has an `@`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostFault {
     /// It's empty.
@@ -697,11 +820,11 @@ pub enum HostFault {
     /// the rest of a name, and it isn't `*` alone.
     Glob,
     /// It's no `hostname` or `hostname:port`, for any other reason, or it's a
-    /// name holding a `=` that a run was to be granted ([`Hosts::granted`]).
+    /// name holding a `=` in a list ([`HostList::parse`]).
     NotAHost,
 }
 
-/// Why an item isn't one a run can be granted.
+/// Why an item of a [`HostList`] isn't one a run can be granted, or a package accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantFault {
     Host(HostFault),

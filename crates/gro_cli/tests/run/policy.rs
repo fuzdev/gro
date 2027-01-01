@@ -159,6 +159,70 @@ fn what_a_package_isn_t_accepted_is_hinted() {
     );
 }
 
+/// A package that imports `net` needs it accepted and the run granted a host, each
+/// hinted alone: with no entry, the file's line; with one and no `--allow-net`, the
+/// flag's. Accepted and granted, it links, its handle its own; a host its entry
+/// lacks is refused naming it, before anything is looked up. Under `-A` no file is
+/// read, and it's handed the project's.
+#[test]
+fn a_package_s_net_needs_its_entry_and_the_run_s_flag() {
+    let main = "import { net } from 'dep/net.js';
+console.log(await net.fetch('http://b.test/').then(() => 'ok', (error) => error.message));
+";
+    let own = "import { net as own } from '@fuzdev/gro/net.ts';
+import { net } from 'dep/net.js';
+console.log(own === net);
+";
+    let mut files = DEP.to_vec();
+    files.extend([
+        (
+            "node_modules/dep/net.js",
+            "export { net } from '@fuzdev/gro/net.ts';\n",
+        ),
+        ("main.js", main),
+        ("own.js", own),
+    ]);
+    let fixtures = temp_fixtures("policy_net", &files);
+    let accept = |hosts: &str| {
+        let text = format!("{{\"packages\": {{\"dep\": {{\"net\": {{\"hosts\": [{hosts}]}}}}}}}}");
+        std::fs::write(fixtures.0.join(POLICY), text).unwrap();
+    };
+    let import = "hint: add packages[\"dep\"].net, naming the hosts it reaches, in the project's \
+                  gro.policy.json to grant what packages imported\n";
+    let run = run_with(&fixtures, &["--allow-net=b.test"], "main.js", &[]);
+    assert_eq!((run.code, &*run.stdout), (1, ""), "{}", run.stderr);
+    assert!(
+        run.stderr.ends_with(&format!("\n{import}")),
+        "{}",
+        run.stderr
+    );
+
+    accept("\"a.test\"");
+    let run = run_in(&fixtures, "main.js");
+    assert_eq!((run.code, &*run.stdout), (1, ""), "{}", run.stderr);
+    assert!(run.stderr.contains("--allow-net"), "{}", run.stderr);
+    assert!(!run.stderr.contains("packages[\"dep\"]"), "{}", run.stderr);
+
+    let run = run_with(&fixtures, &["--allow-net=b.test"], "main.js", &[]);
+    assert_eq!(
+        said(&run),
+        (
+            1,
+            "not_granted: b.test:80\n",
+            format!(
+                "error: net refused package 'dep': not_granted: b.test:80\n{REFUSALS_FAIL}\
+                 hint: add the host to packages[\"dep\"].net.hosts in the project's \
+                 gro.policy.json to grant what net refused package 'dep'\n"
+            )
+            .as_str()
+        )
+    );
+    let run = run_with(&fixtures, &["--allow-net=b.test"], "own.js", &[]);
+    assert_eq!(said(&run), (0, "false\n", ""));
+    let run = run_with(&fixtures, &["-A"], "own.js", &[]);
+    assert_eq!((run.code, &*run.stdout), (0, "true\n"), "{}", run.stderr);
+}
+
 /// A file that's there and isn't a policy refuses the run before any of it,
 /// exit 2, naming the file, and the fault's place in it.
 #[test]
@@ -178,7 +242,7 @@ fn a_refused_file_runs_nothing() {
         (
             r#"{"packages": {"dep": {"env": ["HOME"]}}}"#,
             "packages[\"dep\"].env can't be accepted for a package yet, only args, exit, stdout, \
-             stderr, and fs can",
+             stderr, fs, and net can",
         ),
         (
             r#"{"packages": {"dep": {"fs": {"write": ["out"]}}}}"#,
@@ -209,7 +273,7 @@ fn a_refused_file_runs_nothing() {
         (
             "{\"packages\": {\"dep\": {\"\\u001b[31m\": true}}}",
             "packages[\"dep\"][\"\\u001b[31m\"] is no kind of grant: a package can be accepted \
-             args, exit, stdout, stderr, and fs",
+             args, exit, stdout, stderr, fs, and net",
         ),
     ] {
         std::fs::write(&path, text).unwrap();

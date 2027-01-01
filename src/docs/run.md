@@ -109,7 +109,7 @@ one of which, in a run in no box, names a file the process writes outside every 
   `args`, `exit`, `stdout`, `stderr`, and `fs`, granted to the project's own modules by every run, `env`, `net`, and `spawn`, granted only by a flag,
   and `cwd`, `pid`, `runtime_version`, `blake3`, `tsv`, and the error modules, which need no grant.
   A package's import of one that needs a grant is refused when the graph links, unless the run is under `-A` or the [policy file](authority.md#the-policy-file) accepts it,
-  which it can for `args`, `exit`, `stdout`, `stderr`, and `fs` alone.
+  which it can for `args`, `exit`, `stdout`, `stderr`, `fs`, and `net` alone.
   Another specifier of `@fuzdev/gro` loads a module of Gro's library from the binary's own copy, never from a package, or is refused naming why
   ([the builtin modules and Gro's library](#the-builtin-modules-and-gros-library) has each).
 - A `./x.js` specifier whose file is missing while `./x.ts` exists is refused with a hint naming the sibling,
@@ -326,7 +326,8 @@ each a root the run reads and writes, added as the run goes, and nothing else of
   `net.narrow` holds a fetch and its redirects to fewer hosts, and to public ones alone with `net.narrow({hosts: ['*']})`.
 - **Beside a program**, by `--allow-run=` or `--allow-run-in=`, and in a project whose root is `/`, it needs the run's own process list, and is refused, exit 2, on a machine that makes none ([box](box.md#namespaces) has when, and [how a machine allows it](box.md#how-a-machine-allows-the-list)). `-A` asks for none.
 - **The programs the run starts get none of it**: each still reaches the run's own loopback at most ([box](box.md#namespaces)).
-- **A package's modules get none of it either**: no flag but `-A` grants a package `net`, and the [policy file](authority.md#the-policy-file) can't yet, so the project's code hands one a narrowed handle or its `fetch`.
+- **A package's modules get none of it by the flag alone**: one reaches the hosts named both here and by its entry in the [policy file](authority.md#the-policy-files-rules), `localhost` and any address that isn't public among what both have to name.
+  Without an entry, the project's code hands one a narrowed handle or its `fetch`. `-A` grants a package every host.
 
 #### --allow-run
 
@@ -708,7 +709,7 @@ So does a call a builtin module refused for a grant its handle doesn't hold, cau
   - what a narrowed root refuses
   - a directory no exec root of the root's scope holds, the run's root's being the ones `--allow-run-in=` granted
 - **`net`:** what the program itself asks a `net` handle for, a child's among them, each a `NetError` `not_granted`:
-  - a host that isn't one of the handle's, or that `narrow` is asked for, the root's being the ones `--allow-net=` granted
+  - a host that isn't one of the handle's, or that `narrow` is asked for, the project's root's being the ones `--allow-net=` granted and a package's root's those of them its entry holds too
   - an address the grant doesn't reach, asked for as itself or as `localhost`
   - a scheme but `http:` and `https:`
 
@@ -716,7 +717,7 @@ So does a call a builtin module refused for a grant its handle doesn't hold, cau
 
 After the run's own error, if it has one, stderr lists the first 8 distinct refusals of either kind in the order they happened,
 `error: import() refused: <its message>` for an import and `error: env refused: not_granted: <name>`, `error: fs refused <need>: not_granted: <path>`, `error: spawn refused: not_granted: <program>`, or `error: net refused: not_granted: <host or scheme>` for a call, never a value,
-`error: fs refused package '<name>' <need>: not_granted: <path>` for a call through a handle of a package the [policy file](authority.md#the-policy-file) accepts `fs`, by its key in the file,
+`error: fs refused package '<name>' <need>: not_granted: <path>` for a call through a handle of a package the [policy file](authority.md#the-policy-file) accepts `fs`, by its key in the file, and `error: net refused package '<name>': …` for one it accepts `net`,
 escaped as a usage error's argument is (`\u{1b}`),
 and a message past 2 KiB cut there and marked with its length,
 then counts the rest, a retry of an unlisted one included: `error: N more refusals, not listed`,
@@ -731,6 +732,7 @@ Last come the hints, each saying what would let a refused call through:
   a builtin module it imported, a variable, a program, a variable forwarded to a program, a directory, or a host.
 - **an entry to add to the [policy file](authority.md#the-policy-file)**, for what it could accept of a package's, like
   `hint: set packages["a"].stdout and packages["b"].exit to true in the project's gro.policy.json to grant what packages imported`.
+  `fs` and `net` have lines of their own, naming what to add at `packages["a"].fs` or `packages["a"].net`, for an import and for a call the entry refused, a redirect's among them.
   Where the run lacks the grant too, the flag's hint prints beside it, as a package needs both.
 - **a change to the code**, where a flag alone isn't enough. A handle keeps the grant it was opened with,
   so under `--allow-write=out` `fs.project` still can't write in `out`: open the directory with `fs.open_dir` and write through that handle.
@@ -738,8 +740,8 @@ Last come the hints, each saying what would let a refused call through:
   or open the target's directory by its own path, under a flag naming it where no root already holds it.
   A new entry at the project's top level stays read-only in the run's box: create it before the run, or write in a directory a flag names.
   A top-level dot-name, like `.env.production`, stays read-only made or not, but for a directory a flag names, so a write of the name itself hints writing it outside the run.
-  A granted name that resolved to an address that isn't public is fetched by the address itself, under a flag naming it.
-  A redirect to a host the run isn't granted hints at the flag, but not one to `localhost` or to an address that isn't public, since a grant would let any server the run asks send it there.
+  A granted name that resolved to an address that isn't public, in a fetch by the run's own `net`, is fetched by the address itself, under a flag naming it.
+  A redirect to a host the run isn't granted, of a fetch by the run's own `net`, hints at the flag, but not one to `localhost` or to an address that isn't public, since a grant would let any server the run asks send it there.
   And `localhost`, or its address, refused by `net` in a run in its box that has started a program by `start`, also hints at that [child's `net`](spawn.md#a-childs-net), since the program listens on the run's own loopback.
 
 The refused names are the program's choice, so pasting a hint runs nothing beyond the command, but it grants what the program asked for: read the names first.
@@ -766,7 +768,7 @@ An fs refusal's `<need>` is the kind of grant it needed, in its hint's words:
 for a `remove` or `rename`, through a handle that doesn't write, of a path that is, or holds, a root's directory by its text, which the rule keeping each root's directory in place refuses whatever the run grants ([fs](fs.md#on-gro)),
 and two refusals of one path that needed different kinds are two lines.
 
-There's no hint for a name outside a narrowed handle's set, which no flag widens, for a local host that a `net` handle narrowed to `*` wasn't narrowed to by name too, for any refusal under `-A`, whose roots reach everything,
+There's no hint for a name outside a narrowed handle's set, which no flag widens, for a local host that a `net` handle narrowed to `*` wasn't narrowed to by name too, for a host a narrowed `net` handle lacks, a redirect's among them, or a name it was narrowed to at an address that isn't public, for any refusal under `-A`, whose roots reach everything,
 or for `pass_env: 'all'`, which no flag grants.
 A refused `import()` of a builtin module gets one in two cases only: the project's own import of a builtin module the flags don't grant, which records the row it needed, and a package's import of one the policy file could accept.
 A package is granted no host module by any flag, and most rules are grantable by nothing.

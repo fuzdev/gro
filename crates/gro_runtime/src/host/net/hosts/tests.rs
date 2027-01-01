@@ -3,8 +3,8 @@ use url::{Host, Url};
 use super::super::addresses::{Reach, reachable};
 use super::super::refusal::{NamedBy, NetRefusal};
 use super::{
-    BAD_PORTS, GrantFault, HostFault, HostGrant, Hosts, InvalidGrant, InvalidHost, LoopbackGrant,
-    NarrowRefusal, Requested,
+    BAD_PORTS, GrantFault, HostFault, HostGrant, HostList, Hosts, InvalidGrant, InvalidHost,
+    LoopbackGrant, NarrowRefusal, Requested,
 };
 
 /// The set of `hosts`, as a run is granted them.
@@ -706,6 +706,136 @@ fn a_handle_asks_for_what_it_was_narrowed_to_by_name() {
         ),
     ] {
         assert_eq!(hosts.asks_for(&local), is_asked, "{hosts:?}");
+    }
+}
+
+/// What a package accepted `entry` reaches in a run granted `run` is what each reaches
+/// alone, both ways round: held where both hold the host and its port, and at an
+/// address that isn't public only where both name it.
+#[test]
+fn an_overlap_reaches_what_both_reach() {
+    const PUBLIC: Option<Reach> = Some(Reach::Public);
+    const LOOPBACK: Option<Reach> = Some(Reach::Loopback);
+    let address = Some(Reach::Address("10.0.0.5".parse().unwrap()));
+    let cases = [
+        (&["a.test"][..], &["a.test"][..], "http://a.test/", PUBLIC),
+        (&["a.test"], &["b.test"], "http://a.test/", None),
+        (&["a.test"], &["b.test"], "http://b.test/", None),
+        (&["*"], &["a.test"], "http://a.test/", PUBLIC),
+        (&["*"], &["a.test"], "http://b.test/", None),
+        (&["*"], &["*"], "http://a.test/", PUBLIC),
+        // a wildcard against a name, itself, one under it, and one apart
+        (&["*.a.test"], &["b.a.test"], "http://b.a.test/", PUBLIC),
+        (&["*.a.test"], &["b.a.test"], "http://c.a.test/", None),
+        (&["*.a.test"], &["a.test"], "http://a.test/", None),
+        (&["*.a.test"], &["*.a.test"], "http://c.a.test/", PUBLIC),
+        (&["*.a.test"], &["*.b.a.test"], "http://c.b.a.test/", PUBLIC),
+        (&["*.a.test"], &["*.b.a.test"], "http://c.a.test/", None),
+        (&["*.a.test"], &["*.b.test"], "http://c.a.test/", None),
+        (&["*"], &["*.a.test"], "http://b.a.test/", PUBLIC),
+        (&["*"], &["*.a.test"], "http://a.test/", None),
+        // a port
+        (&["a.test:80"], &["a.test"], "http://a.test/", PUBLIC),
+        (&["a.test:80"], &["a.test"], "http://a.test:81/", None),
+        (&["a.test:80"], &["a.test:81"], "http://a.test/", None),
+        (&["a.test:80"], &["a.test:81"], "http://a.test:81/", None),
+        (&["*"], &["a.test:81"], "http://a.test:81/", PUBLIC),
+        (&["*"], &["a.test:81"], "http://a.test/", None),
+        // the machine's own, and its network's
+        (&["*"], &["localhost"], "http://localhost/", PUBLIC),
+        (
+            &["localhost"],
+            &["localhost"],
+            "http://localhost/",
+            LOOPBACK,
+        ),
+        (&["localhost"], &["a.test"], "http://localhost/", None),
+        (&["*", "localhost"], &["*"], "http://localhost/", PUBLIC),
+        (
+            &["*", "localhost"],
+            &["*", "localhost"],
+            "http://localhost/",
+            LOOPBACK,
+        ),
+        (
+            &["*", "localhost:80"],
+            &["*", "localhost"],
+            "http://localhost/",
+            LOOPBACK,
+        ),
+        (
+            &["*", "localhost:80"],
+            &["*", "localhost"],
+            "http://localhost:81/",
+            PUBLIC,
+        ),
+        (
+            &["*", "localhost:80"],
+            &["*", "localhost:81"],
+            "http://localhost/",
+            PUBLIC,
+        ),
+        (&["*"], &["10.0.0.5"], "http://10.0.0.5/", PUBLIC),
+        (&["10.0.0.5"], &["10.0.0.5"], "http://10.0.0.5/", address),
+        (&["10.0.0.5"], &["a.test"], "http://10.0.0.5/", None),
+        (
+            &["*", "10.0.0.5"],
+            &["*", "10.0.0.5"],
+            "http://10.0.0.5/",
+            address,
+        ),
+    ];
+    for (one, other, url, reached) in cases {
+        for (run, entry) in [(one, other), (other, one)] {
+            let entry = HostList::parse(entry.iter().copied()).unwrap();
+            let hosts = only(run).overlap(&entry);
+            let held = check(&hosts, url).ok();
+            let got = held.map(|endpoint| hosts.reach(&endpoint).unwrap());
+            assert_eq!(got, reached, "{run:?} {entry} {url}");
+        }
+    }
+}
+
+/// A handle narrowed from a package's names no host its entry doesn't, and whether it
+/// asked for one is its own narrowings' alone.
+#[test]
+fn a_narrowed_overlap_names_no_more_than_the_entry() {
+    let entry = HostList::parse(["*", "localhost:80"]).unwrap();
+    let hosts = only(&["*", "localhost", "10.0.0.5"]).overlap(&entry);
+    let narrowed = hosts.narrow(["*", "localhost", "10.0.0.5"]).unwrap();
+    for (url, reached) in [
+        ("http://localhost/", Reach::Loopback),
+        ("http://localhost:81/", Reach::Public),
+        ("http://10.0.0.5/", Reach::Public),
+        ("http://a.test/", Reach::Public),
+    ] {
+        assert_eq!(reach(&narrowed, url), reached, "{url}");
+        let endpoint = check(&narrowed, url).unwrap();
+        assert_eq!(
+            narrowed.asks_for(&endpoint),
+            url != "http://a.test/",
+            "{url}"
+        );
+    }
+    let star = hosts.narrow(["*"]).unwrap();
+    assert_eq!(reach(&star, "http://localhost/"), Reach::Public);
+}
+
+/// A list prints each host once, as it's read, `*` first.
+#[test]
+fn a_list_prints_what_it_holds() {
+    for (list, printed) in [
+        (&["a.test"][..], "a.test"),
+        (&["*"], "*"),
+        (
+            &["b.test:80", "A.test", "*", "*.c.test", "a.test"],
+            "*, a.test, b.test:80, *.c.test",
+        ),
+        (&["127.1", "[::1]:3000"], "127.0.0.1, [::1]:3000"),
+        (&["a.test", "a.test:80"], "a.test, a.test:80"),
+    ] {
+        let list = HostList::parse(list.iter().copied()).unwrap();
+        assert_eq!(list.to_string(), printed);
     }
 }
 

@@ -11,7 +11,7 @@
 As designed, the record of what a run actually used (files read, processes spawned, env read, hosts reached),
 taken by the host as each call happens.
 A host function isn't told which module called it: attributing a use to a package takes an instance of the host module per origin,
-built for `fs` (a package's `fs` refusal names the package), and to a module a stack walk per call, so how finely a use is attributed (the entry, a package, or a module) is open.
+built for `fs` (a package's `fs` or `net` refusal names the package), and to a module a stack walk per call, so how finely a use is attributed (the entry, a package, or a module) is open.
 It's evidence of [use](#reach-need-and-use), and it enforces nothing.
 
 ## admission
@@ -329,10 +329,10 @@ It isn't a release binary's hash pin, the hash a caller checks the binary's file
 ## policy file
 
 The committed record of the grants accepted in review, `gro.policy.json` at a project's root.
-Built so far, it accepts a package the grants that scope nothing and `fs`, the directories it reads and writes, each held to what the run grants, and its packages widen no run ([authority](authority.md#the-policy-file)).
+Built so far, it accepts a package the grants that scope nothing, `fs`, the directories it reads and writes, and `net`, the hosts it reaches, each held to what the run grants, and its packages widen no run ([authority](authority.md#the-policy-file)).
 It also lists the tasks `gro task <path>` runs on gro, each with the builtins it may invoke, whose grants its run holds ([authority](authority.md#its-tasks)).
 The project's check on gro (`gro check`) diffs it like a lockfile, failing on a widening an entry could accept until a person accepts it ([authority](authority.md#in-gro-check)).
-Designed, it also accepts packages `env`, `net`, and `spawn`, which then fail the check too,
+Designed, it also accepts packages `env` and `spawn`, which then fail the check too,
 and it names a spawn grant's programs, while each one's pin, a real path that differs per machine, lives in a local file that isn't committed.
 
 ## pre-pass

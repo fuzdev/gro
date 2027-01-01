@@ -16,8 +16,8 @@
 //! and asking the host for the builtin's namespace, whose members are native
 //! (`host/native.rs`). So a run has one namespace of each builtin for the
 //! project. A package the run's policy file accepts a grant with a scope for
-//! (`fs`) has an instance of the row of its own ([`Instances`]), declared as
-//! the run starts: a facade named by the row's URL with `?holder=` and the
+//! (`fs`, `net`) has an instance of the row of its own ([`Instances`]),
+//! declared as the run starts: a facade named by the row's URL with `?holder=` and the
 //! package's number, over a backing script of the same text named the same
 //! way, which the host knows by its name in the run's table, never by taking
 //! the name apart, and gives a namespace of the package's own. Whatever has
@@ -305,7 +305,7 @@ pub struct Instance {
 }
 
 /// The run's instances: one of each row whose grant a package holds by a
-/// scope of its own (`fs`), for each package the run's policy file accepts
+/// scope of its own (`fs`, `net`), for each package the run's policy file accepts
 /// that grant, installed where its entry names it, declared as the run
 /// starts, before any JS, from its [`Authority`]. A run with none, every
 /// run with no policy file and every unconfined one, declares nothing and

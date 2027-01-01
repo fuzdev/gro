@@ -1894,7 +1894,8 @@ fn check_fails_on_a_need_the_policy_file_could_accept() {
     let project = diffed_project(
         "verb_check_policy",
         "import 'dep';\nexport const gen = () => '';\n",
-        "import { fs } from '@fuzdev/gro/fs.ts';\nexport const a = fs;\n",
+        "import { fs } from '@fuzdev/gro/fs.ts';\nimport { net } from '@fuzdev/gro/net.ts';\n\
+         export const a = [fs, net];\n",
     );
     let path = project.0.join("gro.policy.json");
     // a file's entry that accepts what nothing needs prints for pruning
@@ -1906,8 +1907,9 @@ fn check_fails_on_a_need_the_policy_file_could_accept() {
         };
         format!(
             "needs acceptance:
-  dep: fs
+  dep: fs, net
     fs: src/lib/x.gen.ts -> node_modules/dep/index.js
+    net: src/lib/x.gen.ts -> node_modules/dep/index.js
 {unneeded}error: {BINARY_NAME} check fails because gro.policy.json doesn't accept what the \
              packages above need ({BINARY_NAME} policy prints the whole diff)
 "
@@ -1940,7 +1942,19 @@ fn check_fails_on_a_need_the_policy_file_could_accept() {
             assert!(!stdout.contains(NOT_DIFFED), "{args:?}: {stdout}");
         }
     }
+    // accepted one of the two, the other still fails it
     std::fs::write(&path, r#"{"packages": {"dep": {"fs": {"read": ["."]}}}}"#).unwrap();
+    let (code, stdout, stderr) = run(fgro_in(&project.0, &CHECK_DIFF_ONLY));
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("needs acceptance:\n  dep: net\n    net: src/lib/x.gen.ts"),
+        "{stderr}"
+    );
+    std::fs::write(
+        &path,
+        r#"{"packages": {"dep": {"fs": {"read": ["."]}, "net": {"hosts": ["a.test"]}}}}"#,
+    )
+    .unwrap();
     let (code, stdout, stderr) = run(fgro_in(&project.0, &CHECK_DIFF_ONLY));
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(!stderr.contains("needs acceptance"), "{stderr}");

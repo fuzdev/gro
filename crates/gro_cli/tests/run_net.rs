@@ -475,8 +475,8 @@ fn a_refusal_hints_at_its_grant() {
 
 /// A refusal no grant would lift hints at none: a narrowed handle's, whatever the run
 /// is granted, and an address that isn't public, or `localhost`, a redirect led to,
-/// which naming would let any server reach. A narrowed handle's redirect to a host the
-/// run lacks still hints.
+/// which naming would let any server reach. The run's own handle, led to the same host
+/// a narrowed one is, hints.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -499,11 +499,8 @@ fn a_refusal_no_grant_lifts_hints_at_none() {
         for (grant, args, expected) in [
             (&both, &["narrowed.mjs", &other, &a.host][..], &[][..]),
             (&both, &["narrowed.mjs", &redirect, &a.host], &[]),
-            (
-                &one,
-                &["narrowed.mjs", &named, &a.host],
-                &[HINT_REDIRECT, HINT_GO],
-            ),
+            (&one, &["narrowed.mjs", &named, &a.host], &[]),
+            (&one, &["top.mjs", &named], &[HINT_REDIRECT, HINT_GO]),
             (&one, &["top.mjs", &public], &[HINT_REDIRECT, HINT_GO]),
             (&one, &["top.mjs", &redirect], &[]),
             (&one, &["top.mjs", &local], &[]),
@@ -629,12 +626,444 @@ fn a_star_the_run_isn_t_granted_hints_at_both_ways_out() {
     }
 }
 
+/// What a package's `net` lacked of its entry, `dep`'s.
+const HINT_DEP_HOST: &str = "hint: add the host to packages[\"dep\"].net.hosts in the project's \
+                             gro.policy.json to grant what net refused package 'dep'";
+const HINT_DEP_NAMED: &str = "hint: '*' accepts only hosts at public addresses: add the host \
+                              itself to packages[\"dep\"].net.hosts in the project's \
+                              gro.policy.json to grant what net refused package 'dep'";
+const HINT_DEP_EVERY: &str = "hint: only a package accepted '*' narrows to '*': add '*' to \
+                              packages[\"dep\"].net.hosts in the project's gro.policy.json to \
+                              grant what net refused package 'dep', or narrow to the hosts it's \
+                              accepted";
+const HINT_DEP_REDIRECT: &str = "hint: a redirect led to a host package 'dep' isn't accepted: add \
+                                 it to packages[\"dep\"].net.hosts in the project's \
+                                 gro.policy.json to follow it";
+const HINT_DEP_ADDRESS: &str = "hint: no grant of that name reaches an address that isn't public: \
+                                have package 'dep' fetch the address itself, and name it both in \
+                                packages[\"dep\"].net.hosts in the project's gro.policy.json and \
+                                in --allow-net";
+
+/// A project of [`project`]'s with the packages `dep` and `two`, each handing out its
+/// own `net`, and a copy of `dep` nested in `two`. `packages.mjs` has each of its
+/// arguments but the first, a holder and a URL joined by a `>`, fetched by that
+/// holder's `net`, one by one, and prints what each gives; its first is `caught`, or
+/// `top` to let the first failure end the run. The holder `narrowed` is `dep`'s
+/// narrowed to the URL's host, `star` to `*`, and `apart` to `apart.test`, and the
+/// holder `narrow` narrows `dep`'s to what's after the `>`. `started.mjs` starts a
+/// program, then is `packages.mjs`.
+fn with_packages(name: &str) -> Scratch {
+    let project = project(name);
+    let write = |path: &str, text: &str| {
+        let path = project.0.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    for (path, name) in [
+        ("node_modules/dep", "dep"),
+        ("node_modules/two", "two"),
+        ("node_modules/two/node_modules/dep", "dep"),
+    ] {
+        write(
+            &format!("{path}/package.json"),
+            &format!(
+                "{{\"name\": \"{name}\", \"type\": \"module\", \"exports\": {{\"./*\": \"./*\"}}}}\n"
+            ),
+        );
+        write(
+            &format!("{path}/net.js"),
+            "export {net} from '@fuzdev/gro/net.ts';\n",
+        );
+    }
+    write(
+        "node_modules/two/nested.js",
+        "export {net} from 'dep/net.js';\n",
+    );
+    write(
+        "packages.mjs",
+        "import {args} from '@fuzdev/gro/args.ts';
+const [how, ...asks] = args;
+const load = async (path) => (await import(path)).net;
+const holders = {
+	project: () => load('@fuzdev/gro/net.ts'),
+	dep: () => load('dep/net.js'),
+	two: () => load('two/net.js'),
+	nested: () => load('two/nested.js'),
+	narrowed: async (url) => (await load('dep/net.js')).narrow({hosts: [new URL(url).host]}),
+	star: async () => (await load('dep/net.js')).narrow({hosts: ['*']}),
+	apart: async () => (await load('dep/net.js')).narrow({hosts: ['apart.test']}),
+};
+for (const ask of asks) {
+	const [holder, url] = ask.split('>');
+	const asked =
+		holder === 'narrow'
+			? load('dep/net.js').then((net) => typeof net.narrow({hosts: [url]}))
+			: holders[holder](url).then((net) => net.fetch(url)).then((response) => response.text());
+	if (how === 'top') await asked;
+	else console.log(await asked.catch((error) => error.kind ?? error.message.split(':')[0]));
+}
+",
+    );
+    write(
+        "started.mjs",
+        "import {spawn} from '@fuzdev/gro/spawn.ts';
+await (await spawn.program('true').start([])).closed;
+await import('./packages.mjs');
+",
+    );
+    project
+}
+
+/// Writes `project`'s policy file, accepting each of `entries`, a package, `net` of
+/// its hosts.
+fn accept(project: &Scratch, entries: &[(&str, &[&str])]) {
+    let entries: Vec<String> = entries
+        .iter()
+        .map(|(name, hosts)| format!("\"{name}\": {{\"net\": {{\"hosts\": {hosts:?}}}}}"))
+        .collect();
+    let text = format!("{{\"packages\": {{{}}}}}\n", entries.join(", "));
+    std::fs::write(project.0.join("gro.policy.json"), text).unwrap();
+}
+
+/// The refusals a run's stderr lists.
+fn listed(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .filter(|line| line.starts_with("error: net refused"))
+        .collect()
+}
+
+/// A command of `fgro` with the arguments it's given.
+type Started = fn(&[&str]) -> Command;
+
+/// Every way a run granted a host is started: in each box, and in none.
+fn each_way(case: &str) -> Vec<(&'static [&'static str], Started)> {
+    let mut ways: Vec<(&'static [&'static str], Started)> = Vec::new();
+    for flags in boxed(case) {
+        ways.push((flags, fgro_command));
+    }
+    ways.push((&["run"], below_the_floor));
+    ways
+}
+
+/// A package accepted `net` reaches the hosts that both its entry and the run's grant
+/// hold, in a box and in none; each it doesn't is refused naming it, hinting at the side
+/// that lacks the host, or at both; and the project's own `net`, another package's, and
+/// a nested copy's are each their own.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_package_reaches_what_its_entry_and_the_run_hold() {
+    let project = with_packages("run_net_packages");
+    let sites = [(); 4].map(|()| Site::start().unwrap());
+    let [both, run_only, entry_only, neither] = sites.each_ref().map(|site| &*site.host);
+    accept(
+        &project,
+        &[
+            ("dep", &[both, entry_only, "apart.test"]),
+            ("two", &[run_only, "*"]),
+        ],
+    );
+    let grant = allow_net(&format!("{both},{run_only},apart.test"));
+    let refused = |name: &str, host: &str| {
+        format!("error: net refused package '{name}': not_granted: {host}")
+    };
+    let of = |holder: &str, host: &str| format!("{holder}>http://{host}/ok");
+    for (flags, command) in each_way("a_package_reaches_what_its_entry_and_the_run_hold") {
+        for (asks, printed, lines, hinted) in [
+            (
+                vec![
+                    of("dep", both),
+                    of("narrowed", both),
+                    of("two", run_only),
+                    of("project", both),
+                    of("project", run_only),
+                ],
+                "ok\nok\nok\nok\nok\n",
+                vec![],
+                &[][..],
+            ),
+            (
+                vec![of("dep", run_only)],
+                "not_granted\n",
+                vec![refused("dep", run_only)],
+                &[HINT_DEP_HOST],
+            ),
+            (
+                vec![of("dep", entry_only)],
+                "not_granted\n",
+                vec![refused("dep", entry_only)],
+                &[HINT_HOST, HINT_GO],
+            ),
+            (
+                vec![of("dep", neither)],
+                "not_granted\n",
+                vec![refused("dep", neither)],
+                &[HINT_DEP_HOST, HINT_HOST, HINT_GO],
+            ),
+            // `*` accepts no address that isn't public, whatever the run names
+            (
+                vec![of("two", both)],
+                "not_granted\n",
+                vec![format!(
+                    "error: net refused package 'two' the address 127.0.0.1, a loopback address: \
+                     not_granted: {both}"
+                )],
+                &[
+                    "hint: '*' accepts only hosts at public addresses: add the host itself to \
+                   packages[\"two\"].net.hosts in the project's gro.policy.json to grant what \
+                   net refused package 'two'",
+                ],
+            ),
+            // a handle the package narrowed is widened by no grant, though both lack it
+            (
+                vec![of("apart", neither)],
+                "not_granted\n",
+                vec![refused("dep", neither)],
+                &[],
+            ),
+            (
+                vec![of("star", both)],
+                "not_granted\n",
+                vec!["error: net refused package 'dep': not_granted: *".to_owned()],
+                &[HINT_DEP_EVERY, HINT_EVERY, HINT_GO],
+            ),
+            (
+                vec![format!("narrow>{run_only}")],
+                "not_granted\n",
+                vec![refused("dep", run_only)],
+                &[HINT_DEP_HOST],
+            ),
+        ] {
+            let args: Vec<&str> = asks.iter().map(String::as_str).collect();
+            let args = granting(
+                flags,
+                &grant,
+                &[&["packages.mjs", "caught"], &args[..]].concat(),
+            );
+            let (code, stdout, stderr) = ended(in_project(command(&args), &project));
+            let why = format!("{flags:?} {asks:?}: {stderr}");
+            assert_eq!(code, Some(i32::from(!lines.is_empty())), "{why}");
+            assert_eq!(stdout, printed, "{why}");
+            assert_eq!(listed(&stderr), lines, "{why}");
+            assert_eq!(hints(&stderr), hinted, "{why}");
+        }
+
+        // the copy nested in `two` is none the file names
+        let asks = [of("nested", both), of("dep", both)];
+        let args = ["packages.mjs", "caught", &asks[0], &asks[1]];
+        let args = granting(flags, &grant, &args);
+        let (code, stdout, stderr) = ended(in_project(command(&args), &project));
+        assert_eq!(code, Some(1), "{flags:?}: {stderr}");
+        assert_eq!(stdout.lines().last(), Some("ok"), "{stdout}{stderr}");
+        assert!(stderr.contains("error: import() refused: "), "{stderr}");
+        assert_eq!(hints(&stderr), Vec::<&str>::new(), "{stderr}");
+    }
+}
+
+/// A host at an address that isn't public is a package's only where both its entry and
+/// the run's grant name it, whichever of them has a `*` too.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_package_s_local_host_is_named_in_both() {
+    let project = with_packages("run_net_packages_local");
+    let site = Site::start().unwrap();
+    let port = site.host.split_once(':').unwrap().1;
+    for host in [&*site.host, &format!("localhost:{port}")] {
+        let named = format!("*,{host}");
+        let ask = format!("dep>http://{host}/ok");
+        let narrowed = format!("narrowed>http://{host}/ok");
+        for (entry, grant, ask, expected) in [
+            (&["*", host][..], &*named, &ask, None),
+            (&["*", host], &named, &narrowed, None),
+            (&[host], &named, &ask, None),
+            (&["*"], &named, &ask, Some(&[HINT_DEP_NAMED][..])),
+            // narrowed to the host by name, so the entry naming it would do
+            (&["*"], &named, &narrowed, Some(&[HINT_DEP_NAMED])),
+            (&["*", host], "*", &ask, Some(&[HINT_NAMED, HINT_GO])),
+            (
+                &["*"],
+                "*",
+                &ask,
+                Some(&[HINT_DEP_NAMED, HINT_NAMED, HINT_GO]),
+            ),
+            (
+                &["a.test"],
+                "*",
+                &ask,
+                Some(&[HINT_DEP_HOST, HINT_NAMED, HINT_GO]),
+            ),
+            // the handle was narrowed to `*` alone, which names it nowhere
+            (&["*"], &named, &format!("star>http://{host}/ok"), Some(&[])),
+        ] {
+            accept(&project, &[("dep", entry)]);
+            let grant = allow_net(grant);
+            for (flags, command) in each_way("a_package_s_local_host_is_named_in_both") {
+                let args = granting(flags, &grant, &["packages.mjs", "caught", ask]);
+                let (code, stdout, stderr) = ended(in_project(command(&args), &project));
+                let why = format!("{flags:?} {grant} {entry:?} {ask}: {stderr}");
+                assert_eq!(code, Some(i32::from(expected.is_some())), "{why}");
+                let printed = if expected.is_some() {
+                    "not_granted\n"
+                } else {
+                    "ok\n"
+                };
+                assert_eq!(stdout, printed, "{why}");
+                assert_eq!(hints(&stderr), expected.unwrap_or_default(), "{why}");
+            }
+        }
+    }
+}
+
+/// A redirect to a host a package lacks fails nothing it catches, and where it ends the
+/// run hints at the side that lacks the host, never one at an address that isn't public;
+/// and a name at such an address, in a run whose entry and grant hold it, hints at naming
+/// the address in both.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_package_s_redirect_is_held_to_what_it_reaches() {
+    let project = with_packages("run_net_packages_redirect");
+    let [a, b] = [Site::start().unwrap(), Site::start().unwrap()];
+    let to = |host: &str| format!("dep>{}/to/302?http%3A%2F%2F{host}%2Fok", a.origin);
+    let public = to("a.test");
+    let narrowed = public.replacen("dep", "narrowed", 1);
+    for (entry, grant, how, ask, code, expected) in [
+        (
+            &[&*a.host][..],
+            format!("{},a.test", a.host),
+            "top",
+            &public,
+            1,
+            &[HINT_DEP_REDIRECT][..],
+        ),
+        (
+            &[&a.host, "a.test"],
+            a.host.clone(),
+            "top",
+            &public,
+            1,
+            &[HINT_REDIRECT, HINT_GO],
+        ),
+        (
+            &[&a.host],
+            a.host.clone(),
+            "top",
+            &public,
+            1,
+            &[HINT_DEP_REDIRECT, HINT_REDIRECT, HINT_GO],
+        ),
+        (&[&a.host], a.host.clone(), "caught", &public, 0, &[]),
+        // no grant widens a handle the package narrowed
+        (&[&a.host], a.host.clone(), "top", &narrowed, 1, &[]),
+        (
+            &[&a.host],
+            format!("{},{}", a.host, b.host),
+            "top",
+            &to(&b.host),
+            1,
+            &[],
+        ),
+        (
+            &[&a.host, &b.host],
+            format!("{},{}", a.host, b.host),
+            "top",
+            &to(&b.host),
+            0,
+            &[],
+        ),
+    ] {
+        accept(&project, &[("dep", entry)]);
+        let grant = allow_net(&grant);
+        for (flags, command) in each_way("a_package_s_redirect_is_held_to_what_it_reaches") {
+            let args = granting(flags, &grant, &["packages.mjs", how, ask]);
+            let (ended_by, _, stderr) = ended(in_project(command(&args), &project));
+            let why = format!("{flags:?} {grant} {entry:?} {ask}: {stderr}");
+            assert_eq!(ended_by, Some(code), "{why}");
+            assert_eq!(hints(&stderr), expected, "{why}");
+        }
+    }
+
+    if host_namespace_probe() != "entered" {
+        println!("not run in part: no namespace to put a hosts file in");
+        return;
+    }
+    std::fs::write(project.0.join("hosts"), "10.0.0.5 private.test\n").unwrap();
+    accept(&project, &[("dep", &["*.test"])]);
+    for (holder, expected) in [
+        ("dep", &[HINT_DEP_ADDRESS, HINT_GO][..]),
+        // it would have to narrow to the address too
+        ("narrowed", &[]),
+        ("project", &[HINT_ADDRESS, HINT_GO]),
+    ] {
+        let mut wrapper = Command::new("unshare");
+        wrapper.args(["-rm", "sh", "-c", WITH_HOSTS, "hosts"]);
+        let ask = format!("{holder}>http://private.test/");
+        let args = ["run", "--allow-net=*", "packages.mjs", "top", &ask];
+        let (code, _, stderr) = ended(in_project(wrapped_fgro_command(wrapper, &args), &project));
+        assert_eq!(
+            (code, hints(&stderr)),
+            (Some(1), expected.to_vec()),
+            "{holder}: {stderr}"
+        );
+    }
+}
+
+/// A child's `net` a package is handed is the project's still: it reaches what the run
+/// may, and what it's refused names no package.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_child_s_net_handed_to_a_package_is_the_project_s() {
+    if !needs_a_process_list("a_child_s_net_handed_to_a_package_is_the_project_s") {
+        return;
+    }
+    let project = with_packages("run_net_packages_child");
+    accept(&project, &[("dep", &["a.test"])]);
+    std::fs::write(
+        project.0.join("node_modules/dep/uses.js"),
+        "export {net} from '@fuzdev/gro/net.ts';
+export const use = (handle) => handle.fetch('http://b.test/').catch((error) => error.message);
+",
+    )
+    .unwrap();
+    std::fs::write(
+        project.0.join("hands.mjs"),
+        "import {spawn} from '@fuzdev/gro/spawn.ts';
+import {use} from 'dep/uses.js';
+const child = await spawn.program('true').start([]);
+console.log(await use(child.net));
+await child.closed;
+",
+    )
+    .unwrap();
+    let args = ["run", "--allow-run=true", "--allow-net=a.test", "hands.mjs"];
+    let (code, stdout, stderr) = ended(in_project(fgro_command(&args), &project));
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_eq!(stdout, "not_granted: b.test:80\n", "{stderr}");
+    assert_eq!(
+        listed(&stderr),
+        ["error: net refused: not_granted: b.test:80"],
+        "{stderr}"
+    );
+    assert_eq!(hints(&stderr), Vec::<&str>::new(), "{stderr}");
+}
+
 /// Puts its `$0` in place of the system's hosts file, then is the rest.
 const WITH_HOSTS: &str = r#"mount --bind "$0" /etc/hosts && exec "$@""#;
 
 /// A granted name at an address that isn't public is refused, saying what it came to,
 /// its hint naming the address as what to fetch, and only where that ended the run and
-/// a grant could reach it.
+/// a grant could reach it, which none does for a narrowed handle.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -663,6 +1092,15 @@ fn a_name_at_a_private_address_hints_at_the_address() {
             1,
             &[HINT_ADDRESS, HINT_GO],
         ),
+        // it would have to narrow to the address too, whatever the run is granted
+        (
+            "--allow-net=private.test",
+            "narrowed.mjs",
+            &["private.test"],
+            1,
+            &[],
+        ),
+        ("--allow-net=*", "narrowed.mjs", &["*"], 1, &[]),
         // granted everything, it lacks no grant
         ("-A", "narrowed.mjs", &["*"], 1, &[]),
     ] {
@@ -747,6 +1185,42 @@ fn localhost_refused_beside_a_child_hints_at_its_net() {
         (Some(1), vec![HINT_HOST, HINT_GO]),
         "{stderr}"
     );
+}
+
+/// `localhost` refused a package once the run has started a program hints at what its
+/// entry lacks, then at the child's `net`, by its own handle and by one it narrowed to
+/// the host; and before a program is started at the entry alone.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn localhost_refused_a_package_beside_a_child_hints_at_its_net() {
+    if !needs_a_process_list("localhost_refused_a_package_beside_a_child_hints_at_its_net") {
+        return;
+    }
+    let project = with_packages("run_net_packages_child_hint");
+    for (entry, holder, hint) in [
+        ("a.test", "dep", HINT_DEP_HOST),
+        ("*", "dep", HINT_DEP_NAMED),
+        ("*", "narrowed", HINT_DEP_NAMED),
+    ] {
+        accept(&project, &[("dep", &[entry])]);
+        let ask = format!("{holder}>http://localhost:1234/");
+        for (file, expected) in [
+            ("started.mjs", &[hint, HINT_CHILD][..]),
+            ("packages.mjs", &[hint]),
+        ] {
+            let grant = "--allow-net=*,localhost:1234";
+            let args = ["run", "--allow-run=true", grant, file, "caught", &ask];
+            let (code, _, stderr) = ended(in_project(fgro_command(&args), &project));
+            assert_eq!(
+                (code, hints(&stderr)),
+                (Some(1), expected.to_vec()),
+                "{entry} {holder} {file}: {stderr}"
+            );
+        }
+    }
 }
 
 /// `localhost` granted, with nothing listening on the machine's loopback, says whose

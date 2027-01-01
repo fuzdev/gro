@@ -1037,10 +1037,12 @@ native_members! {
         spawn::start::iterator_throw(state, scope, iterator, error)
     }
 
-    /// `net`, the root handle, of every host the run is granted
-    /// ([`net::client::root`]).
-    value net(state, _granted: NetGrant; scope) for "@fuzdev/gro/net.ts" handle NET(prototype) {
-        net::client::root(state, scope, prototype).map(Into::into)
+    /// `net`, its holder's root handle, of every host the run is granted, or of
+    /// those of them a package is accepted ([`net::client::root`]).
+    value net(state, _granted: NetGrant; scope) for "@fuzdev/gro/net.ts"
+        bound holder handle NET(prototype)
+    {
+        net::client::root(state, scope, prototype, holder).map(Into::into)
     }
 
     /// `net.narrow({hosts})`, called on `handle` ([`net::client::narrow`]).

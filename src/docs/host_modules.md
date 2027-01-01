@@ -87,7 +87,7 @@ What follows holds on both, but where it names one; [on gro](#net-on-gro) has th
   so a stateful `toString` can't differ between the check and the send.
 - `net.narrow({hosts})` is a handle limited to `hosts`, and it only shrinks,
   as [`env.narrow`](process_modules.md) limits names.
-  The root handle allows every host on Node, as the root `Env` allows every name, and on gro the ones [`--allow-net=`](run.md#the-grant-flags) names.
+  The root handle allows every host on Node, as the root `Env` allows every name, and on gro the ones [`--allow-net=`](run.md#the-grant-flags) names, or for a package those of them its entry in the [policy file](authority.md#the-policy-files-rules) holds too.
   An empty list reaches nothing.
 - A host is `hostname`, any port, or `hostname:port`, normalized through `URL`
   (lowercase, IDNA, the IPv4 and IPv6 forms) with one trailing dot dropped, so `example.com.` is `example.com`
@@ -131,6 +131,7 @@ The module's TSDoc has each op's contract.
 ### `net` on gro
 
 `--allow-net=` names the hosts the project's modules reach and says which addresses each is reached at ([run](run.md#the-grant-flags)), and `-A` grants every host at any address.
+A package imports `net` only where the [policy file](authority.md#the-policy-file) accepts it, and reaches the hosts both its entry and the flag hold.
 A refused address is `not_granted`, its `cause` saying what the name resolved to, like `a.example resolved to 10.0.0.5, a private address`.
 
 **Who connects.** A boxed run opens no socket past its own loopback.
@@ -577,11 +578,10 @@ The guard is frozen, as every function of a builtin is, its `length` and `name` 
 ## Designed
 
 What the runtime's host modules don't have yet. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
-The [policy file](authority.md#the-policy-file) accepting `env`, `net`, and `spawn` for a package is designed too.
+The [policy file](authority.md#the-policy-file) accepting `env` and `spawn` for a package is designed too.
 
 ### net
 
-- Accept `net` for a package in the [policy file](authority.md#the-policy-file), by host.
 - Name the address a host is reached at in the flag, so a machine on the local network is reached by its name with nothing looked up.
 
 ### watch

@@ -388,7 +388,7 @@ where the host modules and grants land with their first consumer.
       and lazy host init, with no code cache a run writes ([design](#design) marks what's built of its cache and host init)
 - [ ] the seal on the global object, with named exceptions
 - [ ] lockdown, freezing the intrinsics of every confined run, prototyped and built after the first release;
-      until it lands a package's `fs` view is a guardrail, and a package accepted nothing can catch, by patching a shared prototype,
+      until it lands a package's `fs` view and `net` hosts are guardrails, and a package accepted nothing can catch, by patching a shared prototype,
       what an accepted one passes through it ([authority](authority.md#open-questions))
 - [ ] the host modules (fs, spawn, watch, net, and the process modules), the grants, and the policy file, enforced,
       with the box under every run and its children, landing with Gro on Gro ([status](status.md) has what's built of each)

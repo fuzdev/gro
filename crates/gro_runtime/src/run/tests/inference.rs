@@ -10,12 +10,13 @@ use std::path::{Path, PathBuf};
 use super::super::{Ended, run_recorded};
 use crate::confine::Confinement;
 use crate::engine::{EngineOptions, init_engine};
-use crate::host::net::hosts::Hosts;
+use crate::host::net::hosts::{HostList, Hosts};
 use crate::loader::grant::{GrantRefusal, PackageRefusal};
 use crate::loader::graph::{FailureReason, Graph, Recording};
 use crate::policy::inference::{EntryKind, Holder, InferOptions, RunEntries, RunEntry, infer};
 use crate::policy::{
     AcceptedGrants, AcceptedPackage, CAPABILITIES, Capabilities, Installed, PackageFsGrant,
+    PackageNetGrant,
 };
 use crate::resolver::Capability;
 use crate::test_support::{TestDir, never_exits};
@@ -108,7 +109,7 @@ fn grants(kinds: Capabilities) -> Grants {
 }
 
 /// What a package is accepted: each of `kinds`, `fs` reading the project's
-/// root.
+/// root and `net` of every host at a public address.
 fn accepted(kinds: Capabilities) -> AcceptedGrants {
     let has = |capability| kinds.contains(capability);
     AcceptedGrants {
@@ -120,6 +121,9 @@ fn accepted(kinds: Capabilities) -> AcceptedGrants {
             read: vec![".".to_owned()],
             write: Vec::new(),
             temp: false,
+        }),
+        net: has(Capability::Net).then(|| PackageNetGrant {
+            hosts: HostList::parse(["*"]).unwrap(),
         }),
     }
 }

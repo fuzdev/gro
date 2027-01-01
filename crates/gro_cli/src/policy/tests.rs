@@ -22,6 +22,68 @@ fn listed(name: &str, capabilities: &[Capability]) -> Listed {
     Listed {
         name: name.to_owned(),
         capabilities: set(capabilities),
+        fs: None,
+        hosts: None,
+    }
+}
+
+/// `listed` accepted `net` of `hosts`.
+fn reaching(listed: Listed, hosts: &str) -> Listed {
+    Listed {
+        hosts: Some(hosts.to_owned()),
+        ..listed
+    }
+}
+
+/// An accepted `fs` shows each part its entry has, and a directory whose name holds the
+/// line's own punctuation, a space, or what a terminal obeys is quoted, so none reads as
+/// more than itself.
+#[test]
+fn a_listed_fs_shows_its_directories() {
+    let line = |read: &[&str], write: &[&str], temp: bool| {
+        let owned = |dirs: &[&str]| dirs.iter().map(|dir| (*dir).to_owned()).collect();
+        let row = Listed {
+            fs: Some(PackageFsGrant {
+                read: owned(read),
+                write: owned(write),
+                temp,
+            }),
+            ..reaching(listed("dep", &[Capability::Fs, Capability::Net]), "a.test")
+        };
+        let mut out = String::new();
+        push_listed(&mut out, &row, "");
+        out
+    };
+    for (read, write, temp, shown) in [
+        (
+            &["src", "static"][..],
+            &["static/generated"][..],
+            true,
+            "reads src, static; writes static/generated; temp",
+        ),
+        (&["."], &[], false, "reads ."),
+        (&[], &[], true, "temp"),
+        (&["a", "b"], &["b"], false, "reads a, b; writes b"),
+        (&["a,b"], &[], false, r#"reads "a,b""#),
+        (&["a; writes b"], &[], false, r#"reads "a; writes b""#),
+        (&["a), net (*"], &[], false, r#"reads "a), net (*""#),
+        (&["a\"; temp"], &[], false, r#"reads "a\"; temp""#),
+        (&["a b"], &[], false, r#"reads "a b""#),
+        // each mark alone, with no space to have it quoted
+        (
+            &["a;b", "a(b", "a)b", "a\"b"],
+            &[],
+            false,
+            r#"reads "a;b", "a(b", "a)b", "a\"b""#,
+        ),
+        (&["a\u{202e}b"], &[], false, r#"reads "a\u{202e}b""#),
+        // a fullwidth comma
+        (&["a\u{ff0c}b"], &[], false, "reads \"a\u{ff0c}b\""),
+    ] {
+        assert_eq!(
+            line(read, write, temp),
+            format!("  dep: fs ({shown}), net (a.test)\n")
+        );
     }
 }
 
@@ -32,9 +94,19 @@ fn listed(name: &str, capabilities: &[Capability]) -> Listed {
 fn a_listing_prints_each_group() {
     let root = PathBuf::from("/p");
     let listing = PolicyListing {
-        accepted_named: vec![listed("a", &[Capability::Args, Capability::Stdout])],
+        accepted_named: vec![
+            listed("a", &[Capability::Args, Capability::Stdout]),
+            reaching(
+                listed("n", &[Capability::Fs, Capability::Net]),
+                "*, *.b.test, a.test:80",
+            ),
+        ],
         accepted_unnamed: vec![
             (listed("b", &[Capability::Exit]), Unnamed::Read),
+            (
+                reaching(listed("bn", &[Capability::Net]), "a.test"),
+                Unnamed::Read,
+            ),
             (listed("c", &[Capability::Stderr]), Unnamed::NotInstalled),
             (
                 listed("d", &[Capability::Args]),
@@ -80,14 +152,16 @@ fn a_listing_prints_each_group() {
         format!(
             "{LISTING_HEADER}accepted and named:
   a: args, stdout
+  n: fs, net (*, *.b.test, a.test:80)
 accepted, named by no file read:
   b: exit
+  bn: net (a.test)
   c: stderr (not installed)
   d: args (not found, because it's no valid package name)
 named, not accepted:
   a: fs, spawn, net
   e\\u{{1b}}[2J: exit
-  (spawn and net can't be accepted for a package yet)
+  (spawn can't be accepted for a package yet)
 named by a copy no entry can accept:
   f at node_modules/e/node_modules/f: args
   g\\u{{1b}}h at /elsewhere/node_modules/g\\u{{1b}}h: env (no entry can name the package, because a key is a \
@@ -513,10 +587,16 @@ fn a_diff_prints_each_state() {
             NeedsAcceptance {
                 name: "fetcher".to_owned(),
                 root: PathBuf::from("/p/node_modules/fetcher"),
-                needs: needs(&[(
-                    Need::Grant(Capability::Fs),
-                    &[data, "/p/node_modules/fetcher/a.js"],
-                )]),
+                needs: needs(&[
+                    (
+                        Need::Grant(Capability::Fs),
+                        &[data, "/p/node_modules/fetcher/a.js"],
+                    ),
+                    (
+                        Need::Grant(Capability::Net),
+                        &[data, "/p/node_modules/fetcher/n.js"],
+                    ),
+                ]),
                 unnameable: None,
             },
         ],
@@ -536,10 +616,6 @@ fn a_diff_prints_each_state() {
                             &format!("{repos}/index.js"),
                             &format!("{repos}/git.js"),
                         ],
-                    ),
-                    (
-                        Need::Grant(Capability::Net),
-                        &[report, &format!("{repos}/net.js")],
                     ),
                 ]),
                 unnameable: None,
@@ -599,14 +675,14 @@ fn a_diff_prints_each_state() {
     stdout: gro.config.ts -> node_modules/@scope/files/log.js
     stderr by import(): gro.config.ts -> import() src/lib/lazy.ts -> \
          node_modules/@scope/files/err.js
-  fetcher: fs
+  fetcher: fs, net
     fs: src/routes/data.gen.ts -> node_modules/fetcher/a.js
+    net: src/routes/data.gen.ts -> node_modules/fetcher/n.js
 needs what gro.policy.json can't accept:
-  @fuzdev/fuz_repos: env, spawn, net (env, spawn, and net can't be accepted for a package yet)
+  @fuzdev/fuz_repos: env, spawn (env and spawn can't be accepted for a package yet)
     env: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/env.js
     spawn: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/index.js -> \
          node_modules/@fuzdev/fuz_repos/dist/git.js
-    net: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/net.js
   fetcher: watch, stdin (watch and stdin aren't on gro yet)
     watch: src/routes/data.gen.ts -> node_modules/fetcher/b.js
     stdin: src/routes/data.gen.ts -> node_modules/fetcher/c.js

@@ -55,19 +55,27 @@ pub(super) fn report_refused(refused: &Refusals, entry_dir: Option<&EntryDir>) {
 /// import() refused: <message>`, `error: env refused: <message>`, `error:
 /// spawn refused: <message>`, `error: net refused: <message>`, the address after
 /// `refused` where that's what was, or `error: fs refused <need>: <message>`,
-/// the need in its hint's words, `error: fs refused package '<name>'
-/// <need>: <message>` for a package's handle.
+/// the need in its hint's words. An `fs` or a `net` one of a package's handle has
+/// `package '<name>'` right after `refused`.
 /// `src/docs/run.md` §A refusal fails the run states the rules.
 pub(super) fn refusal_line(refusal: &Refusal) -> String {
     let message = escape_controls(&refusal.message);
+    let package = refusal.package.as_deref().map_or_else(String::new, |name| {
+        format!(" package '{}'", escape_controls(name))
+    });
     match refusal.by {
         RefusedBy::Import => format!("error: import() refused: {message}"),
         RefusedBy::Env => format!("error: env refused: {message}"),
         RefusedBy::Spawn => format!("error: spawn refused: {message}"),
-        RefusedBy::Net(None) => format!("error: net refused: {message}"),
+        RefusedBy::Net(None) => format!("error: net refused{package}: {message}"),
         RefusedBy::Net(Some(refused)) => {
             format!(
-                "error: net refused {}, {refused}: {message}",
+                "error: net refused{package}{} {}, {refused}: {message}",
+                if refusal.package.is_some() {
+                    " the address"
+                } else {
+                    ""
+                },
                 refused.address
             )
         }
@@ -89,10 +97,7 @@ pub(super) fn refusal_line(refusal: &Refusal) -> String {
                 Some(FsNeed::Temp) => "a temporary directory",
                 None => "what no grant allows",
             };
-            let whose = refusal.package.as_deref().map_or_else(String::new, |name| {
-                format!("package '{}' ", escape_controls(name))
-            });
-            format!("error: fs refused {whose}{need}: {message}")
+            format!("error: fs refused{package} {need}: {message}")
         }
     }
 }
@@ -147,9 +152,15 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
     let mut flagged = !hints.is_empty();
     hints.extend(package_hint(refused));
     hints.extend(package_fs_hint(refused));
+    hints.extend(package_net_hint(refused));
     hints.extend(refused.needed.iter().filter_map(|needed| match needed {
         NeededGrant::PackageFs { name, need } if is_npm_name(name) => {
             Some(package_fs_need_hint(name, *need))
+        }
+        NeededGrant::PackageNet { name, need } if is_npm_name(name) => {
+            // the one of a package's that names a flag
+            flagged |= *need == NetNeed::Address;
+            Some(package_net_need_hint(name, *need))
         }
         _ => None,
     }));
@@ -158,6 +169,7 @@ pub(super) fn grant_hints(refused: &Refusals, entry_dir: Option<&EntryDir>) -> V
             NeededGrant::Module(_)
             | NeededGrant::Package { .. }
             | NeededGrant::PackageFs { .. }
+            | NeededGrant::PackageNet { .. }
             | NeededGrant::Net(_) => {}
             NeededGrant::Env(name) if hint_name(name) => names.push(name),
             NeededGrant::Env(_) => some_env = true,
@@ -448,10 +460,14 @@ fn net_hint(need: NetNeed) -> String {
 }
 
 /// The hint naming what the policy file could accept for the packages that
-/// imported what needs it, if any did, but for `fs`, whose entry is an
-/// object, not `true`, and has its own line ([`package_fs_hint`]).
+/// imported what needs it, if any did, but for `fs` and `net`, whose entries are
+/// objects, not `true`, each with its own line ([`package_fs_hint`],
+/// [`package_net_hint`]).
 fn package_hint(refused: &Refusals) -> Option<String> {
-    let (paths, what) = package_paths(refused, |capability| capability != Capability::Fs)?;
+    let (paths, what) = package_paths(refused, |capability| {
+        !matches!(capability, Capability::Fs | Capability::Net)
+    })?;
+    let paths = prose_list(&paths, Conjunction::And);
     Some(format!(
         "hint: set {paths} to true in the project's {POLICY_FILE} to grant {what} packages imported"
     ))
@@ -461,9 +477,22 @@ fn package_hint(refused: &Refusals) -> Option<String> {
 /// let through by accepting them `fs`.
 fn package_fs_hint(refused: &Refusals) -> Option<String> {
     let (paths, what) = package_paths(refused, |capability| capability == Capability::Fs)?;
+    let paths = prose_list(&paths, Conjunction::And);
     Some(format!(
         "hint: add {paths}, naming the directories each reads and writes, in the project's \
          {POLICY_FILE} to grant {what} packages imported"
+    ))
+}
+
+/// The hint naming the packages whose import of `net` the policy file could
+/// let through by accepting them `net`.
+fn package_net_hint(refused: &Refusals) -> Option<String> {
+    let (paths, what) = package_paths(refused, |capability| capability == Capability::Net)?;
+    let each = if paths.len() == 1 { "it" } else { "each" };
+    Some(format!(
+        "hint: add {}, naming the hosts {each} reaches, in the project's {POLICY_FILE} to grant \
+         {what} packages imported",
+        prose_list(&paths, Conjunction::And)
     ))
 }
 
@@ -474,7 +503,7 @@ fn package_fs_hint(refused: &Refusals) -> Option<String> {
 fn package_paths(
     refused: &Refusals,
     wanted: impl Fn(Capability) -> bool,
-) -> Option<(String, &'static str)> {
+) -> Option<(Vec<String>, &'static str)> {
     let mut some = refused.more_names.contains(&NameKind::Package);
     let mut paths = Vec::new();
     for needed in &refused.needed {
@@ -491,7 +520,7 @@ fn package_paths(
         }
     }
     let what = if some { "some of what" } else { "what" };
-    (!paths.is_empty()).then(|| (prose_list(&paths, Conjunction::And), what))
+    (!paths.is_empty()).then_some((paths, what))
 }
 
 /// The hint for what `fs` refused the package `name`, one [`is_npm_name`]
@@ -523,6 +552,38 @@ fn package_fs_need_hint(name: &str, need: FsNeed) -> String {
             "hint: fs refused package '{name}' a symlink leaving a directory {POLICY_FILE} \
              accepts it: accept the target's directory in the project by its own path and open \
              it there with fs.open_dir, or keep the link within the directory"
+        ),
+    }
+}
+
+/// The hint for what `net` refused the package `name`, one [`is_npm_name`]
+/// takes, for want of `need` in its entry: the JSON path in the policy file that
+/// would accept it, never the host, since the package or a server chose it.
+fn package_net_need_hint(name: &str, need: NetNeed) -> String {
+    let hosts = format!("{}.net.hosts", package_path(name));
+    let file = format!("in the project's {POLICY_FILE}");
+    let refused = format!("to grant what net refused package '{name}'");
+    match need {
+        // a child's is the project's, never a package's
+        NetNeed::Host | NetNeed::Child => {
+            format!("hint: add the host to {hosts} {file} {refused}")
+        }
+        NetNeed::Every => format!(
+            "hint: only a package accepted '*' narrows to '*': add '*' to {hosts} {file} \
+             {refused}, or narrow to the hosts it's accepted"
+        ),
+        NetNeed::Named => format!(
+            "hint: '*' accepts only hosts at public addresses: add the host itself to {hosts} \
+             {file} {refused}"
+        ),
+        NetNeed::Address => format!(
+            "hint: no grant of that name reaches an address that isn't public: have package \
+             '{name}' fetch the address itself, and name it both in {hosts} {file} and in \
+             {ALLOW_NET}"
+        ),
+        NetNeed::Redirect => format!(
+            "hint: a redirect led to a host package '{name}' isn't accepted: add it to {hosts} \
+             {file} to follow it"
         ),
     }
 }

@@ -113,26 +113,64 @@ pub enum NotGranted {
     Net {
         /// The address the program named, by itself or as `localhost`.
         address: Option<AddressRefusal>,
-        /// What would have allowed it, if a grant would.
-        need: Option<NetNeed>,
+        /// Whose handle it was, and what would have allowed it, if a grant would.
+        needs: NetNeeds,
         /// Whether it was the machine's loopback, asked for in a run whose
         /// programs listen on its own.
         apart: bool,
     },
 }
 
+/// Whose handle a refused `net` call was made on, and what it needed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NetNeeds {
+    /// The package's whose handle it was, `None` for the project's.
+    pub package: Option<PackageNetNeed>,
+    /// What the run's own grant would need.
+    pub run: Option<NetNeed>,
+}
+
+/// The package whose `net` was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageNetNeed {
+    /// Its name in the policy file.
+    pub name: String,
+    /// What its entry in the file would need.
+    pub entry: Option<NetNeed>,
+}
+
+impl NetNeeds {
+    /// Whether nothing would have allowed it.
+    pub fn is_empty(&self) -> bool {
+        self.run.is_none()
+            && self
+                .package
+                .as_ref()
+                .is_none_or(|package| package.entry.is_none())
+    }
+
+    /// The grants it needed, a package's entry's before the run's.
+    fn into_grants(self) -> impl Iterator<Item = NeededGrant> {
+        let entry = self.package.and_then(|PackageNetNeed { name, entry }| {
+            entry.map(|need| NeededGrant::PackageNet { name, need })
+        });
+        entry.into_iter().chain(self.run.map(NeededGrant::Net))
+    }
+}
+
 /// What a refused `net` call needed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetNeed {
-    /// The host, which the run's own handle lacks.
+    /// The host, which the root handle lacks.
     Host,
-    /// Every host, `*`, which the run's own handle was asked to narrow to and lacks.
+    /// Every host, `*`, which the root handle was asked to narrow to and lacks.
     Every,
     /// An address, or `localhost`, named: only `*` holds it.
     Named,
     /// Nothing: a granted name came to an address no grant of a name reaches.
     Address,
-    /// The host a redirect led to, which the run isn't granted.
+    /// The host a redirect led to, which the run isn't granted, or the package
+    /// accepted.
     Redirect,
     /// A child's own `net`, not a grant: the program asked for the machine's
     /// loopback, where the programs it started listen on the run's.
@@ -240,6 +278,14 @@ pub enum NeededGrant {
         /// The kind.
         need: FsNeed,
     },
+    /// What a package's `net` call needed of its entry in the policy file, by kind
+    /// alone, as the run's is, never [`NetNeed::Child`].
+    PackageNet {
+        /// The package's name.
+        name: String,
+        /// The kind.
+        need: NetNeed,
+    },
     /// An environment variable to read, by its name.
     Env(String),
     /// An fs grant, by its kind.
@@ -268,7 +314,9 @@ impl NeededGrant {
             Self::Env(_) => Some(NameKind::Env),
             Self::Run(_) => Some(NameKind::Run),
             Self::RunEnv(_) => Some(NameKind::RunEnv),
-            Self::Package { .. } | Self::PackageFs { .. } => Some(NameKind::Package),
+            Self::Package { .. } | Self::PackageFs { .. } | Self::PackageNet { .. } => {
+                Some(NameKind::Package)
+            }
             Self::Module(_) | Self::Fs(_) | Self::Net(_) | Self::RunIn | Self::EntryDirImport => {
                 None
             }
@@ -287,7 +335,7 @@ pub enum NameKind {
     /// A variable to forward to a program ([`NeededGrant::RunEnv`]).
     RunEnv,
     /// A package to accept a grant for ([`NeededGrant::Package`],
-    /// [`NeededGrant::PackageFs`]).
+    /// [`NeededGrant::PackageFs`], [`NeededGrant::PackageNet`]).
     Package,
 }
 
@@ -350,7 +398,8 @@ pub struct Refusal {
     /// value: `not_granted: HOME`.
     pub message: String,
     /// The package by its name in the policy file whose `fs` handle or
-    /// namespace was refused, none for the project's and every other kind.
+    /// namespace, or `net` handle, was refused, none for the project's and every
+    /// other kind.
     pub package: Option<String>,
 }
 
@@ -385,9 +434,9 @@ pub struct Refusals {
     pub outside_granted: Vec<String>,
     /// The messages, cut, of the first [`MAX_LISTED_REFUSALS`] distinct `net`
     /// refusals another machine's answer brought, a redirect or a name's
-    /// address, with what each needed. They fail nothing caught, so one is only
-    /// told when it's the run's uncaught error.
-    pub net_answers: Vec<(String, NetNeed)>,
+    /// address, with whose handle each was of and what it needed. They fail
+    /// nothing caught, so one is only told when it's the run's uncaught error.
+    pub net_answers: Vec<(String, NetNeeds)>,
 }
 
 impl Refusals {
@@ -470,9 +519,13 @@ impl Refusals {
     }
 
     /// Records a `net` call's `not_granted` about `target` that another
-    /// machine's answer brought, with what it needed, while there's room.
-    pub(crate) fn record_net_answer(&mut self, target: &str, need: NetNeed) {
-        let answer = (cut(&format!("{NOT_GRANTED}: {target}")).into_owned(), need);
+    /// machine's answer brought, with what it needed, if a grant would have allowed
+    /// it, while there's room.
+    pub(crate) fn record_net_answer(&mut self, target: &str, needs: NetNeeds) {
+        if needs.is_empty() {
+            return;
+        }
+        let answer = (cut(&format!("{NOT_GRANTED}: {target}")).into_owned(), needs);
         if self.net_answers.len() < MAX_LISTED_REFUSALS && !self.net_answers.contains(&answer) {
             self.net_answers.push(answer);
         }
@@ -494,13 +547,14 @@ impl Refusals {
             self.need(NeededGrant::Fs(FsNeed::OpenDir));
         }
         if error == NET_ERROR.name {
-            let answer = self
-                .net_answers
-                .iter()
-                .find(|(kept, _)| *kept == cut(message));
-            if let Some(&(_, need)) = answer {
-                self.need(NeededGrant::Net(need));
+            // the error doesn't say whose handle it was, so each holder refused it is told
+            let answers = std::mem::take(&mut self.net_answers);
+            for (_, needs) in answers.iter().filter(|(kept, _)| *kept == cut(message)) {
+                for grant in needs.clone().into_grants() {
+                    self.need(grant);
+                }
             }
+            self.net_answers = answers;
         }
     }
 
@@ -525,14 +579,19 @@ impl Refusals {
             }
             NotGranted::Net {
                 address,
-                need,
+                needs,
                 apart,
             } => {
-                let child = apart.then_some(NetNeed::Child);
-                for need in child.into_iter().chain(need) {
-                    self.need(NeededGrant::Net(need));
+                if apart {
+                    self.need(NeededGrant::Net(NetNeed::Child));
                 }
-                RefusedBy::Net(address)
+                let package = needs.package.as_ref().map(|package| package.name.clone());
+                for grant in needs.into_grants() {
+                    self.need(grant);
+                }
+                let message = format!("{NOT_GRANTED}: {target}");
+                self.list(RefusedBy::Net(address), &message, package);
+                return;
             }
             NotGranted::Fs {
                 need,
@@ -599,7 +658,8 @@ impl Refusals {
             | NeededGrant::Run(name)
             | NeededGrant::RunEnv(name)
             | NeededGrant::Package { name, .. }
-            | NeededGrant::PackageFs { name, .. },
+            | NeededGrant::PackageFs { name, .. }
+            | NeededGrant::PackageNet { name, .. },
         ) = (needed.name_kind(), &needed)
         {
             let names = self

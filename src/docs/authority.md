@@ -7,7 +7,7 @@
 > Built today are the omissions (no runtime namespace, no Node compat, no remote imports, no authority globals), the link-time grant check by origin,
 > the grant flags [run](run.md#usage) lists, the policy file for what [it accepts so far](#the-policy-file), with `gro policy` and `gro check`'s diff of it,
 > and the kernel [box](box.md) under `gro eval`, every `gro run` but `-A`, and every command of Gro's that gro runs, where the box can go up.
-> Not built are `watch` and `stdin`, a package's `env`, `net`, and `spawn`, a task's or a script's own grants, this machine's acceptance of anything but linked directories, the command that accepts a package, the deny overlays, the seal, and lockdown,
+> Not built are `watch` and `stdin`, a package's `env` and `spawn`, a task's or a script's own grants, this machine's acceptance of anything but linked directories, the command that accepts a package, the deny overlays, the seal, and lockdown,
 > each marked where this doc states it.
 
 These terms carry this doc, and the [glossary](glossary.md) defines them and the others:
@@ -51,7 +51,7 @@ As designed, a run gets:
   scoped to reads under the project root
 - **once the committed policy file accepts it, in review:** writes in the project but to what the box leaves out, the programs it starts,
   the public env names it declares (`HOME`, `LANG`, `TERM`, `TZ`, and `CI`), and any host module a dependency imports
-  (built for a package's `args`, `exit`, `stdout`, `stderr`, and `fs`)
+  (built for a package's `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`)
 - **once this machine accepts it too**, since a cloned repo's file can't vouch for itself: reads and writes outside the project,
   writes into `.git`, `node_modules`, or another top-level dot-entry, every other env name,
   and the network, by named hosts (accepting a blanket grant is designed too, the same way and shown as the widest class).
@@ -80,9 +80,9 @@ holds their union ([Gro's workflow](runtime.md#gros-workflow-on-the-runtime)).
 The source proposes grants by the host modules it imports, and the committed policy file authorizes them,
 so a dependency bump that newly imports a host module the package's entry in the policy file doesn't accept fails at link time in every run on gro that loads it, short of `-A`,
 the same shape as a lockfile change.
-`gro check` on gro fails on that bump before any JS runs, for a kind a package can be accepted (`args`, `exit`, `stdout`, `stderr`, and `fs`),
+`gro check` on gro fails on that bump before any JS runs, for a kind a package can be accepted (`args`, `exit`, `stdout`, `stderr`, `fs`, and `net`),
 and only where what it runs from the project reaches the package (the config, the genfiles, and the listed tasks, never a `gro run` script);
-a package's new `env`, `net`, or `spawn`, which no entry accepts yet, prints without failing it ([in `gro check`](#in-gro-check)).
+a package's new `env` or `spawn`, which no entry accepts yet, prints without failing it ([in `gro check`](#in-gro-check)).
 An entry is written into the file by hand, since the command that accepts a package isn't built.
 Inference proposes and the loader enforces: every edge, literal or computed, is checked against the importer's accepted grants when it links,
 so the policy holds even where a static walk can't see an `import()` whose specifier is computed,
@@ -112,14 +112,16 @@ A project's policy file, `gro.policy.json` beside its `package.json`, accepts pa
 {
 	"packages": {
 		"some_package": {"stdout": true, "exit": true},
-		"@scope/other": {"args": true, "fs": {"read": ["src", "static"], "write": ["static/generated"], "temp": true}}
+		"@scope/other": {"args": true, "fs": {"read": ["src", "static"], "write": ["static/generated"], "temp": true}},
+		"some_client": {"net": {"hosts": ["api.example.com", "*.example.org"]}}
 	}
 }
 ```
 
-Built so far are the package grants that scope nothing (`args`, `exit`, `stdout`, and `stderr`, each `true`)
-and `fs`, an object whose `read` and `write` are each a list of the project's directories and whose `temp` is `true`.
-`env`, `net`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
+Built so far are the package grants that scope nothing (`args`, `exit`, `stdout`, and `stderr`, each `true`),
+`fs`, an object whose `read` and `write` are each a list of the project's directories and whose `temp` is `true`,
+and `net`, an object whose `hosts` is a list of hosts spelled as [`--allow-net=`](run.md#the-grant-flags) takes them.
+`env`, `spawn`, and the host modules not on gro yet can't be accepted for a package, and a module that needs no grant takes no entry.
 No package is known to need an entry yet: a package that takes its capabilities as parameters needs no entry.
 
 A package holds only what's both accepted and granted to the run, so what `packages` accepts widens no run.
@@ -129,7 +131,7 @@ An entry accepts a directory, not its contents, so a module written there before
   each once, before the box goes up and any JS runs.
   `gro run -A`, `gro eval`, an entry in no project, and the Node gro read none.
 - **Where it's read, a file that's there is a policy, or gro refuses it**, exit 2, before anything runs
-  ([the policy file's rules](#the-policy-files-rules) has each rule, which package an entry names and what a package's `fs` reaches among them).
+  ([the policy file's rules](#the-policy-files-rules) has each rule, which package an entry names and what a package's `fs` and `net` reach among them).
 - **Its `tasks`** decide where `gro task <path>` runs a listed task and with which builtins' grants, a boundary, while its refusal of an invoke the entry doesn't list is a guardrail ([its tasks](#its-tasks)).
 - **What checks it.** `gro policy` diffs and lists the file ([listing it](#listing-it)), and `gro check` on gro fails on a need an entry of the file could accept ([in `gro check`](#in-gro-check)).
 
@@ -145,6 +147,9 @@ What it bounds:
   but a package that patches an intrinsic a project handle passes through catches the handle and acts as the project with it, a few lines of code,
   and so does a package handed a project handle, or importing an accepted package's reexport of its namespace.
   The run's box reads the whole project, so no boundary covers what the view keeps out.
+- The hosts a package's `net` reaches, those its entry names, are a [guardrail](glossary.md#guardrail) until the intrinsics are frozen, defeated by the same code:
+  a patched intrinsic that catches a project handle or its `fetch`, one the package is handed, or an accepted package's reexport.
+  The [network helper](glossary.md#network-helper) is a boundary for the run's hosts alone, since it can't tell a package's request from the project's.
 - What `exit` and the streams do is the run's, so accepting them lets a package end the run and write what the terminal shows.
 
 What writes it. The file itself is a [review signal](glossary.md#review-signal) to whoever reads its diff.
@@ -579,15 +584,29 @@ and a package's module imports them as the project's does (built on gro, [host m
   A refused call names the package, and its hint the entry's JSON path, never a directory, beside the run's flag where the run lacks the grant too ([run](run.md#a-refusal-fails-the-run)).
   Accepting a write to a directory the run loads modules from hands the package what the code there holds,
   and one any later command runs hands it that command's reach ([the time-shifted write](#the-time-shifted-write)).
+- **A package's `net` is its own.** A package accepted `net` imports a namespace of its own, as for `fs`: its handle, each one narrowed from it, and each one's `fetch` act as the package wherever they go.
+  It reaches the hosts that both its entry and the run's `--allow-net=` hold, by host and port, so an entry of `api.example.com` in a run granted `'*'`, or the other way round, reaches that one host,
+  and an entry whose hosts the run is granted none of links, with every fetch refused.
+  With no `--allow-net=` the package's import of `net` fails, as the project's does.
+  A host is an exact name, an address, `*.example.com` for every name under one, or `*`, each but `*` with or without a port, read by the flag's rules ([run](run.md#the-grant-flags)),
+  and written only as gro reads it, the spelling `gro policy` prints: `а.test` with a Cyrillic `а` is refused, naming `xn--80a.test`, and so are `%61.test`, `A.test`, `a.test.`, `127.1`, and `a.test:0443`.
+  That's the file's rule alone, since the flag is typed by whoever runs it, and it makes the list a [review signal](glossary.md#review-signal) that says what it accepts, as the rule for a package's name does.
+  A name there holds only `a` to `z`, `0` to `9`, `.`, `-`, and `_`, where the flag takes more, like `a;b.test`: `"a.test,b.test"`, which is one host, is refused, so no host reads as two or hides another script.
+  One can still look like another in those letters, as `examp1e.com` does.
+  `*` accepts every host at a public address, never all the run is granted: `localhost`, or an address that isn't public, is reached only where the entry and the flag both name it.
+  A redirect is held to the same hosts. A child's [`net`](spawn.md#a-childs-net) handed to a package stays the project's.
+  A refused call names the package, and its hint `packages["<name>"].net.hosts`, never the host, beside the run's flag where the run lacks it too.
 - **It's read once**, before the box goes up and any JS runs, by `gro run` of an entry in a project (one inside `node_modules` included)
   and by every command of Gro's that runs on gro, the listing and a command's `--help` included, and by `gro task <path>` to decide where it runs, in the pre-pass.
   `gro run -A`, `gro eval`, an entry in no project, and the Node gro, whether run directly or as a fallback, read none.
 - **A file that's there is a policy, or the run is refused**, exit 2, before anything runs, naming the file and the JSON path of the fault, for any of:
   - a symlink, anything but a regular file, one with another name (a hard link) or a link count that reads 0, one over 1 MiB, or one in a world-writable directory
   - JSON that isn't valid (a byte order mark before it included), a key given twice, or a key or a value it doesn't take, a task key or `invokes` among them
-  - a file, a package's entry, an `fs`, or an `invokes` that accepts nothing
+  - a file, a package's entry, an `fs`, a `net`, or an `invokes` that accepts nothing
   - an entry whose package is the project or a directory holding it, or two that name one package
   - an `fs` directory named twice, or written where none of its entry's is read
+  - a `net` host given twice, or one the flag refuses, which the fault names by its place in the list and never shows, since it can hold a URL's credentials,
+    one whose name holds a character outside `a` to `z`, `0` to `9`, `.`, `-`, and `_`, or, once every one is a plain host, one not written as gro reads it, the fault showing how it's read. Written one way, a host given twice is the same text twice
 
   A command reading it is refused whatever the file lists, so a malformed file refuses `gro task <path>` of an unlisted task too, which the Node gro would otherwise run.
 - **A world-writable directory holds no policy.** An entry whose directory's search for a project stops at one is in no project, so its `gro run` reads no file there.
@@ -666,7 +685,7 @@ With no file, a line says so first, and the diff reads it as one that accepts no
 It prints:
 
 - by package and kind of grant with each kind's chain, what needs acceptance, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name
-- apart, what needs what the file can't accept: `env`, `net`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why
+- apart, what needs what the file can't accept: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet, and anything a copy no entry can name needs, saying why
 - what's accepted and needed by nothing gro runs (a package not installed, and a listed task with no file there, included)
 - each entry that fails on gro, with what refuses it: a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro, each reached by static imports alone, with a short reason and no fix.
   Each specifier is quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line, and at most 20 fatal and 20 if-run refusals print per entry, with a count of the rest
@@ -685,7 +704,9 @@ No other link is followed (a store's link to a file, as `.bin` holds, isn't one 
 
 It parses as a module each file a run would load as JS or TypeScript by its name (`.js`, `.mjs`, `.ts`, and `.mts`, except declaration files and Svelte modules; never a `.json`, which imports nothing), and counts the imports a run would load, as the diff does.
 
-It prints, by package and kind of grant, what's accepted and named, accepted and named by no file read (or not installed), named and not accepted, and named by a copy no entry can accept;
+It prints, by package and kind of grant, what's accepted and named, accepted and named by no file read (or not installed), named and not accepted, and named by a copy no entry can accept,
+an accepted `fs` with its directories and an accepted `net` with its hosts, like `some_client: fs (reads src, static; writes static/generated; temp), net (api.example.com, *.example.org)`,
+a directory quoted as JSON quotes it where its name holds a space, a `,`, `;`, `(`, `)`, or `"`, or anything but ASCII, so none reads as two;
 then the packages with an `import()` of a computed name, and what it didn't read.
 
 It runs no JS, starts no runtime, and writes nothing, so it runs in no box, and the Node gro has no such command.
@@ -705,7 +726,7 @@ so no JS has run, not the config's, and the strip reads the project's and its pa
 It prints the file's sections of the diff to stderr, what needs acceptance, what needs what the file can't accept, and what's accepted and needed by nothing gro runs,
 and fails, exit 1, when a package needs what an entry of the file could accept, with no file as with one, ending on a line that says so and names `gro policy`.
 What needs what no edit to the file accepts, and what it accepts that nothing needs, print without failing it, ending on a `note:` that it goes on:
-`env`, `net`, and `spawn` already fail a run that imports them statically, at link, and an acceptance needed by nothing gro runs is the reader's to prune, once no `gro run` script needs it, since the diff walks none.
+`env` and `spawn` already fail a run that imports them statically, at link, and an acceptance needed by nothing gro runs is the reader's to prune, once no `gro run` script needs it, since the diff walks none.
 A need reached only by an `import()` fails it as a static one does, since a later run can take that `import()`.
 It prints nothing when the file matches, and nothing of the entries that fail on gro, which the commands that run them report themselves, or of the listing, or of the `import()`s of a computed name.
 `--no-policy_diff` skips it, given directly or in a forwarded `-- gro check` section, and `check` says so in one line where the project has a file;
@@ -776,8 +797,8 @@ The design doesn't have every answer, and these are the ones it knows it's missi
 - **Holding a package to its own scope.** A scoped grant accepted for one package (its hosts, its roots)
   bounds that package only where its import yields a handle bound to that scope,
   an instance of the host module per origin, where one shared instance would hold the run's union.
-  Built for `fs` ([the policy file's rules](#the-policy-files-rules)), a guardrail until the intrinsics are frozen;
-  `env`, `net`, and `spawn` wait, and how a host call is attributed more finely than its entry is open.
+  Built for `fs` and `net` ([the policy file's rules](#the-policy-files-rules)), a guardrail until the intrinsics are frozen;
+  `env` and `spawn` wait, and how a host call is attributed more finely than its entry is open.
 - **Keeping an agent out of the policy file.** Review, harness rules, and a push gate cover the
   normal case, and a signed acceptance that needs a person's presence is designed, built only if
   the measured widening rate makes its friction worth it.

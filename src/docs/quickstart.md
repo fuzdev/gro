@@ -184,8 +184,8 @@ error: a refusal fails the run, whether or not the program caught it
 hint: add the directory to packages["reader"].fs.read in the project's gro.policy.json to grant what fs refused package 'reader'
 ```
 
-A package can be accepted `args`, `exit`, `stdout`, `stderr`, and `fs` so far.
-`env`, `net`, and `spawn` can't be accepted for a package yet, so a package that imports one fails to link on gro, short of `gro run -A`.
+A package can be accepted `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`, the hosts it reaches, so far.
+`env` and `spawn` can't be accepted for a package yet, so a package that imports one fails to link on gro, short of `gro run -A`.
 The refusal names the ways through: the project's code can hand the package what it needs, or the project can use a version that doesn't import it
 ([the policy file](authority.md#the-policy-file)).
 
@@ -262,13 +262,13 @@ needs acceptance:
     stdout: src/notes.gen.ts -> node_modules/reader/index.js
 every installed package's files, whether gro runs them or not:
 accepted and named:
-  reader: fs
+  reader: fs (reads data)
 named, not accepted:
   reader: stdout
 …
 ```
 
-A need the file can't accept yet, like a package's `env`, `net`, or `spawn`, prints without failing the check ([in `gro check`](authority.md#in-gro-check)).
+A need the file can't accept yet, like a package's `env` or `spawn`, prints without failing the check ([in `gro check`](authority.md#in-gro-check)).
 
 Some commands run on the project's Node gro, which confines nothing, after a `note:` line that says why:
 `dev`, `build`, `clean`, `check --build`, a command that installs, `task`'s listing, and a project task the policy file doesn't list
@@ -294,9 +294,9 @@ TypeScript is stripped, not compiled, so only erasable syntax loads ([typescript
 ## What it doesn't hold
 
 - The box reads the whole project, so `.env*` files and any other secret kept in the tree are readable to every process in a run
-  ([box](box.md#open)). With `--allow-net=`, the project's code can send them to the hosts it names, no other flag needed.
+  ([box](box.md#open)). With `--allow-net=`, the project's code can send them to the hosts it names, and a package accepted `net` to those its entry holds too, no other flag needed.
 - The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing a host module.
-  A package's `fs` view, the directories its entry names, is a [guardrail](glossary.md#guardrail) until the intrinsics are frozen:
+  A package's `fs` view, the directories its entry names, and the hosts its `net` reaches are each a [guardrail](glossary.md#guardrail) until the intrinsics are frozen:
   a package granted nothing can patch a shared prototype and catch a handle the project passes through it,
   so against a dependency written to steal, the bound is the run's whole grant set and its box ([threat model](authority.md#threat-model)).
 - `gro policy` and `gro check`'s diff are [review signals](glossary.md#review-signal): they see what files import by name,

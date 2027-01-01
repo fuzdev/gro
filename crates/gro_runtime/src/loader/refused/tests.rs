@@ -1,6 +1,6 @@
 use super::{
     FsHolder, FsNeed, MAX_LISTED_MESSAGE, MAX_LISTED_REFUSALS, NameKind, NeededGrant, NetNeed,
-    NotGranted, Refusals, RefusedBy, SpawnNeed,
+    NetNeeds, NotGranted, PackageNetNeed, Refusal, Refusals, RefusedBy, SpawnNeed,
 };
 
 /// A name a narrowed env handle refused, which no grant would allow.
@@ -410,9 +410,16 @@ fn an_outside_root_a_root_grants_is_told_only_when_uncaught() {
 #[test]
 fn a_net_refusal_keeps_what_it_needed_and_a_server_s_only_when_uncaught() {
     let mut refused = Refusals::default();
+    let run = |need| NetNeeds {
+        package: None,
+        run: Some(need),
+    };
     let net = |need, apart| NotGranted::Net {
         address: None,
-        need,
+        needs: NetNeeds {
+            package: None,
+            run: need,
+        },
         apart,
     };
     refused.record_not_granted(net(None, false), "a.test");
@@ -428,9 +435,11 @@ fn a_net_refusal_keeps_what_it_needed_and_a_server_s_only_when_uncaught() {
     );
 
     let mut refused = Refusals::default();
-    refused.record_net_answer("a.test:80", NetNeed::Redirect);
-    refused.record_net_answer("a.test:80", NetNeed::Redirect);
-    refused.record_net_answer("b.test:80", NetNeed::Address);
+    refused.record_net_answer("a.test:80", run(NetNeed::Redirect));
+    refused.record_net_answer("a.test:80", run(NetNeed::Redirect));
+    refused.record_net_answer("b.test:80", run(NetNeed::Address));
+    // one no grant would have allowed takes no room
+    refused.record_net_answer("d.test:80", NetNeeds::default());
     assert!(refused.is_empty());
     assert_eq!(refused.net_answers.len(), 2);
     refused.need_for_uncaught("TypeError", "not_granted: a.test:80");
@@ -439,9 +448,73 @@ fn a_net_refusal_keeps_what_it_needed_and_a_server_s_only_when_uncaught() {
     refused.need_for_uncaught("NetError", "not_granted: a.test:80");
     assert_eq!(refused.needed, [NeededGrant::Net(NetNeed::Redirect)]);
     for i in 0..MAX_LISTED_REFUSALS * 2 {
-        refused.record_net_answer(&format!("{i}.test"), NetNeed::Address);
+        refused.record_net_answer(&format!("{i}.test"), run(NetNeed::Address));
     }
     assert_eq!(refused.net_answers.len(), MAX_LISTED_REFUSALS);
+}
+
+/// A package's `net` refusal is listed with its name, and needs what its entry
+/// lacks, then what the run does; one a server's answer brought two holders
+/// needs what each does, since the error says neither.
+#[test]
+fn a_package_s_net_refusal_keeps_what_each_side_needed() {
+    let of = |name: &str, entry, run| NetNeeds {
+        package: Some(PackageNetNeed {
+            name: name.to_owned(),
+            entry,
+        }),
+        run,
+    };
+    let package = |name: &str, need| NeededGrant::PackageNet {
+        name: name.to_owned(),
+        need,
+    };
+    let mut refused = Refusals::default();
+    for (needs, target) in [
+        (
+            of("dep", Some(NetNeed::Host), Some(NetNeed::Named)),
+            "a.test",
+        ),
+        (of("two", None, None), "b.test"),
+    ] {
+        let refusal = NotGranted::Net {
+            address: None,
+            needs,
+            apart: false,
+        };
+        refused.record_not_granted(refusal, target);
+    }
+    assert_eq!(
+        refused.needed,
+        [
+            package("dep", NetNeed::Host),
+            NeededGrant::Net(NetNeed::Named)
+        ]
+    );
+    let listed = |name: &str, target: &str| Refusal {
+        by: RefusedBy::Net(None),
+        message: format!("not_granted: {target}"),
+        package: Some(name.to_owned()),
+    };
+    assert_eq!(
+        refused.listed,
+        [listed("dep", "a.test"), listed("two", "b.test")]
+    );
+
+    let mut refused = Refusals::default();
+    let redirect = Some(NetNeed::Redirect);
+    refused.record_net_answer("a.test:80", of("dep", redirect, redirect));
+    refused.record_net_answer("a.test:80", of("two", redirect, None));
+    assert!(refused.is_empty());
+    refused.need_for_uncaught("NetError", "not_granted: a.test:80");
+    assert_eq!(
+        refused.needed,
+        [
+            package("dep", NetNeed::Redirect),
+            NeededGrant::Net(NetNeed::Redirect),
+            package("two", NetNeed::Redirect)
+        ]
+    );
 }
 
 /// A spawn refusal needing several variables is listed once, by its

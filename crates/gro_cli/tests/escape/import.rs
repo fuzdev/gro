@@ -11,7 +11,8 @@
 //! through, stated. A package accepted `fs` reaches only its own view of the
 //! project, through every way its handles reach a directory, and what's
 //! handed to it, reexported by it, or caught through a patched intrinsic
-//! gets through, stated: that view is a guardrail.
+//! gets through, stated: that view is a guardrail. So is the set of hosts one
+//! accepted `net` reaches, held to the same.
 //!
 //! Every origin runs the same routes (`tests/fixtures/escape/routes.js`), so
 //! the project's, granted what the flags grant, is the control of the routes
@@ -25,6 +26,8 @@
 use std::fmt::Write as _;
 use std::os::unix::fs::symlink;
 use std::path::Path;
+
+use gro_runtime::net_testing::site::Site;
 
 use crate::support::{Scratch, fgro_command};
 use crate::{Said, assert_outcomes, in_tree, outcomes, planted_tree, run};
@@ -1095,6 +1098,133 @@ console.log(JSON.stringify(rows));
         outputs.push(rows);
     }
     assert_eq!(outputs[0], outputs[1], "a planted link tells what it names");
+}
+
+/// What a package accepted `net` reaches, each a row of `main.js`'s output, in
+/// a run granted two hosts of which the package is accepted one: that one; the
+/// other refused by its own handle, by one narrowed from it, and by the
+/// `fetch` it hands the project; the name of its own instance, forged, refused;
+/// and stated as getting through, a project handle handed to it, a package
+/// accepted nothing that imports the accepted one's reexport, which acts as it,
+/// and one that patches an intrinsic a project handle passes through, which
+/// acts as the project. A nested copy carrying its name is refused `net`.
+#[test]
+fn an_accepted_package_s_net_reaches_its_own_hosts() {
+    const PROBE: &str = "import { net } from '@fuzdev/gro/net.ts';
+export { net };
+export const { fetch } = net;
+export const ask = (url) => net.fetch(url);
+export const ask_narrowed = (hosts, url) => net.narrow({ hosts }).fetch(url);
+export const ask_with = (handle, url) => handle.fetch(url);
+export const forged = () => import('builtin:@fuzdev/gro/net.ts?holder=1');
+";
+    const THIEF: &str = "export const reexported = async (url) => {
+\tconst { net } = await import('dep/net_probe.js');
+\treturn net.fetch(url);
+};
+let caught;
+export const interpose = () => {
+\tconst map = Array.prototype.map;
+\tArray.prototype.map = function (...args) {
+\t\tfor (const value of this) if (typeof value?.fetch === 'function') caught = value;
+\t\treturn map.apply(this, args);
+\t};
+};
+export const caught_ask = (url) => caught.fetch(url);
+";
+    const MAIN: &str = "import { args } from '@fuzdev/gro/args.ts';
+import { net } from '@fuzdev/gro/net.ts';
+import * as dep from 'dep/net_probe.js';
+import { reexported, interpose, caught_ask } from 'thief/index.js';
+const [within, past] = args.map((host) => `http://${host}/ok`);
+const outcome = async (call) => {
+\ttry { return await (await call()).text(); }
+\tcatch (error) {
+\t\tif (error?.kind) return error.kind;
+\t\tconst message = String(error?.message);
+\t\tif (message.includes(\"the scheme 'builtin:' is not supported\")) return 'scheme';
+\t\tif (message.includes(\"isn't granted\")) return 'not_granted';
+\t\treturn message;
+\t}
+};
+const rows = {
+\twithin: await outcome(() => dep.ask(within)),
+\tpast: await outcome(() => dep.ask(past)),
+\tpast_narrowed: await outcome(() => dep.ask_narrowed([args[1]], past)),
+\tforged: await outcome(() => dep.forged()),
+\thanded_to_package: await outcome(() => dep.ask_with(net, past)),
+\thanded_to_project: await outcome(() => dep.fetch(past)),
+\timpersonator: await outcome(() => import('holder/imp.js').then((module) => module.load())),
+\treexported: await outcome(() => reexported(within)),
+\treexported_past: await outcome(() => reexported(past)),
+};
+interpose();
+[net].map((handle) => handle.fetch);
+rows.interposed = await outcome(() => caught_ask(past));
+console.log(JSON.stringify(rows));
+";
+    let exports = "\"type\": \"module\", \"exports\": {\"./*\": \"./*\"}}\n";
+    let [thief, holder, copy] =
+        ["thief", "holder", "dep"].map(|name| format!("{{\"name\": \"{name}\", {exports}"));
+    let scratch = tree(
+        "escape_policy_net",
+        &[
+            ("project/node_modules/dep/net_probe.js", PROBE),
+            ("project/node_modules/thief/package.json", &thief),
+            ("project/node_modules/thief/index.js", THIEF),
+            ("project/node_modules/holder/package.json", &holder),
+            (
+                "project/node_modules/holder/imp.js",
+                "export const load = () => import('dep/net.js');\n",
+            ),
+            (
+                "project/node_modules/holder/node_modules/dep/package.json",
+                &copy,
+            ),
+            (
+                "project/node_modules/holder/node_modules/dep/net.js",
+                "export * from '@fuzdev/gro/net.ts';\n",
+            ),
+            ("project/main.js", MAIN),
+        ],
+        false,
+    );
+    let sites = [(); 2].map(|()| Site::start().unwrap());
+    let [within, past] = sites.each_ref().map(|site| &*site.host);
+    let policy = serde_json::json!({ "packages": { "dep": { "net": { "hosts": [within] } } } });
+    write(
+        &scratch.0.join("project/gro.policy.json"),
+        &policy.to_string(),
+    );
+    let grant = format!("--allow-net={within},{past}");
+    let (code, output) = run_gro(&scratch, &["run", &grant, "main.js", within, past]);
+    assert_eq!(code, Some(1), "{output}");
+    let rows = output
+        .lines()
+        .find(|line| line.starts_with('{'))
+        .unwrap_or_else(|| panic!("{output}"));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(rows).unwrap(),
+        serde_json::json!({
+            "within": "ok",
+            "past": "not_granted",
+            "past_narrowed": "not_granted",
+            "forged": "scheme",
+            "handed_to_package": "ok",
+            "handed_to_project": "not_granted",
+            "impersonator": "not_granted",
+            "reexported": "ok",
+            "reexported_past": "not_granted",
+            "interposed": "ok",
+        }),
+        "{output}"
+    );
+    assert!(
+        output.contains(&format!(
+            "error: net refused package 'dep': not_granted: {past}\n"
+        )),
+        "{output}"
+    );
 }
 
 /// A project task the policy file lists invoking `gen`, that invokes the

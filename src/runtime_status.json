@@ -118,14 +118,14 @@
 					]
 				},
 				{
-					"what": "the policy file's `packages`, accepting a package `args`, `exit`, `stdout`, `stderr`, and `fs`",
+					"what": "the policy file's `packages`, accepting a package `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`",
 					"state": "built",
 					"docs": [
 						"authority.md#the-policy-file"
 					]
 				},
 				{
-					"what": "the policy file's `packages`, accepting a package `env`, `net`, and `spawn`",
+					"what": "the policy file's `packages`, accepting a package `env` and `spawn`",
 					"state": "designed",
 					"docs": [
 						"authority.md#the-policy-file"

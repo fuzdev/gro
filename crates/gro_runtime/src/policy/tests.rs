@@ -33,6 +33,7 @@ fn a_policy_lists_what_each_package_is_accepted() {
         stdout: Some(StdoutGrant {}),
         stderr: Some(StderrGrant {}),
         fs: None,
+        net: None,
     };
     assert_eq!(
         packages(
@@ -65,12 +66,13 @@ fn each_acceptable_kind_is_accepted_alone() {
         Capability::Env,
         Capability::Fs,
         Capability::Spawn,
+        Capability::Net,
     ];
     for kind in kinds.into_iter().filter(|kind| is_acceptable(*kind)) {
-        let value = if kind == Capability::Fs {
-            "{\"temp\": true}"
-        } else {
-            "true"
+        let value = match kind {
+            Capability::Fs => "{\"temp\": true}",
+            Capability::Net => "{\"hosts\": [\"*\"]}",
+            _ => "true",
         };
         let entry = format!("{{\"packages\": {{\"a\": {{\"{kind}\": {value}}}}}}}");
         let [(_, accepted)] = &packages(&entry)[..] else {
@@ -174,12 +176,12 @@ fn a_kind_no_package_can_be_accepted_is_refused() {
         ))
     };
     for value in ["true", "[\"HOME\"]", "{}"] {
-        for kind in ["env", "spawn", "net", "watch", "stdin"] {
+        for kind in ["env", "spawn", "watch", "stdin"] {
             assert_eq!(
                 key(kind, value),
                 format!(
                     "packages[\"a\"].{kind} can't be accepted for a package yet, only args, exit, \
-                     stdout, stderr, and fs can"
+                     stdout, stderr, fs, and net can"
                 )
             );
         }
@@ -208,7 +210,7 @@ fn a_kind_no_package_can_be_accepted_is_refused() {
                 key(unknown, value),
                 format!(
                     "packages[\"a\"]{path} is no kind of grant: a package can be accepted args, \
-                     exit, stdout, stderr, and fs"
+                     exit, stdout, stderr, fs, and net"
                 )
             );
         }
@@ -1039,5 +1041,195 @@ fn a_task_fault_names_its_json_path() {
 #[test]
 fn the_list_texts_name_each_item_of_their_lists() {
     assert_eq!(listable_text(), "format, gen, lint, test, and typecheck");
-    assert_eq!(acceptable_text(), "args, exit, stdout, stderr, and fs");
+    assert_eq!(acceptable_text(), "args, exit, stdout, stderr, fs, and net");
+}
+
+/// A `net` entry names the hosts a package reaches, as `--allow-net=` does.
+#[test]
+fn a_net_entry_names_its_hosts() {
+    let text = r#"{"packages": {"dep": {"net": {"hosts": ["b.test:80", "*.a.test", "*"]}}}}"#;
+    let [(_, accepted)] = &packages(text)[..] else {
+        panic!("one package");
+    };
+    let hosts = &accepted.net.as_ref().unwrap().hosts;
+    assert_eq!(hosts.to_string(), "*, b.test:80, *.a.test");
+    assert!(accepted.has_instance(Capability::Net));
+}
+
+/// A host is taken only with a plain name and as it's read, and one written another way is refused with that
+/// spelling, which is then taken, and never with what was written; every other fault of
+/// the list comes first.
+#[test]
+fn a_net_entry_s_host_is_written_as_it_s_read() {
+    let entry = |hosts: &[&str]| {
+        serde_json::json!({"packages": {"dep": {"net": {"hosts": hosts}}}}).to_string()
+    };
+    for (written, read) in [
+        // a Cyrillic letter
+        ("\u{430}.test", "xn--80a.test"),
+        ("%61.test", "a.test"),
+        ("A.test", "a.test"),
+        ("a.test.", "a.test"),
+        ("\u{ff41}.test", "a.test"),
+        ("1", "0.0.0.1"),
+        ("127.1", "127.0.0.1"),
+        ("0x7f.0.0.1:80", "127.0.0.1:80"),
+        ("[0:0:0:0:0:0:0:1]", "[::1]"),
+        ("[2001:DB8::1]:443", "[2001:db8::1]:443"),
+        ("a.test:0443", "a.test:443"),
+        ("*.A.test", "*.a.test"),
+        ("*.\u{430}.test:080", "*.xn--80a.test:80"),
+        ("*.a.test.", "*.a.test"),
+    ] {
+        let message = fault(&entry(&["b.test", written]));
+        assert_eq!(
+            message,
+            format!("packages[\"dep\"].net.hosts[1] is read as {read}: write it that way")
+        );
+        assert_eq!(packages(&entry(&["b.test", read])).len(), 1, "{read}");
+    }
+    // one host, whose name reads as more or as something else, decoded or not
+    for name in [
+        "a.test,b.test",
+        "a.test;b.test",
+        "a(b.test",
+        "a)b.test",
+        "a\"b.test",
+        "a'b.test",
+        "a!b.test",
+        "a$b.test",
+        "a&b.test",
+        "a+b.test",
+        "a{b.test",
+        "a}b.test",
+        "a~b.test",
+        "a`b.test",
+        "a%2Cb.test",
+        "A,b.test",
+        "*.a,b.test",
+        "a,b.test:80",
+    ] {
+        // the file's rule alone: what the flag's list is read by takes it
+        assert!(HostList::parse([name]).is_ok(), "{name}");
+        // before the spelling of the one ahead of it
+        assert_eq!(
+            fault(&entry(&["A.test", name])),
+            "packages[\"dep\"].net.hosts[1] isn't a hostname or hostname:port",
+            "{name}"
+        );
+    }
+    for plain in [
+        "*",
+        "a-b.test",
+        "a1.test",
+        "a.test",
+        "a.test:80",
+        "*.a.test",
+        "*.a.test:8080",
+        "xn--80a.test",
+        "a_b.test",
+        "localhost:3000",
+        "127.0.0.1",
+        "[::1]:3000",
+        "[2001:db8::1]",
+    ] {
+        assert_eq!(packages(&entry(&[plain])).len(), 1, "{plain}");
+    }
+    // a later item's fault comes first, so nothing of a URL cut in two is shown
+    for (hosts, place, says) in [
+        (["SECRET", "x@a.test"], 1, "holds more than a host"),
+        (["A.test", "a.test:x"], 1, "has a port that isn't"),
+        (["A.test", "a.test:25"], 1, "has a port net.fetch never"),
+        (["A.test", "A.test"], 1, "is given twice"),
+        (
+            ["A.test", "a.test"],
+            0,
+            "is read as a.test: write it that way",
+        ),
+    ] {
+        let message = fault(&entry(&hosts));
+        let path = format!("packages[\"dep\"].net.hosts[{place}] {says}");
+        assert!(message.starts_with(&path), "{hosts:?}: {message}");
+        assert!(!message.to_lowercase().contains("secret"), "{message}");
+    }
+}
+
+/// A `net` entry that's none is refused naming the JSON path of the fault and
+/// nothing written there, which can be a URL with its credentials.
+#[test]
+fn a_net_entry_s_fault_names_its_json_path() {
+    let object = "packages[\"dep\"].net must be an object, like {\"hosts\": [\"example.com\"]}";
+    let key = "packages[\"dep\"].net has a key that isn't \"hosts\", the only one it takes";
+    let port = "packages[\"dep\"].net.hosts[0] has a port that isn't a number up to 65535";
+    let more = "packages[\"dep\"].net.hosts[0] holds more than a host, like a path or \
+                credentials: name it as example.com or example.com:8080";
+    let glob = "packages[\"dep\"].net.hosts[0] has a '*' out of place: one stands alone, for \
+                every host at a public address, or is the whole first part of a name, like \
+                '*.example.com'";
+    let none = "packages[\"dep\"].net.hosts[0] isn't a hostname or hostname:port";
+    for (value, expected) in [
+        ("true", object),
+        (r#"["a.test"]"#, object),
+        (
+            "{}",
+            "packages[\"dep\"].net accepts nothing: list hosts in its \"hosts\", or remove it",
+        ),
+        (r#"{"ports": [80]}"#, key),
+        (
+            r#"{"hosts": ["a.test"], "https://u:secret@a.test": 1}"#,
+            key,
+        ),
+        (
+            r#"{"hosts": ["a.test"], "hosts": ["b.test"]}"#,
+            "packages[\"dep\"].net.hosts is given twice",
+        ),
+        (
+            r#"{"hosts": "a.test"}"#,
+            "packages[\"dep\"].net.hosts must be an array of hosts",
+        ),
+        (
+            r#"{"hosts": []}"#,
+            "packages[\"dep\"].net.hosts lists nothing: name a host, or remove net from the entry",
+        ),
+        (
+            r#"{"hosts": ["a.test", 1]}"#,
+            "packages[\"dep\"].net.hosts[1] must be a string",
+        ),
+        (
+            r#"{"hosts": ["a.test", "a.test"]}"#,
+            "packages[\"dep\"].net.hosts[1] is given twice",
+        ),
+        (
+            r#"{"hosts": ["a.test", ""]}"#,
+            "packages[\"dep\"].net.hosts[1] is empty: name a host, as example.com or \
+             example.com:8080",
+        ),
+        (
+            r#"{"hosts": ["https://a.test"]}"#,
+            "packages[\"dep\"].net.hosts[0] has a scheme: name the host alone, as example.com, \
+             which accepts http and https",
+        ),
+        (r#"{"hosts": ["a.test/secret"]}"#, more),
+        (r#"{"hosts": ["u:secret@a.test"]}"#, more),
+        (r#"{"hosts": ["a.test:secret"]}"#, port),
+        (r#"{"hosts": ["a.test:65536"]}"#, port),
+        (
+            r#"{"hosts": ["::1"]}"#,
+            "packages[\"dep\"].net.hosts[0] is an IPv6 address without its brackets: write it \
+             like [::1] or [::1]:3000",
+        ),
+        (r#"{"hosts": ["a.*.test"]}"#, glob),
+        (r#"{"hosts": ["*:80"]}"#, glob),
+        (r#"{"hosts": ["a=secret"]}"#, none),
+        (
+            r#"{"hosts": ["a.test", "b.test:25"]}"#,
+            "packages[\"dep\"].net.hosts[1] has a port net.fetch never reaches: 25",
+        ),
+    ] {
+        let message = fault(&format!(
+            "{{\"packages\": {{\"dep\": {{\"net\": {value}}}}}}}"
+        ));
+        assert_eq!(message, expected, "{value}");
+        assert!(!message.contains("secret"), "{message}");
+    }
 }
