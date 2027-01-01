@@ -22,4 +22,10 @@ export default config;
 
 In development (`gro dev`), spawns `vite dev`, and with `gro dev --no-watch` does nothing.
 
-In production (`gro build`), runs `vite build`.
+In production (`gro build`), deletes `.svelte-kit/generated/build`, then runs `vite build`, which generates it again.
+SvelteKit rewrites only the files it generates there, so without this a file something else left beside them could ship in the build.
+
+- A symlink at `.svelte-kit/generated/build` is removed, and what it leads to is kept.
+  One at `.svelte-kit` or `.svelte-kit/generated` fails the build, since Gro doesn't follow it to remove files.
+- With SvelteKit's `outDir` set to another directory, the modules there aren't deleted.
+- `gro dev` deletes nothing, and neither does `vite build` run on its own.

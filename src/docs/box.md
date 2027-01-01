@@ -376,8 +376,11 @@ That's the config and genfiles, and the commands a repository's own config names
 
 - **A tool directory another tool runs from.** `.svelte-kit/generated/dev` holds the modules a dev server loads.
   `.svelte-kit/generated/build` holds the ones a later `vite build` bundles, and svelte-check writes it.
-  SvelteKit rewrites only the files it generates in either, so a file planted beside them, like a `nodes/0.mjs` Vite resolves before `nodes/0.js`, survives every build and every dev server's start.
-  It stays once the package that planted it is gone, and no diff shows it where git ignores `.svelte-kit`. Removing `.svelte-kit` clears it.
+  SvelteKit rewrites only the files it generates in either, so a file planted beside them, like a `nodes/0.mjs` Vite resolves before `nodes/0.js`, survives a `vite build` run on its own and every dev server's start.
+  It stays once the package that planted it is gone, and no diff shows it where git ignores `.svelte-kit`.
+  `gro build` deletes `.svelte-kit/generated/build` before its `vite build` ([the SvelteKit app plugin](gro_plugin_sveltekit_app.md)), so what svelte-check's code planted there before doesn't ship.
+  A typecheck running beside the build can still plant there.
+  `gro dev` deletes nothing, since a running dev server and Vitest share `generated/dev`. Removing `.svelte-kit` clears both.
 - **Any included entry, under `gen`, `format`, or `sync`**, like `src`, `package.json`, or `vite.config.ts`, which the next unconfined command runs.
   That's why a check-mode command writes none of them.
 - **A tool directory Gro's own code writes, under `gen` or `sync`**, like `node_modules/$app` ([tool directories](#tool-directories)).

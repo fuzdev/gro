@@ -3,6 +3,7 @@ import { describe, test, expect, afterEach } from 'vitest';
 import { gro_plugin_sveltekit_app } from '#lib/gro_plugin_sveltekit_app.ts';
 import { create_mock_plugin_context } from './test_helpers.ts';
 import { create_mock_spawn } from './spawn_mocks.ts';
+import { create_mock_fs_dir, create_mock_project_fs_paths } from './fs_mocks.ts';
 
 const spawn = create_mock_spawn();
 
@@ -13,8 +14,18 @@ afterEach(() => {
 const FORWARDED = ['--port', '0123', '--no-open', '--mode', '-foo', '--x='];
 
 // the plugin's context, its forwarded args the CLI's after the first `--`
-const to_ctx = (dev: boolean, raw_rest_args: ReadonlyArray<string>) =>
-	create_mock_plugin_context({ dev, watch: true, host: { spawn }, raw_rest_args });
+const to_ctx = (dev: boolean, raw_rest_args: ReadonlyArray<string>) => {
+	// a project with nothing generated, which `vite dev` never asks of
+	const project = create_mock_fs_dir('/project');
+	if (!dev) project.stat.mockResolvedValue(null);
+	const fs_paths = create_mock_project_fs_paths(project);
+	return create_mock_plugin_context({
+		dev,
+		watch: true,
+		host: { spawn, fs_paths },
+		raw_rest_args
+	});
+};
 
 const setup = async (dev: boolean): Promise<void> => {
 	await gro_plugin_sveltekit_app().setup!(to_ctx(dev, ['--', 'vite', ...FORWARDED]));

@@ -20,6 +20,8 @@ forwarding any [`-- vite [...]` args](https://vitejs.dev/config/):
 gro build -- vite --config my-config.js
 ```
 
+The plugin first deletes the modules SvelteKit generated for an earlier build ([the SvelteKit app plugin](gro_plugin_sveltekit_app.md)).
+
 ### sync, install, and gen
 
 By default, `gro build` runs `gro sync` before building
