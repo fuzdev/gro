@@ -22,7 +22,6 @@ export default defineConfig({
 		sveltekit({
 			preprocess: [svelte_preprocess_mdz(), svelte_preprocess_fuz_code(), vitePreprocess()],
 			compilerOptions: { runes: true },
-			inspector: true,
 			adapter: adapter(),
 			paths: { relative: false }, // use root-absolute paths for SSR path comparison: https://svelte.dev/docs/kit/configuration#paths
 			csp: { directives: create_csp_directives({ extend: [csp_directives_of_fuzdev] }) },
