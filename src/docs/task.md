@@ -86,62 +86,64 @@ $ PUBLIC_LOG_LEVEL=error gro check
 
 The CLI colors its logger and printed styles by [run](run.md#the-console)'s rule for the console,
 colored only when both stdout and stderr are.
-`PUBLIC_LOG_LEVEL` (`off`, `error`, `warn`, `info`, or `debug`) sets the CLI's log level,
-every task's logger's included, `debug` by default, or `info` under `NODE_ENV=production`;
-any other value is an error before the config loads.
-gro reads it natively, as it reads `HOME`, and hands it to Gro's CLI, so no run is granted it,
-and with it set and not empty a bare `gro` and `gro -v` run Gro's CLI rather than answering natively.
 
-A name that's no builtin is an error listing the builtins,
-with the hint `gro task src/lib/foo.task.ts`, saying whether that file exists
-(on gro, in a project that installs no Gro, only that a project's task runs by its path).
-A path without `gro task`, like `gro src/lib/foo.task.ts`,
-is an error naming the `gro task` form;
-for a path without a task suffix, like `gro src/lib/foo`,
-the error names what's there: `src/lib/foo.task.ts` or `.task.js` to run,
-the directory to list, or nothing.
-`gro task src/lib/foo` listing no tasks beside `src/lib/foo.task.ts` hints running it.
-Flags go after the path: `gro task --a src/lib/foo.task.ts` is an error,
-since `--a` would take the path as its value.
+`PUBLIC_LOG_LEVEL` sets the CLI's log level, every task's logger included.
+It's `off`, `error`, `warn`, `info`, or `debug`, and any other value is an error before the config loads.
+The default is `debug`, or `info` under `NODE_ENV=production`.
+gro reads the variable natively, as it reads `HOME`, and hands it to Gro's CLI, so no run is granted it.
+With it set and not empty, a bare `gro` and `gro -v` run Gro's CLI rather than answering natively.
 
-Grant flags, gro's (`-A`, `--allow-temp`, and `--allow-env`, `--allow-read`,
-`--allow-write`, `--allow-net`, `--allow-run`, `--allow-run-in`, `--allow-run-env`, and `--allow-run-write` with `=` and a list),
-go in a run right after the command word, before the task's own args or path:
+Mistakes in the name or path are errors that say what to run:
+
+- **A name that's no builtin**: the error lists the builtins and hints `gro task src/lib/foo.task.ts`, saying whether that file exists.
+  On gro, in a project that installs no Gro, it says only that a project's task runs by its path.
+- **A path without `gro task`**, like `gro src/lib/foo.task.ts`: the error names the `gro task` form.
+- **A path without a task suffix**, like `gro src/lib/foo`: the error names what's there,
+  `src/lib/foo.task.ts` or `.task.js` to run, the directory to list, or nothing.
+- **`gro task src/lib/foo`**, when it lists no tasks and `src/lib/foo.task.ts` is beside it, hints at running that file.
+- **A flag before the path**, like `gro task --a src/lib/foo.task.ts`, is an error, since `--a` would take the path as its value.
+  Flags go after the path.
+
+Grant flags are gro's. They are `-A`, `--allow-temp`, and these with `=` and a list: `--allow-env`, `--allow-read`,
+`--allow-write`, `--allow-net`, `--allow-run`, `--allow-run-in`, `--allow-run-env`, and `--allow-run-write`.
+They go right after the command word, before the task's own args or path:
 `gro check --allow-run=node --allow-run-env='APP_*' --watch`, `gro task --allow-read=. src/lib/foo.task.ts`.
 [run](run.md#the-grant-flags) has what each grants.
+
 A `--help` may sit among them, as `gro run` takes it, and stays the command's:
 `gro run --help --allow-read=. x.ts` asks for `run`'s help and hands the script no grant flag.
 
 These are usage errors:
 
 - a grant flag before the command word
-- one after the command's args and before the first `--`: after a `gro task` path, among a builtin's own args, or before `gro run`'s script path.
-  The refusal names the command with every grant flag moved right after the command word,
-  like `gro task --allow-env=HOME src/x.task.ts` for `gro task src/x.task.ts --allow-env=HOME`, which would hand the task the flag as its own arg.
-  Only `--allow-net=` prints without its list, as `--allow-net=…`, since a URL typed there can hold a credential.
-  A misplaced flag that takes a list and has no `=` is told so and not where it goes, as the arg after it may be its list, which a hint would print.
-- an `--allow-*` flag in that run that's no grant flag. Before the first `--` the `--allow-` prefix is reserved, so a task's own flag can't start with it
+- a grant flag after the command's args and before the first `--`: after a `gro task` path, among a builtin's own args, or before `gro run`'s script path.
+  Left there, it would reach the task as its own arg.
+  - The refusal names the command with every grant flag moved right after the command word:
+    `gro task --allow-env=HOME src/x.task.ts` for `gro task src/x.task.ts --allow-env=HOME`.
+  - Only `--allow-net=` prints without its list, as `--allow-net=…`, since a URL typed there can hold a credential.
+  - A misplaced flag that takes a list and has no `=` is told that, and not where it goes, since the arg after it may be its list, which a hint would print.
+- an `--allow-*` flag among the grant flags that isn't one. Before the first `--` the `--allow-` prefix is reserved, so a task's own flag can't start with it
   (a snake_case `--allow_dirty` is the task's).
 - a grant flag that takes a list with none after an `=`, `--allow-temp` with a value, and a directory or program name that is `~` or starts with `~/`.
   Gro doesn't expand `~`, and most shells leave it as written after the `=`, so name the home directory as `$HOME`, like `--allow-read=$HOME/data`.
 - `gro run` given `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`, or `--allow-run-write` with no `--allow-run`
 
-After `gro run`'s script path every arg is the script's, a flag's own `=` value is that flag's (`--name=--allow-read=.`),
-and `--` forwards as written.
+After `gro run`'s script path every arg is the script's, and `--` forwards as written.
+A flag's own `=` value is never a grant flag: in `--name=--allow-read=.` it's `--name`'s value.
 
 On gro, `-A` before the command word is refused for every command of Gro's.
-One that gro runs itself, not one left to Node, also refuses
+A command gro runs itself, not one left to Node, also refuses these:
 
-- `-A` after the command word, since that run is always in the run's kernel box.
-  A command left to Node passes it to the Node gro, and `gro run -A <file>`, gro's own run and not a command of Gro's, keeps it.
+- `-A` after the command word, since that command always runs in a kernel box.
+  A command left to Node passes `-A` to the Node gro. `gro run -A <file>` keeps it, being gro's own and not a command of Gro's.
 - a write flag, or a directory `--allow-run-write=` names, naming a directory that holds the project root
 - a directory any directory flag lists inside the project that leads out of it through a symlink,
   or through one into a dot-entry or `node_modules` it doesn't name ([box](box.md#the-grant-flags) has how the flags widen the box)
 - `--allow-run-env` with neither `--allow-run` nor `--allow-run-in`,
   since it forwards only to the programs those flags grant, never to one the command's closure alone grants
 
-The Node gro takes the same grammar and confines nothing,
-so it runs the command without the flags and warns once, on stderr, that they have no effect, naming each without its value.
+The Node gro takes the same grammar and confines nothing.
+It runs the command without the flags and warns once, on stderr, that they have no effect, naming each without its value.
 It checks only their spelling, not the names and directories they list,
 so `--allow-read=,`, whose empty entries gro refuses, passes there.
 
@@ -231,13 +233,13 @@ It loads on first use, so a task that never touches it never starts a watch;
 A task invoked with `invoke_task` shares its invoker's `graph`.
 The run's platform creates it (`create_module_graph`), as it loads `svelte_config`
 (`load_svelte_config`), so neither is imported by the modules that run tasks.
-On gro the platform has neither, so reading either rejects with a `TaskError` naming the command on the Node gro, and the run fails, a genfile's `svelte_config` included, even when the code catches it, unless it then calls `exit`.
+On gro the platform has neither. Reading either rejects with a `TaskError` naming the command on the Node gro, a genfile's `svelte_config` included.
+The run then fails even when the code catches the error, unless it calls `exit`.
 
 `gro` is the running Gro, a `GroPackage` (`package_json.ts`): its `version` and its package
 directory, `dir`, `null` when it isn't on disk, as the root found them.
 
-`implicit_rest_args` is the forwarded section the task reads as its own without naming a tool,
-frozen, data about the command line rather than authority.
+`implicit_rest_args` is the forwarded section the task reads as its own, without that section naming a tool.
 The task the CLI invoked gets the CLI's first section after `--`,
 none when it starts with `gro` (see [args forwarding](#task-args-forwarding)),
 so `gro task src/lib/foo.task.ts -- x` sees `['x']`.
@@ -245,78 +247,89 @@ A task another task invokes gets none, unless the invoking task passes one on pu
 as `invoke_task`'s `implicit_rest_args` option, like a wrapper forwarding its own to `test`:
 `await invoke_task('test', undefined, {implicit_rest_args: ctx.implicit_rest_args})`.
 
-`raw_rest_args` is the CLI args from the first `--` on, frozen, every section
-([args forwarding](#task-args-forwarding)), a tool's found by its name with `to_forwarded_argv`,
-as `gro lint` forwards `-- eslint ...` to ESLint.
-It's data about the command line, the same for every task the CLI's invocation runs,
-none for `gro run <path>`, whose args after its path are the script's.
+`raw_rest_args` is every section, the CLI args from the first `--` on ([args forwarding](#task-args-forwarding)).
+`to_forwarded_argv` finds a tool's section in it by name, as `gro lint` forwards `-- eslint ...` to ESLint.
+It's the same for every task the CLI's invocation runs,
+and empty for `gro run <path>`, whose args after its path are the script's.
+
+Both are frozen, and both are data about the command line, not authority.
 
 ### a builtin's `host` and `grants`
 
 Gro's builtin tasks are exported, so a builtin that imported a granted host module
 would lend that grant to every module that can import the builtin.
 Instead the composition root (`invoke.ts` on Node) opens the run's handles, a `GroHandles`
-(`invoke_task.ts`: `fs_paths`, `import_module`, `env`, `spawn`, `stdout`, and `stderr`),
-and `invoke_task` carries them, with the run's `raw_rest_args`, its platform, and its plan
-(a `CommandPlan`, what gro decides natively for the command), as its first parameter,
-an `InvokeTaskDeps`, to every task it runs, never onto a task's context.
+(`invoke_task.ts`: `fs_paths`, `import_module`, `env`, `spawn`, `stdout`, and `stderr`).
+`invoke_task` carries them to every task it runs in its first parameter, an `InvokeTaskDeps`, and never puts them on a task's context.
+The same parameter holds the run's `raw_rest_args`, its platform, and its plan, a `CommandPlan`, which is what gro decides natively for the command.
+
 A builtin's context holds two values of the plan, which carry no authority:
 `vitest_module_cache`, where `test` points Vitest's module cache,
 and `diffs_policy`, whether gro diffed the policy file before `check` ran.
+
 Each builtin declares what it needs as its task's `grants`, a `BuiltinTaskGrants`,
 so a module re-exporting the `task` carries them:
 
 - `fs` - the paths it reads and writes, relative to the project root, `.` the project
 - `env` - the environment variables it reads, exact names
-- `programs` - the programs it starts, keyed by role, each a `BuiltinProgramGrant`.
-  A role is the tool's name with `_cli` (`eslint_cli`, `npm_cli`, `vitest_cli`, `git_cli`),
-  its dashes dropped or made underscores (`sveltekit_cli`, `svelte_check_cli`),
-  the tool being the product when its program is named otherwise (`typescript_cli` runs `tsc`).
-  `npm_cli` is the install role, which no command's closure holds on gro:
-  a builtin grants it for an `install` arg, and that arg set makes the command run on the Node gro.
-  A grant has the program's `name`, the only program the role runs,
-  `local` for the project's own install, `node_modules/.bin/<name>`, never one on `PATH`,
-  its environment as `SpawnProgramOptions` has it, `pass_env`, `omit_env`, and `env`,
-  and `write`, the [tool directories](glossary.md#tool-directory) it writes on its own (a `BuiltinToolDir`),
-  which gro's box holds it to and which nothing reads on Node
+- `programs` - the programs it starts, keyed by role, each a `BuiltinProgramGrant`
+  - A role is the tool's name with `_cli` (`eslint_cli`, `npm_cli`, `vitest_cli`, `git_cli`),
+    its dashes dropped or made underscores (`sveltekit_cli`, `svelte_check_cli`).
+    The tool is the product when its program is named otherwise (`typescript_cli` runs `tsc`).
+  - A grant's `name` is the only program the role runs.
+    `local` makes it the project's own install, `node_modules/.bin/<name>`, never one on `PATH`.
+  - `pass_env`, `omit_env`, and `env` are the program's environment, as `SpawnProgramOptions` has it.
+  - `write` lists the [tool directories](glossary.md#tool-directory) the program writes on its own (a `BuiltinToolDir`).
+    gro's box holds it to those, and nothing reads `write` on Node.
+  - `npm_cli` is the install role, which no command's closure holds on gro.
+    A builtin grants it for an `install` arg, and that arg set makes the command run on the Node gro.
 - `stdout`, `stderr` - that it writes to them
 - `project_modules` - that it loads the project's modules, like `gen`'s genfiles,
   which run as the project's code
-- `invokes` - the builtins it invokes, by name, each a `BuiltinInvokeGrant`, `{}` or marked:
-  `when` names a boolean arg of the invoking task that the invoke runs only under, on once parsed, its default and its `no-` dual applied,
-  so a [command's closure](glossary.md#commands-closure) holds the invoked builtin only when its args leave it on,
-  like `check`'s `build: {when: 'build'}`, `sync: {when: 'install'}`, and `lint: {when: 'lint'}`, off by default, a plain `gro check` holding none of them,
-  and its `test: {when: 'test'}`, on by default, so `gro check --no-test` holds no `test` and none of Vitest's grants
-  (the generated table records each builtin's boolean args with their defaults for gro, which reads the command line before any JS runs);
-  `check: true` marks an invoke run with its `check` arg set, writing no source, so the closure holds the invoked
-  builtin, and the builtins it invokes in turn, without their writes to the project,
-  like `check`'s `gen` and `format`, run with `check: true`,
-  and a builtin some invoke marks `check: true`, run as the command itself with `--check`
-  (`gro gen --check`, `gro format --check`), has its writes dropped the same way; it's data for a runtime
-  that holds a command to its closure, which nothing enforces on Node
+- `invokes` - the builtins it invokes, by name, each a `BuiltinInvokeGrant`, `{}` or marked with `when` or `check`
 
-The genfile that writes the builtin summaries writes these grants beside them, as `GRO_BUILTIN_TASK_GRANTS` in `gro_builtin_tasks.ts`,
-and as JSON in `src/builtin_grants.json`, which gro reads natively, before any JS runs,
+**`when`** names a boolean arg of the invoking task, and the invoke runs only while that arg is on.
+The arg is read once parsed, its default and its `no-` dual applied.
+So a [command's closure](glossary.md#commands-closure) holds the invoked builtin only when its args leave it on:
+
+- `check` has `build: {when: 'build'}`, `sync: {when: 'install'}`, and `lint: {when: 'lint'}`, all off by default, so a plain `gro check` holds none of them.
+- Its `test: {when: 'test'}` is on by default, so `gro check --no-test` holds no `test` and none of Vitest's grants.
+
+gro reads the command line before any JS runs, so the generated table records each builtin's boolean args with their defaults.
+
+**`check: true`** marks an invoke that runs with its `check` arg set, writing no source, like `check`'s `gen` and `format`.
+The closure holds the invoked builtin, and the builtins it invokes in turn, without their writes to the project.
+A builtin that some invoke marks this way has its writes dropped too when it runs as the command itself with `--check`
+(`gro gen --check`, `gro format --check`).
+The mark is data for a runtime that holds a command to its closure, and nothing enforces it on Node.
+
+The genfile that writes the builtin summaries writes these grants beside them, as `GRO_BUILTIN_TASK_GRANTS` in `gro_builtin_tasks.ts`.
+It also writes them as JSON in `src/builtin_grants.json`, which gro reads natively, before any JS runs,
 for a command's closure and for a bare `gro`'s listing ([below](#a-command-on-gro)).
-Both also hold `GRO_CLI_GRANTS`, the grants of the CLI's own steps before any task:
+
+Both files also hold `GRO_CLI_GRANTS`, the grants of the CLI's own steps before any task:
 reading the project and loading its config (`project_modules`, as the config is the project's code).
-`gro_main` cuts the run's handles by that row as `run_task` cuts a builtin's, and every command's closure holds it
-beside the grants of the builtins the command runs.
+`gro_main` cuts the run's handles by that row as `run_task` cuts a builtin's.
+Every command's closure holds the row beside the grants of the builtins the command runs.
 
 `run_task` cuts the run's handles by `GRO_BUILTIN_TASK_GRANTS` into the builtin's `host`,
 a `BuiltinTaskContext` field present only on a builtin's context:
-`fs_paths` with an `fs` grant, `env` narrowed to the names,
-`programs` with `program(role)` and `find(role)` for the granted roles,
-each the grant's `name` as `spawn`'s pair resolves it (`find_local_cli`'s way for a `local` one),
-each program's environment fixed by its grant, `stdout` and `stderr` when granted,
-and with `project_modules` the run's project loader as `import_module`, the one every task loads through.
+
+- `fs_paths`, with an `fs` grant
+- `env`, narrowed to the granted names
+- `programs`, with `program(role)` and `find(role)` for the granted roles.
+  Each resolves the grant's `name` as `spawn`'s pair does (`find_local_cli`'s way for a `local` one), with the environment the grant fixes.
+- `stdout` and `stderr`, when granted
+- `import_module`, with `project_modules`: the run's project loader, the one every task loads through
+
 A builtin invoking a task its `invokes` doesn't name fails with a `TaskError`,
 and its `invoke_task` is typed so that doesn't compile.
 One invoking a builtin marked `when` with that arg off in its own parsed args fails the same way when it runs.
 Each builtin it invokes gets a `host` cut from the run's handles by that builtin's own grants,
 so what a builtin can reach is its grants and those of every builtin it `invokes`, transitively.
-The project modules a builtin granted `project_modules` loads, like `gen`'s genfiles,
-are handed no `invoke_task`, though on Node they can import any host module, as a project task can.
+
+The project modules that a builtin granted `project_modules` loads, like `gen`'s genfiles, are handed no `invoke_task`.
+On Node they can still import any host module, as a project task can.
 
 A builtin runs only by its name. Its task run by path, like `gro task src/lib/check.task.ts`,
 or re-exported from a project file, has `grants` but no name to find them by in the table,
@@ -324,24 +337,33 @@ so it's refused with a `TaskError` naming the builtin to run instead.
 
 A project task's context has no `host`. Its `invoke_task` of a builtin
 runs the builtin with the builtin's own grants, so a project task needs no handle a builtin uses.
-A project task can import a host module itself, as every module can on Node, and on gro any its run's set holds.
-A project task runs on gro, in the run's box, only when the policy file lists it, else on the Node gro ([authority](authority.md#its-tasks)), its run holding the grants of the builtins its entry lists,
-and its `invoke_task`, and that of every project task it invokes by path, refuses a builtin the entry doesn't list with a `TaskError`, a guardrail, as the cut is.
-The cut above is a [guardrail](glossary.md#guardrail) on either runtime, against a builtin's own mistakes,
-never a boundary. On Node `env` is narrowed and `programs` refuses an ungranted role,
-but `fs_paths` is the run's whole `FsPaths`, typed with its removals only for a builtin granted an fs `write`.
-On gro, in the run's kernel box, a command runs under one grant set, its closure's,
-the CLI's row and the grants of every builtin the command invokes, directly or in turn, as its `invokes` mark them, beside the grant flags,
-and the cut gives each builtin its own part of that set.
-A builtin's help that would otherwise run on the Node gro for what the builtin is or for an install, like `gro build --help`, `gro clean --help`, or `gro sync --install --help`,
-runs under the CLI's row alone, as printing it runs none of the builtin.
-The project's code shares the realm: the config, the genfiles, and a task the policy file lists run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry), and import any host module the set holds (an unlisted `gro task <path>` runs on the Node gro),
-and a package they import, granted nothing itself, can patch a shared prototype a builtin's handles pass through,
-so that code holds the whole set, which only the native checks and the run's box bound
-([threat model](authority.md#threat-model)).
+A project task can import a host module itself: on Node any of them, and on gro any that its run's set holds.
+
+A project task runs on gro, in the run's box, only when the policy file lists it, else on the Node gro ([authority](authority.md#its-tasks)).
+On gro its run holds the grants of the builtins its entry lists.
+Its `invoke_task` refuses a builtin the entry doesn't list with a `TaskError`, and so does that of every project task it invokes by path. That's a guardrail, as the cut is.
+
+The cut above is a [guardrail](glossary.md#guardrail) on either runtime, against a builtin's own mistakes, never a boundary:
+
+- **On Node** `env` is narrowed and `programs` refuses an ungranted role,
+  but `fs_paths` is the run's whole `FsPaths`, typed with its removals only for a builtin granted an fs `write`.
+- **On gro** a command runs in the run's kernel box under one grant set, its closure's.
+  That's the CLI's row and the grants of every builtin the command invokes, directly or in turn, as its `invokes` mark them, beside the grant flags.
+  The cut gives each builtin its own part of that set.
+
+Some commands run on the Node gro for what the builtin is or for an install, but their help runs on gro,
+like `gro build --help`, `gro clean --help`, or `gro sync --install --help`.
+That help runs under the CLI's row alone, since printing it runs none of the builtin.
+
+The project's code shares the realm with the builtins.
+The config, the genfiles, and a task the policy file lists run as the project's own modules, at its [origin](glossary.md#origin) by their paths, imported through the [generated entry](glossary.md#generated-entry).
+They import any host module the set holds. (An unlisted `gro task <path>` runs on the Node gro.)
+A package they import is granted nothing itself, but it can patch a shared prototype that a builtin's handles pass through.
+So that code holds the whole set, which only the native checks and the run's box bound ([threat model](authority.md#threat-model)).
+
 `GRO_BUILTIN_TASK_GRANTS` is deep-frozen with null-prototype objects,
-and the cut copies `Object.hasOwn` when it loads,
-a guardrail against accidental prototype pollution widening a host,
+and the cut copies `Object.hasOwn` when it loads.
+That's a guardrail against accidental prototype pollution widening a host,
 not against a module built to defeat it.
 
 The closure keeps an invoke's `check` mark whatever the command line forwards,
@@ -394,30 +416,44 @@ A project task loads through the run's project loader.
 
 ### a command on gro
 
-`gro <command>`, `<command>` being any first argument but gro's own words ([run](run.md#usage) lists them, and [the command line](run.md#the-command-line) where grant flags are refused), runs a command of Gro's, in the run's box;
-a bare `gro` lists the commands, and `gro -v` prints Gro's version while `gro --version` keeps gro's own line.
-Those two, exactly `gro` alone and `gro -v` alone, with `PUBLIC_LOG_LEVEL` unset or empty ([above](#run-a-task)), gro answers natively, the listing from the summaries the binary carries, as Gro's CLI prints them,
+`gro <command>` runs a command of Gro's, in the run's box.
+The command is any first argument but gro's own words ([run](run.md#usage) lists them, and [the command line](run.md#the-command-line) says where grant flags are refused).
+
+A bare `gro` lists the commands, and `gro -v` prints Gro's version, while `gro --version` keeps gro's own line.
+gro answers those two, exactly `gro` alone and `gro -v` alone, natively, when `PUBLIC_LOG_LEVEL` is unset or empty ([above](#run-a-task)).
+It prints them as Gro's CLI does, the listing from the summaries the binary carries,
 running no JS, loading no config, importing none of Gro's peers, and in no box,
 after the [pre-pass](glossary.md#pre-pass) and the kernel's probe ([box](box.md#how-it-goes-up) has which steps they take).
 Any other spelling, like `-vx`, `--v`, or `-v` with another argument, runs Gro's CLI.
 
-A command's pre-pass, gro's native step before any thread starts, reads the [command's closure](glossary.md#commands-closure),
-the grant flags after the command word, and the project at the working directory,
-which must hold a project's `package.json`.
-The command exits as a run does, its code Gro's, `2` when its pre-pass refuses it but `1` for a name that's no builtin, and the Node gro's when it falls back
-([box](box.md#how-it-goes-up) has every case).
-The project must also install, in their ranges, the peer dependencies of Gro's that its embedded code imports,
-since those resolve from the project's `node_modules` ([resolver](resolver.md#what-gros-library-imports)),
-so in a project that installed none every command that runs Gro's CLI fails, naming the fix.
-It needn't install `@fuzdev/gro` itself, whose embedded copy the binary runs, unless the command falls back to the Node gro.
-A name that's no builtin is refused by the pre-pass itself in a project that installs no Gro, and by Gro's CLI where the project installed gro's version and in Gro's own checkout.
+A command's pre-pass is gro's native step before any thread starts.
+It reads the [command's closure](glossary.md#commands-closure), the grant flags after the command word,
+and the project at the working directory, which must hold a project's `package.json`.
 
-The command then runs Gro's CLI from an entry it generates at `gro:main`, at the project's [origin](glossary.md#origin),
-with the closure's grants joined to the flags' and packages matching the `development` condition unless `NODE_ENV` is `production`.
-It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)),
-so the tools that are passed the whole environment under those grants (svelte-kit, vitest, eslint, svelte-check, and tsc; no closure holds npm, the installer, so a command that installs runs on the Node gro)
-run the project's code bounded by the box's rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
-A check-mode command (`check`, `gen --check`, `format --check`), `test`, `typecheck`, and `lint` leave the project read-only but for their tools' own tool directories, and a writing one (`gen`, `format`, `sync`) writes the project's top-level entries but `.git`, `node_modules`, the other dot-entries, and the policy file.
+The command exits as a run does, with Gro's code, except ([box](box.md#how-it-goes-up) has every case):
+
+- `2` when its pre-pass refuses it, but `1` for a name that's no builtin
+- the Node gro's code when it falls back
+
+The project must install the peer dependencies of Gro's that gro's embedded code imports, in their ranges,
+since those resolve from the project's `node_modules` ([resolver](resolver.md#what-gros-library-imports)).
+In a project that installed none, every command that runs Gro's CLI fails, naming the fix.
+The project needn't install `@fuzdev/gro` itself, whose embedded copy the binary runs, unless the command falls back to the Node gro.
+A name that's no builtin is refused by the pre-pass itself in a project that installs no Gro,
+and by Gro's CLI where the project installed gro's version and in Gro's own checkout.
+
+The command then runs Gro's CLI from an entry it generates at `gro:main`, at the project's [origin](glossary.md#origin).
+It holds the closure's grants joined to the flags', and its packages match the `development` condition unless `NODE_ENV` is `production`.
+
+It runs in the run's kernel box, which its pre-pass and the steps before V8 put up ([box](box.md#how-it-goes-up)).
+Some tools are passed the whole environment under those grants: svelte-kit, vitest, eslint, svelte-check, and tsc.
+They run the project's code bounded by the box's rules rather than by the grants ([box](box.md#what-a-commands-box-admits)).
+No closure holds npm, the installer, so a command that installs runs on the Node gro.
+
+What a command writes in the project depends on the command:
+
+- `check`, `gen --check`, `format --check`, `test`, `typecheck`, and `lint` leave it read-only but for their tools' own tool directories.
+- `gen`, `format`, and `sync` write its top-level entries, except `.git`, `node_modules`, the other dot-entries, and the policy file.
 
 [Differences from the Node gro](#differences-from-the-node-gro) lists where a command on gro differs from the Node gro by design, those of gro itself and those of the box.
 
@@ -426,18 +462,18 @@ A check-mode command (`check`, `gen --check`, `format --check`), `test`, `typech
 A command gro leaves to Node, like `dev`, `build`, `clean`, `check --build`, a project task the policy file doesn't list, or `task`'s listing,
 runs on the Node gro the project installed, after a `note:` line that says why.
 
-The program is `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped, and it replaces the process,
-running the installed Gro's CLI with the command line as written and Gro's loader registered.
-In Gro's own checkout (its `package.json` names `@fuzdev/gro`) that's the checkout's own build, `./dist`,
-and with that build missing the command is refused, exit 2, naming `npm i` and `npm run bootstrap`, which build it.
+The program is `node`, found on `PATH` by its absolute entries with `node_modules/.bin` ones skipped.
+It replaces the process, running the installed Gro's CLI with the command line as written and Gro's loader registered.
+In Gro's own checkout, whose `package.json` names `@fuzdev/gro`, that's the checkout's own build, `./dist`.
+With that build missing the command is refused, exit 2, naming `npm i` and `npm run bootstrap`, which build it.
 
-A [fallback](glossary.md#fallback) the project's installed version of Gro or the host decides, like another installed version or a kernel older than Linux 6.12,
-is refused, exit 2, before anything runs, unless `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)).
+Some [fallbacks](glossary.md#fallback) are decided by the project's installed version of Gro or by the host, like another installed version or a kernel older than Linux 6.12.
+Those are refused, exit 2, before anything runs, unless `GRO_FALLBACK=all` ([authority](authority.md#what-the-first-release-is-for)).
 
 A builtin's help with nothing forwarded, like `gro build --help`, runs on gro in the box, writing nothing, even for a builtin left to Node.
 
-A project's policy file lists which of its own tasks run on gro and the builtins each invokes,
-and `gro check`, which spawns Node tools through Gro's own tasks, leaves the project nothing to declare for them.
+A project's policy file lists which of its own tasks run on gro and the builtins each invokes.
+`gro check` spawns its Node tools through Gro's own tasks, so the project declares nothing for them.
 
 ### run a task inside another task with `invoke_task`
 
@@ -559,63 +595,103 @@ A wrapper doesn't have to call the builtin at all:
 copy an existing task and customize it,
 rewrite it from scratch, compose several, or whatever each project needs.
 
+#### the tools a builtin runs
+
 `gro test`, `gro lint`, and `gro typecheck` run their tool only when the project's `package.json` declares it,
-in `dependencies` or `devDependencies`, and only the project's own install in `node_modules/.bin`,
-so the tool that runs is the one `package.json` names, never a copy on `PATH`;
+in `dependencies` or `devDependencies`.
+They run only the project's own install, in `node_modules/.bin`,
+so the tool that runs is the one `package.json` names, never a copy on `PATH`.
 `svelte-kit`, from `@sveltejs/kit`, is found the same way.
-The builtins that read SvelteKit's generated files, `gen`, `lint`, and `check` (before its `build` step),
-run `svelte-kit sync` first for a project declaring `@sveltejs/kit` that's missing
-either of two files a sync writes, `.svelte-kit/types/route_meta_data.json`
-or the generated `node_modules/$app/tsconfig.json`, so a `.svelte-kit` directory that exists unsynced still syncs,
-each through its own `sveltekit_cli` grant, and `typecheck` always runs a full sync,
-as `dev`, `build`, and `sync` do in their sync step, and `test` does before Vitest unless `--no-sync` ([test](./test.md#sveltekits-files-synced-first));
-the listing, `--version`, `format`, `clean`, `run`, and project tasks run none.
-When `svelte-kit` isn't in `node_modules/.bin` it skips the sync and warns that SvelteKit's files
-weren't synced, except on a fresh clone with no `node_modules`, where `gro sync --install` installs first.
-Vitest's rule is in [test](./test.md#when-vitest-isnt-declared), and ESLint's follows it:
-`gro lint` fails when ESLint isn't declared, and when it's declared but not installed in the project.
+
+- **Vitest's** rule is in [test](./test.md#when-vitest-isnt-declared).
+- **ESLint's** follows it: `gro lint` fails when ESLint isn't declared, and when it's declared but not installed in the project.
+- **`gro typecheck`** chooses between svelte-check and tsc ([below](#what-typecheck-runs)).
+
+#### when SvelteKit is synced
+
+`gen`, `lint`, and `check` need SvelteKit's generated files, `check` only for its `build` step.
+In a project declaring `@sveltejs/kit` they run `svelte-kit sync` first (`check` right before that step), each through its own `sveltekit_cli` grant,
+when either of two files a sync writes is missing: `.svelte-kit/types/route_meta_data.json`
+or the generated `node_modules/$app/tsconfig.json`.
+So a `.svelte-kit` directory that exists unsynced still syncs.
+
+In such a project `typecheck` always runs a full sync, as `dev`, `build`, and `sync` do in their sync step.
+`test` runs one before Vitest unless `--no-sync` ([test](./test.md#sveltekits-files-synced-first)).
+The listing, `--version`, `format`, `clean`, `run`, and project tasks run none.
+
+When `svelte-kit` isn't in `node_modules/.bin`, `gen`, `lint`, and `check`'s own sync skip it and warn that SvelteKit's files weren't synced.
+With no `node_modules` at all, as on a fresh clone, they skip it without the warning.
+A full sync fails instead, naming `npm install`; `gro sync --install` installs first.
+
+#### what check compares
+
 Unless `--install`, `gro check` writes no source and no install: it checks them.
-It fails when `package.json`'s exports, as `map_package_json` maps them, differ from the file's,
-naming `gro sync`, and when the npm install doesn't match `package.json` and `package-lock.json`,
-naming `npm i`: `package.json`'s dependency specs against the lockfile's root entry,
-the lockfile against npm's hidden lockfile `node_modules/.package-lock.json`
-(each package's version, `resolved`, `integrity`, and `link`, and packages installed but not locked),
-and each installed package's own `package.json` version against the lockfile,
-a package locked as `optional` allowed to be absent.
-It reads only those files, through its read grant, and runs no program;
-with no `package-lock.json`, like another package manager's project, it says at info level
-that the install wasn't checked, and a package installed as a symlink, like an `npm link`,
-or beneath a directory linked from outside the project, is skipped with an info note, and so is a `node_modules` that's itself a symlink, which isn't followed,
-like a worktree sharing a checkout's. `--no-lockfile` skips the install check.
-That check is a review signal against mistakes like pulling without installing,
+Beside its other steps, it fails when either of these is out of date:
+
+- `package.json` differs from what `gro sync` would write: its exports regenerated for a SvelteKit library,
+  then the whole file mapped by `map_package_json`. The error names `gro sync`.
+- The npm install doesn't match `package.json` and `package-lock.json`. The error names `npm i`.
+
+For the install it compares:
+
+- `package.json`'s dependency specs against the lockfile's root entry
+- the lockfile against npm's hidden lockfile, `node_modules/.package-lock.json`:
+  each package's version, `resolved`, `integrity`, and `link`, and packages installed but not locked
+- each installed package's own `package.json` version against the lockfile
+
+A package locked as `optional` may be absent.
+The check reads only those files, through its read grant, and runs no program.
+Some installs it can't compare:
+
+- With no `package-lock.json`, like another package manager's project, it says at info level that the install wasn't checked.
+- A package installed as a symlink, like an `npm link`, or beneath a directory linked from outside the project, is skipped with an info note.
+- A `node_modules` that's itself a symlink, like a worktree sharing a checkout's, isn't followed, and is skipped with an info note.
+
+`--no-lockfile` skips the install check.
+The install check is a review signal against mistakes like pulling without installing,
 not a boundary: anything that can write `node_modules` can make it pass.
-`gro check --install` installs first, through `gro sync --install`, and still writes no `package.json`;
+
+`gro check --install` installs first, through `gro sync --install`, and still writes no `package.json`.
 `--workspace`, for CI, which installs in its own setup, skips `--install`.
-Linting is opt-in: `gro check` runs its lint step only with `--lint`, as CI's `gro check --workspace --lint`
-and `gro publish` do, so the everyday check skips the linter without looking.
-Args forwarded to the linter, a `-- gro lint` section or a nonempty `-- eslint` one, fail without `--lint`
-rather than being dropped.
+
+#### when check lints
+
+Linting is opt-in: `gro check` runs its lint step only with `--lint`, so the everyday check skips the linter without looking.
+CI passes it, as `gro check --workspace --lint`, and so does `gro publish`.
+Without `--lint`, args forwarded to the linter, a `-- gro lint` section or a nonempty `-- eslint` one, fail rather than being dropped.
+
 With `--lint`, the step runs when ESLint is declared or args are forwarded to the linter.
-Without either, the step is skipped with a log line, unless the project's root has an ESLint config
-(`eslint.config.js` and its `.mjs`, `.cjs`, `.ts`, `.mts`, and `.cts` forms, or a legacy `.eslintrc*`),
-and then `gro check --lint` fails naming it.
-`gro typecheck` follows the same rule with files as the evidence:
-svelte-check runs when it's declared, and a nonempty `-- tsc` section then fails, as tsc doesn't run;
-else a nonempty `-- svelte-check` section fails,
-as it asks for svelte-check, and when the project's `src/` has `.svelte` files,
-which only svelte-check checks, it fails naming them and the fixes
-(add svelte-check to devDependencies, remove the files, or pass `--no-typecheck` to `gro check`);
-otherwise tsc runs when `typescript` is declared, and with neither declared it fails saying what to add.
-The search for `.svelte` files skips what TypeScript's wildcards skip, a name starting with `.`
-and `node_modules`, `bower_components`, and `jspm_packages`, and follows symlinks
-as svelte-check does with a tsconfig, through TypeScript's directory reads:
-out of the project too, a link to a file counting by its own name, one that doesn't resolve skipped,
-and each real directory searched once; a directory it can't read fails the step.
-The test files' search follows them as Vitest does
-([test](./test.md#when-vitest-isnt-declared)).
+Otherwise it's skipped with a log line, unless the project's root has an ESLint config
+(`eslint.config.js` and its `.mjs`, `.cjs`, `.ts`, `.mts`, and `.cts` forms, or a legacy `.eslintrc*`).
+Then `gro check --lint` fails naming the config.
+
+#### what typecheck runs
+
+`gro typecheck` uses the first of these that fits:
+
+1. When svelte-check is declared, it runs. A nonempty `-- tsc` section then fails, as tsc doesn't run.
+2. A nonempty `-- svelte-check` section fails, as it asks for svelte-check.
+3. When the project's `src/` has `.svelte` files, which only svelte-check checks, it fails naming them and the fixes:
+   add svelte-check to devDependencies, remove the files, or pass `--no-typecheck` to `gro check`.
+4. When `typescript` is declared, tsc runs.
+5. With neither declared, it fails saying what to add.
+
+The search for `.svelte` files skips what TypeScript's wildcards skip: a name starting with `.`,
+and `node_modules`, `bower_components`, and `jspm_packages`.
+It follows symlinks as svelte-check does with a tsconfig, through TypeScript's directory reads:
+
+- It follows them out of the project too, and searches each real directory once.
+- A link to a file counts by its own name, and one that doesn't resolve is skipped.
+- A directory it can't read fails the step.
+
+The test files' search follows symlinks as Vitest does ([test](./test.md#when-vitest-isnt-declared)).
+
 A declared checker not installed in the project's `node_modules/.bin` fails with the install hint.
 `gro check` always runs its typecheck step, so a project with no checker declared fails there,
-where its test step and `--lint`'s lint step would be skipped; `gro check --no-typecheck` turns the step off.
+where its test step and `--lint`'s lint step would be skipped.
+`gro check --no-typecheck` turns the step off.
+
+#### use another tool
 
 A builtin runs only its own tools, each named by its grants (`gro lint` runs ESLint),
 so a project that uses another tool runs it from a project task.
@@ -717,10 +793,12 @@ Any number of sections separated by `--` may be defined, and the first arg
 that appears after each `--` is assumed to be the CLI command.
 If `gro check` or its invoked tasks don't call `vitest` or `eslint`,
 the `--` args will be ignored.
-Otherwise `gro check` reads a nonempty `-- vitest` or `-- eslint` section as asking for its test or lint step,
-which then fails when the tool isn't declared, and the `-- eslint` one fails without `--lint`,
-and `gro typecheck` fails on a nonempty `-- svelte-check` section when svelte-check isn't declared
-and on a nonempty `-- tsc` one when it is.
+Otherwise a nonempty section asks for the step that runs its tool, which can fail:
+
+- `gro check` reads `-- vitest` as asking for its test step and `-- eslint` for its lint step.
+  The step fails when the tool isn't declared, and the `-- eslint` one fails without `--lint`.
+- `gro typecheck` fails on `-- svelte-check` when svelte-check isn't declared, and on `-- tsc` when it is.
+
 An outside command gets its section's text verbatim, never parsed and reserialized,
 so `-- eslint --max-warnings -1 --no-cache` reaches `eslint` exactly as written.
 When a task passes a flag of its own, like `lint`'s `--max-warnings 0`
@@ -734,55 +812,59 @@ A literal `--` can't be forwarded, because it separates the sections
 A builtin refuses its tool's help and version flags in the section it reads,
 as the tool would print them in place of running and the step would pass:
 `gro check --lint -- eslint --help` fails naming `eslint --help` to run directly.
-`lint` refuses `--help`, `-h`, `--version`, and `-v` in the `-- eslint` section,
-`typecheck` in its `-- svelte-check` and `-- tsc` ones, and the SvelteKit library plugin in `-- svelte-package`;
-`test` (in its `-- vitest` section and its first one) and the SvelteKit app plugin (in `-- vite`)
-refuse only `--help` and `-h`, as Vitest and Vite ignore a version flag after the command Gro gives them.
-A `gro` section's `--help`, like `-- gro lint --help`, is refused naming `gro lint --help`.
+
+- `--help`, `-h`, `--version`, and `-v` are refused by `lint` in its `-- eslint` section,
+  `typecheck` in its `-- svelte-check` and `-- tsc` ones, and the SvelteKit library plugin in `-- svelte-package`.
+- Only `--help` and `-h` are refused by `test` (in its `-- vitest` section and its first one)
+  and the SvelteKit app plugin (in `-- vite`), as Vitest and Vite ignore a version flag after the command Gro gives them.
+- A `gro` section's `--help`, like `-- gro lint --help`, is refused naming `gro lint --help`.
+
 This is a guardrail against slips, not a complete check: only those whole args are matched,
-so a spelling like `--help=x` or `-hv` still reaches the tool,
-and a section only a project task reads, like one for `rg`, where `-v` inverts the match, is its own.
+so a spelling like `--help=x` or `-hv` still reaches the tool.
+A section only a project task reads, like one for `rg`, where `-v` inverts the match, is that task's own.
 
-`gro test` also forwards to `vitest` the first section, unless it starts with `gro`
-or the tool's own name (`vitest`), only up to the next `--`,
-and only when the CLI invoked `gro test` directly or the task invoking it passes it on purpose:
-`gro test -- --watch` passes `--watch` to `vitest`,
-but a nested `test` reads none, so `gro check -- --watch` is refused (below):
-`gro check -- vitest --watch` reaches the `test` that `check` invokes.
-The CLI gives the task it invokes that section as its context's `implicit_rest_args`
+`gro test` also forwards the first section to `vitest`, only up to the next `--`:
+`gro test -- --watch` passes `--watch` to `vitest`.
+It doesn't when the section starts with `gro` or the tool's own name (`vitest`),
+and it does only when the CLI invoked `gro test` directly or the task invoking it passes the section on purpose.
+A nested `test` reads none, so `gro check -- --watch` is refused (below),
+and `gro check -- vitest --watch` reaches the `test` that `check` invokes.
+
+The CLI gives the task it invokes the first section as its context's [`implicit_rest_args`](#type-taskcontext)
 (`to_implicit_rest_args`, empty when it starts with `gro`), and `test` drops one starting with `vitest`.
-A task another task invokes gets none, unless the invoking task passes one
-as `invoke_task`'s `implicit_rest_args` option, and a direct call to the exported `invoke_task`
-gets what its `InvokeTaskOptions` pass.
+A direct call to the exported `invoke_task` gets what its `InvokeTaskOptions` pass.
 
-No builtin reads a section starting with a flag but `test` its first,
-since a tool's section starts with the tool's name and a Gro task's with `gro`,
-so the CLI refuses any other one rather than drop it, before the builtin runs:
-`gro publish -- --dry` fails naming `-- --dry` and the fixes,
-`gro publish --dry` or `gro publish -- gro publish --dry`, where dropping it would publish,
-and `gro check -- --watch` offers a section naming the tool that reads them too, `-- <tool> --watch`,
-as `gro check -- vitest --watch` reaches the `test` it invokes.
-Only a builtin whose own run or plugins read a tool's section is offered one:
-build, check, dev, lint, test, typecheck, and upgrade,
-build and dev on the condition that a plugin reads its section, as a project's config may give them none that does.
-`gro test -- --watch -- --bail 1` and `gro build -- -- --no-install` are refused the same way,
-as sections count by position, an empty one included, and so is `gro check --help -- --watch`.
-A project task run by `gro task <path>` reads what it likes, so its sections are never refused,
-nor are `gro run`'s: a `--` before its path ends Gro's flags,
-and after its path every arg is the script's.
-A project's plugin or config reads the sections of `gro dev` or `gro build` too,
-so one that read a flag-first section there names its own instead,
+A tool's section starts with the tool's name, and a Gro task's with `gro`.
+So no builtin reads a section that starts with a flag, except `test`, which reads its first.
+The CLI refuses any other section that starts with a flag, before the builtin runs, rather than drop it:
+
+- `gro publish -- --dry` fails naming `-- --dry` and the fixes, `gro publish --dry` or `gro publish -- gro publish --dry`.
+  Dropping the section would publish.
+- `gro check -- --watch` also offers a section naming the tool that reads them, `-- <tool> --watch`,
+  as `gro check -- vitest --watch` reaches the `test` it invokes.
+  Only a builtin whose own run or plugins read a tool's section is offered one: build, check, dev, lint, test, typecheck, and upgrade.
+  For build and dev the offer says a plugin must read its section, as a project's config may give them none that does.
+- `gro test -- --watch -- --bail 1` and `gro build -- -- --no-install` are refused the same way,
+  as sections count by position, an empty one included. So is `gro check --help -- --watch`.
+- `format` and `gen` read no section after `--` but a `gro` one naming them, like `gro format -- gro format src/a.ts`.
+  They also refuse a first section starting with a word, like `gro format -- src/a.ts`, rather than format the whole project.
+  Both refusals give that reason.
+
+Some sections are never refused this way:
+
+- A project task run by `gro task <path>` reads what it likes.
+- `gro run`'s args aren't sections: a `--` before its path ends Gro's flags, and after its path every arg is the script's.
+
+A project's plugin or config reads the sections of `gro dev` or `gro build` too.
+One that read a flag-first section there names its own instead,
 like `gro dev -- my_tool --port 4000`, read with `to_forwarded_argv`.
-`format` and `gen` read no section after `--` but a `gro` one naming them,
-like `gro format -- gro format src/a.ts`, and also refuse a first section starting with a word,
-like `gro format -- src/a.ts`, rather than format the whole project; both refusals give that reason.
+
 Gro's messages print what the user gave, an arg, a name, or a path, with each control or format
-character as its `\u{…}` escape, and an arg inside a command they print, like these refusals' fixes,
-as a shell reads it back:
-an arg that's empty, starts with `=` or `%`, or holds anything but ASCII letters, digits, and `_ . / , : @ % + - =`
-is single-quoted, a `'` in it written `'\''` and a `\` written `'\\'`,
-so the printed fix is the command that was given,
-but for a control or format character, which prints as its escape's text, never the character.
+character as its `\u{…}` escape.
+An arg inside a command they print, like these refusals' fixes, prints as a shell reads it back, so the printed fix is the command that was given.
+An arg that's empty, starts with `=` or `%`, or holds anything but ASCII letters, digits, and `_ . / , : @ % + - =`
+is single-quoted, a `'` in it written `'\''` and a `\` written `'\\'`.
+The exception is a control or format character, which prints as its escape's text, never the character.
 
 There's one special case for task args forwarding: running Gro tasks.
 If `gro` is the command following a `--`, the args after the task are parsed and forwarded to it:
@@ -808,7 +890,8 @@ and any other flag is an error saying to put the script's flags after the path.
 A `--` before the path ends Gro's flags, so the arg after it is the path whatever it's named:
 `gro run -- -a.ts` runs `-a.ts`, and `gro run -- a.ts -- x` passes `-- x` to the script.
 With no path, as `gro run` or `gro run --`, it's a usage error, exit 2.
-Also like `node`, it prints nothing of its own, and it exits with the script's exit code.
+
+Also like `node`, `gro run` prints nothing of its own, and it exits with the script's exit code.
 On Node, Gro's process becomes the script's, loading no `gro.config.ts`,
 so a signal reaches the script once, and a script a signal kills ends `gro run` by that signal.
 A task that calls `invoke_task('run', ...)` runs the script as a child instead, and dies by a `SIGTERM` at once.
@@ -841,10 +924,11 @@ A `TaskError` that reaches the CLI outside any task, like a refusal of `gro.conf
 prints under `[gro]` with no stack, as the CLI's usage errors do.
 
 A failed task is reported once, where it fails:
-`invoke_task` logs the error and throws a `ReportedError`, its `cause` the original error, or none when the task wasn't found, didn't load, or had its forwarded args refused,
-so an invoking task reports only that it failed.
-Any other error is logged with its stack: a host module's (`FsError`, `SpawnError`, `NetError`,
-`EnvError`, `StdioError`) as the task's own failure, like a missing file, and anything else as unexpected.
+`invoke_task` logs the error and throws a `ReportedError`, so an invoking task reports only that it failed.
+The `ReportedError`'s `cause` is the original error, or none when the task wasn't found, didn't load, or had its forwarded args refused.
+Any error that is neither a `TaskError` nor a `ReportedError` is logged with its stack. A host module's (`FsError`, `SpawnError`, `NetError`,
+`EnvError`, `StdioError`) is logged as the task's own failure, like a missing file, and anything else as unexpected.
+
 The CLI exits with `1`, or with the `exit_code` of the error that failed the task it invoked
 or was thrown outside any task, an integer 1–255, like `throw new TaskError('failed', {exit_code: 3})`.
 A task killed by a signal exits with `128` plus the signal's number, like a shell.
@@ -852,7 +936,8 @@ A task killed by a signal exits with `128` plus the signal's number, like a shel
 or `128` plus the number of the signal that ended it.
 
 A reader of stdout or stderr that leaves doesn't change that: Gro ignores the broken pipe and the run
-finishes with its own exit code, so in `gro foo | head` gro still exits `0` only when `foo` passed,
+finishes with its own exit code.
+So in `gro foo | head` gro still exits `0` only when `foo` passed,
 and `gro dev | head` keeps running until signalled.
 An uncaught error waits a few seconds at most for its output to be accepted before exiting,
 though after a child that inherits stdio, a write past the pipe's buffer can still block on the reader.
@@ -867,43 +952,56 @@ The cases of a command on gro, beside its rules in [a builtin's `host` and `gran
 
 ### a forwarded section that turns off a check
 
-A forwarded section counts, and is refused, where the command runs the check it turns off (not under `--no-gen`),
-the command's args and the section's are each their builtin's keys, none a boolean given a value, with no `--help`,
-and positionals follow the name only for a builtin that takes them (`gro gen src/lib`, never `gro check extra`), as Node runs the section only then.
+gro refuses a forwarded section that would turn off a check its command runs, like `gro check -- gro gen --no-check`.
 The refusal names the command that writes on gro (`gro gen`) and the whole command on the Node gro.
-A section whose values Node refuses by type, like `-- gro gen --no-check --root_dirs x`, is refused the same way, exit 2,
-where the Node gro fails the step's args, exit 1, writing nothing either way.
+
+A section counts only where Node would run it, which takes all of these:
+
+- The command runs the check that the section turns off, so not under `--no-gen`.
+- The command's args and the section's are each their builtin's keys, none a boolean given a value, with no `--help`.
+- Positionals follow the name only for a builtin that takes them: `gro gen src/lib`, never `gro check extra`.
+
+A section whose values Node refuses by type, like `-- gro gen --no-check --root_dirs x`, is refused the same way, exit 2.
+The Node gro fails the step's args there, exit 1. Neither writes anything.
 
 ### differences from the Node gro
 
-The declared differences from the Node gro follow, first those of gro itself, then those of the box;
-a differential test (`crates/gro_cli/tests/verb_differential.rs`) holds gro's output for a set of commands to what the Node gro prints,
+These are the declared differences from the Node gro, first those of gro itself, then those of the box.
+A differential test (`crates/gro_cli/tests/verb_differential.rs`) holds gro's output for a set of commands to what the Node gro prints,
 normalizing only the differences here that each case names.
 
 - `gro --help` and `gro help` print gro's own help, where the Node gro's list the builtins.
 - `gro --version` prints gro's own line, where the Node gro prints Gro's version.
-- `-A` with a command is refused, exit 2, naming the Node gro as its unconfined spelling, since gro runs each command of Gro's in a kernel box `-A` can't lift,
-  where the Node gro runs the command when the flag follows its word, noting that grant flags have no effect there, and refuses one before it, exit 1.
+- `-A` with a command is refused, exit 2, naming the Node gro as its unconfined spelling, since gro runs each command of Gro's in a kernel box `-A` can't lift.
+  The Node gro runs the command when the flag follows its word, noting that grant flags have no effect there, and refuses one before it, exit 1.
 - The console prints a string inside an array or object with double quotes, where Node's prints single ones,
   so a list Gro logs, like `gen`'s files, reads differently.
 - A forwarded `-- gro <builtin>` section that turns off a `check`-marked step its command runs, like `gro check -- gro gen --no-check`,
   is refused before anything runs, exit 2, where the Node gro writes ([above](#a-forwarded-section-that-turns-off-a-check) has when a section counts).
-- Gro's `library_load.ts`, which reaches Node's builtins, isn't in the binary's embedded code, so a genfile that imports it, like a library's API docs genfile, fails to load, the error naming the Node gro;
-  and `sveltekit_tsconfig_is_unsynced` fails on gro, since it reads `tsconfig.json` through TypeScript, whose package has no `"exports"` and is CommonJS, both refused ([resolver](resolver.md#specifiers)).
-- A project's typecheck reads the types of the Gro it installed while the command runs the binary's embedded code.
-  A project that installed another version is refused, or under `GRO_FALLBACK=all` falls back, so the two can differ when the installed Gro has the binary's version but not its code,
-  like a build of a later commit before the version moves, or when the project installed no Gro, whose typecheck then finds no Gro types.
-- A run that fails after the resolver refused a Node built-in, by a `node:` specifier or a bare name Node resolves as one, caught or not, ends with a hint naming the cause
-  and the whole command on the project's Node gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/src/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
-  or, where the project has neither, that it installs none,
-  a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by resolving or importing a Node built-in and failing.
-  An `import()` of one fails the run itself even when caught, listed as a refusal ([run](run.md#a-refusal-fails-the-run)), so a command of Gro's that caught and reported it prints its reason twice, as its own error and as the listed refusal, before the hint.
+- Gro's `library_load.ts` reaches Node's builtins, so it isn't in the binary's embedded code.
+  A genfile that imports it, like a library's API docs genfile, fails to load, the error naming the Node gro.
+- `sveltekit_tsconfig_is_unsynced` fails on gro, since it reads `tsconfig.json` through TypeScript.
+  That package has no `"exports"` and is CommonJS, both refused ([resolver](resolver.md#specifiers)).
+- A project's typecheck reads the types of the Gro it installed, while the command runs the binary's embedded code.
+  A project that installed another version is refused, or under `GRO_FALLBACK=all` falls back. The two can still differ in these cases:
+  - The installed Gro has the binary's version but not its code, like a build of a later commit before the version moves.
+  - The project installed no Gro, and its typecheck finds no Gro types.
+- A run that fails after the resolver refused a Node built-in, caught or not, ends with a hint.
+  The built-in may be named by a `node:` specifier or by a bare name Node resolves as one.
+  - The hint names the cause and the whole command on the project's Node gro, which confines nothing.
+    That's `node_modules/.bin/gro`, or `./dist/src/gro.js` in Gro's own checkout, and the command line, its grant flags stripped.
+    Where the project has neither, the hint says that it installs none.
+  - The hint is a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by resolving or importing a Node built-in and failing.
+  - An `import()` of a Node built-in fails the run itself even when caught, listed as a refusal ([run](run.md#a-refusal-fails-the-run)).
+    So a command of Gro's that caught and reported it prints its reason twice before the hint, as its own error and as the listed refusal.
 - A `node_modules` that's a symlink to another checkout's `node_modules` is followed, with a `note:` line naming where it leads ([box](box.md#a-linked-node_modules)).
-- The box adds its own differences, each a cost of holding the tools where it holds them.
-  A tool reaches no network but the run's own loopback (none at all where user namespaces are restricted), and reads, writes, and executes only where the box admits,
-  so a write outside the command's write roots fails at the kernel where the Node gro writes it, and some setups the box can't hold, like a `node` that's a version manager's script or a working directory that is or holds the home directory, are refused before it goes up, exit 2,
-  as is a project that links a directory outside it, like a sibling checkout's package, until this machine trusts it with `gro trust` ([box](box.md#machine-trust))
-  ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal).
+- The box adds its own differences, each a cost of holding the tools where it holds them
+  ([box](box.md#what-a-commands-box-admits) has each rule, and [how it goes up](box.md#how-it-goes-up) each refusal):
+  - A tool reaches no network but the run's own loopback, and none at all where user namespaces are restricted.
+  - A tool reads, writes, and executes only where the box admits, so a write outside the command's write roots fails at the kernel where the Node gro writes it.
+  - Some setups the box can't hold are refused before it goes up, exit 2,
+    like a `node` that's a version manager's script, or a working directory that is or holds the home directory.
+  - A project that links a directory outside it, like a sibling checkout's package, is refused the same way until this machine trusts the directory with `gro trust` ([box](box.md#machine-trust)).
 
 ## why?
 
