@@ -171,6 +171,46 @@ jobs:
           cargo test --locked -p gro_cli --features snapshot --test verb_box --test run_boxed --test escape
           cargo test --locked -p gro_cli --features snapshot --test run terminal::
 
+      # An AppArmor profile for gro's binary that allows `userns`, the way to
+      # give gro alone its namespaces on a machine that restricts them, with
+      # the restriction still on. The same run is made before the profile is
+      # loaded and after: before, it must name AppArmor's restriction, so the
+      # profile is what changed it. After, it prints nothing of its own, the
+      # program it starts sees the loopback interface alone, and a program's
+      # `chmod` of a file the run doesn't write is refused as read-only.
+      - name: Check the run's namespaces under an AppArmor profile
+        run: |
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          fgro="$PWD/target/gro_snapshot/debug/fgro"
+          probe="$(mktemp -d)"
+          cd "$probe"
+          echo '{"name": "probe", "type": "module"}' > package.json
+          cat > probe.js <<'EOF'
+          import {spawn} from '@fuzdev/gro/spawn.ts';
+          await spawn.program('cat').run(['/proc/net/dev']);
+          await spawn.program('chmod').run(['600', 'package.json']);
+          EOF
+          "$fgro" run --allow-run=cat,chmod probe.js > before.out 2> before.err
+          cat before.out before.err
+          grep -q 'AppArmor restricts unprivileged user namespaces' before.err
+          sudo tee /etc/apparmor.d/gro > /dev/null <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile gro "$fgro" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser --replace /etc/apparmor.d/gro
+          "$fgro" run --allow-run=cat,chmod probe.js > after.out 2> after.err
+          cat after.out after.err
+          test "$(grep -c ':' after.out)" = 1
+          grep -q '^ *lo:' after.out
+          grep -q 'Read-only file system' after.err
+          test "$(wc -l < after.err)" = 1
+          sudo apparmor_parser --remove /etc/apparmor.d/gro
+          sudo rm /etc/apparmor.d/gro
+
   # The escape suite's kept faults (crates/gro_cli/tests/escape/faults.json):
   # `cargo xtask faults` plants each in turn, an anchored edit that breaks a
   # promise, the plan's grants or refusals, a part of the suite, the box, or
