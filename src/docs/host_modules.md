@@ -4,20 +4,29 @@
 > `stdin`, `stdout`, `stderr`, `cwd`, `pid`, `runtime_version`), and `blake3` and `tsv`, which reach nothing:
 > how to import them, hand them down, and what the Node implementation does and doesn't guarantee
 
+Host modules are Gro's own modules under `@fuzdev/gro/*`.
+Each is an import, so what a module can reach shows in its imports.
+To give other code less, hand it a narrower handle:
+
+```ts
+import {fs} from '@fuzdev/gro/fs.ts';
+import {env} from '@fuzdev/gro/env.ts';
+
+const src = fs.project.dir('src').readonly(); // reads `src/`, and writes nothing
+await use_library({src, env: env.narrow(['CI'])}); // the library imports neither module
+```
+
 > **status**: every host module exists as the Node implementation in Gro's npm package.
 > On gro each is designed as a [builtin module](glossary.md#builtin-module), resolved ahead of package lookup, and [the table below](#the-modules) marks the ones built.
-> [fs](fs.md), [spawn](spawn.md), and [the process modules](process_modules.md) have pages of their own, and the rest are here.
-> [Native requirements](#native-requirements) and [designed](#designed) are the runtime's, and the rest is the Node implementation's but where it says gro.
-> [status](status.md) is the one table of what's built, and [runtime](runtime.md) the hub of the runtime's docs.
+> [Native requirements](#native-requirements) and [designed](#designed) are about the runtime. The other sections describe the Node implementation, except where they say gro.
 
-Host modules are Gro's own modules under `@fuzdev/gro/*`.
-Each is an import, so what a module can reach shows in its imports,
-and narrowing it means handing down a narrower handle.
+[fs](fs.md), [spawn](spawn.md), and [the process modules](process_modules.md) have pages of their own, and the rest are here.
+[status](status.md) lists what's built, and [runtime](runtime.md) is the hub of the runtime's docs.
 
 ## The modules
 
-Every host module, each `@fuzdev/gro/<module>`, and whether it's a builtin module on gro yet.
-This table is the reference for what's on gro, held to the runtime's own by a test.
+Every host module is `@fuzdev/gro/<module>`.
+This table is the reference for which are builtin modules on gro yet, and a test holds it to the runtime's own.
 
 | module               | what it reaches                         | on gro                 |
 | -------------------- | --------------------------------------- | ------------------------- |
@@ -42,21 +51,50 @@ This table is the reference for what's on gro, held to the runtime's own by a te
 | `net_error.ts`       | nothing: `net`'s error class            | built, no grant           |
 | `stdio_error.ts`     | nothing: the streams' error class       | built, no grant           |
 
-A module that isn't on gro yet is refused there by its specifier, in either spelling, never loaded from the npm package.
+A module that isn't on gro yet is refused there by its specifier, in either spelling, and never loaded from the npm package.
 
-Each host module's errors are one class, exported by its error module with a guard, typed by `kind` and naming a target
-(`FsError`'s `path`, `SpawnError`'s `program`, the others' `target`).
-Its `message` is exactly `kind: target`, on both runtimes and every filesystem, and its constructor is `new XError(kind, target, options?)`, taking no message.
-What the OS or the module said of a failure is its `cause`, by one rule:
-where the module has an explanation of its own, the `cause` is a plain `Error` holding it,
-like `../x climbs above /p` for an `outside_root` or `tool at /p/tool can't be read` for a `not_executable`,
-whose own `cause` is the error the failure came from, when there is one (Node's error, an abort's reason, the `FsError` a spawn lookup met,
-or, for a launch that failed because no directory can be reached at its `cwd`, an explanation naming it);
-where the module has nothing to add, the `cause` is that error, unchanged (an fs op's Node error, a stream's error);
-and an error with nothing to say beyond its kind and target has no `cause`, like `env`'s `not_granted`, a walk's `not_found` or `not_a_directory`, and `watch.dir` on a missing directory.
-So a program that prints `message` prints the same text wherever it runs, and one that shows a failure to a person prints the chain of causes too,
-as `format_error_detail` from `@fuzdev/gro/error_detail.ts` does: the message, then each cause's in parentheses, control, separator, and format characters escaped (`@fuzdev/gro/escape_controls.ts`).
-Gro prints the chain when a task fails, a task or genfile module fails to import, a genfile fails, a deploy's build fails, an error goes uncaught, a program can't be started, a path can't be read, and in its warnings, after the stack where it prints one.
+### Their errors
+
+Each host module's errors are one class, exported by its error module with a guard.
+An error has a `kind` and names a target: `FsError`'s `path`, `SpawnError`'s `program`, and the others' `target`.
+
+```ts
+import {is_fs_error} from '@fuzdev/gro/fs_error.ts';
+import {format_error_detail} from '@fuzdev/gro/error_detail.ts';
+
+try {
+	await src.read_text('a.txt');
+} catch (error) {
+	if (is_fs_error(error, 'not_found')) console.error('no a.txt');
+	else console.error(format_error_detail(error)); // the message and its chain of causes, on one line
+}
+```
+
+The `message` is exactly `kind: target`, on both runtimes and every filesystem.
+So a program that prints `message` prints the same text wherever it runs.
+The constructor is `new XError(kind, target, options?)`, and takes no message.
+
+What the OS or the module said of a failure is the error's `cause`:
+
+- **The module has an explanation of its own.** The `cause` is a plain `Error` holding it,
+  like `../x climbs above /p` for an `outside_root`, or `tool at /p/tool can't be read` for a `not_executable`.
+  When the failure came from another error, that one is the explanation's own `cause`:
+  Node's error, an abort's reason, or the `FsError` a spawn lookup met.
+  For a launch that failed because no directory can be reached at its `cwd`, it's an explanation naming the directory.
+- **The module has nothing to add.** The `cause` is the error the failure came from, unchanged, like an fs op's Node error or a stream's error.
+- **There's nothing to say beyond the kind and target.** There's no `cause`, as for `env`'s `not_granted`, a walk's `not_found` or `not_a_directory`, and `watch.dir` on a missing directory.
+
+To show a failure to a person, print the chain of causes too, as `format_error_detail` does.
+It prints the message, then each cause's in parentheses, with control, separator, and format characters escaped (`@fuzdev/gro/escape_controls.ts`).
+
+Gro prints the chain in its warnings, and when:
+
+- a task fails, a task or genfile module fails to import, or a genfile fails
+- a deploy's build fails
+- an error goes uncaught
+- a program can't be started, or a path can't be read
+
+Where it prints a stack, the chain comes after it.
 
 ## net
 
@@ -71,60 +109,88 @@ await use_library({fetch}); // any library taking an injected `fetch`
 ```
 
 The network is an import rather than a global, and `net.fetch` is the only way to it from a handle.
-There's no bare `fetch` export, so a module using the network shows `net` in its imports,
-but for the loopback a program it starts listens on, which a module holding a `SpawnChild` reaches by [`child.net`](spawn.md#a-childs-net), the same handle over fewer hosts and built on gro.
-That loopback is the run's own in gro's box, and the machine's on Node and under `gro run -A`.
+There's no bare `fetch` export, so a module using the network shows `net` in its imports.
 
-What follows holds on both, but where it names one; [on gro](#net-on-gro) has the rest of gro's.
+There's one exception. A module that starts a program reaches the loopback that program listens on without importing `net`.
+It does so through the `SpawnChild`'s [`child.net`](spawn.md#a-childs-net), the same handle over fewer hosts, built on gro too.
+The loopback is the run's own in gro's box, and the machine's on Node and under `gro run -A`.
 
+What follows holds on both runtimes, except where it names one. [On gro](#net-on-gro) has the rest of gro's.
+
+### Fetching
+
+`net.fetch(input, init?)` takes what `fetch` takes, `string | URL | Request` and an init, and is assignable to `typeof globalThis.fetch`.
+
+- It's an own frozen closure, so it destructures and hands down as a bare function, and a receiver can't change what it reaches.
+- It builds one `Request` from the input, checks that object's URL, and sends from it.
+  So a stateful `toString` can't differ between the check and the send.
+- Only `http:` and `https:` are sent. `data:`, `blob:`, and every other scheme are `not_granted`, on the root handle too.
+- The ports the Fetch standard blocks, like 25, are a `TypeError`, as from any `fetch`, whatever the handle allows.
 - On Node, any `dispatcher` given in `init` or carried on a `Request` is replaced, so it can't send a request around the check.
   undici's versioned global dispatcher still runs every send, so a proxy from `setGlobalDispatcher` keeps working.
-- `net.fetch(input, init?)` takes what `fetch` takes, `string | URL | Request` and an init,
-  and is assignable to `typeof globalThis.fetch`.
-  It's an own frozen closure, so it destructures and hands down as a bare function,
-  and a receiver can't change what it reaches.
-  It builds one `Request` from the input, checks that object's URL, and sends from it,
-  so a stateful `toString` can't differ between the check and the send.
-- `net.narrow({hosts})` is a handle limited to `hosts`, and it only shrinks,
-  as [`env.narrow`](process_modules.md) limits names.
-  The root handle allows every host on Node, as the root `Env` allows every name, and on gro the ones [`--allow-net=`](run.md#the-grant-flags) names, or for a package those of them its entry in the [policy file](authority.md#the-policy-files-rules) holds too.
-  An empty list reaches nothing.
-- A host is `hostname`, any port, or `hostname:port`, normalized through `URL`
-  (lowercase, IDNA, the IPv4 and IPv6 forms) with one trailing dot dropped, so `example.com.` is `example.com`
-  and `127.1` is `127.0.0.1`. A default port is compared as a number, so `example.com:443` covers `https://example.com/`
-  and not `http://example.com/`.
-- `*.example.com` is every name under `example.com`, at any depth, and not `example.com` itself, on any port or, as `*.example.com:443`, on one.
-  It narrows to a name or a longer `*.` under it, like `api.example.com` or `*.api.example.com`, and no name narrows to one.
-  Under a shared domain, like `*.github.io`, anyone can own a name.
-- `*` alone is every host, which only a handle on every host narrows to, and it joins with what's beside it.
-  On gro that's every host at a public address, and a local one, like `localhost:3000`, is reached only where it's named beside the `*` and the handle narrowed reaches it:
-  under `--allow-net='*',localhost:3000`, `net.narrow({hosts: ['*']})` doesn't reach that port. Under `-A` a name beside the `*` is reached at any address.
-  On Node, which checks a hostname and not its address, `*` keeps out no local one.
-- Any other `*` is a `TypeError`: elsewhere in a host, like `a.*.com`, with a port, as `*:443`, or spelled another way, like `%2a`.
-  So is anything but a host, like a scheme, a path, userinfo, an empty port, or a `*.` before an address.
-  That `TypeError` repeats a host with a `*` out of place, and no other value, which could be a URL holding a credential.
-- Only `http:` and `https:` are sent. `data:`, `blob:`, and every other scheme are `not_granted`, on the root handle too.
-  The ports the Fetch standard blocks, like 25, are a `TypeError`, as from any `fetch`, whatever the handle allows.
-- Errors are `NetError`, of kind `not_granted`, its `target` the refused host, with its port unless `narrow` was given none, or scheme, and never a whole URL, which can carry a token.
-  Match one with `is_net_error(error, kind?)`, in `@fuzdev/gro/net_error.ts`, apart from the host module,
-  so matching one grants nothing, and on gro takes no grant.
-  A network failure stays a `TypeError`, as from any `fetch`, a server that says nothing for 300 seconds included ([spawn](spawn.md) has what's counted).
-- A request's URL that's invalid or holds credentials is a `TypeError` that leaves the URL out, and so is an invalid `referrer`.
-  Any other fault in the input or `init` has `Request`'s own error, which can repeat the value at fault, an invalid header value included.
-- Redirects are the escape a host check has to close, so a handle follows them itself:
-  each `Location` is resolved against its response and checked against the handle's hosts before anything is sent to it,
-  and a refused host rejects with `not_granted`, its `cause` saying a redirect led there, no request sent to it.
-  A caller's `redirect: 'manual'` or `'error'` passes through unchanged, so a `manual` caller sees the response and decides.
-- Following does what `fetch` does on a redirect, compared against native follow case by case:
-  `authorization`, `cookie`, and `proxy-authorization` are dropped when the origin changes, and a `host` header the caller gives is never sent, on any request;
-  a 301 or 302 POST and any non-GET/HEAD 303 become GET, losing the body and its `content-*` headers;
-  a 307 or 308 replays the body, its length kept, and a body given as a stream is a `TypeError` on any status but 303;
-  at most 20 redirects are followed; a missing `Location` returns the 3xx response as-is;
-  an invalid one is a `TypeError`, as is one holding credentials; `signal`, `credentials`, `mode`, `cache`, and `referrer` carry across hops.
-  The final response has its own `url`, and `redirected` is `true` on it and any `clone()` of it.
-- An `https` to `http` redirect follows on Node when the host is granted, as `fetch` does:
-  a grant is by host and port, not scheme, and the origin changing drops the credentials above.
-  gro's own `net.fetch` refuses one, a `TypeError`, since anyone on the way can read what it sends.
+
+### Narrowing to hosts
+
+`net.narrow({hosts})` is a handle limited to `hosts`. It only shrinks, as [`env.narrow`](process_modules.md) limits names.
+An empty list reaches nothing.
+
+What the root handle allows:
+
+- On Node, every host, as the root `Env` allows every name.
+- On gro, the hosts [`--allow-net=`](run.md#the-grant-flags) names.
+  For a package it's those of them its entry in the [policy file](authority.md#the-policy-files-rules) holds too.
+
+**A host** is `hostname`, any port, or `hostname:port`. It's normalized through `URL` (lowercase, IDNA, the IPv4 and IPv6 forms) with one trailing dot dropped.
+So `example.com.` is `example.com`, and `127.1` is `127.0.0.1`.
+A default port is compared as a number, so `example.com:443` covers `https://example.com/` and not `http://example.com/`.
+
+**`*.example.com`** is every name under `example.com`, at any depth, and not `example.com` itself.
+It's on any port or, as `*.example.com:443`, on one.
+It narrows to a name or a longer `*.` under it, like `api.example.com` or `*.api.example.com`, and no name narrows to one.
+Under a shared domain, like `*.github.io`, anyone can own a name.
+
+**`*` alone** is every host, which only a handle on every host narrows to, and it joins with what's beside it.
+
+- On gro that's every host at a public address. A local one, like `localhost:3000`, is reached only where it's named beside the `*`, and the handle narrowed reaches it.
+  Under `--allow-net='*',localhost:3000`, `net.narrow({hosts: ['*']})` doesn't reach that port.
+  Under `-A` a name beside the `*` is reached at any address.
+- Node checks a hostname and not its address, so there `*` keeps out no local one.
+
+**Any other `*`** is a `TypeError`: elsewhere in a host, like `a.*.com`, with a port, as `*:443`, or spelled another way, like `%2a`.
+So is anything but a host, like a scheme, a path, userinfo, an empty port, or a `*.` before an address.
+That `TypeError` repeats a host with a `*` out of place, and no other value, which could be a URL holding a credential.
+
+### What a fetch rejects with
+
+- **A refused host or scheme** is a `NetError` of kind `not_granted`.
+  Its `target` is the scheme, or the host with its port. When `narrow` refuses a host given without a port, it's the host alone. It's never a whole URL, which can carry a token.
+  Match one with `is_net_error(error, kind?)` from `@fuzdev/gro/net_error.ts`, apart from the host module, so matching one grants nothing and on gro takes no grant.
+- **A network failure** stays a `TypeError`, as from any `fetch`.
+  A server that says nothing for 300 seconds is one ([spawn](spawn.md#how-long-it-waits) has what's counted).
+- **A request's URL that's invalid or holds credentials** is a `TypeError` that leaves the URL out, and so is an invalid `referrer`.
+- **Any other fault in the input or `init`** has `Request`'s own error, which can repeat the value at fault, an invalid header value included.
+
+### Redirects
+
+Redirects are the escape a host check has to close, so a handle follows them itself.
+It resolves each `Location` against its response, and checks it against the handle's hosts before anything is sent to it.
+A refused host rejects with `not_granted`, its `cause` saying a redirect led there, and no request is sent to it.
+
+A caller's `redirect: 'manual'` or `'error'` passes through unchanged, so a `manual` caller sees the response and decides.
+
+Following does what `fetch` does on a redirect, compared against native follow case by case:
+
+- `authorization`, `cookie`, and `proxy-authorization` are dropped when the origin changes. A `host` header the caller gives is never sent, on any request.
+- A 301 or 302 POST, and any non-GET/HEAD 303, become GET, losing the body and its `content-*` headers.
+- A 307 or 308 replays the body, its length kept. A body given as a stream is a `TypeError` on any status but 303.
+- At most 20 redirects are followed.
+- A missing `Location` returns the 3xx response as-is. An invalid one is a `TypeError`, as is one holding credentials.
+- `signal`, `credentials`, `mode`, `cache`, and `referrer` carry across hops.
+- The final response has its own `url`, and `redirected` is `true` on it and any `clone()` of it.
+
+An `https` to `http` redirect follows on Node when the host is granted, as `fetch` does.
+A grant is by host and port, not scheme, and the origin changing drops the credentials above.
+gro's own `net.fetch` refuses one, a `TypeError`, since anyone on the way can read what it sends.
 
 The module's TSDoc has each op's contract.
 
@@ -196,37 +262,57 @@ for await (const event of watcher) {
 }
 ```
 
-- `watch.dir(dir, options?)` watches the directory an fs handle is on and resolves once the watch is in place.
-  Nothing already there is reported, so a caller that needs the starting state reads it through the handle.
-  It rejects with the `FsError` listing the directory would throw (`not_found`, `not_a_directory`, `permission_denied`, `outside_root`, `io_error`),
-  and with one when the directory is removed or replaced before the watch is in place.
-- The handle is the grant. A read-only handle is enough, and nothing outside it is watched or reported:
-  a narrowed `dir.dir('sub')` sees nothing of its siblings.
-  `dir` must be a handle this copy of `fs` made, as `spawn`'s `cwd` must, so a forged object or another copy's handle is a `TypeError`.
-- An event's `path` is relative to the handle and `/`-separated, so it goes straight back to the handle's ops.
-  `recursive` watches the directories beneath, and without it a subdirectory shows only as its own `add` and `delete`.
-- Events are `{kind: 'add' | 'update' | 'delete', path, is_directory}` and `{kind: 'rescan', path}`.
-  `update` is a non-directory's contents or metadata changing; a directory's changes show as its entries' events.
-  `rescan` says changes beneath `path` may have been missed, `''` for everything, so its state is to be read again.
+`watch.dir(dir, options?)` watches the directory an fs handle is on, and resolves once the watch is in place.
+Nothing already there is reported, so a caller that needs the starting state reads it through the handle.
+
+**The handle is the grant.** A read-only handle is enough, and nothing outside it is watched or reported:
+a narrowed `dir.dir('sub')` sees nothing of its siblings.
+
+**It rejects** with:
+
+- the `FsError` listing the directory would throw (`not_found`, `not_a_directory`, `permission_denied`, `outside_root`, `io_error`)
+- an `FsError` when the directory is removed or replaced before the watch is in place
+- a `TypeError` when `dir` isn't a handle this copy of `fs` made, like a forged object or another copy's handle, as for `spawn`'s `cwd`
+
+Errors are `FsError` from `@fuzdev/gro/fs_error.ts`, so watch has no error module of its own.
+
+### Events
+
+An event is `{kind: 'add' | 'update' | 'delete', path, is_directory}` or `{kind: 'rescan', path}`.
+
+- Its `path` is relative to the handle and `/`-separated, so it goes straight back to the handle's ops.
+- `update` is a non-directory's contents or metadata changing. A directory's changes show as its entries' events.
+- `rescan` says changes beneath `path` may have been missed, `''` for everything, so its state is to be read again.
+- `recursive` watches the directories beneath. Without it a subdirectory shows only as its own `add` and `delete`.
 - A symlink is an entry like a file, `is_directory: false`, never followed, as [`fs_search`](fs.md#search) treats one.
   What it points at isn't watched, so a change there reports nothing, and replacing the link reports the link.
-- Events are hints to act on, not a log to replay, on the rules the native watch, inotify per directory, can keep:
-  - a rename is a `delete` and an `add`, unpaired, and a file replaced by a rename over it, an atomic save, may be an `update` or a `delete` then an `add`;
-  - one directory's events arrive in the order they happened, and across directories there's no order;
-  - a directory created or moved in is an `add`, then an `add` for each entry found once its own watch is in place,
-    so an entry created and removed before then is never seen, and one created as the watch lands may be reported twice;
-  - a directory removed or moved out is a `delete`, and its entries may or may not have their own.
-- The watcher is an async iterable, read once, a second iteration a `TypeError`.
-  Events not yet read buffer up to `max_pending`, 4096 by default. Past it they're dropped for one `rescan` of `''`,
-  as a kernel's queue overflows, and later events are dropped until that `rescan` is read, since reading the tree then sees them.
-  A directory that can't be watched, like one this user can't read or one past the system's watch limit, is a `rescan`,
-  of the nearest directory the failure names and of `''` when it names none, and changes beneath it may go unreported for the rest of the watch.
-- A watcher ends on `close()`, `await using`, leaving its `for await`, or `signal` aborting, which drop the events not yet read.
-  A `signal` that aborts before `watch.dir` resolves rejects the call with its reason.
-  When the watched directory is removed, moved, or replaced by another directory or a symlink,
-  the iteration delivers what was queued and then throws `FsError` `not_found`.
-  An open watcher keeps the process alive, as a listening server does, and once it has ended nothing of it does.
-- Errors are `FsError` from `@fuzdev/gro/fs_error.ts`, so watch has no error module of its own.
+
+**Events are hints to act on, not a log to replay.** They follow the rules the native watch, inotify per directory, can keep:
+
+- A rename is a `delete` and an `add`, unpaired. A file replaced by a rename over it, an atomic save, may be an `update`, or a `delete` then an `add`.
+- One directory's events arrive in the order they happened, and across directories there's no order.
+- A directory created or moved in is an `add`, then an `add` for each entry found once its own watch is in place.
+  So an entry created and removed before then is never seen, and one created as the watch lands may be reported twice.
+- A directory removed or moved out is a `delete`, and its entries may or may not have their own.
+
+### Reading and ending
+
+The watcher is an async iterable, read once, and a second iteration is a `TypeError`.
+
+**Events not yet read** buffer up to `max_pending`, 4096 by default.
+Past it they're dropped for one `rescan` of `''`, as a kernel's queue overflows.
+Later events are dropped until that `rescan` is read, since reading the tree then sees them.
+
+**A directory that can't be watched**, like one this user can't read or one past the system's watch limit, is a `rescan`.
+It's of the nearest directory the failure names, and of `''` when it names none. Changes beneath it may go unreported for the rest of the watch.
+
+**A watcher ends** on `close()`, `await using`, leaving its `for await`, or `signal` aborting, which drop the events not yet read.
+A `signal` that aborts before `watch.dir` resolves rejects the call with its reason.
+
+When the watched directory is removed, moved, or replaced by another directory or a symlink,
+the iteration delivers what was queued and then throws `FsError` `not_found`.
+
+An open watcher keeps the process alive, as a listening server does. Once it has ended nothing of it does.
 
 The module's TSDoc has the contract.
 
@@ -242,24 +328,31 @@ for await (const chunk of stream) hasher.update(chunk);
 const streamed = hasher.finalize();
 ```
 
-- `hash(data)` is BLAKE3's digest of `data`, 32 bytes. `create_hasher()` makes a hasher for the same digest over input given in parts,
-  `create_keyed_hasher(key)` one for the keyed hash, a MAC, of a 32-byte key,
-  and `create_derive_key_hasher(context)` one for key derivation in a context string, the derived key being the digest of the key material.
-  A hasher's `update(data)` adds to its input and `finalize()` returns the digest of the input so far, leaving the hasher as it was.
-- Bytes are a `Uint8Array`, its subclasses included; anything else is a `TypeError`, a proxy of one, an array of numbers,
-  another view, and a string among them, so nothing a caller passes is converted or iterated: encode a string first.
-  A view is read as it is when the call runs: one of a detached buffer is a `TypeError`, as `@fuzdev/blake3-wasm` throws for one,
-  and a fixed-length view a resize left out of its buffer's bounds is empty, where that package throws.
-  A context is a string, encoded as UTF-8 with each lone surrogate replaced by U+FFFD, as `TextEncoder` encodes it,
-  and a key that isn't 32 bytes is a `RangeError`.
-- A hasher holds BLAKE3's state, not its input, and lives as long as it can be reached, with no call to end it.
-  It's frozen, null-prototype, and its methods throw a `TypeError` called on any other object.
-- The module reaches nothing, so it needs no grant, and on gro the project's modules and every package's import it alike.
-  `@fuzdev/blake3-wasm` maps its API onto it through its `gro` export condition, so code hashing through that package,
-  fuz_util's `hash_blake3` among it, runs unchanged on gro.
+- `hash(data)` is BLAKE3's digest of `data`, 32 bytes.
+- `create_hasher()` makes a hasher for the same digest over input given in parts.
+- `create_keyed_hasher(key)` makes one for the keyed hash, a MAC, of a 32-byte key.
+- `create_derive_key_hasher(context)` makes one for key derivation in a context string. The derived key is the digest of the key material.
 
-On gro the module is the native `blake3` crate's, and a hasher's state is the host's, dropped once the hasher is collected
-and counted toward V8's external memory while it lives, so collections keep pace with it.
+A hasher's `update(data)` adds to its input. `finalize()` returns the digest of the input so far, and leaves the hasher as it was.
+
+**What they take.** Bytes are a `Uint8Array`, its subclasses included.
+Anything else is a `TypeError`: a proxy of one, an array of numbers, another view, and a string among them.
+So nothing a caller passes is converted or iterated. Encode a string first.
+
+- A view is read as it is when the call runs. One of a detached buffer is a `TypeError`, as `@fuzdev/blake3-wasm` throws for one.
+  A fixed-length view that a resize left out of its buffer's bounds is empty, where that package throws.
+- A context is a string, encoded as UTF-8 with each lone surrogate replaced by U+FFFD, as `TextEncoder` encodes it.
+- A key that isn't 32 bytes is a `RangeError`.
+
+**A hasher** holds BLAKE3's state, not its input, and lives as long as it can be reached, with no call to end it.
+It's frozen and null-prototype, and its methods throw a `TypeError` called on any other object.
+
+**It needs no grant**, since the module reaches nothing. On gro the project's modules and every package's import it alike.
+`@fuzdev/blake3-wasm` maps its API onto it through its `gro` export condition.
+So code hashing through that package runs unchanged on gro, fuz_util's `hash_blake3` included.
+
+On gro the module is the native `blake3` crate's.
+A hasher's state is the host's, dropped once the hasher is collected, and counted toward V8's external memory while it lives, so collections keep pace with it.
 Its digests are the Node module's, held to the official test vectors' inputs by the differential cases.
 
 ## tsv
@@ -277,153 +370,213 @@ stack.push_gitignore('', gitignore);
 stack.is_ignored('dist/app.js', false);
 ```
 
-- `format_typescript`, `format_svelte`, and `format_css` format a source, returning `{ok: true, code}`,
-  or `{ok: false, error}` for one that doesn't parse, its `kind` `'parse'`, or `'too_deep'` past tsv's depth limits, or, from `format_svelte` alone, that it refuses to print
-  because printing would change its meaning (a lone CR inside an in-tag `//` comment).
-  `parse_imports_typescript` and `parse_imports_svelte` return a source's module requests in source order,
-  each record's `kind`, span, `specifier` (its decoded `value` and span, `null` for a computed `import()`),
-  `typeOnly`, `phase`, and `attributes`, with `hasModuleSyntax`, or the same `{ok: false, error}`.
-  The results, error texts, and offsets are tsv's binding's, `@fuzdev/tsv`: an error's `message` is one line
-  and its `frame` the excerpt and caret under it, and every offset is a UTF-16 one, of the source with
-  a leading byte-order mark removed for a Svelte or CSS document.
-  A formatter's `code` drops a leading byte-order mark, kept only ahead of a U+FEFF that begins a Svelte or CSS document's content,
-  so `gro format` removes one from a file it formats and `gro format --check` reports the file.
-  What a function concludes about the source is returned, never thrown.
-- A source is a well-formed string, and options are `undefined`, `null`, or an object.
-  TypeScript's functions take `sourceType`, `'script'` or `'module'`, exact when set and otherwise a module retried as a script,
-  and the Svelte and CSS functions take no key, but a `sourceType` of `undefined`, so one bag can be passed to any of them.
-  Anything else is a `TypeError` of tsv's own text, a key it doesn't take among it, and so is a proxy, refused as options that aren't an object;
-  a `sourceType` that's a getter is a `TypeError` of Gro's own text: options are read as data, so no code of a caller's runs.
-- `create_ignore_stack()` makes a matcher of gitignore-style layers, pushed shallowest-first, each anchored at a directory
-  relative to the stack's root (`''` the root): `push_gitignore`, and the override layers `push_formatignore` and
-  `push_prettierignore`, applied after every `.gitignore` one, each popped by `pop_gitignore` and `pop_override`.
-  `is_ignored(path, is_dir)` matches a `/`-separated path relative to the root, `is_dir` marking a directory,
-  so a pattern ending in `/` applies.
-  Precedence is push order: a deeper layer pushed before a shallower one loses to it, where git would have the deeper one win,
-  and a debug build of the binary aborts on such a push (`tsv_ignore` asserts the order there).
-  A stack lives as long as it can be reached, with no call to end it; it's frozen, null-prototype,
-  and its methods throw a `TypeError` called on any other object.
-- The module reaches nothing, so it needs no grant, and on gro the project's modules and every package's import it alike.
-  Gro's own modules format, read import requests, and match ignore files through it, never `@fuzdev/tsv`,
-  but for the Node loader's type strip, which gro does natively.
+### Formatting and parsing
 
-On gro the module is tsv's own crates, `tsv_ts`, `tsv_svelte`, `tsv_css`, and `tsv_ignore`, at the version of the Node package,
-and a stack's state is the host's, dropped once the stack is collected and counted toward V8's external memory
-by its size and its layers' text, not the rules parsed from it, with nothing subtracted for a pop;
-nothing bounds a stack's memory but the process's.
-A call runs on the run's thread, sized to tsv's stack contract, where input nested past tsv's depth limits is a returned error, never a stack overflow.
-A panic in tsv, which only a bug of tsv's is, ends the process, where the Node binding throws it as an error:
-the release build aborts on a panic, and a debug one can't unwind out of the host's callback.
+`format_typescript`, `format_svelte`, and `format_css` format a source.
+`parse_imports_typescript` and `parse_imports_svelte` return a source's module requests in source order.
+What a function concludes about the source is returned, never thrown:
+
+- A formatter returns `{ok: true, code}`.
+- A parse returns `{ok: true, hasModuleSyntax, records}`.
+  Each record has its `kind`, span, `specifier` (its decoded `value` and span, `null` for a computed `import()`), `typeOnly`, `phase`, and `attributes`.
+- Both return `{ok: false, error}` for a source that doesn't parse. The error's `kind` is `'parse'`, or `'too_deep'` past tsv's depth limits.
+- `format_svelte` alone can also return one of kind `'refused'`, for a source it won't print because printing would change its meaning (a lone CR inside an in-tag `//` comment).
+
+The results, error texts, and offsets are those of tsv's binding, `@fuzdev/tsv`:
+
+- An error's `message` is one line, and its `frame` the excerpt and caret under it.
+- Every offset is a UTF-16 one, of the source with a leading byte-order mark removed for a Svelte or CSS document.
+- A formatter's `code` drops a leading byte-order mark, kept only ahead of a U+FEFF that begins a Svelte or CSS document's content.
+  So `gro format` removes one from a file it formats, and `gro format --check` reports the file.
+
+**What they take.** A source is a well-formed string, and options are `undefined`, `null`, or an object.
+
+- TypeScript's functions take `sourceType`, `'script'` or `'module'`. It's exact when set, and otherwise a module is retried as a script.
+- The Svelte and CSS functions take no key, except a `sourceType` of `undefined`, so one bag can be passed to any of them.
+- Anything else is a `TypeError` of tsv's own text, a key it doesn't take among it. So is a proxy, refused as options that aren't an object.
+- A `sourceType` that's a getter is a `TypeError` of Gro's own text. Options are read as data, so no code of a caller's runs.
+
+### Matching ignore files
+
+`create_ignore_stack()` makes a matcher of gitignore-style layers, each anchored at a directory relative to the stack's root (`''` the root).
+
+- `push_gitignore` pushes a layer, and `pop_gitignore` pops one.
+- `push_formatignore` and `push_prettierignore` push override layers, applied after every `.gitignore` one. `pop_override` pops one.
+- `is_ignored(path, is_dir)` matches a `/`-separated path relative to the root. `is_dir` marks a directory, so a pattern ending in `/` applies.
+
+**Push layers shallowest-first**, since precedence is push order.
+A deeper layer pushed before a shallower one loses to it, where git would have the deeper one win.
+A debug build of the binary aborts on such a push (`tsv_ignore` asserts the order there).
+
+A stack lives as long as it can be reached, with no call to end it.
+It's frozen and null-prototype, and its methods throw a `TypeError` called on any other object.
+
+### Who uses it, and tsv on gro
+
+The module reaches nothing, so it needs no grant, and on gro the project's modules and every package's import it alike.
+Gro's own modules format, read import requests, and match ignore files through it, never `@fuzdev/tsv`.
+The exception is the Node loader's type strip, which gro does natively.
+
+On gro the module is tsv's own crates, `tsv_ts`, `tsv_svelte`, `tsv_css`, and `tsv_ignore`, at the version of the Node package.
 Its results are the Node module's, held to them by the differential cases on Gro's own files and sources of every kind.
+
+- **A stack's state** is the host's, dropped once the stack is collected.
+  It's counted toward V8's external memory by its size and its layers' text, not the rules parsed from it, with nothing subtracted for a pop.
+  Nothing bounds a stack's memory but the process's.
+- **A call** runs on the run's thread, sized to tsv's stack contract. So input nested past tsv's depth limits is a returned error, never a stack overflow.
+- **A panic in tsv**, which only a bug of tsv's is, ends the process, where the Node binding throws it as an error.
+  The release build aborts on a panic, and a debug one can't unwind out of the host's callback.
 
 ## Where to import them
 
-- Import host modules at the [composition root](glossary.md#composition-root),
-  the task or entry module where authority enters.
-  Inference is designed to propose a grant for every entry whose graph links the importing module,
-  whether or not that entry calls the code that uses it,
-  so importing at the roots keeps each entry's grants to what it wires, and review reads a few files.
-- Library code takes capabilities as parameters, through small dependency interfaces,
-  the way a function takes its dependencies.
-  Tests then pass real handles on a temp directory or plain-object mocks, with no module mocking,
-  and a library given fs needs no policy entry of its own, since handing is delegation, not a new grant.
-  It also stays runtime-neutral: a library that imports a host module runs only where that specifier resolves,
-  and one that takes a `fetch` or a handle's interface as a parameter runs wherever its caller can supply one.
-- Name a handle's type with `import type`, never `import {type FsDir}`.
-  Under `verbatimModuleSyntax` the second form keeps the import,
-  so the host module still links and the library looks like it reaches fs.
-- Hand down the narrowest handle (`dir.dir('sub')`, `dir.readonly()`) rather than the module,
-  so narrowing happens at the root, where review sees it.
-- A path that arrives from outside, like a CLI arg, a config value, or one of Gro's well-known paths,
-  becomes a handle at one boundary, an `FsPaths` (`@fuzdev/gro/fs_paths.ts`).
-  A composition root builds one from the root and passes it down, `create_fs_paths(fs)`;
-  it opens any path, so nothing builds one from a handle.
-  It resolves a relative path against `fs.project`, follows the path's symlinks the way `fs.open_dir` does,
-  the same inside and outside the project; then its `open_path` hands back `fs.project` for a real path beneath the project,
-  or else a handle on its parent, while its other ops open the directory they act in by its own real path
-  with `fs.open_dir`, the project's own `fs.project`.
-  Its `open_dir_path` returns that directory's handle, `null` when nothing is there,
-  so on gro a directory a narrow flag grants, like `--allow-write=out`, is written through it,
-  while `fs.project` and an `open_path` result beneath the project hold only what the project's root does.
-  It removes nothing: a root that removes builds an `FsRemovablePaths`,
-  `create_fs_paths(fs, {cwd: cwd(), home: env.get('HOME')})`, the working directory and `$HOME` read
-  through their host modules for the directories its removals refuse,
-  and code that takes an `FsPaths` can't remove through one.
-  Its `remove_path` and `empty_dir_path` refuse `/`, the project, the working directory, `$HOME` as given and as its real path, and an ancestor of any of them,
-  and fail before they act when `$HOME`'s real path can't be read, unless it's missing.
-  So on gro any removal or emptying through one given a `$HOME` takes `--allow-read` on `$HOME`, or on its nearest existing ancestor when it's missing,
-  and on `gro run` reading `HOME` to give it takes `--allow-env=HOME` too (`gro <command>` reads `HOME` natively).
+**Import host modules at the [composition root](glossary.md#composition-root)**, the task or entry module where authority enters.
+As designed, inference proposes a grant for every entry whose graph links the importing module, whether or not that entry calls the code that uses it.
+So importing at the roots keeps each entry's grants to what it wires, and review reads a few files.
 
-- The runtime names the host module from this table when it refuses a Node built-in ([resolver](resolver.md#a-node-built-ins-refusal)):
+**Library code takes capabilities as parameters**, through small dependency interfaces, the way a function takes its dependencies:
 
-  | Node builtin                                                               | host module      |
-  | -------------------------------------------------------------------------- | ---------------- |
-  | `node:fs`, `node:fs/promises`                                              | fs               |
-  | `node:child_process`                                                       | spawn            |
-  | `node:process`                                                             | the process modules |
-  | `node:net`, `node:http`, `node:https`, `node:dns`, `node:tls`, `node:dgram` | net              |
+```ts
+import type {FsReadDir} from '@fuzdev/gro/fs.ts'; // a type, so the library imports no capability
+
+export const count_files = async (dir: FsReadDir): Promise<number> => {
+	let count = 0;
+	for await (const entry of dir.list()) if (entry.kind === 'file') count++;
+	return count;
+};
+```
+
+- Tests pass real handles on a temp directory, or plain-object mocks, with no module mocking.
+- A library given fs needs no policy entry of its own, since handing is delegation, not a new grant.
+- The library stays runtime-neutral. One that imports a host module runs only where that specifier resolves.
+  One that takes a `fetch` or a handle's interface as a parameter runs wherever its caller can supply one.
+
+**Name a handle's type with `import type`**, never `import {type FsDir}`.
+Under `verbatimModuleSyntax` the second form keeps the import, so the host module still links and the library looks like it reaches fs.
+
+**Hand down the narrowest handle** (`dir.dir('sub')`, `dir.readonly()`) rather than the module, so narrowing happens at the root, where review sees it.
+
+### Paths from outside
+
+A path that arrives from outside becomes a handle at one boundary, an `FsPaths` (`@fuzdev/gro/fs_paths.ts`).
+That's a CLI arg, a config value, or one of Gro's well-known paths.
+
+```ts
+const fs_paths = create_fs_paths(fs); // at the root, passed down
+const {dir, path} = await fs_paths.open_path(args[0]!); // a handle, and the path beneath it
+const text = await dir.read_text(path);
+const out = await fs_paths.open_dir_path('out'); // `null` when nothing is there
+```
+
+A composition root builds one from the root `fs` and passes it down. It opens any path, so nothing builds one from a handle.
+
+It resolves a relative path against `fs.project`, then follows the path's symlinks the way `fs.open_dir` does, the same inside and outside the project.
+
+- `open_path` hands back `fs.project` for a real path beneath the project, or else a handle on the path's parent, or on the parent's nearest existing ancestor.
+- `open_dir_path` returns that directory's own handle, `null` when nothing is there.
+- Its other ops open the directory they act in by its own real path, with `fs.open_dir`, and the project's own as `fs.project`.
+
+So on gro, write a directory a narrow flag grants, like `--allow-write=out`, through `open_dir_path`.
+`fs.project`, and an `open_path` result beneath the project, hold only what the project's root does.
+
+**An `FsPaths` removes nothing**, so code that takes one can't remove through it.
+A root that removes builds an `FsRemovablePaths`, `create_fs_paths(fs, {cwd: cwd(), home: env.get('HOME')})`.
+It reads the working directory and `$HOME` through their host modules, for the directories its removals refuse.
+
+- `remove_path` and `empty_dir_path` refuse `/`, the project, the working directory, `$HOME` as given and as its real path, and an ancestor of any of them.
+- They fail before they act when `$HOME`'s real path can't be read, unless it's missing.
+- So on gro any removal or emptying through one given a `$HOME` takes `--allow-read` on `$HOME`, or on its nearest existing ancestor when it's missing.
+  On `gro run`, reading `HOME` to give it takes `--allow-env=HOME` too (`gro <command>` reads `HOME` natively).
+
+### In place of a Node builtin
+
+When the runtime refuses a Node built-in, it names the host module from this table ([resolver](resolver.md#a-node-built-ins-refusal)):
+
+| Node builtin                                                               | host module      |
+| -------------------------------------------------------------------------- | ---------------- |
+| `node:fs`, `node:fs/promises`                                              | fs               |
+| `node:child_process`                                                       | spawn            |
+| `node:process`                                                             | the process modules |
+| `node:net`, `node:http`, `node:https`, `node:dns`, `node:tls`, `node:dgram` | net              |
 
 ### In Gro's own code
 
 How Gro's own `src/lib` follows these rules, module by module.
 
-- Gro's own code imports its host modules relatively (`./fs.ts`), like the rest of its `src/lib`;
+**Specifiers and paths:**
+
+- Gro's own code imports its host modules relatively (`./fs.ts`), like the rest of its `src/lib`.
   `@fuzdev/gro/fs.ts` is the specifier for every other package.
-- Gro's own code reaches every path it names through an `FsPaths`, its well-known paths like `build/` and `.gro/` too,
-  and resolves beneath a handle only what it got from that handle, like a listing's entries,
-  so confinement applies to those.
-- Every library module that reaches the filesystem takes an `FsPaths` or a narrow handle as a parameter,
-  and only roots import `fs` and build one: the CLI's entry (`invoke.ts`),
-  the builtin tasks that declare no grants, in the bodies their task modules import when they run, and genfiles, while the [generated entry](glossary.md#generated-entry) of `gro <command>` imports `fs` and hands it to `binary_main`, which builds the run's. The default config and Gro's plugins take theirs from the plugin context's `host`,
-  which `gro dev` and `gro build` open ([plugin.md](plugin.md)), so loading the config imports none.
-- A builtin whose task declares `grants` is no root: it imports no granted host module, as Gro's tasks are exported
-  and a granted import would lend its grant to every importer,
-  and takes its handles from its `host`, cut from the CLI entry's ([task.md](task.md#a-builtins-host-and-grants)).
-- The process modules follow the filesystem's rule: the roots that import `fs`, and the CLI's bootstrap (`gro.ts`),
-  import `env`, `args`, `exit`, and the streams, and library code takes what it needs as parameters,
-  a plain record, a `cwd` string, the CLI args, or a stream,
-  so `fs_paths.ts` reads nothing of the process and imports no host module.
-  The observations (`cwd`, `pid`, `runtime_version`) need no grant and lend none, so a builtin that declares `grants` may import one, as `gen`'s task imports `cwd`.
-- The CLI's entry opens the run's handles, its `FsPaths` among them, as the `GroHandles` of the
-  `InvokeTaskDeps` that `invoke_task` takes first and carries to the tasks a task invokes.
-  They never go on a task's context whole; a builtin's `host` holds them cut by its grants
-  ([task.md](task.md#a-builtins-host-and-grants)).
-  The config loads through a host cut the same way, by the CLI's own grants.
-- The rendered `$app/env/public` and `$app/env/private` modules are roots too,
-  importing `fs` and `create_fs_paths` to read the `.env` files, and `env`
-  for the ambient env, when they run, so a module importing `$app/env/*` shows those reads in its import graph,
-  while the loader that renders them, on its worker, never loads the host module.
-- Nothing imports Gro's `package.json`, and beside the Node-only bootstrap and loader
-  (`internal/node_gro_module_path.ts`, `loader.ts`, and its worker's `internal/loader_worker.ts` and `internal/loader_worker_client.ts`), only `internal/node_platform.ts` reads its own
-  module's URL, to find the running Gro ([task](task.md) has the `GroPlatform` that carries it, in the run's `InvokeTaskDeps`).
-- A function that reads files outside the directory it's named for takes an `FsPaths` rather than a handle,
-  like `library_load_from_repo({fs_paths, git}, repo_dir)`,
-  since a repo's `package.json`, `tsconfig.json`, or `.gro/` can be a symlink out of it,
-  which a handle on the repo would refuse.
-  Where a directory's files come from its own listing or search, Gro opens the directory once
-  and reads and writes them beneath its handle.
+- It reaches every path it names through an `FsPaths`, its well-known paths like `build/` and `.gro/` too.
+  It resolves beneath a handle only what it got from that handle, like a listing's entries, so confinement applies to those.
+- A function that reads files outside the directory it's named for takes an `FsPaths` rather than a handle, like `library_load_from_repo({fs_paths, git}, repo_dir)`.
+  A repo's `package.json`, `tsconfig.json`, or `.gro/` can be a symlink out of it, which a handle on the repo would refuse.
+- Where a directory's files come from its own listing or search, Gro opens the directory once, and reads and writes them beneath its handle.
 - The boundary's machinery (`internal/fs_boundary.ts`) resolves symlinks through the `Fs` it's built from,
   `fs.real_path` and a handle's `read_link`, so an `FsPaths` reaches nothing that `Fs` doesn't.
-- Gro's library and task code otherwise reaches the filesystem only through the fs host module,
-  and starts programs only through the spawn host module, so it can run unchanged where the modules are builtin modules.
-- The rest that stays on `node:fs` is Node-only machinery: the loader and the modules it and its worker run
-  (`resolve_specifier.ts`, `svelte_config.ts`, `sveltekit_shim_app_env_vars.ts`), the Filer family and the Node module graph,
-  the spawn module's `PATH` walk and pin (`internal/spawn_resolve.ts`), the watch host module (`watch.ts`, over chokidar),
-  the check of the working directory that `fs.project` and `paths` load from (`internal/cwd.ts`),
-  the Node CLI's exec of a `gro run` script (`internal/node_run_script.ts`),
-  and the bootstrapping that finds the Gro install to spawn `node` with (`internal/node_gro_module_path.ts`).
-- The spawn module (`spawn.ts` and `internal/spawn_children.ts`) is the only code on `node:child_process`.
-- Gro's code formats, reads import requests, and matches ignore files through the tsv host module,
-  and beside that host module (`tsv.ts`) the Node loader's type strip (`loader.ts`) is the one module importing `@fuzdev/tsv` itself.
-- Gro's code reads the process through the process modules.
-  Only the host modules' Node implementations and the Node-only machinery read the global:
-  the CLI's handlers and the spawn module's internals for `process.on`, `once`, and `kill`, which no module has,
-  and the loader for the cwd and the Node options its worker starts with, and that worker for the cwd, the env the Vite config reads, and its `process.on` handlers.
-  The runtime has no `process` global, so all of these stay on the Node side.
+
+**Who imports `fs`.** Every library module that reaches the filesystem takes an `FsPaths` or a narrow handle as a parameter. Only roots import `fs` and build one:
+
+- the CLI's entry (`invoke.ts`)
+- the builtin tasks that declare no grants, in the bodies their task modules import when they run
+- genfiles
+- the [generated entry](glossary.md#generated-entry) of `gro <command>`, which imports `fs` and hands it to `binary_main`, which builds the run's
+- the rendered `$app/env/public` and `$app/env/private` modules, when they run.
+  They import `fs` and `create_fs_paths` to read the `.env` files, and `env` for the ambient env.
+  So a module importing `$app/env/*` shows those reads in its import graph, while the loader that renders them, on its worker, never loads the host module.
+
+The default config and Gro's plugins take theirs from the plugin context's `host`, which `gro dev` and `gro build` open ([plugin.md](plugin.md)), so loading the config imports none.
+
+**A builtin whose task declares `grants` is no root.**
+It imports no granted host module, since Gro's tasks are exported and a granted import would lend its grant to every importer.
+It takes its handles from its `host`, cut from the CLI entry's ([task.md](task.md#a-builtins-host-and-grants)).
+
+**The process modules follow the filesystem's rule.**
+
+- The roots that import `fs`, and the CLI's bootstrap (`gro.ts`), import `env`, `args`, `exit`, and the streams.
+- Library code takes what it needs as parameters: a plain record, a `cwd` string, the CLI args, or a stream.
+  So `fs_paths.ts` reads nothing of the process and imports no host module.
+- The observations (`cwd`, `pid`, `runtime_version`) need no grant and lend none.
+  So a builtin that declares `grants` may import one, as `gen`'s task imports `cwd`.
+
+**The run's handles.** The CLI's entry opens them, its `FsPaths` among them, as the `GroHandles` of the `InvokeTaskDeps`
+that `invoke_task` takes first and carries to the tasks a task invokes.
+
+- They never go on a task's context whole. A builtin's `host` holds them cut by its grants ([task.md](task.md#a-builtins-host-and-grants)).
+- The config loads through a host cut the same way, by the CLI's own grants.
+
+**Finding Gro itself.** Nothing imports Gro's `package.json`.
+Only `internal/node_platform.ts` reads its own module's URL, to find the running Gro
+([task](task.md) has the `GroPlatform` that carries it, in the run's `InvokeTaskDeps`).
+The Node-only bootstrap and loader are apart from that rule
+(`internal/node_gro_module_path.ts`, `loader.ts`, and its worker's `internal/loader_worker.ts` and `internal/loader_worker_client.ts`).
+
+**What stays on Node's own modules.** Gro's library and task code otherwise reaches the filesystem only through the fs host module,
+and starts programs only through the spawn host module, so it can run unchanged where the modules are builtin modules.
+
+- On `node:fs`, all of it Node-only machinery:
+  - the loader, and the modules it and its worker run (`resolve_specifier.ts`, `svelte_config.ts`, `sveltekit_shim_app_env_vars.ts`)
+  - the Filer family and the Node module graph
+  - the spawn module's `PATH` walk and pin (`internal/spawn_resolve.ts`)
+  - the watch host module (`watch.ts`, over chokidar)
+  - the check of the working directory that `fs.project` and `paths` load from (`internal/cwd.ts`)
+  - the Node CLI's exec of a `gro run` script (`internal/node_run_script.ts`)
+  - the bootstrapping that finds the Gro install to spawn `node` with (`internal/node_gro_module_path.ts`)
+- On `node:child_process`, only the spawn module (`spawn.ts` and `internal/spawn_children.ts`).
+- On `@fuzdev/tsv` itself, the tsv host module (`tsv.ts`) and the Node loader's type strip (`loader.ts`).
+  Gro's code formats, reads import requests, and matches ignore files through the host module.
+- On the `process` global, only the host modules' Node implementations and the Node-only machinery,
+  since the rest of Gro's code reads the process through the process modules. The machinery is:
+  - the CLI's handlers and the spawn module's internals, for `process.on`, `once`, and `kill`, which no module has
+  - the loader, for the cwd and the Node options its worker starts with
+  - that worker, for the cwd, the env the Vite config reads, and its `process.on` handlers
+
+The runtime has no `process` global, so every use of it stays on the Node side.
 
 ## Hardening
 
-What the Node implementation of `net` and `watch` keeps. gro's `net` is its own ([above](#net-on-gro)), and `watch` isn't on gro yet. [fs](fs.md#invariants), [spawn](spawn.md#invariants), and [the process modules](process_modules.md#invariants) have theirs on their pages.
+What the Node implementation of `net` and `watch` keeps.
+gro's `net` is its own ([above](#net-on-gro)), and `watch` isn't on gro yet.
+[fs](fs.md#invariants), [spawn](spawn.md#invariants), and [the process modules](process_modules.md#invariants) have theirs on their pages.
 
 ### net's invariants
 
@@ -449,13 +602,13 @@ What the Node implementation of `net` and `watch` keeps. gro's `net` is its own 
 
 ## The Node implementation's gaps
 
-Where a gap below says what the runtime does, that's built for the modules on gro ([the table](#the-modules)) and the design for the rest.
-The types are the runtime's, and the Node implementation runs the same ops,
-but Node can't enforce what the runtime does.
-It documents each gap rather than weakening the API to match, and its checks are a [guardrail](glossary.md#guardrail) against mistakes, not a boundary:
+The types are the runtime's, and the Node implementation runs the same ops, but Node can't enforce what the runtime does.
+Its checks are a [guardrail](glossary.md#guardrail) against mistakes, not a boundary, and each gap is documented here rather than the API weakened to match.
 
-- Any module can import the `node:` builtin a host module stands for, and the `process` global and the global `fetch` stay,
-  so a narrowed handle of any module holds only the code that uses it.
+Where a gap says what the runtime does, that's built for the modules on gro ([the table](#the-modules)), and the design for the rest.
+
+- Any module can import the `node:` builtin a host module stands for, and the `process` global and the global `fetch` stay.
+  So a narrowed handle of any module holds only the code that uses it.
 - `fs.project`, spawn's project root, and `cwd()` are the working directory when their module loads,
   so importing any of them throws in a removed or non-UTF-8 working directory.
   The runtime's `fs.project` is the entry's [project root](glossary.md#project-root), and spawn's project root with it,
@@ -465,119 +618,161 @@ It documents each gap rather than weakening the API to match, and its checks are
 
 ### net
 
-- The hostname is checked, not the address it connects to, so a granted name resolving to a private range, or rebinding between requests, isn't refused, and `*` holds a local host as any other.
+**What's checked:**
+
+- The hostname is checked, not the address it connects to.
+  So a granted name resolving to a private range, or rebinding between requests, isn't refused, and `*` holds a local host as any other.
 - The root handle allows every host, where the runtime's holds only the accepted ones.
-- A child's `net` is over the machine's loopback, so any server on the machine answers it.
-  Node's resolver gives `localhost`'s addresses, in its order, where gro looks nothing up,
-  and a proxy, from `setGlobalDispatcher` or from the environment under `NODE_USE_ENV_PROXY=1`, carries these requests too,
-  headers and body, off the machine where the proxy is elsewhere, as it does the global `fetch`'s, unless `NO_PROXY` names the loopback.
+
+**A child's `net`** is over the machine's loopback, so any server on the machine answers it.
+
+- Node's resolver gives `localhost`'s addresses, in its order, where gro looks nothing up.
+- A proxy carries these requests too, headers and body, as it does the global `fetch`'s, unless `NO_PROXY` names the loopback.
+  That's one from `setGlobalDispatcher`, or from the environment under `NODE_USE_ENV_PROXY=1`, and it takes them off the machine where the proxy is elsewhere.
+
+**What it relies on:**
+
 - Following relies on Node exposing a `manual` response's status and `Location`, where the Fetch standard filters them behind an `opaqueredirect`.
-- A dispatcher placed at undici's global key reroutes every send, as for the global `fetch`, and a missing one rejects rather than sends past it.
-- Three of `Request`'s errors are replaced, since each holds the whole URL: `a request's URL holds credentials`,
-  `a request has an invalid URL`, and `a request's referrer is an invalid URL`.
-  None has a `cause`, where native `fetch` gives an invalid URL one with the code `ERR_INVALID_URL`.
-- Beside native follow, following differs in these ways, each for the reason given:
-  - a response after a cross-origin hop has `type` `basic`, not `cors`, and a `no-cors` one isn't opaque, since each hop is its own request;
-  - a `Request` carrying a stream body is buffered and replayed, where native follow rejects, since a `Request`'s source isn't observable from JS.
-    It buffers whether or not a redirect comes, so a large upload streams through `init`, where a stream is refused as native follow refuses one;
-  - a redirected request with `integrity` rejects unless every hop's body matches, since the integrity check runs on each hop's response, not only the last;
-  - a `Location` with a scheme other than HTTP(S) is `not_granted` rather than a `TypeError`;
-  - a `Location` holding credentials is refused in every `mode`, where native follow refuses it only in `cors`, since each hop is a `Request`, which takes none in its URL;
-  - a redirect's own `Referrer-Policy` isn't applied to the next hop, since no consumer needs it, while the caller's own `referrer` and policy carry.
-- Intrinsics stay pollutable. `fetch`, `Request`, `Headers`, `URL`, and `Object`'s functions are copied at load,
-  so a `fetch` replaced before the module loads is the one called, but code that patches their prototypes after the module loads runs inside these ops,
-  and a `Response` is a real one, so awaiting it adopts a polluted `then`.
-- `Object.prototype` stays reachable. undici's init dictionary reads a key the init doesn't own through it, and undici's `Client` and `net.connect` read their connection options through it,
-  so a polluted `Object.prototype` can change the connection, including its destination, through options like `socketPath` and `lookup`.
-  That is part of this module being advisory, as any holder of a handle can already call the global `fetch` or `node:net`, and no list of polluted keys could be complete.
-  Every send names `redirect` and the dispatcher, so an ordinary option or a `Request` can't reroute or follow.
+- A dispatcher placed at undici's global key reroutes every send, as for the global `fetch`. A missing one rejects rather than sends past it.
+
+**Errors.** Three of `Request`'s errors are replaced, since each holds the whole URL: `a request's URL holds credentials`,
+`a request has an invalid URL`, and `a request's referrer is an invalid URL`.
+None has a `cause`, where native `fetch` gives an invalid URL one with the code `ERR_INVALID_URL`.
+
+**Following differs from native follow** in these ways:
+
+- A response after a cross-origin hop has `type` `basic`, not `cors`, and a `no-cors` one isn't opaque, since each hop is its own request.
+- A `Request` carrying a stream body is buffered and replayed, where native follow rejects, since a `Request`'s source isn't observable from JS.
+  It buffers whether or not a redirect comes. So stream a large upload through `init`, where a stream is refused as native follow refuses one.
+- A redirected request with `integrity` rejects unless every hop's body matches, since the integrity check runs on each hop's response, not only the last.
+- A `Location` with a scheme other than HTTP(S) is `not_granted` rather than a `TypeError`.
+- A `Location` holding credentials is refused in every `mode`, where native follow refuses it only in `cors`.
+  Each hop is a `Request`, which takes none in its URL.
+- A redirect's own `Referrer-Policy` isn't applied to the next hop, since no consumer needs it, while the caller's own `referrer` and policy carry.
+
+**Intrinsics stay pollutable.** `fetch`, `Request`, `Headers`, `URL`, and `Object`'s functions are copied at load,
+so a `fetch` replaced before the module loads is the one called.
+Code that patches their prototypes after the module loads runs inside these ops, and a `Response` is a real one, so awaiting it adopts a polluted `then`.
+
+**`Object.prototype` stays reachable.**
+undici's init dictionary reads a key the init doesn't own through it, and undici's `Client` and `net.connect` read their connection options through it.
+So a polluted `Object.prototype` can change the connection, including its destination, through options like `socketPath` and `lookup`.
+
+- That's part of this module being advisory: any holder of a handle can already call the global `fetch` or `node:net`, and no list of polluted keys could be complete.
+- Every send names `redirect` and the dispatcher, so an ordinary option or a `Request` can't reroute or follow.
 
 ### tsv
 
-- The module is over the N-API binding, `@fuzdev/tsv`, which loads a native addon through `node:module`,
-  and reads its options as data before handing the binding a bag of its own,
-  so a proxy and a getter are refused on both runtimes, where the binding alone would run them.
+The module is over the N-API binding, `@fuzdev/tsv`, which loads a native addon through `node:module`.
+It reads its options as data before handing the binding a bag of its own.
+So a proxy and a getter are refused on both runtimes, where the binding alone would run them.
 
 ### blake3
 
-- The module is over `@fuzdev/blake3-wasm`, so a hasher's state is in the WASM module's memory,
-  released when the hasher is collected, by the package's `FinalizationRegistry`, and each input is copied into that memory to be hashed,
-  where the builtin module reads it in place.
+The module is over `@fuzdev/blake3-wasm`, so a hasher's state is in the WASM module's memory.
+The package's `FinalizationRegistry` releases it when the hasher is collected.
+Each input is copied into that memory to be hashed, where the builtin module reads it in place.
 
 ### watch
+
+**What the watch is bound to:**
 
 - `watch.dir` tells a real handle by the registry in `internal/fs_handles.ts`, as `spawn` does,
   so code importing that file by its path can register any object and watch the path it names.
   The runtime's builtin module tells a handle by the brand the host gave it.
 - The watch is bound to the directory's path, as an fs handle is, so a moved watched directory ends the watch as a removed one does.
-- Chokidar checks an entry with `lstat` and then watches and reads it by path, so a directory swapped for a symlink in between is watched through the link.
-  The watcher checks each path before chokidar descends into it and before reporting it: the root still the directory the watch started on (by device and inode),
-  and each directory on the way still a directory, not a symlink.
-  That's a check then a use, as fs's walk is, so a swap between the two escapes,
-  and chokidar can be left watching the directory a swapped-in link points at, never beneath it,
-  and the directories beneath one renamed away for the link, their events dropped.
-- The root is told apart by device and inode, which a filesystem can reuse: on ext4 a watched directory removed and another made at once at its path usually gets its inode,
-  and the watch then goes on in the new one, the directory the handle's path names, before the watch is in place or after.
-- An entry replaced at once by one of another type can go unreported, with no `rescan`:
-  a file or symlink replaced by a directory brings neither its own `delete` nor an `add` for the directory, and what's made in it later isn't reported,
-  and a directory replaced by a symlink, or without `recursive` by a file, is only an `update` of the new entry, with nothing for the entries it held.
-- One directory's events can arrive out of order when they happen close together: creating one file and then deleting another can report the `delete` first.
-- Chokidar gives the watcher's check a path with each `\` made a `/`, so a directory with a `\` in its name can go unreported and unwatched,
-  and so can a file `a\b` beside a symlink `a`.
-  `watch.dir` refuses a directory whose own path holds a `\` with `io_error`, as chokidar would watch the path with each `\` made a `/`.
-- Names are decoded as UTF-8 by Node, so a name that isn't UTF-8 may go unreported, or arrive with `U+FFFD` in place of its bytes,
-  naming no entry the handle reaches, and listing its directory through the handle fails with `io_error`.
+- The root is told apart by device and inode, which a filesystem can reuse.
+  On ext4 a watched directory removed and another made at once at its path usually gets its inode.
+  The watch then goes on in the new one, the directory the handle's path names, before the watch is in place or after.
+
+**A swapped symlink escapes.** Chokidar checks an entry with `lstat` and then watches and reads it by path, so a directory swapped for a symlink in between is watched through the link.
+The watcher checks each path before chokidar descends into it and before reporting it:
+the root is still the directory the watch started on (by device and inode), and each directory on the way is still a directory, not a symlink.
+That's a check then a use, as fs's walk is, so a swap between the two escapes. Chokidar can be left watching:
+
+- the directory a swapped-in link points at, never beneath it
+- the directories beneath one renamed away for the link, their events dropped
+
+**What can go unreported or arrive wrong:**
+
+- An entry replaced at once by one of another type can go unreported, with no `rescan`.
+  - A file or symlink replaced by a directory brings neither its own `delete` nor an `add` for the directory, and what's made in it later isn't reported.
+  - A directory replaced by a symlink, or without `recursive` by a file, is only an `update` of the new entry, with nothing for the entries it held.
+- One directory's events can arrive out of order when they happen close together. Creating one file and then deleting another can report the `delete` first.
+- Chokidar gives the watcher's check a path with each `\` made a `/`.
+  So a directory with a `\` in its name can go unreported and unwatched, and so can a file `a\b` beside a symlink `a`.
+  For the same reason `watch.dir` refuses a directory whose own path holds a `\` with `io_error`.
+- Node decodes names as UTF-8. A name that isn't UTF-8 may go unreported, or arrive with `U+FFFD` in place of its bytes, naming no entry the handle reaches.
+  Listing its directory through the handle fails with `io_error`.
 - Node exposes no kernel overflow, so a `rescan` comes only from `max_pending` and a directory that couldn't be watched, never from events the kernel dropped.
-  A directory that can't be read when the watch starts stays unwatched after it's readable, though an entry already in it may arrive as an `add`.
+- A directory that can't be read when the watch starts stays unwatched after it's readable, though an entry already in it may arrive as an `add`.
 
 ## Native requirements
 
-Each handle holds a native resource of its own, and every confinement decision is the host's; `fs` makes each in the op that acts.
-The builtin module's JS reads nothing and decides nothing: it reaches intrinsics only through the runtime's own references,
-taken before any user code ran, and hands on only what the host made natively.
-So code that patches an intrinsic changes nothing a builtin module holds.
-It shares no source with the Node implementation: the cases run under both runtimes hold the two to one behavior.
+Each handle holds a native resource of its own, and every confinement decision is the host's. `fs` makes each in the op that acts.
 
-Where the host copies a string or a `Uint8Array` handed to a builtin module before it acts on it,
-a copy whose memory can't be had throws or rejects with a `RangeError` the program can catch, and the run goes on
-(a string `fs` writes is an `io_error`, [case by case](fs.md#case-by-case)).
+The builtin module's JS reads nothing and decides nothing.
+It reaches intrinsics only through the runtime's own references, taken before any user code ran, and hands on only what the host made natively.
+So code that patches an intrinsic changes nothing a builtin module holds.
+
+It shares no source with the Node implementation. The cases run under both runtimes hold the two to one behavior.
+
+**When memory runs out.** Where the host copies a string or a `Uint8Array` handed to a builtin module before it acts on it,
+a copy whose memory can't be had throws or rejects with a `RangeError` the program can catch, and the run goes on.
+A string `fs` writes is an `io_error` instead ([case by case](fs.md#write)).
+
 That holds where memory is refused, at a data limit (`ulimit -d`), and it's no bound on what a run takes:
-a kernel that grants more memory than there is ends the process as it's used,
-and what else an operation allocates, a formatter's output or the text of what a program printed among it, can end the process when it can't be had.
+
+- A kernel that grants more memory than there is ends the process as it's used.
+- What else an operation allocates can end the process when it can't be had, a formatter's output or the text of what a program printed among it.
 
 ### How a builtin module is made
 
-A builtin module is no part of the startup snapshot: its exports are made natively, by a script that only asks the host for them,
-run when a run first imports the module, from V8's cache of it that a snapshot build carries,
-so a run that imports none pays for none, and `gro eval`, which imports none, never does.
+A builtin module is no part of the startup snapshot.
+Its exports are made natively when a run first imports it, by a script that only asks the host for them, run from V8's cache of it that a snapshot build carries.
+So a run that imports none pays for none, and `gro eval`, which imports none, never does.
+
 That first import can come after user code has patched the intrinsics, which change nothing the module holds and are never called by it ([native requirements](#native-requirements)).
-A builtin module declares no types of its own: its types are the Node module's, and a test holds each one's exports to that module's declarations, the same names, each the same kind of member (a function, data, a handle, a class), each kind of handle's methods those of the Node interface its handles implement, and each function of a `length` its declaration allows, for every builtin module.
-A set of cases run under both runtimes holds each builtin module's values to what the Node module's are,
-their shapes, property descriptors, and what throws, but where a case names a difference by design.
+
+**Its types are the Node module's**, and it declares none of its own. For every builtin module, a test holds its exports to that module's declarations:
+
+- the same names, each the same kind of member (a function, data, a handle, a class)
+- each kind of handle's methods, those of the Node interface its handles implement
+- each function's `length`, one its declaration allows
+
+**Its values are held to the Node module's** by a set of cases run under both runtimes:
+their shapes, property descriptors, and what throws, except where a case names a difference by design.
+
 A builtin module's namespace has a `default` export of `undefined`, where a Node module has none.
 
 ### Error classes on gro
 
-On gro an error module's class and guard are the runtime's own, made the first time a run needs them, never at a start that doesn't,
-and held by the runtime, so the module exports the class its host module's operations throw.
-An instance is what the Node class's is: an `Error` (`Error.isError`, a stack, `structuredClone` and JSON as an `Error`'s),
-with its own `name`, `kind`, and target, and `cause` when the options give one, whose class and prototype are frozen
-and inherit from the realm's own `Error`, whatever the global of that name has become, and which a class of the program's can extend.
-Its `message` is `kind: target`, as on Node, and the constructor takes no message ([the modules](#the-modules));
-the target is what its module's page or section says (for an `EnvError`, the variable's name, never its value), and the detail of a failure, when it has one, is its `cause`.
-The constructor converts its kind and target to strings, and reads its options' `cause`, as the Node class does,
-but a `new.target` that is a proxy (from `Reflect.construct`) has its `prototype` read once more, first, before the arguments are converted,
-and a subclass's constructor frames stay in the instance's stack, where Node leaves them out.
-The guard (`is_env_error`) recognizes an instance of the class, or of a class of the same name, by its prototype chain, as on Node,
-but it runs no code of a caller's: a proxy is no error of the family, nor is a value with a proxy on its prototype chain or on its constructor's,
-where Node runs their traps (and throws for a revoked one),
-and it reads `constructor`, the constructor's `name`, and `kind` only as data properties, so an accessor there is no match, where Node calls the getter.
+On gro an error module's class and guard are the runtime's own, made the first time a run needs them, never at a start that doesn't.
+The runtime holds them, so the module exports the class its host module's operations throw.
+
+**An instance is what the Node class's is:**
+
+- It's an `Error` (`Error.isError`, a stack, `structuredClone` and JSON as an `Error`'s), with its own `name`, `kind`, and target, and `cause` when the options give one.
+- Its `message` is `kind: target`, as on Node, and the constructor takes no message ([their errors](#their-errors)).
+- The target is what its module's page or section says: for an `EnvError`, the variable's name, never its value. The detail of a failure, when it has one, is its `cause`.
+- Its class and prototype are frozen, and inherit from the realm's own `Error`, whatever the global of that name has become. A class of the program's can extend it.
+
+**The constructor** converts its kind and target to strings, and reads its options' `cause`, as the Node class does. It differs in two ways:
+
+- A `new.target` that is a proxy (from `Reflect.construct`) has its `prototype` read once more, first, before the arguments are converted.
+- A subclass's constructor frames stay in the instance's stack, where Node leaves them out.
+
+**The guard** (`is_env_error`) recognizes an instance of the class, or of a class of the same name, by its prototype chain, as on Node. But it runs no code of a caller's:
+
+- A proxy is no error of the family, nor is a value with a proxy on its prototype chain or on its constructor's. Node runs their traps, and throws for a revoked one.
+- It reads `constructor`, the constructor's `name`, and `kind` only as data properties. So an accessor there is no match, where Node calls the getter.
+- It's frozen, as every function of a builtin is, its `length` and `name` not configurable, where Node's isn't.
+
 The class's and the guard's source text are native code's.
-The guard is frozen, as every function of a builtin is, its `length` and `name` not configurable, where Node's isn't.
 
 ## Designed
 
-What the runtime's host modules don't have yet. [status](status.md) is the one table of what's built and what isn't, each row naming the doc that owns it.
+What the runtime's host modules don't have yet. [status](status.md) has a row for each thing built or not, naming the doc that owns it.
 The [policy file](authority.md#the-policy-file) accepting `env` and `spawn` for a package is designed too.
 
 ### net
