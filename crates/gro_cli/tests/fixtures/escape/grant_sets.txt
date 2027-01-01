@@ -4,14 +4,14 @@ boxed, writing none in the project, reading the variables none
 
 boxed, writing none in the project, reading the variables none
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro task, listed invoking lint typecheck
 
 boxed, writing none in the project, reading the variables none
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
@@ -30,14 +30,14 @@ boxed, writing none in the project, reading the variables none
   by gro task, listed invoking lint test
 
 boxed, writing none in the project, reading the variables none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro typecheck
   by gro task, listed invoking typecheck
 
 boxed, writing none in the project, reading the variables none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
@@ -52,7 +52,7 @@ boxed, writing none in the project, reading the variables none
 boxed, writing none in the project, reading the variables CI
   starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro check --no-format --no-gen --lint --no-test
@@ -61,7 +61,7 @@ boxed, writing none in the project, reading the variables CI
 boxed, writing none in the project, reading the variables CI
   starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
@@ -85,7 +85,7 @@ boxed, writing none in the project, reading the variables CI
 
 boxed, writing none in the project, reading the variables CI
   starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro check --no-format --no-gen --no-test
@@ -93,7 +93,7 @@ boxed, writing none in the project, reading the variables CI
 
 boxed, writing none in the project, reading the variables CI
   starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
@@ -116,7 +116,7 @@ boxed, writing none in the project, reading the variables CI
 boxed, writing none in the project, reading the variables CI HOME
   starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro check --no-format --lint --no-test
@@ -125,7 +125,7 @@ boxed, writing none in the project, reading the variables CI HOME
 boxed, writing none in the project, reading the variables CI HOME
   starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
@@ -149,7 +149,7 @@ boxed, writing none in the project, reading the variables CI HOME
 
 boxed, writing none in the project, reading the variables CI HOME
   starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro check --no-format --no-test
@@ -157,7 +157,7 @@ boxed, writing none in the project, reading the variables CI HOME
 
 boxed, writing none in the project, reading the variables CI HOME
   starts git, writing none, env GIT_* XDG_CONFIG_HOME SUDO_UID, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
@@ -187,14 +187,14 @@ boxed, writing . in the project, reading the variables none
 
 boxed, writing . in the project, reading the variables none
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro task, listed invoking format lint typecheck
 
 boxed, writing . in the project, reading the variables none
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
@@ -212,13 +212,13 @@ boxed, writing . in the project, reading the variables none
   by gro task, listed invoking format lint test
 
 boxed, writing . in the project, reading the variables none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro task, listed invoking format typecheck
 
 boxed, writing . in the project, reading the variables none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
@@ -231,7 +231,7 @@ boxed, writing . in the project, reading the variables none
 
 boxed, writing . in the project, reading the variables HOME
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro task, listed invoking gen lint typecheck
@@ -239,7 +239,7 @@ boxed, writing . in the project, reading the variables HOME
 
 boxed, writing . in the project, reading the variables HOME
   starts node_modules/.bin/eslint, writing none, env all, omitting none, setting none
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none
@@ -260,14 +260,14 @@ boxed, writing . in the project, reading the variables HOME
   by gro task, listed invoking format gen lint test
 
 boxed, writing . in the project, reading the variables HOME
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   by gro task, listed invoking gen typecheck
   by gro task, listed invoking format gen typecheck
 
 boxed, writing . in the project, reading the variables HOME
-  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/dev node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
+  starts node_modules/.bin/svelte-check, writing .svelte-kit/generated/build .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp, env all, omitting none, setting FORCE_COLOR=1
   starts node_modules/.bin/svelte-kit, writing .svelte-kit node_modules/$app node_modules/.vite-temp, env all, omitting none, setting none
   starts node_modules/.bin/tsc, writing none, env all, omitting none, setting none
   starts node_modules/.bin/vitest, writing .svelte-kit/generated/dev .svelte-kit/types node_modules/.vite-temp node_modules/.vite/vitest, env all, omitting none, setting none

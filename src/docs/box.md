@@ -345,6 +345,9 @@ That's the config and genfiles, and the commands a repository's own config names
 **What it leaves** is a write into any write root, one a flag names included, that something else then executes. Among the cases:
 
 - **A tool directory another tool runs from.** `.svelte-kit/generated/dev` holds the modules a dev server loads.
+  `.svelte-kit/generated/build` holds the ones a later `vite build` bundles, and svelte-check writes it.
+  SvelteKit rewrites only the files it generates in either, so a file planted beside them, like a `nodes/0.mjs` Vite resolves before `nodes/0.js`, survives every build and every dev server's start.
+  It stays once the package that planted it is gone, and no diff shows it where git ignores `.svelte-kit`. Removing `.svelte-kit` clears it.
 - **Any included entry, under `gen`, `format`, or `sync`**, like `src`, `package.json`, or `vite.config.ts`, which the next unconfined command runs.
   That's why a check-mode command writes none of them.
 - **A tool directory Gro's own code writes, under `gen` or `sync`**, like `node_modules/$app` ([tool directories](#tool-directories)).
@@ -352,9 +355,9 @@ That's the config and genfiles, and the commands a repository's own config names
 - **A directory cargo writes**, which is both a write root and an exec root for cargo's box.
   What cargo builds there is run again by the next `cargo run` or `cargo test` outside the box.
 - **A tool directory two tools write.** Each tool runs in a box of its own and writes only its own tool directories, but a shared one is each one's, so one can plant there what the other reads:
-  - svelte-check and Vitest share `.svelte-kit/generated/dev`.
+  - svelte-check and Vitest share `.svelte-kit/generated/dev` and `.svelte-kit/types`.
   - `svelte-kit`, svelte-check, and Vitest share `node_modules/.vite-temp`.
-  - `svelte-kit` writes all of `.svelte-kit`, Vitest's own directories in it among them.
+  - `svelte-kit` writes all of `.svelte-kit`, svelte-check's and Vitest's directories in it among them.
 
 ## The terminal
 
@@ -473,14 +476,15 @@ The project's tools write some directories on their own.
 Each is a write root of the tools whose grant in the grants table names it (their `write`),
 when the command's closure grants such a tool and the project declares a dependency that calls for it:
 
-| directory                   | what it holds                                                  | the tools that write it            | called for by      |
-| --------------------------- | -------------------------------------------------------------- | ---------------------------------- | ------------------ |
-| `.svelte-kit`               | all of what `svelte-kit sync` writes, which `vite build` reads | `svelte-kit`                       | `@sveltejs/kit`    |
-| `.svelte-kit/generated/dev` | the modules SvelteKit generates for a dev server               | svelte-check, Vitest               | `@sveltejs/kit`    |
-| `.svelte-kit/types`         | the route types                                                | Vitest                             | `@sveltejs/kit`    |
-| `node_modules/$app`         | the tsconfig and types SvelteKit generates                     | `svelte-kit`                       | `@sveltejs/kit`    |
-| `node_modules/.vite-temp`   | the bundled config Vite's config loader writes                 | `svelte-kit`, svelte-check, Vitest | `vite` or `vitest` |
-| `node_modules/.vite/vitest` | Vitest's own cache, and its module cache                       | Vitest                             | `vitest`           |
+| directory                     | what it holds                                                  | the tools that write it            | called for by      |
+| ----------------------------- | -------------------------------------------------------------- | ---------------------------------- | ------------------ |
+| `.svelte-kit`                 | all of what `svelte-kit sync` writes, which `vite build` reads | `svelte-kit`                       | `@sveltejs/kit`    |
+| `.svelte-kit/generated/build` | the modules SvelteKit generates for a build                    | svelte-check                       | `@sveltejs/kit`    |
+| `.svelte-kit/generated/dev`   | the modules SvelteKit generates for a dev server               | svelte-check, Vitest               | `@sveltejs/kit`    |
+| `.svelte-kit/types`           | the route types                                                | svelte-check, Vitest               | `@sveltejs/kit`    |
+| `node_modules/$app`           | the tsconfig and types SvelteKit generates                     | `svelte-kit`                       | `@sveltejs/kit`    |
+| `node_modules/.vite-temp`     | the bundled config Vite's config loader writes                 | `svelte-kit`, svelte-check, Vitest | `vite` or `vitest` |
+| `node_modules/.vite/vitest`   | Vitest's own cache, and its module cache                       | Vitest                             | `vitest`           |
 
 Some directories are kept from the tools:
 
@@ -1255,7 +1259,7 @@ A `gro run` in no box (`-A`, or under `GRO_FALLBACK=all` where the box can't go 
 **What it stops:**
 
 - A test or an ESLint plugin can't plant in these, which something later runs or trusts:
-  - what `vite build` runs, `.svelte-kit/generated/build`
+  - what `vite build` runs, `.svelte-kit/generated/build` (svelte-check's own code can, [above](#what-it-holds-and-what-it-leaves))
   - the optimized dependencies a later `dev` loads from `node_modules/.vite`
   - the tsconfig and types `node_modules/$app` hands every later checker
   - fuz_css's `.fuz/cache`

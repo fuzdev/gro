@@ -276,6 +276,7 @@ fn each_closure_shape_plans_its_box() {
                     SPAWNING,
                     &[
                         "project .svelte-kit p req ToolDir(SvelteKit)",
+                        "project .svelte-kit/generated/build p req ToolDir(SvelteKitBuild)",
                         "project .svelte-kit/generated/dev p req ToolDir(SvelteKitDev)",
                         "project .svelte-kit/types p req ToolDir(SvelteKitTypes)",
                         "project node_modules/$app p req ToolDir(App)",
@@ -296,7 +297,9 @@ fn each_closure_shape_plans_its_box() {
                     SPAWNING,
                     &[
                         "project .svelte-kit p req ToolDir(SvelteKit)",
+                        "project .svelte-kit/generated/build p req ToolDir(SvelteKitBuild)",
                         "project .svelte-kit/generated/dev p req ToolDir(SvelteKitDev)",
+                        "project .svelte-kit/types p req ToolDir(SvelteKitTypes)",
                         "project node_modules/$app p req ToolDir(App)",
                         "project node_modules/.vite-temp p req ToolDir(ViteTemp)",
                     ],
@@ -397,7 +400,12 @@ fn each_program_writes_its_own_tool_directories() {
         ..ProgramWrites::NONE
     };
     let kit = dirs(&[ToolDir::SvelteKit, ToolDir::App, ToolDir::ViteTemp]);
-    let svelte_check = dirs(&[ToolDir::SvelteKitDev, ToolDir::ViteTemp]);
+    let svelte_check = dirs(&[
+        ToolDir::SvelteKitBuild,
+        ToolDir::SvelteKitDev,
+        ToolDir::SvelteKitTypes,
+        ToolDir::ViteTemp,
+    ]);
     let vitest = dirs(&[
         ToolDir::SvelteKitDev,
         ToolDir::SvelteKitTypes,
@@ -451,9 +459,14 @@ fn each_program_writes_its_own_tool_directories() {
         writers(ToolDir::SvelteKit),
         ["node_modules/.bin/svelte-kit"]
     );
+    // and only svelte-check beside `svelte-kit` writes what `vite build` runs
+    assert_eq!(
+        writers(ToolDir::SvelteKitBuild),
+        ["node_modules/.bin/svelte-check"]
+    );
     assert_eq!(
         writers(ToolDir::SvelteKitTypes),
-        ["node_modules/.bin/vitest"]
+        ["node_modules/.bin/svelte-check", "node_modules/.bin/vitest"]
     );
     assert_eq!(writers(ToolDir::App), ["node_modules/.bin/svelte-kit"]);
     check.spawns = false;

@@ -463,7 +463,12 @@ mod tests {
         // writes nothing of the project
         assert_eq!(
             svelte_check.write,
-            [ToolDir::SvelteKitDev, ToolDir::ViteTemp]
+            [
+                ToolDir::SvelteKitBuild,
+                ToolDir::SvelteKitDev,
+                ToolDir::SvelteKitTypes,
+                ToolDir::ViteTemp,
+            ]
         );
         assert_eq!(
             sync.programs["sveltekit_cli"].write,

@@ -62,9 +62,15 @@ const grants = {
 			// for svelte-check's colors through the pipe its output is mapped on, stripped where
 			// the output isn't colored
 			env: { FORCE_COLOR: '1' },
-			// SvelteKit's plugin writes the dev server's manifest as the config resolves,
-			// which Vite bundles first
-			write: ['.svelte-kit/generated/dev', 'node_modules/.vite-temp']
+			// Vite bundles the config, and as svelte-check resolves it SvelteKit's plugin writes
+			// a build's modules and the route types, or the dev server's manifest when the
+			// config is resolved for one
+			write: [
+				'.svelte-kit/generated/build',
+				'.svelte-kit/generated/dev',
+				'.svelte-kit/types',
+				'node_modules/.vite-temp'
+			]
 		},
 		typescript_cli: { name: TYPESCRIPT_CLI, local: true, pass_env: 'all' }
 	},

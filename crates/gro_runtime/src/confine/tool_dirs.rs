@@ -43,6 +43,11 @@ pub enum ToolDir {
     /// build` reads.
     #[serde(rename = ".svelte-kit")]
     SvelteKit,
+    /// `.svelte-kit/generated/build`, the modules `@sveltejs/kit` generates
+    /// for a build, which its plugin writes wherever the Vite config is
+    /// resolved for one, as svelte-check resolves it.
+    #[serde(rename = ".svelte-kit/generated/build")]
+    SvelteKitBuild,
     /// `.svelte-kit/generated/dev`, the modules `@sveltejs/kit` generates
     /// for a dev server, which its plugin writes in any Vite server it's
     /// in.
@@ -70,8 +75,9 @@ pub enum ToolDir {
 impl ToolDir {
     /// Every tool directory, in the order their rules open: one holding
     /// another first.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::SvelteKit,
+        Self::SvelteKitBuild,
         Self::SvelteKitDev,
         Self::SvelteKitTypes,
         Self::App,
@@ -83,6 +89,7 @@ impl ToolDir {
     pub const fn path(self) -> &'static str {
         match self {
             Self::SvelteKit => ".svelte-kit",
+            Self::SvelteKitBuild => ".svelte-kit/generated/build",
             Self::SvelteKitDev => ".svelte-kit/generated/dev",
             Self::SvelteKitTypes => ".svelte-kit/types",
             Self::App => "node_modules/$app",
@@ -106,9 +113,11 @@ impl ToolDir {
     /// The packages any of which, declared, calls for it.
     pub const fn declared_by(self) -> &'static [&'static str] {
         match self {
-            Self::SvelteKit | Self::SvelteKitDev | Self::SvelteKitTypes | Self::App => {
-                &[SVELTEKIT_PACKAGE]
-            }
+            Self::SvelteKit
+            | Self::SvelteKitBuild
+            | Self::SvelteKitDev
+            | Self::SvelteKitTypes
+            | Self::App => &[SVELTEKIT_PACKAGE],
             Self::ViteTemp => &VITE_PACKAGES,
             Self::Vitest => &[VITEST_PACKAGE],
         }

@@ -55,7 +55,7 @@
 			"promise": "P4",
 			"what": "each program's write set names every tool directory",
 			"test": "crates/gro_runtime/src/confine/tests/plan.rs::each_program_writes_its_own_tool_directories",
-			"expect": "  left: {\"node_modules/.bin/svelte-check\": ProgramWrites { tool_dirs: ToolDirs(63)",
+			"expect": "  left: {\"node_modules/.bin/svelte-check\": ProgramWrites { tool_dirs: ToolDirs(127)",
 			"file": "crates/gro_runtime/src/confine/plan.rs",
 			"old": "tool_dirs: tool.tool_dirs,",
 			"new": "tool_dirs: ToolDir::ALL.into_iter().collect(),"

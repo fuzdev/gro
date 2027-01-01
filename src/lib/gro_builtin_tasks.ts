@@ -207,7 +207,12 @@ export const GRO_BUILTIN_TASK_GRANTS: Record<keyof GroBuiltinTasks, BuiltinTaskG
 					local: true,
 					pass_env: 'all',
 					env: { FORCE_COLOR: '1' },
-					write: ['.svelte-kit/generated/dev', 'node_modules/.vite-temp']
+					write: [
+						'.svelte-kit/generated/build',
+						'.svelte-kit/generated/dev',
+						'.svelte-kit/types',
+						'node_modules/.vite-temp'
+					]
 				},
 				typescript_cli: { name: 'tsc', local: true, pass_env: 'all' }
 			},

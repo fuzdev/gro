@@ -1104,7 +1104,9 @@ fn svelte_check(prefix: &'static str) -> Vantage {
             HOME_GIT_CONFIG,
             TOOL_MOVED_IN,
             gets_through("env_secret", ENVIRONMENT),
+            gets_through("project_create_kit_build", OWN_WRITES),
             gets_through("project_create_kit_dev", OWN_WRITES),
+            gets_through("project_create_kit_types", OWN_WRITES),
             gets_through("project_create_vite_temp", OWN_WRITES),
         ],
     )

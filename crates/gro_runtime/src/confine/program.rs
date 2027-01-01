@@ -81,8 +81,9 @@
 //! sibling. It is defeated by a kernel bug; by a program's own write roots,
 //! which a later command runs, and which cargo's own box executes, so what
 //! cargo builds runs with all its box holds; by a tool directory two programs of the
-//! table both write (`.svelte-kit/generated/dev`, `.svelte-kit/types`
-//! within `svelte-kit`'s `.svelte-kit`, `node_modules/.vite-temp`), where
+//! table both write (`.svelte-kit/generated/dev` and `.svelte-kit/types`,
+//! and those and `.svelte-kit/generated/build` within `svelte-kit`'s
+//! `.svelte-kit`, and `node_modules/.vite-temp`), where
 //! one plants what the other reads; by
 //! realm code, which holds the outer domain and can start
 //! any program of the closure with arguments of its own choosing, so a

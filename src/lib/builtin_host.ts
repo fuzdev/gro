@@ -63,7 +63,8 @@ export interface BuiltinProgramGrant {
 /**
  * A directory a tool writes on its own, relative to the project root,
  * which a program's grant names as its `write`:
- * SvelteKit's whole output, the modules it generates for a dev server, and its route types;
+ * SvelteKit's whole output, the modules it generates for a build and for a dev server,
+ * and its route types;
  * its generated tsconfig and types in `node_modules/$app`;
  * Vite's bundled config, written and removed as a config loads;
  * and Vitest's own cache.
@@ -72,6 +73,7 @@ export interface BuiltinProgramGrant {
  */
 export type BuiltinToolDir =
 	| '.svelte-kit'
+	| '.svelte-kit/generated/build'
 	| '.svelte-kit/generated/dev'
 	| '.svelte-kit/types'
 	| 'node_modules/$app'

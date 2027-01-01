@@ -214,7 +214,12 @@ fn a_command_runs_with_its_closure_s_grants() {
     let svelte_check = (
         "node_modules/.bin/svelte-check".to_owned(),
         "svelte-check".to_owned(),
-        vec![".svelte-kit/generated/dev", "node_modules/.vite-temp"],
+        vec![
+            ".svelte-kit/generated/build",
+            ".svelte-kit/generated/dev",
+            ".svelte-kit/types",
+            "node_modules/.vite-temp",
+        ],
     );
     let vitest = (
         "node_modules/.bin/vitest".to_owned(),
