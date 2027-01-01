@@ -102,6 +102,7 @@ describe('publish_task version bump', () => {
 		// a queued answer mustn't outlive its test
 		git_ops.git_checkout.mockReset();
 		git_ops.git_pull.mockReset();
+		git_ops.git_check_clean_workspace.mockReset();
 		git_ops.git_command.mockResolvedValue({ kind: 'exited', code: 0 });
 		git_ops.git_head_subject.mockResolvedValue('feat: something');
 		git_ops.git_tag_exists.mockResolvedValue(false);
@@ -116,6 +117,7 @@ describe('publish_task version bump', () => {
 
 		await publish_task.run(ctx);
 
+		assert.deepEqual(vi.mocked(ctx.log.error).mock.calls, []);
 		const { install_with_cache_healing_or_throw } = vi.mocked(
 			await import('#lib/npm_install_helpers.ts')
 		);
@@ -494,6 +496,172 @@ describe('publish_task version bump', () => {
 		assert.include(error.message, '`git reset --hard HEAD~1`');
 		assert.include(to_steps(mock_spawn.calls), 'git commit');
 		assert.notInclude(to_steps(mock_spawn.calls), 'git push');
+	});
+
+	describe('a failure between the bump and the release commit', () => {
+		const STOPPED =
+			'publishing stopped before the release commit, so nothing is committed or published' +
+			' - fix it and publish again, after undoing the ';
+		const RESET = STOPPED + 'uncommitted changes with `git reset --hard`';
+		const RESET_AND_DELETE = RESET + ' and then deleting the untracked files `git status` lists';
+		const BY_HAND =
+			STOPPED +
+			'version bump by hand, since `git reset --hard` would also discard' +
+			' the uncommitted changes you already had';
+
+		const BUMPED = ' M package.json\0 D .changeset/a.md\0';
+		const BUMPED_WITH_UNTRACKED = BUMPED + '?? CHANGELOG.md\0';
+
+		/**
+		 * Publishes with `git status` answering `before` until the bump and `after` from then on.
+		 */
+		const run_failing = async (
+			ctx: TaskContext<Args>,
+			{ before = null, after = BUMPED }: { before?: string | null; after?: string | null } = {}
+		): Promise<{ error: unknown; logged: Array<unknown> }> => {
+			const mock_spawn = await get_mock_spawn();
+			git_ops.git_check_clean_workspace.mockImplementation(async () =>
+				to_steps(mock_spawn.calls).includes('changeset version') ? after : before
+			);
+			const log_error = vi.spyOn(ctx.log, 'error');
+			const error = await Promise.resolve(publish_task.run(ctx)).catch((e: unknown) => e);
+			assert.notInclude(to_steps(mock_spawn.calls), 'changeset publish');
+			return { error, logged: log_error.mock.calls.map(([message]) => message) };
+		};
+
+		const create_gen_failure = (args?: Partial<Args>) => {
+			const ctx = create_mock_publish_task_context(args);
+			const gen_error = new TaskError('gen failed');
+			vi.mocked(ctx.invoke_task).mockImplementation(async (name) => {
+				if (name === 'gen') throw gen_error;
+			});
+			return { ctx, gen_error };
+		};
+
+		test('a rejected GitHub request says how to undo the bump', async () => {
+			const { update_changelog } = vi.mocked(await import('#lib/changelog.ts'));
+			const { update_changelog: actual_update_changelog } =
+				await vi.importActual<typeof import('#lib/changelog.ts')>('#lib/changelog.ts');
+			const fetch_error = new TypeError('fetch failed');
+			const dir = mkdtempSync(join(tmpdir(), 'gro-publish-changelog-'));
+			try {
+				const changelog = join(dir, 'CHANGELOG.md');
+				writeFileSync(changelog, '- abcdef0: fix: a\n');
+				update_changelog.mockImplementationOnce((owner, repo, _fetch, ...rest) =>
+					actual_update_changelog(
+						owner,
+						repo,
+						async () => {
+							throw fetch_error;
+						},
+						...rest
+					)
+				);
+
+				const { error, logged } = await run_failing(
+					create_mock_publish_task_context({ preserve_changelog: false, changelog })
+				);
+
+				assert.strictEqual(error, fetch_error);
+				assert.deepEqual(logged, [RESET]);
+			} finally {
+				rmSync(dir, { recursive: true });
+			}
+		});
+
+		test('a failed install says how to undo the bump', async () => {
+			const { install_with_cache_healing_or_throw } = vi.mocked(
+				await import('#lib/npm_install_helpers.ts')
+			);
+			const install_error = new TaskError('install failed');
+			install_with_cache_healing_or_throw.mockRejectedValueOnce(install_error);
+
+			const { error, logged } = await run_failing(create_mock_publish_task_context());
+
+			assert.strictEqual(error, install_error);
+			assert.deepEqual(logged, [RESET]);
+		});
+
+		test('a failed gen says how to undo the bump', async () => {
+			const { ctx, gen_error } = create_gen_failure();
+
+			const { error, logged } = await run_failing(ctx);
+
+			assert.strictEqual(error, gen_error);
+			assert.deepEqual(logged, [RESET]);
+		});
+
+		test('names the untracked files a reset leaves, like a changelog the bump created', async () => {
+			const { ctx, gen_error } = create_gen_failure();
+
+			const { error, logged } = await run_failing(ctx, { after: BUMPED_WITH_UNTRACKED });
+
+			assert.strictEqual(error, gen_error);
+			assert.deepEqual(logged, [RESET_AND_DELETE]);
+		});
+
+		test.each([
+			['modified', ' M src/mine.ts\0'],
+			['untracked', '?? .changeset/mine.md\0']
+		])('recommends no reset over %s files from before the bump', async (_label, before) => {
+			const { ctx, gen_error } = create_gen_failure();
+
+			const { error, logged } = await run_failing(ctx, {
+				before,
+				after: before + BUMPED_WITH_UNTRACKED
+			});
+
+			assert.strictEqual(error, gen_error);
+			assert.deepEqual(logged, [BY_HAND]);
+		});
+
+		test.each([
+			['a clean workspace', null, RESET],
+			['uncommitted changes', ' M src/mine.ts\0', BY_HAND]
+		])('a failed release commit says the same, from %s', async (_label, before, expected) => {
+			git_ops.git_command.mockImplementation(async (_command, args) => ({
+				kind: 'exited',
+				code: args?.[0] === 'commit' ? 1 : 0
+			}));
+
+			const { error, logged } = await run_failing(create_mock_publish_task_context(), { before });
+
+			assert(error instanceof TaskError, 'expected a failed commit to throw a TaskError');
+			assert.strictEqual(
+				error.message,
+				`the release commit failed, and v${VERSION_AFTER} is not published`
+			);
+			assert.deepEqual(logged, [expected]);
+		});
+
+		test('a `git status` that fails keeps the original error and the reset', async () => {
+			const { ctx, gen_error } = create_gen_failure();
+			const mock_spawn = await get_mock_spawn();
+			git_ops.git_check_clean_workspace.mockImplementation(async () => {
+				if (to_steps(mock_spawn.calls).includes('changeset version')) throw Error('status failed');
+				return null;
+			});
+			const log_error = vi.spyOn(ctx.log, 'error');
+
+			const error = await Promise.resolve(publish_task.run(ctx)).catch((e: unknown) => e);
+
+			assert.strictEqual(error, gen_error);
+			assert.deepEqual(log_error.mock.calls, [[RESET]]);
+		});
+
+		test('says nothing where the bump changed nothing', async () => {
+			const { package_json_load } = vi.mocked(await import('#lib/package_json.ts'));
+			package_json_load.mockReset();
+			package_json_load.mockResolvedValue(to_package_json(VERSION_BEFORE));
+
+			const { error, logged } = await run_failing(create_mock_publish_task_context(), {
+				after: null
+			});
+
+			assert(error instanceof TaskError, 'expected no version change to throw a TaskError');
+			assert.include(error.message, 'are there any changes?');
+			assert.deepEqual(logged, []);
+		});
 	});
 
 	describe('the changelog token', () => {
@@ -884,6 +1052,7 @@ describe('publish_task version bump', () => {
 
 		assert(error instanceof TaskError, 'expected a failed version bump to throw a TaskError');
 		assert.include(error.message, 'changeset version failed: no commits were made');
+		assert.deepEqual(vi.mocked(ctx.log.error).mock.calls, []);
 		const { calls } = await get_mock_spawn();
 		assert.ok(
 			!calls.some(({ name, args }) => name === 'git' && args[0] === 'commit'),

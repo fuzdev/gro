@@ -5,11 +5,13 @@ import type { Args } from '../publish.task.ts';
 import { TaskError } from '../task_error.ts';
 import {
 	git_check_clean_workspace,
+	git_check_workspace,
 	git_checkout,
 	git_fetch,
 	git_head_subject,
 	git_pull,
 	git_tag_exists,
+	git_workspace_is_clean,
 	to_git_program,
 	type GitOrigin
 } from '../git.ts';
@@ -66,6 +68,35 @@ const git_remote_tag_exists = async (
 	if (result.kind === 'exited' && result.code === 2) return false;
 	throw new TaskError(
 		`failed to check the remote '${escape_controls(origin)}' for the tag ${tag}: ${to_spawn_result_message(result)}`
+	);
+};
+
+/**
+ * How to undo a bump that stopped before its commit, or `null` when it left nothing to undo.
+ * @param was_clean - whether the workspace was clean before the bump
+ */
+const to_undo_bump_message = async (
+	git: SpawnProgram,
+	was_clean: boolean
+): Promise<string | null> => {
+	const stopped =
+		'publishing stopped before the release commit, so nothing is committed or published' +
+		' - fix it and publish again, after undoing the ';
+	if (!was_clean) {
+		return (
+			stopped +
+			'version bump by hand, since `git reset --hard` would also discard' +
+			' the uncommitted changes you already had'
+		);
+	}
+	// a failure here mustn't replace the error that stopped the publish
+	const status = await git_check_workspace(git).catch(() => null);
+	if (status && git_workspace_is_clean(status)) return null;
+	return (
+		stopped +
+		'uncommitted changes with `git reset --hard`' +
+		// like the changelog of a first release, which the reset leaves
+		(status?.untracked_files ? ' and then deleting the untracked files `git status` lists' : '')
 	);
 };
 
@@ -182,80 +213,86 @@ export const run_publish_task = async ({
 		nothing_to_publish = true;
 		log.info('no changesets to publish');
 	} else {
+		// read before the bump, as undoing it mustn't lose what was already there
+		const was_clean = !(await git_check_clean_workspace(git));
+
 		const changeset_version_result = await spawn_cli(found_changeset_cli, ['version'], log);
 		if (!spawn_result_is_ok(changeset_version_result)) {
 			throw new TaskError('changeset version failed: no commits were made: see the error above');
 		}
 
-		if (!preserve_changelog) {
-			const token = await load_from_env(
-				fs_paths,
-				env.narrow(['SECRET_GITHUB_API_TOKEN']).get_all(),
-				'SECRET_GITHUB_API_TOKEN',
-				// one key, named here, so a token in a workspace's `.env` serves its repos
-				['.env', '../.env']
-			);
-			if (!token) {
-				log.warn(
-					'the env var SECRET_GITHUB_API_TOKEN was not found in the env, `.env`, or `../.env`,' +
-						' so API calls will be unauthorized'
+		try {
+			if (!preserve_changelog) {
+				const token = await load_from_env(
+					fs_paths,
+					env.narrow(['SECRET_GITHUB_API_TOKEN']).get_all(),
+					'SECRET_GITHUB_API_TOKEN',
+					// one key, named here, so a token in a workspace's `.env` serves its repos
+					['.env', '../.env']
+				);
+				if (!token) {
+					log.warn(
+						'the env var SECRET_GITHUB_API_TOKEN was not found in the env, `.env`, or `../.env`,' +
+							' so API calls will be unauthorized'
+					);
+				}
+				await update_changelog(
+					parsed_repo_url.owner,
+					parsed_repo_url.repo,
+					globalThis.fetch,
+					fs_paths,
+					changelog,
+					token,
+					log
 				);
 			}
-			await update_changelog(
-				parsed_repo_url.owner,
-				parsed_repo_url.repo,
-				globalThis.fetch,
-				fs_paths,
-				changelog,
-				token,
-				log
-			);
-		}
 
-		// Update package-lock.json to reflect the new version.
-		if (install) {
-			await install_with_cache_healing_or_throw(to_install_programs(spawn), {
-				log,
-				stderr,
-				context: 'after version bump'
-			});
-			// npm prunes SvelteKit's generated `node_modules/$app` (not a package) on install,
-			// so re-sync before gen reads a tsconfig that extends `$app/tsconfig`.
-			await sveltekit_sync(to_cli_finder(spawn, SVELTEKIT_PROGRAM_OPTIONS));
-		}
+			// Update package-lock.json to reflect the new version.
+			if (install) {
+				await install_with_cache_healing_or_throw(to_install_programs(spawn), {
+					log,
+					stderr,
+					context: 'after version bump'
+				});
+				// npm prunes SvelteKit's generated `node_modules/$app` (not a package) on install,
+				// so re-sync before gen reads a tsconfig that extends `$app/tsconfig`.
+				await sveltekit_sync(to_cli_finder(spawn, SVELTEKIT_PROGRAM_OPTIONS));
+			}
 
-		// Regenerate files that depend on package.json version.
-		await invoke_task('gen');
+			// Regenerate files that depend on package.json version.
+			await invoke_task('gen');
 
-		const package_json_after_versioning = await package_json_load(fs_paths);
-		version = package_json_after_versioning.version!;
-		if (package_json.version === version) {
-			// The version didn't change.
-			// For now this is the best detection we have for a no-op `changeset version`.
-			if (optional) {
-				nothing_to_publish = true;
+			const package_json_after_versioning = await package_json_load(fs_paths);
+			version = package_json_after_versioning.version!;
+			if (package_json.version === version) {
+				// The version didn't change.
+				// For now this is the best detection we have for a no-op `changeset version`.
+				if (optional) {
+					nothing_to_publish = true;
+				} else {
+					// Doesn't build if the version didn't change and publishing isn't optional.
+					throw new TaskError(`\`${CHANGESET_CLI} version\` failed: are there any changes?`);
+				}
 			} else {
-				// Doesn't build if the version didn't change and publishing isn't optional.
-				throw new TaskError(`\`${CHANGESET_CLI} version\` failed: are there any changes?`);
+				// `commit -a` leaves out an untracked one, as the first bump creates it
+				if (await changelog_file.dir.exists(changelog_file.path)) {
+					await git.run(['add', '--', changelog]);
+				}
+				const commit_result = await git.run([
+					'commit',
+					'-a',
+					'-m',
+					to_release_commit_subject(version)
+				]);
+				if (!spawn_result_is_ok(commit_result)) {
+					throw new TaskError(`the release commit failed, and v${version} is not published`);
+				}
+				release_committed = true;
 			}
-		} else {
-			// `commit -a` leaves out an untracked one, as the first bump creates it
-			if (await changelog_file.dir.exists(changelog_file.path)) {
-				await git.run(['add', '--', changelog]);
-			}
-			const commit_result = await git.run([
-				'commit',
-				'-a',
-				'-m',
-				to_release_commit_subject(version)
-			]);
-			if (!spawn_result_is_ok(commit_result)) {
-				throw new TaskError(
-					`the release commit failed, and v${version} is not published - resolve the failure` +
-						' and publish again, after undoing the version bump with `git reset --hard`'
-				);
-			}
-			release_committed = true;
+		} catch (error) {
+			const undo_message = await to_undo_bump_message(git, was_clean);
+			if (undo_message) log.error(undo_message);
+			throw error;
 		}
 	}
 
