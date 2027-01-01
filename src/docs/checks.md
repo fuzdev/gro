@@ -104,6 +104,8 @@ Ubuntu restricts user namespaces by default. On a machine that does:
 A command that may start a program prints a `note:` line that says the first three.
 One that starts none, like `format`, prints nothing ([box](box.md#namespaces)).
 
+On Ubuntu, an AppArmor profile can allow them to gro's binary ([box](box.md#an-apparmor-profile-for-gro)).
+
 ## When a command fails in the box
 
 A tool that meets a wall fails with the kernel's own error, `EROFS`, `EACCES`, `EXDEV`, `EPERM`, or `ENOSYS`,

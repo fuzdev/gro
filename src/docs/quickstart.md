@@ -19,6 +19,7 @@ This page is the short path in. The [runtime](runtime.md) doc has the why and th
   Ubuntu restricts them by default, through AppArmor.
   There the box still goes up, with its limits on what a run reads, writes, and starts, but it leaves more open and has no loopback
   ([below](#without-user-namespaces)).
+  An AppArmor profile can allow them to gro's binary ([box](box.md#an-apparmor-profile-for-gro)).
 - **glibc 2.36 or later.**
 - **A real `node` first on `PATH`**, for a command that starts the project's Node tools, like `gro check`.
   A script there, like a version manager's shim, is refused before anything runs, exit 2, naming the fix.

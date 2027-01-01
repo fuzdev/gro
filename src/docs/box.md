@@ -246,7 +246,7 @@ These are the machine's to change:
 
 - **`AppArmor restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns is 1)`**, as Ubuntu does by default.
   `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` lifts it until the machine restarts, as Gro's own CI does, for every program on the machine, not for gro alone.
-  An AppArmor profile for gro's binary that allows `userns` is the narrower way. It's not tested with gro.
+  An AppArmor profile for gro's binary that allows `userns` is the narrower way ([below](#an-apparmor-profile-for-gro)).
 - **`unprivileged user namespaces are off (kernel.unprivileged_userns_clone is 0)`**, a Debian kernel's switch. Set it to 1, which also lifts it for every program on the machine.
 - **`no namespace is left to make (…)`**: raise whichever of `user.max_user_namespaces`, `user.max_net_namespaces`, `user.max_mnt_namespaces`, and `user.max_pid_namespaces` is 0 or used up.
   Each limits how many your user may have.
@@ -261,6 +261,36 @@ Change how it starts the container, or run gro outside it:
 - **`the process is root without CAP_SETFCAP, which a user namespace that maps root takes`**: start it with that capability, or as a user who isn't root.
 
 Where none of these shows, the cause reads `the kernel refused the namespaces`, and gro can't say what lifts it.
+
+#### An AppArmor profile for gro
+
+Where AppArmor restricts user namespaces, a profile can allow them to gro's binary rather than to every program on the machine.
+In bash, this writes one that names the `gro` on your `PATH`, any symlink followed to the file, prints it, and loads it:
+
+```bash
+gro="$(readlink -f "$(command -v gro)")"
+sudo tee /etc/apparmor.d/gro <<EOF
+abi <abi/4.0>,
+include <tunables/global>
+
+profile gro "$gro" flags=(unconfined) {
+  userns,
+}
+EOF
+sudo apparmor_parser --replace /etc/apparmor.d/gro
+```
+
+Check that the path it prints is the binary's, not a script's.
+
+- **It holds from the next run on, and survives a restart** while the file stays in `/etc/apparmor.d`, whose profiles AppArmor loads as the machine starts.
+- **It names a path.** Move the binary and gro loses the profile, until you write it again with the new path and load it.
+- **Whoever can write that path gets what it allows.** In your home directory that's any program you run outside a box, which can put its own file there.
+- **What gro starts outside its box keeps the profile.** So any program that can run gro can have user namespaces, through `gro run -A`.
+  It narrows what gets them by accident, not what code written to get them can do.
+- `sudo apparmor_parser --remove /etc/apparmor.d/gro` unloads it. Delete the file too, or it loads again at the next restart.
+
+Gro's CI tests the profile with a debug build on GitHub's `ubuntu-24.04` runner, for the run's network and mounts:
+a program the run starts sees only the loopback interface, and can't change the mode of a file the run doesn't write.
 
 ## The box for runs and children
 
