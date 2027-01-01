@@ -55,7 +55,7 @@ sources make the same blob, byte for byte, in every process and checkout.
 after the snapshot's.
 
 Which uncaught error a run reports when several are pending changes only at
-a `deno_core` upgrade: [run.md](../src/docs/run.md#errors-and-exit-codes)'s
+a `deno_core` upgrade: [run.md](../src/docs/run.md#the-report)'s
 table states it, the cases that differ from Node included, and the upgrade
 procedure below names where it lives.
 
@@ -332,7 +332,7 @@ of an extension's module.
 
 Which error a run reports when a module throws beside its jobs'
 rejections, and when a drain's rejections are reported against the next
-turn's work, is [run.md](../src/docs/run.md#errors-and-exit-codes)'s table.
+turn's work, is [run.md](../src/docs/run.md#the-report)'s table.
 The sites:
 
 - `runtime/exception_state.rs`: `module_evaluation_rejections`, the reasons
@@ -366,7 +366,7 @@ Node's.
 gro's bootstrap reports an event listener's throw from `deno_core`'s
 next-tick queue; where that report falls against a module's throw and a
 drain's rejections, the timer loop's case included, is
-[run.md](../src/docs/run.md#errors-and-exit-codes)'s table. The sites:
+[run.md](../src/docs/run.md#the-report)'s table. The sites:
 
 - `runtime/jsruntime.rs`, `poll_event_loop_inner`: at the turn's start, a
   scheduled tick is drained, which runs the ticks and their jobs, else the
@@ -954,5 +954,5 @@ Reportable upstream: no, it's for gro's snapshot.
    `cargo test -p gro_cli --test host imports::`,
    `cargo test -p gro_cli --test run basics::an_import_defer`, and eval's
    `kinds::` and `driver::` from `cargo xtask build --verify`, and hold
-   [run.md](../src/docs/run.md#errors-and-exit-codes)'s table to what the
+   [run.md](../src/docs/run.md#the-report)'s table to what the
    upgraded crate does, each row run on gro and on Node.
