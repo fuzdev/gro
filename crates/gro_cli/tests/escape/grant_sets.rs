@@ -92,12 +92,12 @@ pub const NO_WRITES: Said = said(
 
 const TOOL_TABLE: Said = said(
     "box.md",
-    "each a write root of the tools whose grant in the grants table names it (their `write`)",
+    "Each is a write root of the tools whose grant in the grants table names it (their `write`)",
 );
 
 pub const PLAIN_CHECK: Said = said(
     "box.md",
-    "So a plain `check` writes the tool directories and nothing else in the project, and `format \
+    "A plain `check` writes the tool directories and nothing else in the project, and `format \
      --check`, which starts no tool, writes nothing at all.",
 );
 

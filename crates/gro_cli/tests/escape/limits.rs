@@ -31,9 +31,9 @@ const GIT_FLAGS: Said = Said {
 const LAZY_LOAD: Said = Said {
     doc: "authority.md",
     text: "As it loads, it reads the descriptor of each accessor its classes define under a string \
-           key through `Object.prototype`, so a getter planted there sees each such descriptor and \
-           its accessor, and can turn the accessor into a writable data property with no value, \
-           and one planted there as `get`, read or not, makes each of those classes' other data \
+           key through `Object.prototype`. So a getter planted there sees each such descriptor and \
+           its accessor, and can turn the accessor into a writable data property with no value. \
+           One planted there as `get`, read or not, makes each of those classes' other data \
            members enumerable.",
 };
 

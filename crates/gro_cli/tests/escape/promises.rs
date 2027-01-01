@@ -340,11 +340,14 @@ const PROMISES: &[Promise] = &[
                   reasons",
         stated: Stated::Said(&[said(
             "box.md",
-            "Nothing else under the home directory is readable but the programs the run pins \
-             (`node`'s file among them, where a version manager like fnm or nvm installed it \
-             there), what a grant flag names, the project's own trees wherever they sit (the \
-             project, its linked packages, a linked `node_modules`), and the run's temp directory \
-             where `TMPDIR` puts it there.",
+            "Nothing else under the home directory is readable but: \
+             - the programs the run pins (`node`'s file among them, where a version manager like \
+             fnm or nvm installed it there) \
+             - what a grant flag names \
+             - the project's own trees wherever they sit (the project, its linked packages, a \
+             linked `node_modules`) \
+             - the run's temp directory where `TMPDIR` puts it there \
+             #### Writes on the project",
         )]),
         held_by: &[
             "crates/gro_runtime/src/confine/tests/needs.rs::what_is_readable_under_home_is_there_for_a_listed_reason",
@@ -375,11 +378,14 @@ const PROMISES: &[Promise] = &[
                   a rustup proxy, the toolchains",
         stated: Stated::Said(&[said(
             "box.md",
-            "For a command that may start a program, the system's programs, each pinned \
-             program's file (`node`'s among them), each program's own temporary directory, where \
-             test suites run scripts they write, the project's `node_modules`, and the linked \
-             packages, each on its real tree, for a native binary a tool may run, like esbuild's \
-             under Vite, beside the directories `--allow-run-in=` names.",
+            "For a command that may start a program, the box executes: \
+             - the system's programs \
+             - each pinned program's file (`node`'s among them) \
+             - each program's own temporary directory, where test suites run scripts they write \
+             - the project's `node_modules` and the linked packages, each on its real tree, for a \
+             native binary a tool may run, like esbuild's under Vite \
+             - the directories `--allow-run-in=` names \
+             Two programs' boxes execute more:",
         )]),
         held_by: &[
             RUN_BATTERY,

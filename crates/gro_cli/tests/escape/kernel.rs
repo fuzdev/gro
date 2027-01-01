@@ -359,12 +359,13 @@ const GIT_CONFIG: Said = said(
 );
 const ENVIRONMENT: Said = said(
     "authority.md",
-    "the tools see the run's whole environment, as on Node",
+    "svelte-kit, vitest, eslint, svelte-check, and tsc see the run's whole environment, as on \
+     Node.",
 );
 const POLICY_MODE: Said = said(
     "authority.md",
-    "where the host refuses the run user namespaces it stays writable, which makes the next run \
-     refuse a file it can't read",
+    "where the host refuses the run user namespaces the mode stays changeable, and the next run \
+     refuses a file whose mode keeps it from reading it",
 );
 pub const OWN_WRITES: Said = said(
     "box.md",
