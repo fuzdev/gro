@@ -175,6 +175,7 @@ use deno_core::{
 };
 
 use crate::bootstrap::functions::passed;
+use crate::bootstrap::terminal::StylesOn;
 use crate::host::copied::{Unallocated, utf8_of};
 use crate::host::native::Holder;
 use crate::host::{stdio, throw_error, throw_range_error};
@@ -457,11 +458,13 @@ fn console_target(scope: &v8::PinScope<'_, '_>, stderr: bool) -> (stdio::Stream,
 /// ([`terminal::escaped`]). Where it `escapes`, a message that sends a color
 /// or style marks the run `styled`
 /// ([`RunState::styled`](crate::runtime_state::RunState::styled)), which eval
-/// has none of.
+/// has none of; and given `styles_on`, what earlier messages left on, one to
+/// stderr follows a [`STYLE_RESET`](terminal::STYLE_RESET) when any is.
 fn write_message(
     stream: stdio::Stream,
     escapes: bool,
     styled: Option<&Cell<bool>>,
+    styles_on: Option<&Cell<StylesOn>>,
     message: &[u8],
 ) -> Result<io::Result<()>, Unallocated> {
     let escaped = if escapes {
@@ -476,6 +479,16 @@ fn write_message(
         && terminal::is_styled(message)
     {
         styled.set(true);
+    }
+    if escapes && let Some(styles_on) = styles_on {
+        let mut on = styles_on.get();
+        if stream == stdio::Stream::Stderr && on.any() {
+            if let Err(error) = stdio::write_all(stream, terminal::STYLE_RESET.as_bytes()) {
+                return Ok(Err(error));
+            }
+            on = StylesOn::default();
+        }
+        styles_on.set(on.after(message));
     }
     Ok(stdio::write_all(stream, message))
 }
@@ -505,13 +518,17 @@ fn print<'s>(
     let state = state_of(scope);
     let run = state.as_ref().and_then(|state| state.run.as_ref());
     let styled = run.map(|run| &run.styled);
+    let resets = state
+        .as_ref()
+        .is_some_and(|state| state.console.resets_styles);
+    let styles_on = run.filter(|_| resets).map(|run| &run.styles_on);
     // no call into V8 is made while the view lives, which may move the string
     let ascii = v8::ValueView::new(scope, message)
         .as_str()
-        .map(|message| write_message(stream, escapes, styled, message.as_bytes()));
+        .map(|message| write_message(stream, escapes, styled, styles_on, message.as_bytes()));
     let written = ascii.unwrap_or_else(|| {
         let message = utf8_of(scope, message)?;
-        write_message(stream, escapes, styled, &message)
+        write_message(stream, escapes, styled, styles_on, &message)
     });
     let written = match written {
         Ok(written) => written,

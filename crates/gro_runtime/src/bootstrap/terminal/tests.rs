@@ -76,3 +76,63 @@ fn a_style_cut_short_is_escaped() {
         assert_eq!(sent(text), expected, "{text:?}");
     }
 }
+
+/// A style is on until what closes it or a reset, whatever's between, and the
+/// styles of two messages add up.
+#[test]
+fn a_style_is_on_until_it_s_closed() {
+    let on = |messages: &[&str]| {
+        messages
+            .iter()
+            .fold(StylesOn::default(), |on, text| on.after(text.as_bytes()))
+            .any()
+    };
+    for (open, close) in [
+        ("1", "22"),
+        ("2", "22"),
+        ("3", "23"),
+        ("4", "24"),
+        ("7", "27"),
+        ("8", "28"),
+        ("9", "29"),
+        ("30", "39"),
+        ("37", "39"),
+        ("90", "39"),
+        ("97", "39"),
+        ("40", "49"),
+        ("47", "49"),
+        ("100", "49"),
+        ("107", "49"),
+    ] {
+        let opened = format!("a\x1b[{open}mb");
+        assert!(on(&[&opened]), "{open}");
+        for other in ["22", "23", "24", "27", "28", "29", "39", "49"] {
+            let closed = format!("\x1b[{other}mc");
+            assert_eq!(on(&[&opened, &closed]), other != close, "{open} {other}");
+        }
+        for reset in ["", "0"] {
+            let closed = format!("c\x1b[{reset}m");
+            assert!(!on(&[&opened, &closed]), "{open} {reset:?}");
+            assert!(on(&[&closed, &opened]), "{reset:?} {open}");
+        }
+    }
+    assert!(!on(&["plain", "\x1b[39m"]));
+    assert!(!on(&["\x1b[1m\x1b[31mnested\x1b[39m\x1b[22m"]));
+    assert!(on(&["\x1b[31mred\x1b[8m\x1b[39m"]));
+}
+
+/// A sequence of several codes, or of one that isn't read, stays on past every
+/// other, a reset included, since the font is kept through one.
+#[test]
+fn a_sequence_not_read_stays_on() {
+    for parameters in [
+        "0;8", "30;40", "38;5;1", "4:3", "5", "11", "08", "38", "53", ";",
+    ] {
+        let on = StylesOn::default().after(format!("\x1b[{parameters}m").as_bytes());
+        assert!(on.any(), "{parameters}");
+        assert!(
+            on.after(b"\x1b[0m\x1b[22m\x1b[39m\x1b[49m").any(),
+            "{parameters}"
+        );
+    }
+}

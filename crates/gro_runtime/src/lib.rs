@@ -222,6 +222,7 @@ use crate::policy::AcceptedPackage;
 use crate::resolver::Capability;
 use crate::snapshot::{StartupSnapshot, WebScripts};
 
+pub use crate::bootstrap::terminal::STYLE_RESET;
 pub use crate::free_global::FreeGlobal;
 pub use crate::host::exit::{Exit, ExitStep};
 pub use crate::host::net::addresses::AddressRefusal;
@@ -424,6 +425,15 @@ pub struct ConsoleOptions {
     pub stdout: ConsoleStream,
     /// How stderr is written.
     pub stderr: ConsoleStream,
+    /// Whether a message to stderr, where that stream
+    /// [`escapes`](ConsoleStream::escapes), first resets a style an earlier
+    /// message left on, like concealed text: for an embedder whose own code
+    /// reports failures through a run's console, so none is hidden. It resets
+    /// one the run's code left on for its own next message too.
+    ///
+    /// Kind: a guardrail. The code that reports shares its realm with the
+    /// run's, which can change what it prints.
+    pub resets_styles: bool,
 }
 
 /// How the console writes one of its streams.

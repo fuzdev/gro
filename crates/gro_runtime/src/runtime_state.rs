@@ -27,6 +27,7 @@ use std::sync::Arc;
 use deno_core::{JsRuntime, V8CrossThreadTaskSpawner};
 use deno_web::BlobStoreTrait;
 
+use crate::bootstrap::terminal::StylesOn;
 use crate::bootstrap::{Determinism, Instances};
 use crate::host::HostData;
 use crate::host::blake3::Blake3State;
@@ -93,6 +94,10 @@ pub struct RunState {
     /// Whether the console sent a stream it's escaped for a color or style,
     /// which can be one it left on ([`RunOutcome::styled`](crate::RunOutcome::styled)).
     pub styled: Cell<bool>,
+    /// The styles the console left on, kept only where a message to stderr
+    /// resets them
+    /// ([`ConsoleOptions::resets_styles`](crate::ConsoleOptions::resets_styles)).
+    pub styles_on: Cell<StylesOn>,
 }
 
 /// What a run's start gives its [`RunState`], the rest of which starts
@@ -158,6 +163,7 @@ impl RunState {
             ),
             exit,
             styled: Cell::new(false),
+            styles_on: Cell::default(),
         }
     }
 

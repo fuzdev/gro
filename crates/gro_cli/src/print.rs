@@ -7,6 +7,8 @@ use std::fmt::Display;
 use std::io::{IsTerminal as _, Write as _};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use gro_runtime::STYLE_RESET;
+
 use crate::cli::ALLOW_NET;
 
 /// Writes `line` and a newline to stdout, flushed.
@@ -19,10 +21,6 @@ pub fn stdout_line(line: impl Display) -> std::io::Result<()> {
     writeln!(stdout, "{line}")?;
     stdout.flush()
 }
-
-/// What undoes every style a terminal was sent: `0` resets the colors and
-/// styles, and `10` the font, which the Linux console keeps through a `0`.
-const STYLE_RESET: &str = "\x1b[0;10m";
 
 /// Whether the next [`stderr_line`] starts with [`STYLE_RESET`].
 static RESETS_STYLES: AtomicBool = AtomicBool::new(false);

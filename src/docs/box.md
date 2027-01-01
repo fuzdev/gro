@@ -406,9 +406,12 @@ What's built:
     A format character, like a bidirectional override or a zero-width space, prints as it is, and an override can show a line's text in another order.
   - A style a message leaves on, like concealed text, applies to what the terminal shows next.
     So where the console sent one, gro resets the terminal's styles before the first line its native code prints as the run ends, like an uncaught error, a refusal, or a hint.
-    What Gro's own commands print through the console, like a failed task's error, comes with no reset.
-    It doesn't reset one sent only by a raw write or a child, and the line gro prints when a signal ends the run comes with no reset.
-    A run that ends with no line from gro leaves the style on.
+    - A command of Gro's reports its failures through the console, which the code it loads shares, like a failed task's error or each file `gro gen` failed on.
+      There a message to stderr resets a style an earlier message left on, the code's own messages included.
+      It's a guardrail, since that code can also change what the command prints.
+      It doesn't cover what a command prints to stdout, like `gro gen`'s table of files.
+    - The line gro prints when a signal ends the run with a program alive always starts with a reset on a terminal, whether or not a style was sent.
+    - Apart from that line, gro doesn't reset a style sent only by a raw write or a child. A run that ends with no line from gro leaves the style on.
   - It holds for the stream the run was given. Output piped or saved, and shown on a terminal later, is as the run wrote it. It assumes a terminal that reads UTF-8.
   - Raw output is a grant of its own: [the `stdout` and `stderr` modules](process_modules.md#stdout-and-stderr) write what they're given, and a child that inherits the terminal does too.
 - **Gro has no prompts.** A Deno-style permission prompt on the same terminal is the sharpest case of what output could forge.

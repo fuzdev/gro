@@ -1060,17 +1060,21 @@ pub fn runtime_options(
         snapshot: STARTUP_SNAPSHOT,
         web_scripts: build_web_scripts(),
         embed: Some(load_embed),
-        console: console_options(spec.grant),
+        console: console_options(spec),
         args: spec.args.to_vec(),
         runtime_version: RUNTIME_VERSION.to_owned(),
     }
 }
 
-/// The console of a run granted `grant`: colored by the environment and each
+/// The console of a run as `spec` says: colored by the environment and each
 /// stream ([`color::console_colors`]), and, unless it's `-A`'s, escaped on a
-/// stream that is a terminal, in a run's box or in none.
-fn console_options(grant: &RunGrant) -> ConsoleOptions {
+/// stream that is a terminal, in a run's box or in none. A command of Gro's
+/// reports its own failures through it, so its messages to stderr reset a
+/// style left on ([`ConsoleOptions::resets_styles`]).
+fn console_options(spec: &RunSpec<'_>) -> ConsoleOptions {
+    let grant = spec.grant;
     let mut console = color::console_colors();
+    console.resets_styles = spec.verb;
     if !matches!(grant, RunGrant::All) {
         console.stdout.escapes = std::io::stdout().is_terminal();
         console.stderr.escapes = std::io::stderr().is_terminal();

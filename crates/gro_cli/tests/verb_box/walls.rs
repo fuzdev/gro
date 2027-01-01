@@ -859,6 +859,134 @@ fn an_interrupted_command_whose_tool_runs_says_it_ran_boxed() {
     );
 }
 
+/// What `gro gen` with `flags` sends a terminal in a fresh project named
+/// `name` whose one genfile's `gen` runs `body`, both streams on it, Ctrl-C
+/// typed once it shows `interrupt_at`, and its exit code as Python gives it.
+fn gen_on_terminal(
+    name: &str,
+    flags: &[&str],
+    body: &str,
+    interrupt_at: Option<&str>,
+) -> (String, Option<i32>) {
+    let source = format!(
+        "import {{spawn}} from '@fuzdev/gro/spawn.ts';\n\
+         export const gen = async () => {{\n{body}\n}};\n"
+    );
+    let project = Scratch::new(
+        &format!("verb_box_terminal_{name}"),
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            ("src/n.gen.ts", &source),
+            ("on_terminal.py", include_str!("../fixtures/on_terminal.py")),
+        ],
+    );
+    std::os::unix::fs::symlink(checkout_node_modules(), project.0.join("node_modules")).unwrap();
+    let mut python = Command::new("env");
+    python.args([
+        "--default-signal=INT,TERM,HUP",
+        "python3",
+        "-I",
+        "on_terminal.py",
+        "both",
+    ]);
+    let mut command = support::wrapped_fgro_command(python, &[&["gen"], flags].concat());
+    for name in CLEARED {
+        command.env_remove(name);
+    }
+    command.env("NO_COLOR", "1").current_dir(&project.0);
+    if let Some(text) = interrupt_at {
+        command.env("INTERRUPT_AT", text);
+    }
+    let (code, shown, stderr) = run(command);
+    assert_eq!(stderr, "", "{name}: {shown}");
+    (shown, code)
+}
+
+/// The reset of every style, as gro writes it.
+const RESET: &str = "\x1b[0;10m";
+
+/// What a command of Gro's reports of its failure, through the console its
+/// genfile's code shares, comes after a reset where that code left a style
+/// on, before the first line to stderr after it, each time one is left on, and
+/// no reset comes where each style is closed or none is sent.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn a_command_s_failure_resets_a_style_left_on() {
+    let fails = "\tthrow new Error('the genfile failed');";
+    for (name, body, resets) in [
+        ("plain", fails.to_owned(), 0),
+        (
+            "closed",
+            format!("\tconsole.log('a\\x1b[8mb\\x1b[28m');\n{fails}"),
+            0,
+        ),
+        ("stdout", format!("\tconsole.log('a\\x1b[8m');\n{fails}"), 1),
+        (
+            "stderr",
+            format!("\tconsole.error('a\\x1b[30;40m');\n{fails}"),
+            1,
+        ),
+        // the message leaves it on again, past the reset before it
+        (
+            "message",
+            "\tconsole.log('a\\x1b[8m');\n\tthrow new Error('b\\x1b[8m');".to_owned(),
+            2,
+        ),
+    ] {
+        let (shown, code) = gen_on_terminal(name, &[], &body, None);
+        assert_eq!(code, Some(1), "{name}: {shown}");
+        assert_eq!(shown.matches(RESET).count(), resets, "{name}: {shown:?}");
+        let line = |text: &str| {
+            shown
+                .lines()
+                .find(|line| line.contains(text))
+                .unwrap_or_else(|| panic!("{name}: no {text:?} in {shown:?}"))
+        };
+        assert_eq!(
+            line("Error generating ./src/n.gen.ts").starts_with(RESET),
+            resets > 0,
+            "{name}: {shown:?}"
+        );
+        assert_eq!(
+            line("Failed to generate 1 file.").starts_with(RESET),
+            resets > 1,
+            "{name}: {shown:?}"
+        );
+    }
+}
+
+/// The line an interrupted run prints on a terminal resets its styles, then
+/// starts a line of its own, past the echoed `^C`, one left on or not, since
+/// the handler asks nothing.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a command of Gro's runs in its box only from a snapshot build"
+)]
+fn the_interrupted_line_resets_a_terminal_s_styles() {
+    for (name, leaves) in [("left_on", "\\x1b[8m"), ("none_sent", "")] {
+        let body = format!(
+            "\tconsole.log('a{leaves}');\n\
+             \tawait spawn.program('python3').run(['-I', '-c', 'import signal, time; \
+             signal.signal(signal.SIGINT, signal.SIG_IGN); print(\"ready\", flush=True); \
+             time.sleep(60)']);"
+        );
+        let (shown, _) = gen_on_terminal(
+            &format!("interrupted_{name}"),
+            &["--allow-run=python3"],
+            &body,
+            Some("ready"),
+        );
+        assert!(
+            shown.ends_with(&format!("ready\n^C{RESET}\n{INTERRUPTED}\n")),
+            "{name}: {shown:?}"
+        );
+    }
+}
+
 /// A command in check mode writes nothing of the project: its box gives no
 /// top-level entry a write rule, so a tool it starts can't write `src`,
 /// though the same command's write mode can, while its temporary directory

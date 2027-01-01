@@ -931,7 +931,7 @@ On a stream that is a terminal, the console escapes each control character it's 
 
 - A newline, a tab, and a color or style sequence pass. That sequence is `ESC [`, then only digits, `;`, and `:`, then `m`. One cut short has its `ESC` escaped.
 - C0 controls, DEL, and C1 controls are escaped. Format characters, like a zero-width joiner or a bidirectional override, print as they are, so an override can show a line's text in another order.
-- Where the console sent a style, gro resets the terminal's styles before the first line its native code prints as the run ends, so one left on doesn't hide them. [The box](box.md#the-terminal) says what the reset doesn't cover.
+- Where the console sent a style, gro resets the terminal's styles before the first line its native code prints as the run ends, so one left on doesn't hide them. It also resets them before the line it prints when a signal ends the run. [The box](box.md#the-terminal) says what the resets don't cover.
 - `console.clear()` does nothing, and leaves a group's indentation.
 - A stream that is no terminal, like a pipe or a file, is written as it is, and so is every stream under `-A`.
 - `@fuzdev/gro/stdout.ts` and `stderr.ts` write raw, for a progress bar or a full-screen program ([the process modules](process_modules.md#stdout-and-stderr)).

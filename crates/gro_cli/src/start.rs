@@ -111,7 +111,8 @@
 //!     that may start a program, the line the signal handler its first
 //!     launch installs prints ([`interrupted_note`]), handed to it before
 //!     anything runs, after a newline where stderr is a terminal, so it
-//!     never follows the echoed `^C`.
+//!     never follows the echoed `^C`, and there after a reset of the
+//!     terminal's styles, whether or not the console sent any.
 //! 14. The run's own thread, sized, started once the box is up, so every
 //!     thread V8 and tokio start inherits it, which runs the entry of the
 //!     run's front end ([`FrontEnd`]) on a
@@ -194,7 +195,6 @@ mod walls;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::io::IsTerminal as _;
 use std::os::fd::AsFd as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -230,7 +230,7 @@ use gro_runtime::trust_store::{real_store_dir, store_dir};
 use gro_runtime::verb::closure::CHECK_COMMAND;
 use gro_runtime::{
     Authority, BINARY_NAME, FileEntry, FsGrant, GeneratedEntry, GrantedDir, PastBox, PreparedEntry,
-    RunPins,
+    RunPins, STYLE_RESET,
 };
 use gro_sys::namespace::Refusal;
 use gro_sys::private_dir::PrivateDirError;
@@ -1265,11 +1265,12 @@ fn boxed<'a>(
         // the signal handler writes it when a child is alive, on a
         // line of its own on a terminal, where it would follow the echoed
         // `^C`; a note past a pipe's atomic write, from a command word that
-        // long, is left out
-        let lead = if std::io::stderr().is_terminal() {
-            "\n"
+        // long, is left out; the handler doesn't ask whether a style was left
+        // on; a boxed run's console escapes wherever stderr is a terminal
+        let lead = if options.console.stderr.escapes {
+            format!("{STYLE_RESET}\n")
         } else {
-            ""
+            String::new()
         };
         let _ = gro_sys::signal::note_on_signal(format!("{lead}{interrupted}\n").into_bytes());
     }

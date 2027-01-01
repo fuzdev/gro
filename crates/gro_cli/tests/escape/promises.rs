@@ -702,8 +702,8 @@ const PROMISES: &[Promise] = &[
         leaves: Some(
             "Text, which can imitate any line gro prints, in any color, and format characters, \
              which can reorder it. A style left on, which gro resets before the lines it prints \
-             as the run ends, but for a signal's and what Gro's commands print through the \
-             console. What a stream that is no terminal keeps for one that shows it later. Raw writes by the modules' handles and by a program the \
+             as the run ends and before what a command of Gro's prints to stderr, but not before \
+             what one prints to stdout. What a stream that is no terminal keeps for one that shows it later. Raw writes by the modules' handles and by a program the \
              run starts. Text of the project's own raw writes, which a package's patch of an \
              intrinsic can choose. A terminal that doesn't read UTF-8.",
         ),
