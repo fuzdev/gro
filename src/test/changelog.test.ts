@@ -170,3 +170,30 @@ test('update_changelog leaves an entry it rewrote before, whose text begins with
 	expect(await readFile(changelog_path, 'utf8')).toBe(updated);
 	expect(fetched).toEqual(['https://api.github.com/repos/fuzdev/gro/commits/abcdef1/pulls']);
 });
+
+test('update_changelog leaves the changelog as it was when the rate limit runs out partway', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'gro_changelog_'));
+	onTestFinished(() => rm(dir, { recursive: true, force: true }));
+	const changelog_path = join(dir, 'CHANGELOG.md');
+	const contents = '- abcdef1: fix: a\n- abcdef2: fix: b\n- abcdef3: fix: c\n';
+	await writeFile(changelog_path, contents);
+	let fetches = 0;
+
+	await expect(
+		update_changelog(
+			'fuzdev',
+			'gro',
+			async () =>
+				++fetches === 1
+					? Response.json([])
+					: Response.json({}, { status: 403, headers: { 'x-ratelimit-remaining': '0' } }),
+			fs_paths,
+			changelog_path,
+			undefined,
+			log
+		)
+	).rejects.toThrow("GitHub's rate limit is used up");
+
+	expect(fetches).toBe(2);
+	expect(await readFile(changelog_path, 'utf8')).toBe(contents);
+});

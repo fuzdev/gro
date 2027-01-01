@@ -7,7 +7,8 @@ import type { FsPaths } from './fs_paths.ts';
 /**
  * Links the entries of a changelog produced by `@changesets/changelog-git`: an entry
  * `- <commit hash>: <text>` becomes `- <text>` followed by links to the commit's pull requests,
- * or to the commit when GitHub names none or answers with an error status other than 429.
+ * or to the commit when GitHub names none or answers with an error status
+ * that isn't a used-up rate limit.
  * A rewritten entry isn't looked up again. Other lines stay as they are.
  * It's similar to `@changesets/changelog-github`, and works without a token within GitHub's
  * limits for unauthenticated requests.

@@ -22,10 +22,10 @@ export type GithubPullRequest = s.Infer<typeof GithubPullRequest>;
 
 /**
  * Fetches the pull requests associated with a commit, or `null` when GitHub answers with
- * an error status other than 429.
+ * an error status that isn't a used-up rate limit.
  * @param cache - answers a request it holds without fetching
- * @throws Error - when the request fails with no answer, on a 429, and when the answer isn't
- * a list of pull requests
+ * @throws Error - when the request fails with no answer, when the rate limit is used up (a 429,
+ * or a 403 whose `x-ratelimit-remaining` is `0`), and when the answer isn't a list of pull requests
  * @see https://docs.github.com/en/rest/commits/commits?apiVersion=2022-11-28#list-pull-requests-associated-with-a-commit
  */
 export const github_fetch_commit_prs = async (
@@ -44,7 +44,14 @@ export const github_fetch_commit_prs = async (
 		cache,
 		return_early_from_cache: true,
 		log,
-		fetch
+		// `fetch_value` throws on a 429 alone, and its result for a 403 has no headers
+		fetch: async (input, init) => {
+			const res = await fetch(input, init);
+			if (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0') {
+				throw Error(`GitHub's rate limit is used up, fetching url ${url}`);
+			}
+			return res;
+		}
 	});
 	if (!fetched.ok) return null;
 	return fetched.value;
