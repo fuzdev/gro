@@ -139,7 +139,7 @@ ${areas}
 
 ## Gro's commands
 
-Which of Gro's builtins gro runs itself, in the run's kernel box, and which it leaves to
+gro runs some of Gro's builtins itself, in the run's kernel box, and leaves the rest to
 [the Node gro](glossary.md#the-node-gro), which confines nothing
 ([task](task.md#commands-left-to-the-node-gro)):
 
@@ -153,7 +153,7 @@ ${render_names(commands.own_words)} is a word of gro's own there, [\`gro run\`](
 
 ## Host modules
 
-Which [host modules](host_modules.md#the-modules) are builtin modules on gro,
+Where each of the [host modules](host_modules.md#the-modules) stands on gro,
 from the list the runtime's own table is pinned to:
 
 | | modules |

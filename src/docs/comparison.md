@@ -9,145 +9,163 @@
 > checked against their documentation and probed on the versions the [bench](#measured) ran.
 > Corrections are welcome in [discussions](https://github.com/fuzdev/gro/discussions).
 
-Gro is the [runtime](runtime.md) this compares; its design is there and its security model is in [authority](authority.md).
-The short version: the four runtimes share most of the ingredients
-(V8 or JavaScriptCore, web standards, TypeScript without a build step, ES modules),
-and differ on what a run can reach and how that is decided.
-Node (by default) and Bun hand every module everything.
-Deno denies by default and grants per process, by flag.
-Gro is designed to confine by default and grant per module graph, by import,
-with the grants recorded in a file beside the lockfile.
+Gro is the [runtime](runtime.md) this compares, and [authority](authority.md) is its security model.
+The four runtimes share most of the ingredients: V8 or JavaScriptCore, web standards, TypeScript without a build step, and ES modules.
+They differ on what a run can reach, and how that is decided:
+
+- **Node (by default) and Bun** hand every module everything.
+- **Deno** denies by default and grants per process, by flag.
+- **Gro** is designed to confine by default and grant per module graph, by import, with the grants recorded in a file beside the lockfile.
 
 ## Compared to Deno
 
-If you know Deno, the ingredients are familiar:
-V8, web standards, TypeScript without a build step, and deny-by-default permissions.
+If you know Deno, the ingredients are familiar: V8, web standards, TypeScript without a build step, and deny-by-default permissions.
 The difference is where authority comes from.
-In Deno it's ambient: `Deno.*`, and through Node compat `process`, `require`, and `node:*`,
-are reachable from any module, and a permission granted to the process covers every module in it.
-In Gro it enters by import, so what a run can reach is a fact about its code, not its command line.
-Deno can't make that its default without breaking its users, and it's why Gro is a new runtime rather than a set of Deno flags.
-There's a second set of choices Deno could adopt without breaking anyone, and Gro's design turns them on by default.
 
-There's also a practical reason, apart from the design:
-Deno is on bug and security fixes until its end of life in October 2027 ([why](runtime.md#why)),
-so we don't expect the choices it could adopt to land there.
+- **In Deno it's ambient.** `Deno.*`, and through Node compat `process`, `require`, and `node:*`, are reachable from any module.
+  A permission granted to the process covers every module in it.
+- **In Gro it enters by import.** So what a run can reach is a fact about its code, not its command line.
 
-One thing the two share should be said plainly.
-Gro's checks are, like Deno's, in-process checks; under them `gro run` runs in a kernel box, and each program it's granted in a narrower box of its own,
-where Deno's `--allow-run` spawns outside its sandbox; `gro run -A`, and under `GRO_FALLBACK=all` a `gro run` where the box can't go up, are in the same class as Deno.
-The structural differences are where authority enters and what a reviewer can infer from the code;
-how strongly a run is contained is the box's, built for `gro eval`, `gro run`, and every command of Gro's on gro.
+Deno can't make that its default without breaking its users, which is why Gro is a new runtime rather than a set of Deno flags.
+Deno could adopt a second set of choices without breaking anyone, and Gro's design turns those on by default.
+
+There's also a practical reason, apart from the design.
+Deno is on bug and security fixes until its end of life in October 2027 ([why](runtime.md#why)), so we don't expect the choices it could adopt to land there.
+
+One thing the two share should be said plainly: Gro's checks are in-process checks, like Deno's.
+Under them, `gro run` runs in a kernel box, and each program it's granted runs in a narrower box of its own, where Deno's `--allow-run` spawns outside its sandbox.
+Two kinds of `gro run` have no box, and are in the same class as Deno: `gro run -A`, and under `GRO_FALLBACK=all` a `gro run` where the box can't go up.
+
+The structural differences are where authority enters and what a reviewer can infer from the code.
+How strongly a run is contained is the box's part, built for `gro eval`, `gro run`, and every command of Gro's on gro.
 
 ### What Deno can't make its default without breaking its users
 
-- **Authority enters by import, and nothing is ambient.**
-  Gro has no runtime namespace, no `process` global, no `require`, and no `node:*`.
-  Deno added each, and every Deno program and every npm package written for Node depends on one,
-  not because Deno's compat layer skips checks (it runs npm packages and CommonJS under its permission system)
-  but because each makes authority reachable from any module without a visible import.
-  A permission in Deno belongs to the thread, so every module on it holds it
-  (Deno's docs say as much: modules on one thread can't hold different privileges),
-  and what a program can reach is a dynamic fact, known by running it.
-  As an opt-in, Gro's model would be a second runtime inside Deno with its own standard library.
-- **The module graph is closed and on disk.**
-  Deno resolves `https:`, `jsr:`, and `npm:` specifiers, fetching code at run time
-  (a static remote import from Deno's default hosts needs no permission, other hosts take `--allow-import`;
-  `--no-remote` turns remote loading off, and `--cached-only` requires remote modules to be cached already).
-  Gro reads files on disk, resolved strictly, so the graph is whatever is in `node_modules`
-  (Gro doesn't check it against the lockfile at load, where Deno verifies what it caches; a declared-dependency check is designed),
-  and every module stays inside its own project's or package's root.
-  Deno offers parts of this as opt-outs, and can't make them the default
-  without breaking the programs that import by URL or specifier.
+**Authority enters by import, and nothing is ambient.**
+Gro has no runtime namespace, no `process` global, no `require`, and no `node:*`.
+Deno added each, and every Deno program and every npm package written for Node depends on one.
 
-The difference between a guarantee by omission and an opt-out flag is where the guarantee lives.
-In Deno, safety belongs to the invocation,
-so auditing a project means auditing every way it's run and the flags each one passes.
-In Gro it belongs to the repo: it holds for every run on Gro's own runtime,
-so a reviewer reads the code, the policy file (built for the package grants that [scope nothing and `fs`](authority.md#the-policy-file)), and any invocation that passes `--allow-*` or `-A` for one run.
+- The problem isn't that Deno's compat layer skips checks. It runs npm packages and CommonJS under its permission system.
+  The problem is that each one makes authority reachable from any module without a visible import.
+- A permission in Deno belongs to the thread, so every module on it holds it. Deno's docs say as much: modules on one thread can't hold different privileges.
+  What a program can reach is a dynamic fact, known by running it.
+- As an opt-in, Gro's model would be a second runtime inside Deno with its own standard library.
+
+**The module graph is closed and on disk.**
+
+- Deno resolves `https:`, `jsr:`, and `npm:` specifiers, fetching code at run time.
+  - A static remote import from Deno's default hosts needs no permission, and other hosts take `--allow-import`.
+  - `--no-remote` turns remote loading off, and `--cached-only` requires remote modules to be cached already.
+- Gro reads files on disk, resolved strictly, so the graph is whatever is in `node_modules`.
+  Every module stays inside its own project's or package's root.
+- Gro doesn't check `node_modules` against the lockfile at load, where Deno verifies what it caches. A declared-dependency check is designed.
+- Deno offers parts of this as opt-outs. It can't make them the default without breaking the programs that import by URL or specifier.
+
+A guarantee by omission and an opt-out flag differ in where the guarantee lives.
+
+- **In Deno, safety belongs to the invocation.** Auditing a project means auditing every way it's run and the flags each one passes.
+- **In Gro it belongs to the repo.** It holds for every run on Gro's own runtime. So a reviewer reads:
+  - the code
+  - the policy file, built so far for [the package grants it accepts](authority.md#the-policy-file)
+  - any invocation that passes `--allow-*` or `-A` for one run
+
 Gro commits to never adding these paths.
-Where it keeps a Node convention, like `exports` resolution through `node_modules`,
-it's because that's the global maximum for Gro across security, speed, and ergonomics,
-with security first, not compatibility for its own sake.
+Where it keeps a Node convention, like `exports` resolution through `node_modules`, that's because it's the best choice for Gro across security, speed, and ergonomics, with security first.
+It isn't compatibility for its own sake.
 
-Most of Gro's permission model follows from the first of these:
+Most of Gro's permission model follows from authority entering by import:
 
-- **Who holds a grant.** A Gro grant belongs to the module graph that imports the host module,
-  and a dependency's reach is attributed to the package whose module imports the host module, never to the chain that brought it in,
-  so the diff names the package whose import newly reaches the network, or any other authority.
-  A capability handed down by reference stays attributed to the project or package whose module imported it;
-  handing never widens, and what a root hands to a library shows in the root's code, not the diff.
-- **Where it fails.** Deno denies at the call, deep inside a dependency,
-  with a `NotCapable` error the code can catch, so a denial can go unreported (it's still denied).
-  Gro denies before the code runs: an ungranted host module doesn't link
-  (a computed `import()` of one is refused at the call, which code can catch, and the refusal fails a `gro run` even then),
-  and there's no global `fetch` to reach around it.
-  What's left for the call is the scoped check inside a grant
-  (a path outside the root, a host not accepted), and the host reports those too:
-  built for the `not_granted` of `env`, `fs`, `spawn`, and what the code itself asks of `net`, which fails a `gro run` even when caught, designed for the rest.
-- **Day to day.** A Deno run carries its flags on every invocation
-  (`--allow-net=…`, `--allow-read=…`), bakes them into a task,
+- **Who holds a grant.** A Gro grant belongs to the module graph that imports the host module.
+  - A dependency's reach is attributed to the package whose module imports the host module, never to the chain that brought it in.
+    So the diff names the package whose import newly reaches the network, or any other authority.
+  - A capability handed down by reference stays attributed to the project or package whose module imported it, and handing never widens it.
+    What a root hands to a library shows in the root's code, not the diff.
+- **Where it fails.** Deno denies at the call, deep inside a dependency, with a `NotCapable` error the code can catch.
+  So a denial can go unreported, though it's still denied. Gro denies before the code runs:
+  - An ungranted host module doesn't link, and there's no global `fetch` to reach around it.
+  - A computed `import()` of one is refused at the call. Code can catch that, and the refusal fails a `gro run` even then.
+  - The scoped check inside a grant is left for the call: a path outside the root, or a host not accepted. The host reports those too.
+    That's built for the `not_granted` of `env`, `fs`, `spawn`, and what the code itself asks of `net`, which fails a `gro run` even when caught. It's designed for the rest.
+- **Day to day.** A Deno run carries its flags on every invocation (`--allow-net=…`, `--allow-read=…`), bakes them into a task,
   loads a named permission set from `deno.json` (`-P`, since 2.5), or takes `-A`.
-  A Gro run in a project is designed to carry nothing: the grants come from the import graph,
-  and the policy file changes only when the graph newly imports authority,
-  which is lockfile cadence, not run cadence.
+  A Gro run in a project is designed to carry nothing.
+  The grants come from the import graph, and the policy file changes only when the graph newly imports authority. That's lockfile cadence, not run cadence.
   Outside a project, or for one run, Gro takes Deno's `--allow-*` flags, for that run only ([run](run.md#usage) has those built so far).
-- **Inference.** Every entry point is an import, the network included,
-  so what the policy file must accept can be inferred from the code and reviewed (built: `gro policy` and `gro check` print it for packages, and the file is written by hand),
-  and the loader enforces what the walk proposes;
-  no equivalent exists over `Deno.*` calls, which any expression can reach,
-  so Deno's permission set is written by hand (its `DENO_TRACE_PERMISSIONS` traces each check at run time, which finds needs without inferring them).
-- **WASM.** A WASM module imported as an ES module declares its capabilities by its imports too,
-  so one policy file and one inference cover both.
+- **Inference.** Every entry point is an import, the network included.
+  So what the policy file must accept can be inferred from the code and reviewed, and the loader enforces what the walk proposes.
+  - Built so far, `gro policy` and `gro check` print it for packages, and the file is written by hand.
+  - No equivalent exists over `Deno.*` calls, which any expression can reach. So Deno's permission set is written by hand.
+    Its `DENO_TRACE_PERMISSIONS` traces each check at run time, which finds needs without inferring them.
+- **WASM.** A WASM module imported as an ES module declares its capabilities by its imports too, so one policy file and one inference cover both.
 
-In one line, Deno's lockfile pins which code runs, and its config can hold a hand-written permission set for the process,
-while Gro's policy file records what each package may import, written by hand and checked against the graph,
-and is treated like the lockfile, committed, diffed, and reviewed.
+In one line: Deno's lockfile pins which code runs, and its config can hold a hand-written permission set for the process.
+Gro's policy file records what each package may import. It's written by hand, checked against the graph, and treated like the lockfile: committed, diffed, and reviewed.
 
-Two limits belong beside that claim, and one cost.
-The cost is that `fetch`, `WebSocket`, and `EventSource` are imports on the host's `net` handle, never globals,
-so a package that reaches the network only through the global doesn't run on Gro
-([imports or globals](authority.md#imports-or-globals) has the trade-off).
-For obtaining a host module by import, the import boundary holds against any code,
-since a module whose origin isn't granted one can't link it, short of an engine exploit.
-A dependency built to steal goes around it without importing, by being handed a handle,
-or by patching a shared prototype in the same realm to catch one passing through project code
-(the runtime's [threat model](authority.md#threat-model) says where the bound is then).
-And of all this, the omissions, the link-time check, and the diff of what packages need are built.
-The policy file is built for a package's `fs`, its `net`, and the grants that scope nothing.
-Inferring a run's own grants, and writing the file from the diff, are designed.
-The cells [below](#by-axis) mark each.
+One cost and two limits belong beside that claim:
+
+- **The cost: some packages don't run on Gro.** `fetch`, `WebSocket`, and `EventSource` are imports on the host's `net` handle, never globals.
+  So a package that reaches the network only through the global doesn't run ([imports or globals](authority.md#imports-or-globals) has the trade-off).
+- **The import boundary holds only for obtaining a host module by import.** There it holds against any code, short of an engine exploit, since a module whose origin isn't granted one can't link it.
+  A dependency built to steal goes around it without importing. It can be handed a handle, or patch a shared prototype in the same realm to catch one passing through project code.
+  The runtime's [threat model](authority.md#threat-model) says where the bound is then.
+- **Not all of it is built.** The omissions, the link-time check, and the diff of what packages need are built.
+  The policy file is built for a package's `fs`, its `net`, and the grants that scope nothing.
+  Inferring a run's own grants, and writing the file from the diff, are designed. The lists and tables below mark each.
 
 ### What Deno could adopt, and Gro turns on
 
-These are defaults, choices Deno could adopt without breaking anyone,
-some of which it already offers behind a flag.
+Deno could adopt these defaults without breaking anyone, and already offers some of them behind a flag.
 They matter, but they aren't why Gro exists.
-Gro's cells start with the words [By axis](#by-axis) defines.
+[By axis](#by-axis) defines the words that mark Gro's side.
 
-|                   | Deno                                                                     | Gro                                                                                                                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| prompts           | asks on a terminal, unless `--no-prompt`                                 | designed: never asks and has no dynamic decision authority, since the source proposes, the diff is accepted in review, and the pending run says so; built: `gro` has no prompt and no hint suggests `-A`, though some hints point at the Node gro, which confines nothing (like the refusal of a Node built-in, a CommonJS package, or one without `"exports"`, and the strict mode's refusal of a fallback) |
-| denials           | a thrown error the code can catch                                        | built for `import()` and for the `not_granted` of `env`, `fs`, `spawn`, and what the code itself asks of `net`: each fails a `gro run` even when caught; designed for the rest: reported by the host, so a `try/catch` can't hide one; under the project's check and CI a denial fails the run |
-| permission file   | a hand-written permission set in `deno.json` (`-P`)                      | built in part: the policy file, committed beside the lockfile and diffed in review, `gro check` on gro failing on a widening the file could accept until it's accepted (built for a package's grants that scope nothing and `fs`); what it must accept inferred from the imports (built for packages, by `gro policy` and `gro check`), which Deno can't do (above) |
-| children          | `--allow-run` spawns outside the sandbox (it refuses the dynamic loader's variables under a scoped run grant) | built: under `gro run` and a command of Gro's, each child starts in a kernel box of its own inside the run's, writing its own temporary directory, under a command of Gro's the directories the grants table names for it, and what `--allow-run-write=` names for it; from an argv, never a shell string, executables resolved when granted, a cleared environment plus a small base set and an allowlist; designed: a coarsening of the grant set becomes kernel rules for every child (hierarchies and ports, not hosts), with the project read-only and only the declared write roots writable; a program's arguments are still code, so every spawn grant is shown as bounded by the box alone |
-| kernel            | the op checks stand alone                                                | built for `gro eval`, `gro run`, and every command of Gro's on gro: Landlock and seccomp under the op checks, so an op-check bug or an engine escape still lands in a box ([box](box.md)) |
-| denied regardless | `--deny-read=…`, opted into per run                                      | designed: inside a granted root, `.env*`, credential files, and writes under `.git` and `node_modules` are denied by default by the runtime's own checks; built for a command of Gro's, whose run and tools the kernel holds to the project read-only apart from its write roots, still reading `.env*` inside it; credentials reach one process as named grants, never file reads |
-| native code       | FFI in-process under `--allow-ffi`, which `-A` includes                  | later: FFI as a grant, with the library in its own confined process and no part of `-A`; in-process loading isn't currently planned (feedback welcome in [discussions](https://github.com/fuzdev/gro/discussions)), and if a measured need brings it, it's a grant of its own, shown as leaving the runtime's checks |
-| determinism       | `--seed` fixes randomness; the clock, time zone, and locale have no flag | built for `gro eval`: clock and randomness denied; designed: a hermetic run fixes or denies them and replays exactly once the host orders async completions |
-| eval              | `--v8-flags=--jitless` and a heap limit, by flag                         | built: `gro eval`, its own process, the JIT off unless a flag turns it on, no code generation from strings, a heap cap and a memory cap, and no environment variable configures it, every knob a flag                             |
+- **Prompts.** Deno asks on a terminal, unless `--no-prompt`.
+  - Built: `gro` has no prompt, and no hint suggests `-A`.
+    Some hints point at the Node gro, which confines nothing: those of the refusals of a Node built-in, a CommonJS package, and one without `"exports"`, and of the strict mode's refusal of a fallback.
+  - Designed: gro never asks, and has no dynamic decision authority. The source proposes, the diff is accepted in review, and the pending run says so.
+- **Denials.** Deno throws an error the code can catch.
+  - Built for `import()`, and for the `not_granted` of `env`, `fs`, `spawn`, and what the code itself asks of `net`: each fails a `gro run` even when caught.
+  - Designed for the rest: the host reports each, so a `try/catch` can't hide one. Under the project's check and CI a denial fails the run.
+- **Permission file.** Deno has a hand-written permission set in `deno.json` (`-P`).
+  - Built: the policy file, committed beside the lockfile and diffed in review, for a package's `fs`, its `net`, and the grants that scope nothing.
+    `gro check` on gro fails on a widening the file could accept until it's accepted.
+  - Built for packages, by `gro policy` and `gro check`: what the file must accept is inferred from the imports, which Deno can't do (above).
+- **Children.** Deno's `--allow-run` spawns outside the sandbox. It refuses the dynamic loader's variables under a scoped run grant.
+  - Built: under `gro run` and a command of Gro's, each child starts in a kernel box of its own inside the run's.
+    - It writes its own temporary directory and what `--allow-run-write=` names for it, and under a command of Gro's, the directories the grants table names for it.
+    - It's started from an argv, never a shell string. Its executable is resolved when granted, and its environment is cleared, then given a small base set and an allowlist.
+  - Designed: a coarsening of the grant set becomes kernel rules for every child (hierarchies and ports, not hosts), with the project read-only and only the declared write roots writable.
+    A program's arguments are still code, so every spawn grant is shown as bounded by the box alone.
+- **Kernel.** Deno's op checks stand alone.
+  - Built for `gro eval`, `gro run`, and every command of Gro's on gro: Landlock and seccomp under the op checks, so an op-check bug or an engine escape still lands in a box ([box](box.md)).
+- **Denied regardless.** Deno has `--deny-read=…`, opted into per run.
+  - Designed: inside a granted root, the runtime's own checks deny `.env*`, credential files, and writes under `.git` and `node_modules` by default.
+    Credentials reach one process as named grants, never file reads.
+  - Built for a command of Gro's: the kernel holds the run and its tools to the project read-only, apart from its write roots. They can still read `.env*` inside it.
+- **Native code.** Deno loads FFI in-process under `--allow-ffi`, which `-A` includes.
+  - Later: FFI as a grant, with the library in its own confined process, and no part of `-A`.
+  - In-process loading isn't currently planned, and feedback is welcome in [discussions](https://github.com/fuzdev/gro/discussions).
+    If a measured need brings it, it's a grant of its own, shown as leaving the runtime's checks.
+- **Determinism.** Deno's `--seed` fixes randomness. The clock, time zone, and locale have no flag.
+  - Built for `gro eval`: clock and randomness denied.
+  - Designed: a hermetic run fixes or denies them, and replays exactly once the host orders async completions.
+- **Eval.** Deno has `--v8-flags=--jitless` and a heap limit, by flag.
+  - Built: `gro eval` runs in its own process, with the JIT off unless a flag turns it on, no code generation from strings, a heap cap, and a memory cap.
+    No environment variable configures it: every knob is a flag.
 
-TypeScript is a simplicity choice rather than a security one:
-Deno transpiles the full language, and Gro strips erasable syntax only, so positions never move
-([typescript](typescript.md)).
+TypeScript is a simplicity choice rather than a security one.
+Deno transpiles the full language. Gro strips erasable syntax only, so positions never move ([typescript](typescript.md)).
 
 ### What Deno has that Gro doesn't
 
-Workers with a reduced permission set,
-a runtime API to query, request, and revoke permissions, `--deny-*` overrides,
-the permission broker, `DENO_AUDIT_PERMISSIONS` (a log of what a run reached),
-`deno compile`, a package manager, formatter, linter, and test runner in the binary,
-and years of production hardening.
+- workers with a reduced permission set
+- a runtime API to query, request, and revoke permissions
+- `--deny-*` overrides
+- the permission broker
+- `DENO_AUDIT_PERMISSIONS`, a log of what a run reached
+- `deno compile`
+- a package manager, formatter, linter, and test runner in the binary
+- years of production hardening
+
 Gro's claim is the shape of the boundary, not its maturity.
 
 ### Moving a script from Deno
@@ -156,7 +174,7 @@ What changes for a script that runs on Deno today, as designed, except where a c
 
 |                      | Deno                                                                                   | Gro                                                                                                                                  |
 | -------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| running it           | `deno run --allow-read=. --allow-net=api.example.com main.ts`, or the flags in a task | in a project, `gro run main.ts`, with the grants in the policy file; outside one, the same `--allow-*` flags, for that run only, and built: `gro run` outside a project reads its own directory only as `--allow-read=.` names it, and loads a module there only as an import names it by a string literal or that flag names its directory      |
+| running it           | `deno run --allow-read=. --allow-net=api.example.com main.ts`, or the flags in a task | in a project, `gro run main.ts`, with the grants in the policy file; outside one, the same `--allow-*` flags, for that run only (the flags are built) |
 | a missing permission | a prompt on a terminal, else `NotCapable` at the call, which the code can catch        | the run fails, naming the grant and the fix, never a prompt: before any code runs for a static import, at the call for a path, a variable, or a program |
 | changing permissions | edit the flags, or the permission set in `deno.json`                                   | inferred from the imports; a widening fails the project's check until accepted, like a lockfile change                               |
 | host APIs            | `Deno.readTextFile`, `Deno.Command`, `Deno.env`, anywhere                               | imports from the host modules, at the entry module, handed down; the code is ported, not run unchanged                               |
@@ -167,45 +185,61 @@ What changes for a script that runs on Deno today, as designed, except where a c
 | tools in the binary  | `deno fmt`, `lint`, `test`, `compile`, and a package manager                           | built: `gro format` on tsv's crates in the binary, `gro lint` and `gro test` on ESLint and Vitest as Node children; no `compile`         |
 | startup              | slower than Gro on every row when measured, 2026-11-10                                 | built: faster than Deno on every row when last measured, 2026-11-10; its own start has slowed since ([measured](#measured))          |
 
-The shape of the move: a script that's already strict ESM over npm packages with `exports`,
-reaching the OS in a few places, ports by turning those places into imports.
-One built on `Deno.*` throughout, CommonJS packages, or the Node compat layer
-ports to Node instead, or waits.
+Outside a project, `gro run` reads its own directory only where `--allow-read=.` names it (built).
+It loads a module there only where an import names it by a string literal, or where that flag names its directory.
+
+A script that's already strict ESM over npm packages with `exports`, and reaches the OS in a few places, ports by turning those places into imports.
+One built on `Deno.*` throughout, CommonJS packages, or the Node compat layer ports to Node instead, or waits.
 
 ## Compared to Node
 
-Node is the reference the others are measured against, and the host of the tools Gro still wraps
-(Vite, vitest, eslint, svelte-check) until each is replaced.
-Its API hands every module ambient authority: `process`, `require`, and `node:fs`
-are reachable from anywhere, which is what makes a compat layer incompatible with Gro's model.
-Node's permission model (`--permission`, with `--allow-fs-read`, `--allow-fs-write`, `--allow-fs-vfs`,
+Node is the reference the others are measured against.
+It also hosts the tools Gro still wraps (Vite, vitest, eslint, svelte-check) until each is replaced.
+
+Its API hands every module ambient authority: `process`, `require`, and `node:fs` are reachable from anywhere.
+That's what makes a compat layer incompatible with Gro's model.
+
+Node's permission model is `--permission`, with `--allow-fs-read`, `--allow-fs-write`, `--allow-fs-vfs`,
 `--allow-child-process`, `--allow-worker`, `--allow-addons`, `--allow-ffi`, `--allow-wasi`, `--allow-inspector`,
-`--allow-openssl-store`, and the experimental `--allow-net`) is opt-in and per process, a worker started with flags of its own aside,
-and `--allow-net` is all hosts or none, so a run that may fetch at all fetches anywhere.
-What Gro keeps from Node is the ESM half:
-mandatory extensions on relative imports, `exports` with conditions, `node_modules` as the package source,
-and type stripping of erasable syntax only (Node's rule since 22.18, so ES-module TypeScript written for Node's stripper runs on Gro's,
-and, on Node 26, both refuse an `as` whose removal regroups the expression, `a + b as number / c`).
-What Gro drops is the legacy half: CommonJS, `main`, extensionless probing, and the format sniff.
+`--allow-openssl-store`, and the experimental `--allow-net`.
+It's opt-in and per process, apart from a worker started with flags of its own.
+`--allow-net` is all hosts or none, so a run that may fetch at all fetches anywhere.
+
+Gro keeps the ESM half of Node:
+
+- mandatory extensions on relative imports
+- `exports` with conditions
+- `node_modules` as the package source
+- type stripping of erasable syntax only, Node's rule since 22.18.
+  So ES-module TypeScript written for Node's stripper runs on Gro's.
+  On Node 26, both refuse an `as` whose removal regroups the expression, like `a + b as number / c`.
+
+Gro drops the legacy half: CommonJS, `main`, extensionless probing, and the format sniff.
 
 ## Compared to Bun
 
-Bun is speed-first, with JavaScriptCore, its own transpiler, a bundler, a test runner, a type checker, and a package manager in one binary,
-with the broadest Node compatibility after Node itself
-(Anthropic acquired it in December 2025; it stays open source under MIT).
-It has no permission model, so a run holds everything,
-and its loader probes extensions and index files, a convenience Gro refuses.
-On the bench Bun's startup is the floor Gro's startup milestone chases;
-its steady-state throughput differs from the V8 runtimes' because the engine does, in both directions.
-Gro doesn't compete with Bun on compatibility or batteries;
-the comparison is what a run can reach, where Bun has nothing to compare.
+Bun is speed-first.
+One binary holds JavaScriptCore, its own transpiler, a bundler, a test runner, a type checker, and a package manager, with the broadest Node compatibility after Node itself.
+Anthropic acquired it in December 2025, and it stays open source under MIT.
+
+It has no permission model, so a run holds everything.
+Its loader probes extensions and index files, a convenience Gro refuses.
+
+On the bench, Bun's startup is the floor Gro's startup milestone chases.
+Its steady-state throughput differs from the V8 runtimes' in both directions, because the engine does.
+
+Gro doesn't compete with Bun on compatibility or batteries.
+The comparison is what a run can reach, where Bun has nothing to compare.
 
 ## By axis
 
 Gro's cells for a feature start with one of these words:
-**built** is in gro today, or on the Node gro where the cell says so, **designed** is in the public [design](runtime.md#design) but not built,
-**planned** is a [roadmap](runtime.md#roadmap) milestone with no public design yet,
-**later** is wanted but not scheduled, and **no** is declined by design.
+
+- **built**: in gro today, or on the Node gro where the cell says so
+- **designed**: in the public [design](runtime.md#design) but not built
+- **planned**: a [roadmap](runtime.md#roadmap) milestone with no public design yet
+- **later**: wanted but not scheduled
+- **no**: declined by design
 
 ### Engine and host
 
@@ -259,17 +293,17 @@ Gro's cells for a feature start with one of these words:
 | default                         | everything                                         | nothing; flags grant                                                | everything | built: confined unless `-A`, a package holding what the policy file accepts; designed: the import graph's reach plus the policy file                        |
 | opt-in model                    | `--permission`, stable since 22.13 and 23.5        | `--allow-*` and `--deny-*`, with allowlists                         | none    | designed: none needed in a project, confined is the default; `--allow-*` for one run, `-A` the escape hatch; built: the flags [run](run.md#usage) lists |
 | unit of a grant                 | the process, or a worker given its own flags in `execArgv` | the process (every module on a thread holds it)                     | —       | built: the importing module's origin, the project or one package, for the builtin modules; designed: the module graph, the network included |
-| a dependency's reach is attributable | no                                       | dynamically, by stack trace (`DENO_TRACE_PERMISSIONS`); not statically                                                                  | —       | built: by the importing module's origin, at link time and in `gro policy`'s diff, and a package's `fs` refusals; designed: for every grant                                              |
+| a dependency's reach is attributable | no                                       | dynamically, by stack trace (`DENO_TRACE_PERMISSIONS`); not statically                                                                  | —       | built: by the importing module's origin, at link time and in `gro policy`'s diff, and a package's `fs` and `net` refusals; designed: for every grant                                              |
 | how a grant is declared         | flags, or a `node.config.json` read under a flag | flags, or baked into a task                                         | —       | designed: host modules inferred from imports, the network among them; hosts and roots declared; the policy file authorizes; flags for one run |
 | where a denial lands            | at the call, `ERR_ACCESS_DENIED`                   | at the call, `NotCapable`, catchable                                | —       | built: at link time for an ungranted builtin module, and the scoped denials of `env`, `fs`, `spawn`, and what the code itself asks of `net` reported by the host; designed: the rest of the scoped denials |
 | prompts                         | no                                                 | yes on a terminal, `--no-prompt` off                                | —       | designed: never                                                                             |
-| network scoping                 | `--allow-net`, experimental, all hosts or none | by host and port                                                    | —       | built: by host and port, by flag, and by address, a name reaching public ones only; a blanket grant is `'*'`; designed: hosts accepted in the policy file, a blanket grant never inferred |
+| network scoping                 | `--allow-net`, experimental, all hosts or none | by host and port                                                    | —       | built: by host and port, by flag, and by address, a name reaching public ones only; a blanket grant is `'*'`, and a package reaches only the hosts that both the run's flag and its policy file entry name; designed: a run's own hosts accepted there, a blanket grant never inferred |
 | child processes                 | `--allow-child-process`; a `node` child inherits the flags, any other executable is unconfined | `--allow-run` with an executable allowlist, outside the sandbox     | ambient | built: named programs and exec roots, each started in a kernel box of its own inside the run's under `gro run` and a command of Gro's (Linux), the project read-only but for the write roots                                       |
 | kernel box                      | none                                               | none                                                                | none    | built for `gro eval`, `gro run`, and a command of Gro's: Landlock and seccomp (Linux) |
 | native code in-process          | N-API addons under `--allow-addons`, and FFI (`node:ffi`, experimental) under `--allow-ffi` | FFI under `--allow-ffi`, and N-API                                  | FFI (`bun:ffi`), and N-API | later: FFI as a grant in its own process; in-process loading not currently planned, open to feedback                                  |
 | code fetched at run time        | no                                                 | yes, imports                                                        | no      | no                                                                                          |
 | determinism                     | V8's `--random-seed` fixes `Math.random`, not `crypto`; the clock has no flag | `--seed` for randomness                                             | no      | built for `gro eval`: clock and randomness denied; designed: hermetic runs fix or deny them |
-| authority recorded with the code | a hand-written permission set in `node.config.json`, read only under a flag, process-wide | a hand-written permission set in `deno.json` (`-P`, since 2.5), process-wide    | no | built in part: the policy file beside the lockfile, written by hand, for a package's grants that scope nothing and `fs`; designed: inferred from the graph                 |
+| authority recorded with the code | a hand-written permission set in `node.config.json`, read only under a flag, process-wide | a hand-written permission set in `deno.json` (`-P`, since 2.5), process-wide    | no | built in part: the policy file beside the lockfile, written by hand, for a package's `fs`, its `net`, and the grants that scope nothing; designed: inferred from the graph                 |
 | a record of what a run reached  | `--permission-audit`, a diagnostics-channel event for each access the grants don't cover, nothing denied | `DENO_AUDIT_PERMISSIONS`                                            | no      | designed: the access manifest                                                               |
 | a sandboxed eval mode           | composed from flags (`--permission`, `--jitless`, `--disallow-code-generation-from-strings`, a heap limit) | composed from flags (`--v8-flags=--jitless`, a heap limit) | no      | built: `gro eval`, its own process, JIT off by default, no code from strings, a heap cap, a memory cap, a timeout, clock and randomness denied, and a kernel box (Linux): read-only to its project, no exec, no network |
 | workers with fewer permissions  | yes: a worker's own `--permission` flags in `execArgv`; under `--permission` that takes `--allow-worker`, which lets `execArgv` widen them too | yes, unstable                                                       | no      | later, if workers land: a worker starts with only what its spawner hands it                 |
@@ -307,12 +341,17 @@ Gro's cells here name the Node gro's command where the runtime has none yet.
 
 ## Measured
 
-From the [bench](../../crates/gro_bench) (suite `baseline` v6, 2026-11-10, not yet re-recorded at the suite's current version, one quiet machine, interleaved, medians of 200 samples;
-Node 26.13.0, Deno 2.9.8, Bun 1.4.4; gro from its startup snapshot).
-The module graph is fuz_util's `src/lib` modules with only relative imports, loaded as TypeScript each runtime strips itself.
-Warm keeps each runtime's on-disk caches; cold turns off their transpile and compiled-code caches.
-Node's column has its compile cache on in its warm rows and off in its cold one, so it matters only for the warm graph (plain Node takes 80 ms there);
-`gro` has no on-disk cache, so its cold and warm rows run the same command.
+The times are from the [bench](../../crates/gro_bench):
+
+- suite `baseline` v6, 2026-11-10, not yet re-recorded at the suite's current version
+- one quiet machine, interleaved, medians of 200 samples
+- Node 26.13.0, Deno 2.9.8, Bun 1.4.4, and gro from its startup snapshot
+
+The module graph is fuz_util's `src/lib` modules with only relative imports, loaded as TypeScript that each runtime strips itself.
+Warm keeps each runtime's on-disk caches, and cold turns off their transpile and compiled-code caches.
+
+- **Node's column** has its compile cache on in its warm rows and off in its cold one. So the cache matters only for the warm graph, where plain Node takes 80 ms.
+- **gro** has no on-disk cache, so its cold and warm rows run the same command.
 
 |                        | Bun   | gro          | Node, compile cache | Deno |
 | ---------------------- | ----- | ------------ | ------------------- | ---- |
@@ -324,12 +363,14 @@ Node's column has its compile cache on in its warm rows and off in its cold one,
 | binary, MB             | 107.3 | 59.8         | 150.3               | 96.1 |
 | binary, gzipped MB     | 51.8  | 23.5         | 49.6                | 42.0 |
 
-The times are from before `gro` ran in its kernel box and moved to a newer V8, which alone adds close to 3 ms to each start,
-so the warm module graph, the closest row, may no longer be faster than Deno's. Gro's sizes are the current build's, and the others' are the record's.
+The times are from before `gro` ran in its kernel box and moved to a newer V8, which alone adds close to 3 ms to each start.
+So the warm module graph, the closest row, may no longer be faster than Deno's.
+Gro's sizes are the current build's, and the others' are the record's.
 
-Confined eval has its own suite, whose `eval` v1 (2026-11-07, the same machine) measured it beside Deno; later versions time gro alone.
-There, a zap config written for the bench, in a project with a couple hundred stub packages,
-took 20.5 ms through `gro eval` and 33.4 ms through `deno run` with the flags zap passed it before moving to gro.
+Confined eval has its own suite. Its `eval` v1 (2026-11-07, the same machine) measured it beside Deno, and later versions time gro alone.
+It ran a zap config written for the bench, in a project with a couple hundred stub packages.
+That took 20.5 ms through `gro eval`, and 33.4 ms through `deno run` with the flags zap passed it before moving to gro.
 
-Bun's startup is JavaScriptCore's; the V8 runtimes share an engine floor of a few milliseconds that only a custom V8 build or process reuse reaches.
-The numbers move with every milestone and are re-recorded with the suite's version named, never compared across versions.
+Bun's startup is JavaScriptCore's.
+The V8 runtimes share an engine floor of a few milliseconds that only a custom V8 build or process reuse reaches.
+The numbers move with every milestone. They're re-recorded with the suite's version named, and never compared across versions.

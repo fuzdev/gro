@@ -4,8 +4,8 @@
 
 > <sub>[gro](/../..) / [docs](./) / status.md</sub>
 
-Each row names the docs that own it. [runtime](runtime.md) is the hub, with the design and the roadmap,
-and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
+Each row names the docs that own it. [runtime](runtime.md) is the hub, with the design and the roadmap.
+The rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 
 - **built**: in gro today
 - **in part**: built for what the row names, the rest designed
@@ -32,15 +32,15 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | the link-time grant check, by origin, over the builtin modules | built | [authority](authority.md#how-grants-are-proposed-and-accepted) |
 | the grant flags `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-net=`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, and `-A` | built | [run](run.md#usage) |
 | the grant flags of the host modules to come | designed | [authority](authority.md#how-grants-are-proposed-and-accepted) |
-| a refused `import()`, and a call `env`, `fs`, `spawn`, or `net` refuses `not_granted`, but for what a server's answer brought, failing the run caught or not | built | [run](run.md#errors-and-exit-codes) |
-| a child's `net`, HTTP over loopback to the servers a run starts, with no grant past the one that started the child, in a run with a network of its own or under `-A` | built | [spawn](spawn.md#a-childs-net) |
-| the policy file's `packages`, accepting a package `args`, `exit`, `stdout`, `stderr`, `fs`, and `net` | built | [authority](authority.md#the-policy-file) |
-| the policy file's `packages`, accepting a package `env` and `spawn` | designed | [authority](authority.md#the-policy-file) |
+| a refusal that fails the run, caught or not: an `import()` refused by a rule, or a call that `env`, `fs`, `spawn`, or `net` refuses `not_granted`, except one a server's answer brought | built | [run](run.md#errors-and-exit-codes) |
+| a child's `net`, HTTP over loopback to the servers a run starts, in a run with a network of its own or under `-A`. It needs no grant past the one that started the child | built | [spawn](spawn.md#a-childs-net) |
+| the policy file's `packages`, accepting `args`, `exit`, `stdout`, `stderr`, `fs`, and `net` for a package | built | [authority](authority.md#the-policy-file) |
+| the policy file's `packages`, accepting `env` and `spawn` for a package | designed | [authority](authority.md#the-policy-file) |
 | the policy file's `tasks`, the project tasks `gro task <path>` runs on gro, each with the builtins it may invoke | built | [authority](authority.md#its-tasks) |
 | the policy diff in `gro check`, failing on a need the file could accept | built | [authority](authority.md#in-gro-check) |
 | a command that writes a package's entry, and a task's grants inferred from its graph | designed | [authority](authority.md#the-policy-file), [runtime](runtime.md#gros-workflow-on-the-runtime) |
 | a task's and a script's own grants in the policy file, and this machine's acceptance of what reaches past the project's box | designed | [authority](authority.md#secure-by-default) |
-| the deny overlays, checks of the runtime's own `fs` over `.env*`, credential files, and writes under `.git` and `node_modules` | designed | [authority](authority.md#secure-by-default) |
+| the deny overlays: the runtime's own `fs` refusing `.env*`, credential files, and writes under `.git` and `node_modules` | designed | [authority](authority.md#secure-by-default) |
 | the access manifest, a record of what a run reached | designed | [glossary](glossary.md#access-manifest) |
 
 ## The kernel box
@@ -50,14 +50,14 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | `gro eval`'s box, read-only to its project, with no network, writes, or new processes | built | [eval](eval.md#the-box) |
 | the run's box, for every command of Gro's that gro runs and every `gro run` but `-A` | built | [box](box.md#what-a-commands-box-admits), [box](box.md#gro-run) |
 | a narrower box for each program a run starts | built | [box](box.md#a-box-for-each-tool) |
-| the run's own network, a namespace with only loopback, for a run that may start a program where user namespaces allow one, else no internet socket at all | built | [box](box.md#namespaces) |
-| the run's own mounts, read-only but where it writes, which also hold the mode and times of the files it doesn't write, where user namespaces allow them | built | [box](box.md#the-runs-mounts) |
-| the run's own process list, with a `/proc` that shows no process outside the run, for a run that may start a program or is granted `/proc`, where the machine allows one | built | [box](box.md#the-runs-process-list) |
+| the run's own network: a namespace with only loopback for a run that may start a program, where user namespaces allow one. Any other run has no internet socket at all | built | [box](box.md#namespaces) |
+| the run's own mounts, where user namespaces allow them: read-only except where the run writes, and holding the mode and times of the files it doesn't write | built | [box](box.md#the-runs-mounts) |
+| the run's own process list, where the machine allows one, for a run that may start a program or is granted `/proc`: its `/proc` shows no process outside the run | built | [box](box.md#the-runs-process-list) |
 | machine trust of the directories outside a project its box reads | built | [box](box.md#machine-trust) |
 | caps on a run's heap, time, and output | designed | [box](box.md#designed) |
-| the terminal of a run in its box: nothing in the run injects input into it or sets it exclusive, nor changes the mode or times of its file where the run has mounts of its own and gro could open the terminal again on them | built | [box](box.md#seccomp), [box](box.md#the-runs-mounts) |
+| the terminal of a run in its box: nothing in the run injects input into it or sets it exclusive. Nothing changes the mode or times of its file either, where the run has mounts of its own and gro could open the terminal again on them | built | [box](box.md#seccomp), [box](box.md#the-runs-mounts) |
 | a run's console output escaped for the terminal | designed | [box](box.md#designed) |
-| the security gate, escape probes under every grant set, the authority map its oracle | in part | [runtime](runtime.md#the-runtime), [authority](authority.md#the-authority-map) |
+| the security gate: escape probes under every grant set, with the authority map as their oracle | in part | [runtime](runtime.md#the-runtime), [authority](authority.md#the-authority-map) |
 
 ## Loading and the realm
 
@@ -88,7 +88,7 @@ and its rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 
 ## Gro's commands
 
-Which of Gro's builtins gro runs itself, in the run's kernel box, and which it leaves to
+gro runs some of Gro's builtins itself, in the run's kernel box, and leaves the rest to
 [the Node gro](glossary.md#the-node-gro), which confines nothing
 ([task](task.md#commands-left-to-the-node-gro)):
 
@@ -102,7 +102,7 @@ Also left to the Node gro: `check --build`, a command that installs, like `sync 
 
 ## Host modules
 
-Which [host modules](host_modules.md#the-modules) are builtin modules on gro,
+Where each of the [host modules](host_modules.md#the-modules) stands on gro,
 from the list the runtime's own table is pinned to:
 
 | | modules |

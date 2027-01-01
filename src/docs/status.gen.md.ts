@@ -42,8 +42,8 @@ export const gen: GenConfig = {
 
 > <sub>[gro](/../..) / [docs](./) / status.md</sub>
 
-Each row names the docs that own it. [runtime](runtime.md) is the hub, with the design and the roadmap,
-and its rows are kept in [\`src/runtime_status.json\`](../runtime_status.json).
+Each row names the docs that own it. [runtime](runtime.md) is the hub, with the design and the roadmap.
+The rows are kept in [\`src/runtime_status.json\`](../runtime_status.json).
 
 ${render_runtime_status(status, host_modules)}
 

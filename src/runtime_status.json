@@ -104,28 +104,28 @@
 					]
 				},
 				{
-					"what": "a refused `import()`, and a call `env`, `fs`, `spawn`, or `net` refuses `not_granted`, but for what a server's answer brought, failing the run caught or not",
+					"what": "a refusal that fails the run, caught or not: an `import()` refused by a rule, or a call that `env`, `fs`, `spawn`, or `net` refuses `not_granted`, except one a server's answer brought",
 					"state": "built",
 					"docs": [
 						"run.md#errors-and-exit-codes"
 					]
 				},
 				{
-					"what": "a child's `net`, HTTP over loopback to the servers a run starts, with no grant past the one that started the child, in a run with a network of its own or under `-A`",
+					"what": "a child's `net`, HTTP over loopback to the servers a run starts, in a run with a network of its own or under `-A`. It needs no grant past the one that started the child",
 					"state": "built",
 					"docs": [
 						"spawn.md#a-childs-net"
 					]
 				},
 				{
-					"what": "the policy file's `packages`, accepting a package `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`",
+					"what": "the policy file's `packages`, accepting `args`, `exit`, `stdout`, `stderr`, `fs`, and `net` for a package",
 					"state": "built",
 					"docs": [
 						"authority.md#the-policy-file"
 					]
 				},
 				{
-					"what": "the policy file's `packages`, accepting a package `env` and `spawn`",
+					"what": "the policy file's `packages`, accepting `env` and `spawn` for a package",
 					"state": "designed",
 					"docs": [
 						"authority.md#the-policy-file"
@@ -159,7 +159,7 @@
 					"docs": ["authority.md#secure-by-default"]
 				},
 				{
-					"what": "the deny overlays, checks of the runtime's own `fs` over `.env*`, credential files, and writes under `.git` and `node_modules`",
+					"what": "the deny overlays: the runtime's own `fs` refusing `.env*`, credential files, and writes under `.git` and `node_modules`",
 					"state": "designed",
 					"docs": [
 						"authority.md#secure-by-default"
@@ -200,21 +200,21 @@
 					]
 				},
 				{
-					"what": "the run's own network, a namespace with only loopback, for a run that may start a program where user namespaces allow one, else no internet socket at all",
+					"what": "the run's own network: a namespace with only loopback for a run that may start a program, where user namespaces allow one. Any other run has no internet socket at all",
 					"state": "built",
 					"docs": [
 						"box.md#namespaces"
 					]
 				},
 				{
-					"what": "the run's own mounts, read-only but where it writes, which also hold the mode and times of the files it doesn't write, where user namespaces allow them",
+					"what": "the run's own mounts, where user namespaces allow them: read-only except where the run writes, and holding the mode and times of the files it doesn't write",
 					"state": "built",
 					"docs": [
 						"box.md#the-runs-mounts"
 					]
 				},
 				{
-					"what": "the run's own process list, with a `/proc` that shows no process outside the run, for a run that may start a program or is granted `/proc`, where the machine allows one",
+					"what": "the run's own process list, where the machine allows one, for a run that may start a program or is granted `/proc`: its `/proc` shows no process outside the run",
 					"state": "built",
 					"docs": [
 						"box.md#the-runs-process-list"
@@ -235,7 +235,7 @@
 					]
 				},
 				{
-					"what": "the terminal of a run in its box: nothing in the run injects input into it or sets it exclusive, nor changes the mode or times of its file where the run has mounts of its own and gro could open the terminal again on them",
+					"what": "the terminal of a run in its box: nothing in the run injects input into it or sets it exclusive. Nothing changes the mode or times of its file either, where the run has mounts of its own and gro could open the terminal again on them",
 					"state": "built",
 					"docs": [
 						"box.md#seccomp",
@@ -250,7 +250,7 @@
 					]
 				},
 				{
-					"what": "the security gate, escape probes under every grant set, the authority map its oracle",
+					"what": "the security gate: escape probes under every grant set, with the authority map as their oracle",
 					"state": "in part",
 					"docs": [
 						"runtime.md#the-runtime",
