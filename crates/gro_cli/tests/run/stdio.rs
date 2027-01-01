@@ -3,7 +3,7 @@
 //! rejects with when the stream can't take it, which no differential case
 //! can hold, since a case's stdout is its JSON and its stderr empty.
 
-use std::io::Read as _;
+use std::io::{ErrorKind, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -295,6 +295,64 @@ fn a_nonblocking_stdout_gets_every_byte_without_spinning() {
         read.len()
     );
     assert!(spent < 30, "{spent} ticks of CPU in a second of waiting");
+}
+
+/// What gro itself prints reaches a slow reader whole through a stream
+/// something else made non-blocking, full before gro writes: a run's error
+/// longer than the stream holds, and a command's output.
+#[test]
+fn gro_s_own_lines_wait_for_a_full_nonblocking_stream() {
+    let fixtures = project(
+        "stdio_own_lines",
+        "throw new Error(`${'E'.repeat(400_000)}END`);\n",
+    );
+    for (args, on_stderr) in [(&["run", "main.js"][..], true), (&["--version"], false)] {
+        let (mut reader, writer) = UnixStream::pair().unwrap();
+        writer.set_nonblocking(true).unwrap();
+        let mut filled = 0;
+        loop {
+            match (&writer).write(&[b'.'; 4096]) {
+                Ok(written) => filled += written,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
+        let mut command = fgro_command(args);
+        command.current_dir(&fixtures.0).stdin(Stdio::null());
+        if on_stderr {
+            command.stdout(Stdio::null()).stderr(OwnedFd::from(writer));
+        } else {
+            command.stdout(OwnedFd::from(writer)).stderr(Stdio::null());
+        }
+        let mut child = KillOnDrop(command.spawn().unwrap());
+        drop(command);
+        // it would have given up, and ended, by then
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(child.try_wait().unwrap().is_none(), "{args:?}");
+        let mut read = Vec::new();
+        let mut chunk = [0; 4096];
+        loop {
+            match reader.read(&mut chunk).unwrap() {
+                0 => break,
+                length => read.extend_from_slice(&chunk[..length]),
+            }
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        let status = wait_bounded("gro", &mut child);
+        let printed = String::from_utf8(read.split_off(filled)).unwrap();
+        if on_stderr {
+            assert_eq!(status.code(), Some(1));
+            let whole = format!(
+                "error: Uncaught (in promise) Error: {}END\n",
+                "E".repeat(400_000)
+            );
+            assert!(printed.starts_with(&whole), "{} bytes", printed.len());
+        } else {
+            assert_eq!(status.code(), Some(0));
+            let unhindered = spawn(fgro_command(args), b"").stdout;
+            assert_eq!(printed.as_bytes(), unhindered);
+        }
+    }
 }
 
 /// A package's module is refused each stream, the message naming the grant

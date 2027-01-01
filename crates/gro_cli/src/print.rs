@@ -1,25 +1,36 @@
 //! Writes to stdout and stderr that never panic: std's `println!` and
-//! `eprintln!` panic when their stream fails (a closed pipe, a full disk);
+//! `eprintln!` panic when their stream fails (a closed pipe, a full disk),
+//! and give up part way on a full one something made non-blocking, which
+//! these wait for ([`write_stdio`]), however long it stays full, as a write
+//! to a blocking one does;
 //! and the text the binary's messages share: escapes and quoting.
 
 use std::borrow::Cow;
 use std::fmt::Display;
-use std::io::{IsTerminal as _, Write as _};
+use std::io::IsTerminal as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gro_runtime::STYLE_RESET;
+use gro_runtime::{STYLE_RESET, StdioStream, write_stdio};
 
 use crate::cli::ALLOW_NET;
 
-/// Writes `line` and a newline to stdout, flushed.
+/// Linux's `EBADF`, what a write to a descriptor open only for reading fails
+/// with.
+const EBADF: i32 = 9;
+
+/// Writes `line` and a newline to stdout.
+///
+/// A stdout open only for reading takes nothing and is no failure, as std's
+/// own is none.
 ///
 /// # Errors
 ///
 /// Returns the write's failure, which the caller reports and exits by.
 pub fn stdout_line(line: impl Display) -> std::io::Result<()> {
-    let mut stdout = std::io::stdout().lock();
-    writeln!(stdout, "{line}")?;
-    stdout.flush()
+    match write_stdio(StdioStream::Stdout, format!("{line}\n").as_bytes()) {
+        Err(error) if error.raw_os_error() == Some(EBADF) => Ok(()),
+        written => written,
+    }
 }
 
 /// Whether the next [`stderr_line`] starts with [`STYLE_RESET`].
@@ -42,8 +53,8 @@ pub fn stderr_line(line: impl Display) {
     } else {
         ""
     };
-    // stderr is unbuffered, so there's nothing to flush
-    drop(writeln!(std::io::stderr().lock(), "{reset}{line}"));
+    let text = format!("{reset}{line}\n");
+    drop(write_stdio(StdioStream::Stderr, text.as_bytes()));
 }
 
 /// `text` with each character [`is_escaped`] names written as its `\u{…}`

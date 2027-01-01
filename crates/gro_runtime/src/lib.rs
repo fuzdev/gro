@@ -234,6 +234,7 @@ pub use crate::host::spawn::launch::{
 pub use crate::host::spawn::pins::find_on_path;
 #[cfg(feature = "testing")]
 pub use crate::host::spawn::watch::Guard;
+pub use crate::host::stdio::{Stream as StdioStream, write_all as write_stdio};
 pub use crate::loader::refused::{
     FsNeed, MAX_LISTED_MESSAGE, MAX_LISTED_REFUSALS, NameKind, NeededGrant, NetNeed, Refusal,
     Refusals, RefusedBy,

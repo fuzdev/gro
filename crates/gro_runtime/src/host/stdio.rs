@@ -114,7 +114,7 @@ impl Stream {
 
 /// Writes `bytes` whole to `stream`, unbuffered, holding std's lock on it
 /// for the whole write, a write the descriptor refuses for now tried again
-/// after a pause ([`write_all_to`]).
+/// after a pause.
 ///
 /// # Errors
 ///
