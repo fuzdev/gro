@@ -18,9 +18,9 @@ read those rather than expecting them here: [the docs' index](src/docs/README.md
 
 **The gate** is `cargo xtask check` ([Rust workspace](#rust-workspace)). Its last
 step is `npm run check`, which doesn't check `crates/`, whose tests run the
-`src/lib` the binary embeds. Both use the checkout's own build, `./dist/gro.js`,
+`src/lib` the binary embeds. Both use the checkout's own build, `./dist/src/gro.js`,
 so run `npm run bootstrap` first, and again after an edit under `src/lib`. Use
-`./dist/gro.js` for `gen` and Gro's other tasks here too: a `gro` on `PATH` may
+`./dist/src/gro.js` for `gen` and Gro's other tasks here too: a `gro` on `PATH` may
 be the binary with another commit's Gro embedded. Neither check runs ESLint or
 `gro build`; CI runs both.
 
@@ -136,7 +136,7 @@ lists them).
 
 - `cargo xtask check` - the one local gate: `check-rust`, `check-js` (the
   JS/TS under `crates/`, which `gro check` doesn't reach), then `gro check`
-  on the checkout's own Node gro, `./dist/gro.js`, which `check` and
+  on the checkout's own Node gro, `./dist/src/gro.js`, which `check` and
   `check-js` refuse when it's missing, unexecutable, stale, or would defer to a
   `node_modules/.bin/gro` (`crates/xtask/src/check.rs`'s module doc;
   `npm run bootstrap` builds it); CI runs `check-rust` as a job of its own and

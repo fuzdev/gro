@@ -1135,7 +1135,7 @@ fn a_message_names_the_project_s_node_gro() {
     assert_eq!(
         all(&gro),
         format!(
-            "{lift}: the project's Node gro is the unconfined spelling (./dist/gro.js check 'a \
+            "{lift}: the project's Node gro is the unconfined spelling (./dist/src/gro.js check 'a \
              b')"
         )
     );
@@ -1216,7 +1216,7 @@ fn a_message_names_the_project_s_node_gro() {
     assert_eq!(
         check_off(&gro),
         format!(
-            "{head}, or ./dist/gro.js check -- gro gen --no-check on the project's Node gro, \
+            "{head}, or ./dist/src/gro.js check -- gro gen --no-check on the project's Node gro, \
              unconfined"
         )
     );
@@ -1359,7 +1359,7 @@ fn a_fallback_in_gro_s_own_checkout_runs_its_build() {
         ..Env::default()
     };
     let own = FallbackGro::Checkout(PathBuf::from(ROOT));
-    assert_eq!(own.dist(), Path::new("/p/dist"));
+    assert_eq!(own.dist(), Path::new("/p/dist/src"));
     for env in [Env::default(), strict, all] {
         for (cli_args, reasons) in [
             (
@@ -1396,7 +1396,7 @@ fn a_fallback_in_gro_s_own_checkout_runs_its_build() {
     assert_eq!(installed.gro, FallbackGro::Installed(gro_at(VERSION)));
     assert_eq!(
         installed.gro.dist(),
-        Path::new("/p/node_modules/@fuzdev/gro/dist")
+        Path::new("/p/node_modules/@fuzdev/gro/dist/src")
     );
     assert!(matches!(
         plan_with(&["dev"], strict, &table, &checkout(Some("0.0.1"))),
@@ -1536,8 +1536,10 @@ fn an_unlisted_task_falls_back_saying_why() {
                 UnlistedTask::Listable("src/other.task.ts".to_owned()),
             ),
             (
-                "node_modules/@fuzdev/fuz_blog/dist/init.task.js",
-                UnlistedTask::Package("node_modules/@fuzdev/fuz_blog/dist/init.task.js".to_owned()),
+                "node_modules/@fuzdev/fuz_blog/dist/src/init.task.js",
+                UnlistedTask::Package(
+                    "node_modules/@fuzdev/fuz_blog/dist/src/init.task.js".to_owned(),
+                ),
             ),
             (
                 "../q/src/routes/post.task.ts",

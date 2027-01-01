@@ -894,7 +894,7 @@ normalizing only the differences here that each case names.
   A project that installed another version is refused, or under `GRO_FALLBACK=all` falls back, so the two can differ when the installed Gro has the binary's version but not its code,
   like a build of a later commit before the version moves, or when the project installed no Gro, whose typecheck then finds no Gro types.
 - A run that fails after the resolver refused a Node built-in, by a `node:` specifier or a bare name Node resolves as one, caught or not, ends with a hint naming the cause
-  and the whole command on the project's Node gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
+  and the whole command on the project's Node gro, which confines nothing (`node_modules/.bin/gro`, or `./dist/src/gro.js` in Gro's own checkout, and the command line, its grant flags stripped),
   or, where the project has neither, that it installs none,
   a [review signal](glossary.md#review-signal) the run's code controls: project code can print it at will by resolving or importing a Node built-in and failing.
   An `import()` of one fails the run itself even when caught, listed as a refusal ([run](run.md#a-refusal-fails-the-run)), so a command of Gro's that caught and reported it prints its reason twice, as its own error and as the listed refusal, before the hint.

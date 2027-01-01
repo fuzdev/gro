@@ -729,7 +729,7 @@ an exploit of the engine under an entry in no project reads the modules of the i
    a binary built without its snapshot, which would read its own sources from its build tree, exit 1,
    and `-A` after the command word, whose unconfined spelling is the Node gro, exit 2, as
    `error: -A would run a command of Gro's unconfined, and gro runs each in a kernel box: the project's Node gro is the unconfined spelling (node_modules/.bin/gro format --check)`.
-   Each message naming the Node gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, which runs only in a built checkout (with no `dist/`, the shell finds nothing to run, exit 127), named by its path since a `gro` on `PATH` may be gro rather than a Node gro,
+   Each message naming the Node gro names the project's: `node_modules/.bin/gro` for the Gro it installed, `./dist/src/gro.js` in Gro's own checkout (its `package.json` names `@fuzdev/gro`), its build's Node CLI, which runs only in a built checkout (with no `dist/`, the shell finds nothing to run, exit 127), named by its path since a `gro` on `PATH` may be gro rather than a Node gro,
    and, where it has neither, says this project installs none, most with `npm i -D @fuzdev/gro`.
 3. It probes the kernel and the standard streams, checks the project root, and finds the policy file's packages, changing nothing.
    Where the kernel's Landlock is missing, off, or below its sixth ABI, or a seccomp filter the process inherited refuses its calls, there's no box, a fallback the host decides,
@@ -806,8 +806,7 @@ or into one that grants more than where the entry is (a tool's temporary directo
 `ESRCH` for a signal to a process outside the run (like an editor, or a dev server it didn't start), or `EPERM` where the run has no process list of its own,
 `EPERM` for a change of a file's owner, setting a terminal it was handed exclusive (`TIOCEXCL`, as some serial tools lock their line), a socket of a family the box refuses (netlink, which lists the network interfaces), or a socket's `ioctl` for an interface's address or settings (as `ifconfig` makes, for the run's own loopback too),
 and `ENOSYS` for a call family the box refuses.
-A read-only mount answers before the kernel looks for the entry, so removing or renaming one that isn't there says `EROFS` too,
-and Node's recursive `mkdir` there says `ENOENT`.
+A read-only mount answers before the kernel looks for the entry, so removing or renaming one that isn't there says `EROFS` too.
 Gro's own code fails with a `permission_denied` `FsError`, and a `rename` the box refuses between two directories with `io_error`, its cause the kernel's words ([fs, case by case](fs.md#case-by-case)).
 
 The `FsError`'s cause gains what the box lets the command write and what stays read-only, as in
@@ -865,7 +864,7 @@ A dot-entry stays read-only made or not, unless it's a directory a flag names, l
 An atomic `write` makes its fresh file beside the one it replaces, so it replaces no top-level file, only one in a directory the box writes.
 No flag gives the policy file one: a flag names a directory, and one naming the root leaves the file out.
 Nothing widens a tool's network past the run's own loopback: `--allow-net=` widens only what Gro's own code and the project's modules reach.
-What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.
+What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/src/gro.js <command>` in Gro's own checkout, which confines nothing.
 
 ### A box for each tool
 

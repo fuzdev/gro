@@ -303,11 +303,11 @@ impl FallbackGro {
         }
     }
 
-    /// The directory of its build, which holds `invoke.js` and `loader.js`.
+    /// The directory of its build's modules, which holds `invoke.js` and `loader.js`.
     pub fn dist(&self) -> PathBuf {
         match self {
-            Self::Installed(installed) => installed.root.join("dist"),
-            Self::Checkout(root) => root.join("dist"),
+            Self::Installed(installed) => installed.root.join("dist/src"),
+            Self::Checkout(root) => root.join("dist/src"),
         }
     }
 }
@@ -566,7 +566,7 @@ pub enum NodeGro {
     /// directory or a link.
     Installed,
     /// Gro's own checkout, its `package.json` naming Gro's package, which
-    /// installs none: its Node CLI is its own build's `./dist/gro.js`,
+    /// installs none: its Node CLI is its own build's `./dist/src/gro.js`,
     /// named by its path, since a `gro` on `PATH` may be gro itself.
     Checkout,
     /// None: the project installs no Gro and isn't Gro's checkout.

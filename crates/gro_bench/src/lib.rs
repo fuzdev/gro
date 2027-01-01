@@ -92,11 +92,11 @@
 //!   genfiles the walk read (no `vite.config`, so no `svelte-kit sync`). Each
 //!   copy is a git repository of its own, for `--workspace`. The Node row is the process the Node gro's launcher
 //!   (`gro.js`) spawns, with the flags it
-//!   spawns it with: `node --import` the checkout's `dist/register.js`
+//!   spawns it with: `node --import` the checkout's `dist/src/register.js`
 //!   (the launcher imports a `data:` module that registers the same
 //!   loader),
 //!   `--experimental-import-meta-resolve`, `-C development`, then its
-//!   `dist/invoke.js`; the launcher's own process, a `node` start of its
+//!   `dist/src/invoke.js`; the launcher's own process, a `node` start of its
 //!   own before that one, is left out, so the row flatters Node. The copy
 //!   departs from a real install twice: its stubs are all unscoped, where a
 //!   real one's packages sit in scopes too, and it installs no

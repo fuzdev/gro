@@ -621,7 +621,7 @@ fn a_message_names_its_importer_decoded() {
 fn a_node_builtin_s_fix_is_for_its_importer() {
     let node = "a node: specifier names a Node built-in, and there is no Node compat";
     let gro_source = ". Gro's own source is written for Node. Fix: run this unconfined on the Node \
-                      gro from the checkout's root (./dist/gro.js <args>)";
+                      gro from the checkout's root (./dist/src/gro.js <args>)";
     let mut gro = tree();
     gro.files.insert(
         "/p/package.json",
@@ -737,7 +737,7 @@ fn a_package_s_node_builtin_in_gro_s_checkout_is_the_package_s() {
             format!(
                 "cannot resolve '{specifier}' from file:///p/main.js: {refusal}. Fix: use a \
                  version of 'uses_fs' that doesn't import it, or run this unconfined on the Node \
-                 gro from the checkout's root (./dist/gro.js <args>)"
+                 gro from the checkout's root (./dist/src/gro.js <args>)"
             ),
         );
     }
@@ -883,7 +883,7 @@ fn a_node_name_gro_doesn_t_know_says_so() {
         ),
         "cannot resolve 'node:nonexistent' from file:///p/main.js: it names no Node built-in \
          that gro knows of. Fix: correct the name, or for a newer Node's built-in, run this \
-         unconfined on the Node gro from the checkout's root (./dist/gro.js <args>)",
+         unconfined on the Node gro from the checkout's root (./dist/src/gro.js <args>)",
     );
     let mut package = Roots::new(PathBuf::from("/"));
     package.admit(Root {

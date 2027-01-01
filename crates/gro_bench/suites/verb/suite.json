@@ -15,13 +15,13 @@
 			"args": [
 				"--import",
 				{
-					"file": "../../../../dist/register.js"
+					"file": "../../../../dist/src/register.js"
 				},
 				"--experimental-import-meta-resolve",
 				"-C",
 				"development",
 				{
-					"file": "../../../../dist/invoke.js"
+					"file": "../../../../dist/src/invoke.js"
 				}
 			],
 			"v8_args": [
@@ -142,6 +142,7 @@
 				"packages": {
 					"@fuzdev/fuz_schema": "../../../../node_modules/@fuzdev/fuz_schema",
 					"@fuzdev/fuz_util": "../../../../node_modules/@fuzdev/fuz_util",
+					"devalue": "../../../../node_modules/devalue",
 					"esm-env": "../../../../node_modules/esm-env",
 					"svelte": "../../../../node_modules/svelte"
 				}
@@ -168,6 +169,7 @@
 				"packages": {
 					"@fuzdev/fuz_schema": "../../../../node_modules/@fuzdev/fuz_schema",
 					"@fuzdev/fuz_util": "../../../../node_modules/@fuzdev/fuz_util",
+					"devalue": "../../../../node_modules/devalue",
 					"esm-env": "../../../../node_modules/esm-env",
 					"svelte": "../../../../node_modules/svelte"
 				}

@@ -521,7 +521,7 @@ fn planted_project(name: &str, gro_version: &str, built: bool) -> Scratch {
         ("node_modules/@fuzdev/gro/package.json", package.as_str()),
     ];
     if built {
-        files.push(("node_modules/@fuzdev/gro/dist/invoke.js", "throw 1;\n"));
+        files.push(("node_modules/@fuzdev/gro/dist/src/invoke.js", "throw 1;\n"));
     }
     Scratch::new(name, &files)
 }
@@ -558,7 +558,7 @@ fn mismatch_refusal(command: &str) -> String {
 }
 
 /// A command gro leaves to Node execs `node` from `PATH` over the
-/// installed Gro's `dist/invoke.js` with its loader registered, the
+/// installed Gro's `dist/src/invoke.js` with its loader registered, the
 /// command line as written, grant flags included, in the same directory
 /// and with the whole environment, after one line saying why.
 #[test]
@@ -583,7 +583,7 @@ fn a_fallback_execs_the_installed_node_gro() {
         lines[1].starts_with("data:text/javascript,import%20%7BregisterHooks%7D"),
         "{record}"
     );
-    let invoke = gro.join("dist/invoke.js");
+    let invoke = gro.join("dist/src/invoke.js");
     assert_eq!(
         lines[2..],
         [
@@ -777,7 +777,10 @@ fn a_fallback_is_refused_before_anything_runs() {
     let (code, _, stderr) = run(planted_fgro(&unbuilt, &["dev"]));
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
-        stderr.ends_with("dist/invoke.js is missing: the installed @fuzdev/gro isn't built\n"),
+        stderr.ends_with(
+            "dist/src/invoke.js is missing: the installed @fuzdev/gro isn't built, \
+             or is older than this gro\n"
+        ),
         "{stderr}"
     );
     assert!(!unbuilt.0.join("record.txt").exists());
@@ -791,7 +794,7 @@ fn a_fallback_is_refused_before_anything_runs() {
 }
 
 /// A checkout of Gro, its `package.json` naming Gro's package at another
-/// version than gro's, with `dist/invoke.js` and `dist/loader.js` when
+/// version than gro's, with `dist/src/invoke.js` and `dist/src/loader.js` when
 /// `built`.
 fn checkout_project(name: &str, built: bool) -> Scratch {
     let mut files = vec![(
@@ -799,21 +802,21 @@ fn checkout_project(name: &str, built: bool) -> Scratch {
         r#"{"name": "@fuzdev/gro", "version": "0.0.1-other", "type": "module"}"#,
     )];
     if built {
-        files.push(("dist/invoke.js", "throw 1;\n"));
-        files.push(("dist/loader.js", "throw 1;\n"));
+        files.push(("dist/src/invoke.js", "throw 1;\n"));
+        files.push(("dist/src/loader.js", "throw 1;\n"));
     }
     Scratch::new(name, &files)
 }
 
 /// In Gro's own checkout, which installs no Gro, a fallback execs `node`
-/// over the checkout's own `dist/invoke.js` with its `dist/loader.js`
+/// over the checkout's own `dist/src/invoke.js` with its `dist/src/loader.js`
 /// registered, as for an installed Gro, after one line naming the build,
 /// under `GRO_FALLBACK=command` too, whatever the checkout's version.
 #[test]
 fn a_fallback_in_gro_s_own_checkout_execs_its_build() {
     let project = checkout_project("verb_checkout_fallback", true);
-    let loader = project.0.join("dist/loader.js");
-    let invoke = project.0.join("dist/invoke.js");
+    let loader = project.0.join("dist/src/loader.js");
+    let invoke = project.0.join("dist/src/invoke.js");
     for policy in [None, Some("command")] {
         let mut command = planted_fgro(&project, &["task", "--allow-read=.", "src/a b.task.ts"]);
         if let Some(policy) = policy {
@@ -864,14 +867,14 @@ fn a_fallback_in_an_unbuilt_checkout_is_refused() {
         format!(
             "error: {BINARY_NAME} dev runs on the Node gro, and {} is missing: this checkout of \
              @fuzdev/gro isn't built. Build it with npm i and npm run bootstrap\n",
-            project.0.join("dist").join(file).display()
+            project.0.join("dist/src").join(file).display()
         )
     };
     let (code, _, stderr) = run(planted_fgro(&project, &["dev"]));
     assert_eq!(code, Some(2), "{stderr}");
     assert_eq!(stderr, refusal("invoke.js"));
-    std::fs::create_dir_all(project.0.join("dist")).unwrap();
-    std::fs::write(project.0.join("dist/invoke.js"), "").unwrap();
+    std::fs::create_dir_all(project.0.join("dist/src")).unwrap();
+    std::fs::write(project.0.join("dist/src/invoke.js"), "").unwrap();
     let (code, _, stderr) = run(planted_fgro(&project, &["dev"]));
     assert_eq!(code, Some(2), "{stderr}");
     assert_eq!(stderr, refusal("loader.js"));
@@ -1062,14 +1065,14 @@ fn gro_s_own_checkout_runs_its_source_under_node() {
         stderr.contains(
             "src/lib/node_reader.ts: a node: specifier names a Node built-in, and there is no Node \
              compat. Gro's own source is written for Node. Fix: run this unconfined on the Node \
-             gro from the checkout's root (./dist/gro.js <args>)\n"
+             gro from the checkout's root (./dist/src/gro.js <args>)\n"
         ),
         "{stdout}{stderr}"
     );
     assert!(
         stderr.ends_with(
             "hint: a Node built-in's import was refused in this run; the Node gro runs it, \
-             unconfined: ./dist/gro.js gen src/lib --check\n"
+             unconfined: ./dist/src/gro.js gen src/lib --check\n"
         ),
         "{stdout}{stderr}"
     );
@@ -1495,7 +1498,7 @@ fn installed_linked_project(name: &str, files: &[(&str, &str)]) -> Scratch {
     let mut all = vec![
         ("package.json", r#"{"name": "p", "type": "module"}"#),
         ("node_modules/@fuzdev/gro/package.json", package.as_str()),
-        ("node_modules/@fuzdev/gro/dist/invoke.js", "throw 1;\n"),
+        ("node_modules/@fuzdev/gro/dist/src/invoke.js", "throw 1;\n"),
     ];
     all.extend_from_slice(files);
     let project = Scratch::new(name, &all);

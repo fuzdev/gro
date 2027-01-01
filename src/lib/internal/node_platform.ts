@@ -17,7 +17,7 @@ import { load_default_svelte_config } from '../svelte_config.ts';
 
 /**
  * Finds the Gro package directory from the path of this module,
- * by its location in the package (`src/lib/internal/` from source, `dist/internal/` built),
+ * by its location in the package (`src/lib/internal/` from source, `dist/src/internal/` built),
  * so a checkout or worktree of any name works. Any other path gives the directory it's in.
  * @param module_path - the absolute path of this module
  * @returns the package directory with a trailing slash
@@ -25,11 +25,10 @@ import { load_default_svelte_config } from '../svelte_config.ts';
 export const to_gro_package_dir = (module_path: PathId): string =>
 	posix_join(
 		module_path,
-		module_path.endsWith('/src/lib/internal/node_platform.ts')
+		module_path.endsWith('/src/lib/internal/node_platform.ts') ||
+			module_path.endsWith('/dist/src/internal/node_platform.js')
 			? '../../../../'
-			: module_path.endsWith('/dist/internal/node_platform.js')
-				? '../../../'
-				: '../'
+			: '../'
 	);
 
 /**

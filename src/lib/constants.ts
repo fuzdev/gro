@@ -55,6 +55,10 @@ export const SVELTEKIT_TSCONFIG_PATH = NODE_MODULES_DIRNAME + '/$app/tsconfig.js
 export const SVELTEKIT_TSCONFIG_SPECIFIER = '$app/tsconfig';
 export const SVELTEKIT_BUILD_DIRNAME = 'build';
 export const SVELTEKIT_DIST_DIRNAME = 'dist';
+/** The directory of the modules, components, and assets `svelte-package` writes. */
+export const SVELTE_PACKAGE_SRC_PATH = `${SVELTEKIT_DIST_DIRNAME}/src`;
+/** The directory of the type declarations `svelte-package` writes. */
+export const SVELTE_PACKAGE_TYPES_PATH = `${SVELTEKIT_DIST_DIRNAME}/types`;
 export const SVELTEKIT_VITE_CACHE_PATH = NODE_MODULES_DIRNAME + '/.vite';
 export const GIT_DIRNAME = '.git';
 export const TSCONFIG_FILENAME = 'tsconfig.json';
@@ -70,12 +74,6 @@ export const SVELTE_MATCHER = /\.svelte$/;
  */
 export const SVELTE_RUNES_MATCHER = /\.svelte\.(?:[^.\\/]+\.)*(?:js|ts)$/;
 export const CSS_MATCHER = /\.css$/;
-/**
- * Matches each `<script>` block in a Svelte file, capturing its content. A `>` in an attribute, as in
- * `generics`, ends the tag early, so the capture starts there. It's global, so `test` and `exec` keep
- * a `lastIndex` between calls.
- */
-export const SVELTE_SCRIPT_MATCHER = /<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gm; // TODO maybe this shouldnt be global? or make a getter?
 export const SVELTEKIT_GLOBAL_SPECIFIER = /^\$(env|app)\//;
 
 export const NPM_CLI = 'npm';

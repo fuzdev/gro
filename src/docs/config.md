@@ -185,16 +185,16 @@ const config: GroConfig = {
 		// example setting `exports`:
 		package_json.exports = {
 			'.': {
-				default: './dist/index.js',
-				types: './dist/index.d.ts',
+				default: './dist/src/index.js',
+				types: './dist/types/index.d.ts',
 			},
 			'./example.js': {
-				default: './dist/example.js',
-				types: './dist/example.d.ts',
+				default: './dist/src/example.js',
+				types: './dist/types/example.d.ts',
 			},
 			'./Example.svelte': {
-				svelte: './dist/Example.svelte',
-				types: './dist/Example.svelte.d.ts',
+				svelte: './dist/src/Example.svelte',
+				types: './dist/types/Example.d.svelte.ts',
 			},
 		};
 		// example filtering `exports`:

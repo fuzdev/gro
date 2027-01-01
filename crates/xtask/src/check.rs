@@ -27,7 +27,7 @@
 //!    `crates/` (it says so when there are none)
 //! 5. `gro check`
 //!
-//! Steps 4 and 5 run Gro on the checkout's own Node gro, `./dist/gro.js`,
+//! Steps 4 and 5 run Gro on the checkout's own Node gro, `./dist/src/gro.js`,
 //! never a `gro` found on `PATH`, which may be the installed binary running
 //! the Gro embedded at its own commit or a global Node gro of another
 //! checkout. [`node_gro`] refuses, before `check` runs anything, a build
@@ -54,12 +54,12 @@ const TSC: &str = "node_modules/.bin/tsc";
 
 /// The checkout's own Node gro, relative to the root, as Gro's docs name
 /// it for Gro's own checkout: its build's Node CLI.
-const NODE_GRO: &str = "dist/gro.js";
+const NODE_GRO: &str = "dist/src/gro.js";
 
 /// The sources the Node gro is built from, relative to the root.
 const NODE_GRO_SOURCES: &str = "src/lib";
 
-/// A Gro installed in the checkout's `node_modules`, which `./dist/gro.js`
+/// A Gro installed in the checkout's `node_modules`, which `./dist/src/gro.js`
 /// defers to when it exists (`resolve_gro_module_path` in Gro's
 /// `internal/node_gro_module_path.ts`).
 const INSTALLED_GRO: &str = "node_modules/.bin/gro";
@@ -89,7 +89,7 @@ pub fn check(root: &Path) -> StepResult {
     run_node_gro(root, &["check"])
 }
 
-/// The checkout's own Node gro, `./dist/gro.js`, refused unless it runs
+/// The checkout's own Node gro, `./dist/src/gro.js`, refused unless it runs
 /// the tree under check: it must exist and be executable, be no older
 /// than any file under `src/lib`, and find no Gro installed in
 /// `node_modules`, which it would run instead. A partly built `dist/` is
@@ -373,13 +373,13 @@ mod tests {
     use crate::EXIT_INPUT;
 
     /// A checkout in a fresh directory named for `name`: `src/lib` with a
-    /// file in a directory of its own, and an executable `dist/gro.js`,
+    /// file in a directory of its own, and an executable `dist/src/gro.js`,
     /// which no test runs, built after the sources.
     fn checkout(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("xtask_check_{name}_{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("src/lib/sub")).unwrap();
-        fs::create_dir_all(root.join("dist")).unwrap();
+        fs::create_dir_all(root.join("dist/src")).unwrap();
         fs::write(root.join("src/lib/a.ts"), "").unwrap();
         fs::write(root.join("src/lib/sub/b.ts"), "").unwrap();
         let gro = root.join(NODE_GRO);
@@ -431,13 +431,13 @@ mod tests {
         assert_eq!(
             refusal(&root),
             format!(
-                "node gro: ./dist/gro.js is missing, so this checkout's Node gro isn't built{hint}"
+                "node gro: ./dist/src/gro.js is missing, so this checkout's Node gro isn't built{hint}"
             )
         );
         fs::create_dir(root.join(NODE_GRO)).unwrap();
         assert_eq!(
             refusal(&root),
-            format!("node gro: ./dist/gro.js isn't a file{hint}")
+            format!("node gro: ./dist/src/gro.js isn't a file{hint}")
         );
         fs::remove_dir_all(&root).unwrap();
 
@@ -445,7 +445,7 @@ mod tests {
         fs::set_permissions(root.join(NODE_GRO), fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(
             refusal(&root),
-            format!("node gro: ./dist/gro.js isn't executable{hint}")
+            format!("node gro: ./dist/src/gro.js isn't executable{hint}")
         );
         fs::remove_dir_all(&root).unwrap();
 
@@ -457,14 +457,14 @@ mod tests {
         );
         assert_eq!(
             refusal(&root),
-            "node gro: src/lib/sub/b.ts is newer than ./dist/gro.js, so this checkout's Node gro \
+            "node gro: src/lib/sub/b.ts is newer than ./dist/src/gro.js, so this checkout's Node gro \
              is stale; rebuild it with `npm run bootstrap`"
         );
         fs::remove_dir_all(&root).unwrap();
 
         // an installed Gro, which the Node gro defers to, and a dangling link left by one
         for (name, target) in [
-            ("installed", "../@fuzdev/gro/dist/gro.js"),
+            ("installed", "../@fuzdev/gro/dist/src/gro.js"),
             ("installed_dangling", "../nowhere/gro.js"),
         ] {
             let root = checkout(name);
@@ -476,7 +476,7 @@ mod tests {
             std::os::unix::fs::symlink(target, root.join(INSTALLED_GRO)).unwrap();
             assert_eq!(
                 refusal(&root),
-                "node gro: node_modules/.bin/gro is in this checkout, and ./dist/gro.js runs the \
+                "node gro: node_modules/.bin/gro is in this checkout, and ./dist/src/gro.js runs the \
                  Gro beside the file it resolves to, rather than this checkout's own, whenever it \
                  resolves: remove it"
             );

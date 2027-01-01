@@ -3,26 +3,26 @@
 	"cases": [
 		{
 			"name": "plain",
-			"loader_path": "/p/node_modules/@fuzdev/gro/dist/loader.js",
-			"invoke_path": "/p/node_modules/@fuzdev/gro/dist/invoke.js",
+			"loader_path": "/p/node_modules/@fuzdev/gro/dist/src/loader.js",
+			"invoke_path": "/p/node_modules/@fuzdev/gro/dist/src/invoke.js",
 			"argv": [
 				"check"
 			],
 			"node_env": null,
 			"args": [
 				"--import",
-				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fp%2Fnode_modules%2F%40fuzdev%2Fgro%2Fdist%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
+				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fp%2Fnode_modules%2F%40fuzdev%2Fgro%2Fdist%2Fsrc%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
 				"--experimental-import-meta-resolve",
 				"-C",
 				"development",
-				"/p/node_modules/@fuzdev/gro/dist/invoke.js",
+				"/p/node_modules/@fuzdev/gro/dist/src/invoke.js",
 				"check"
 			]
 		},
 		{
 			"name": "production",
-			"loader_path": "/p/node_modules/@fuzdev/gro/dist/loader.js",
-			"invoke_path": "/p/node_modules/@fuzdev/gro/dist/invoke.js",
+			"loader_path": "/p/node_modules/@fuzdev/gro/dist/src/loader.js",
+			"invoke_path": "/p/node_modules/@fuzdev/gro/dist/src/invoke.js",
 			"argv": [
 				"dev",
 				"--allow-read=.",
@@ -33,9 +33,9 @@
 			"node_env": "production",
 			"args": [
 				"--import",
-				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fp%2Fnode_modules%2F%40fuzdev%2Fgro%2Fdist%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
+				"data:text/javascript,import%20%7BregisterHooks%7D%20from%20%22node%3Amodule%22%3B%20import%20%7Bresolve%2C%20load%7D%20from%20%22file%3A%2F%2F%2Fp%2Fnode_modules%2F%40fuzdev%2Fgro%2Fdist%2Fsrc%2Floader.js%22%3B%20registerHooks(%7Bresolve%2C%20load%7D)%3B",
 				"--experimental-import-meta-resolve",
-				"/p/node_modules/@fuzdev/gro/dist/invoke.js",
+				"/p/node_modules/@fuzdev/gro/dist/src/invoke.js",
 				"dev",
 				"--allow-read=.",
 				"--",

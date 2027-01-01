@@ -5,7 +5,7 @@
 			"type": "node",
 			"request": "launch",
 			"name": "gro",
-			"program": "${workspaceFolder}/dist/gro.js",
+			"program": "${workspaceFolder}/dist/src/gro.js",
 			"args": ["foo"],
 			"runtimeArgs": [],
 			// TODO need to add support sourcemaps to fix this, need to add back since we removed the build system

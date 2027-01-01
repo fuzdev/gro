@@ -19,9 +19,12 @@ const PACKAGE_JSON = {
 };
 
 // a library project, whose lib directory `run_svelte_package` checks for
-const to_fs_paths = () => {
+const to_fs_paths = (svelte_package = '{"version": "4.0.1"}') => {
 	const project = create_mock_fs_dir('/project');
-	mock_tree(project, { [LIB_PATH + '/']: '' });
+	mock_tree(project, {
+		[LIB_PATH + '/']: '',
+		[`node_modules/${SVELTE_PACKAGE_DEP_NAME}/package.json`]: svelte_package
+	});
 	return create_mock_project_fs_paths(project);
 };
 
@@ -96,6 +99,24 @@ describe('run_svelte_package failure', () => {
 				log: new Logger('test')
 			})
 		).rejects.toThrow('`svelte-package` failed: code 1');
+	});
+
+	test('an older `svelte-package`, whose output the generated exports miss, never runs', async () => {
+		for (const [package_json, found] of [
+			['{"version": "3.0.3"}', 'found 3.0.3'],
+			['{}', "couldn't read the version of the installed one"]
+		] as const) {
+			await expect(
+				run_svelte_package(to_fs_paths(package_json), spawn, {
+					package_json: PACKAGE_JSON,
+					forwarded_argv: [],
+					log: new Logger('test')
+				})
+			).rejects.toThrow(
+				`Gro needs @sveltejs/package 4 or later, and ${found}: npm i -D @sveltejs/package@latest`
+			);
+		}
+		expect(spawn.calls).toEqual([]);
 	});
 
 	test('a CLI only on `PATH` is not found, since it must be local', async () => {

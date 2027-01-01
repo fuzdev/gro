@@ -5,7 +5,8 @@ import type { PackageJson, PackageJsonExports } from '@fuzdev/fuz_util/package_j
 
 import {
 	PACKAGE_JSON_FILENAME,
-	SVELTEKIT_DIST_DIRNAME,
+	SVELTE_PACKAGE_SRC_PATH,
+	SVELTE_PACKAGE_TYPES_PATH,
 	TS_MATCHER,
 	JS_MATCHER,
 	SVELTE_MATCHER,
@@ -269,6 +270,7 @@ const internal_export_key = (path: string): string | null => {
 
 /**
  * The `exports` of a SvelteKit library whose exported directory holds `paths`.
+ * They point into the `dist/src` and `dist/types` that `@sveltejs/package` 4 writes.
  * It always has `./package.json`, and `.` when `paths` has an `index.ts` or `index.js`.
  * A kind of file (JS or TS, Svelte, JSON, CSS) gets a wildcard when a public path has it, and
  * each outermost `internal/` directory a key set to `null`, which blocks importing what's in it.
@@ -301,47 +303,48 @@ export const package_json_to_exports = (paths: Array<string>): PackageJsonExport
 
 	if (has_index) {
 		exports['.'] = {
-			types: IMPORT_PREFIX + 'index.d.ts',
-			default: IMPORT_PREFIX + 'index.js'
+			types: TYPES_PREFIX + 'index.d.ts',
+			default: SRC_PREFIX + 'index.js'
 		};
 	}
 
 	if (has_js) {
 		exports['./*.js'] = {
-			types: IMPORT_PREFIX + '*.d.ts',
-			default: IMPORT_PREFIX + '*.js'
+			types: TYPES_PREFIX + '*.d.ts',
+			default: SRC_PREFIX + '*.js'
 		};
 		exports['./*.ts'] = {
-			types: IMPORT_PREFIX + '*.d.ts',
-			default: IMPORT_PREFIX + '*.js'
+			types: TYPES_PREFIX + '*.d.ts',
+			default: SRC_PREFIX + '*.js'
 		};
 	}
 
 	if (has_svelte) {
 		exports['./*.svelte'] = {
-			types: IMPORT_PREFIX + '*.svelte.d.ts',
-			svelte: IMPORT_PREFIX + '*.svelte',
-			default: IMPORT_PREFIX + '*.svelte'
+			types: TYPES_PREFIX + '*.d.svelte.ts',
+			svelte: SRC_PREFIX + '*.svelte',
+			default: SRC_PREFIX + '*.svelte'
 		};
 	}
 
 	if (has_json) {
 		exports['./*.json'] = {
-			types: IMPORT_PREFIX + '*.json.d.ts',
-			default: IMPORT_PREFIX + '*.json'
+			types: TYPES_PREFIX + '*.json',
+			default: SRC_PREFIX + '*.json'
 		};
 	}
 
 	if (has_css) {
 		exports['./*.css'] = {
-			default: IMPORT_PREFIX + '*.css'
+			default: SRC_PREFIX + '*.css'
 		};
 	}
 
 	return exports;
 };
 
-const IMPORT_PREFIX = './' + SVELTEKIT_DIST_DIRNAME + '/';
+const SRC_PREFIX = './' + SVELTE_PACKAGE_SRC_PATH + '/';
+const TYPES_PREFIX = './' + SVELTE_PACKAGE_TYPES_PATH + '/';
 
 /**
  * The owner and name of the GitHub repo in `repository`, or `undefined` when it names none

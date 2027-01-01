@@ -48,13 +48,13 @@ test("falls back to the running Gro's directory, the one holding its modules", (
 	assert.strictEqual(resolve_gro_module_path(), join(paths.root, 'src/lib'));
 });
 
-test('a checkout of Gro with `dist/gro.js` runs its own `dist/`', () => {
-	set_cwd(['dist/gro.js', 'dist/invoke.js'], { name: '@fuzdev/gro' });
-	assert.strictEqual(resolve_gro_module_path('invoke.js'), resolve('dist/invoke.js'));
+test('a checkout of Gro with `dist/src/gro.js` runs its own `dist/`', () => {
+	set_cwd(['dist/src/gro.js', 'dist/src/invoke.js'], { name: '@fuzdev/gro' });
+	assert.strictEqual(resolve_gro_module_path('invoke.js'), resolve('dist/src/invoke.js'));
 });
 
 test('a checkout of Gro whose `dist/` lacks the file throws, naming it and the rebuild', () => {
-	set_cwd(['dist/gro.js'], { name: '@fuzdev/gro' });
+	set_cwd(['dist/src/gro.js'], { name: '@fuzdev/gro' });
 	let error: unknown;
 	try {
 		resolve_gro_module_path('invoke.js');
@@ -64,40 +64,40 @@ test('a checkout of Gro whose `dist/` lacks the file throws, naming it and the r
 	assert.instanceOf(error, TaskError);
 	assert.strictEqual(
 		error.message,
-		`${resolve('dist/invoke.js')} is missing, so this checkout of @fuzdev/gro is partly built:` +
+		`${resolve('dist/src/invoke.js')} is missing, so this checkout of @fuzdev/gro is partly built:` +
 			' rebuild it with `npm run bootstrap`'
 	);
 });
 
-test('a checkout of Gro with no `dist/gro.js` falls through, unbuilt', () => {
-	set_cwd(['dist/invoke.js'], { name: '@fuzdev/gro' });
+test('a checkout of Gro with no `dist/src/gro.js` falls through, unbuilt', () => {
+	set_cwd(['dist/src/invoke.js'], { name: '@fuzdev/gro' });
 	assert.strictEqual(resolve_gro_module_path('invoke.js'), running('invoke.js'));
 });
 
-test('another project with `dist/gro.js` falls through, its `dist/` never run', () => {
-	set_cwd(['dist/gro.js'], { name: '@fuzdev/other' });
+test('another project with `dist/src/gro.js` falls through, its `dist/` never run', () => {
+	set_cwd(['dist/src/gro.js'], { name: '@fuzdev/other' });
 	assert.strictEqual(resolve_gro_module_path('invoke.js'), running('invoke.js'));
-	set_cwd(['dist/gro.js', 'dist/invoke.js'], { name: '@fuzdev/other' });
+	set_cwd(['dist/src/gro.js', 'dist/src/invoke.js'], { name: '@fuzdev/other' });
 	assert.strictEqual(resolve_gro_module_path('invoke.js'), running('invoke.js'));
 });
 
-test('a `dist/gro.js` with no readable `package.json` falls through', () => {
-	set_cwd(['dist/gro.js']);
+test('a `dist/src/gro.js` with no readable `package.json` falls through', () => {
+	set_cwd(['dist/src/gro.js']);
 	assert.strictEqual(resolve_gro_module_path('invoke.js'), running('invoke.js'));
-	set_cwd(['dist/gro.js']);
+	set_cwd(['dist/src/gro.js']);
 	fs_state.package_json = '{"name": "@fuzdev/gro"';
 	assert.strictEqual(resolve_gro_module_path('invoke.js'), running('invoke.js'));
-	set_cwd(['dist/gro.js'], ['@fuzdev/gro']);
+	set_cwd(['dist/src/gro.js'], ['@fuzdev/gro']);
 	assert.strictEqual(resolve_gro_module_path('invoke.js'), running('invoke.js'));
 });
 
 test("the refusal escapes the cwd's control characters", () => {
 	const cwd = vi.spyOn(process, 'cwd').mockReturnValue('/p/a\u001b[2Jb');
 	try {
-		set_cwd(['dist/gro.js'], { name: '@fuzdev/gro' });
+		set_cwd(['dist/src/gro.js'], { name: '@fuzdev/gro' });
 		assert.throws(
 			() => resolve_gro_module_path('invoke.js'),
-			/^\/p\/a\\u\{1b\}\[2Jb\/dist\/invoke\.js is missing/
+			/^\/p\/a\\u\{1b\}\[2Jb\/dist\/src\/invoke\.js is missing/
 		);
 	} finally {
 		cwd.mockRestore();

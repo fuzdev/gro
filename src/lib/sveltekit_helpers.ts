@@ -234,7 +234,7 @@ export interface RunSveltePackageOptions {
 /**
  * Runs the project's own install of `svelte-package`, in `node_modules/.bin`.
  * @throws `TaskError` - when the project isn't a SvelteKit library (`has_sveltekit_library`),
- * the CLI isn't installed locally, or it fails
+ * the CLI isn't installed locally or is older than `SVELTE_PACKAGE_MAJOR_MIN`, or it fails
  */
 export const run_svelte_package = async (
 	fs_paths: FsPaths,
@@ -247,13 +247,14 @@ export const run_svelte_package = async (
 			'Failed to find SvelteKit library: ' + has_sveltekit_library_result.message
 		);
 	}
-	// a local install only, and it loads the project's Vite config, code whose environment Gro can't know
+	// a local install only, with the whole environment, as the project's other SvelteKit CLIs have
 	const found_svelte_package_cli = find_local_cli(spawn, SVELTE_PACKAGE_CLI, { pass_env: 'all' });
 	if (!found_svelte_package_cli) {
 		throw new TaskError(
 			`Failed to find SvelteKit packaging CLI \`${SVELTE_PACKAGE_CLI}\`, do you need to run \`npm install\`?`
 		);
 	}
+	await assert_svelte_package_version(fs_paths);
 	const serialized_args = [
 		...serialize_svelte_package_options(svelte_package_options, forwarded_argv),
 		...forwarded_argv
@@ -263,6 +264,24 @@ export const run_svelte_package = async (
 		throw new TaskError(`\`${SVELTE_PACKAGE_CLI}\` failed: ${to_spawn_result_message(result)}`);
 	}
 };
+
+/**
+ * Refuses a `@sveltejs/package` that writes another layout than the `exports` Gro generates name,
+ * or whose version can't be read: the older one exits 0, and every export names a missing file.
+ */
+const assert_svelte_package_version = async (fs_paths: FsPaths): Promise<void> => {
+	const dir = posix_join(fs_paths.project.path, NODE_MODULES_DIRNAME, SVELTE_PACKAGE_DEP_NAME);
+	const { version } = await package_json_load(fs_paths, dir, undefined, false);
+	if (version && Number.parseInt(version, 10) >= SVELTE_PACKAGE_MAJOR_MIN) return;
+	throw new TaskError(
+		`Gro needs ${SVELTE_PACKAGE_DEP_NAME} ${SVELTE_PACKAGE_MAJOR_MIN} or later, and ` +
+			(version ? `found ${version}` : "couldn't read the version of the installed one") +
+			`: npm i -D ${SVELTE_PACKAGE_DEP_NAME}@latest`
+	);
+};
+
+/** The first major of `@sveltejs/package` that writes `dist/src/` and `dist/types/`. */
+const SVELTE_PACKAGE_MAJOR_MIN = 4;
 
 /** The long names of the boolean short aliases in `SveltePackageOptions`. */
 const SVELTE_PACKAGE_BOOLEAN_ALIASES: Record<string, string | undefined> = {

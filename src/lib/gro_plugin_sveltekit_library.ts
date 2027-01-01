@@ -1,9 +1,8 @@
 import type { Plugin } from './plugin.ts';
 import { package_json_load } from './package_json.ts';
-import { to_forwarded_argv, to_forwarded_flag_value } from './forwarded_args.ts';
+import { to_forwarded_argv } from './forwarded_args.ts';
 import { run_svelte_package, type SveltePackageOptions } from './sveltekit_helpers.ts';
-import { SVELTE_PACKAGE_CLI, SVELTEKIT_DIST_DIRNAME } from './constants.ts';
-import { rewrite_dist_imports } from './dist_rewrite_imports.ts';
+import { SVELTE_PACKAGE_CLI } from './constants.ts';
 import { is_fs_error } from './fs_error.ts';
 import type { FsPaths } from './fs_paths.ts';
 import { format_error_detail } from './error_detail.ts';
@@ -32,15 +31,11 @@ const chmod_bin = async (fs_paths: FsPaths, bin_path: string): Promise<string | 
 	}
 };
 
-/** `svelte-package`'s boolean short flags before an `-o` in the same group, like `-po out`. */
-const BOOLEAN_FLAGS_BEFORE_OUTPUT = /^-[ptwvh]+(?=o)/;
-
 /**
  * Builds the library, by default `src/lib/` into `dist/`, with `svelte-package` in `gro build`, and
  * does nothing in `gro dev`.
  *
- * It then rewrites the relative `.ts` imports in the output to `.js` (`rewrite_dist_imports`),
- * and makes the files of `package.json`'s `bin` executable. One it can't change is only logged.
+ * It then makes the files of `package.json`'s `bin` executable. One it can't change is only logged.
  */
 export const gro_plugin_sveltekit_library = ({
 	svelte_package_options
@@ -58,17 +53,6 @@ export const gro_plugin_sveltekit_library = ({
 					forwarded_argv,
 					log
 				});
-				// a forwarded `-- svelte-package --output x` wins, like it does for `svelte-package`
-				const output_dir =
-					to_forwarded_flag_value(
-						forwarded_argv.map((arg) => arg.replace(BOOLEAN_FLAGS_BEFORE_OUTPUT, '-')),
-						'output',
-						'o'
-					) ??
-					svelte_package_options?.output ??
-					svelte_package_options?.o ??
-					SVELTEKIT_DIST_DIRNAME;
-				await rewrite_dist_imports(fs_paths, output_dir, log);
 			}
 		},
 		adapt: async ({ log, host: { fs_paths } }) => {

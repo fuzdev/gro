@@ -233,7 +233,7 @@ The `.gro/build.json` file stores:
 	"git_commit": "abc123...", // commit at build time
 	"build_cache_config_hash": "...", // BLAKE3 of user config
 	"gro_version": "...", // version of the Gro that ran the build
-	"runtime_version": "node/v24.0.0", // runtime_version
+	"runtime_version": "node/v26.15.0", // runtime_version
 	"package_lock_hash": "...", // BLAKE3 of node_modules/.package-lock.json, null when missing
 	"timestamp": "ISO-8601", // build completion time
 	"outputs": [
@@ -246,7 +246,7 @@ The `.gro/build.json` file stores:
 			"mode": 420 // permission bits without the file type, 0o644
 		},
 		{
-			"path": "dist/index.js",
+			"path": "dist/src/index.js",
 			"hash": "...",
 			"size": 2048,
 			"mtime": 1729512001000,

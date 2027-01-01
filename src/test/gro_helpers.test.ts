@@ -70,9 +70,9 @@ describe('spawn_with_loader_args', () => {
 	// a relative path would be read against whatever directory `node` starts in
 	test('refuses a relative loader path', () => {
 		assert.throws(
-			() => spawn_with_loader_args('dist/loader.js', 'main.ts', [], undefined),
+			() => spawn_with_loader_args('dist/src/loader.js', 'main.ts', [], undefined),
 			TypeError,
-			'to_file_url takes an absolute path: dist/loader.js'
+			'to_file_url takes an absolute path: dist/src/loader.js'
 		);
 	});
 });

@@ -411,12 +411,12 @@ describe('package_json_to_exports', () => {
 		expect(package_json_to_exports(['a/b.ts'])).toEqual({
 			'./package.json': './package.json',
 			'./*.js': {
-				default: './dist/*.js',
-				types: './dist/*.d.ts'
+				default: './dist/src/*.js',
+				types: './dist/types/*.d.ts'
 			},
 			'./*.ts': {
-				default: './dist/*.js',
-				types: './dist/*.d.ts'
+				default: './dist/src/*.js',
+				types: './dist/types/*.d.ts'
 			}
 		});
 	});
@@ -440,12 +440,12 @@ describe('package_json_to_exports', () => {
 			'./domain/internal/*': null,
 			'./internal/*': null,
 			'./*.js': {
-				default: './dist/*.js',
-				types: './dist/*.d.ts'
+				default: './dist/src/*.js',
+				types: './dist/types/*.d.ts'
 			},
 			'./*.ts': {
-				default: './dist/*.js',
-				types: './dist/*.d.ts'
+				default: './dist/src/*.js',
+				types: './dist/types/*.d.ts'
 			}
 		});
 	});
@@ -455,12 +455,12 @@ describe('package_json_to_exports', () => {
 			'./package.json': './package.json',
 			'./internal/*': null,
 			'./*.js': {
-				default: './dist/*.js',
-				types: './dist/*.d.ts'
+				default: './dist/src/*.js',
+				types: './dist/types/*.d.ts'
 			},
 			'./*.ts': {
-				default: './dist/*.js',
-				types: './dist/*.d.ts'
+				default: './dist/src/*.js',
+				types: './dist/types/*.d.ts'
 			}
 		});
 	});
@@ -476,26 +476,26 @@ describe('package_json_to_exports', () => {
 	test('emits the index export and per-type wildcards', () => {
 		expect(package_json_to_exports(['*.svelte', '*.ts', '*.json', 'index.ts'])).toEqual({
 			'.': {
-				default: './dist/index.js',
-				types: './dist/index.d.ts'
+				default: './dist/src/index.js',
+				types: './dist/types/index.d.ts'
 			},
 			'./package.json': './package.json',
 			'./*.json': {
-				default: './dist/*.json',
-				types: './dist/*.json.d.ts'
+				default: './dist/src/*.json',
+				types: './dist/types/*.json'
 			},
 			'./*.svelte': {
-				svelte: './dist/*.svelte',
-				default: './dist/*.svelte',
-				types: './dist/*.svelte.d.ts'
+				svelte: './dist/src/*.svelte',
+				default: './dist/src/*.svelte',
+				types: './dist/types/*.d.svelte.ts'
 			},
 			'./*.js': {
-				default: './dist/*.js',
-				types: './dist/*.d.ts'
+				default: './dist/src/*.js',
+				types: './dist/types/*.d.ts'
 			},
 			'./*.ts': {
-				default: './dist/*.js',
-				types: './dist/*.d.ts'
+				default: './dist/src/*.js',
+				types: './dist/types/*.d.ts'
 			}
 		});
 	});

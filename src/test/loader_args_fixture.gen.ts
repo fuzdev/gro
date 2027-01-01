@@ -23,15 +23,15 @@ interface LoaderArgsCase {
 const CASES: Array<LoaderArgsCase> = [
 	{
 		name: 'plain',
-		loader_path: '/p/node_modules/@fuzdev/gro/dist/loader.js',
-		invoke_path: '/p/node_modules/@fuzdev/gro/dist/invoke.js',
+		loader_path: '/p/node_modules/@fuzdev/gro/dist/src/loader.js',
+		invoke_path: '/p/node_modules/@fuzdev/gro/dist/src/invoke.js',
 		argv: ['check'],
 		node_env: null
 	},
 	{
 		name: 'production',
-		loader_path: '/p/node_modules/@fuzdev/gro/dist/loader.js',
-		invoke_path: '/p/node_modules/@fuzdev/gro/dist/invoke.js',
+		loader_path: '/p/node_modules/@fuzdev/gro/dist/src/loader.js',
+		invoke_path: '/p/node_modules/@fuzdev/gro/dist/src/invoke.js',
 		argv: ['dev', '--allow-read=.', '--', 'gro', 'gen'],
 		node_env: 'production'
 	},

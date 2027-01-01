@@ -13,7 +13,8 @@ regenerated file then fails the builtin module that hasn't followed.
 
 */
 
-vi.setConfig({ testTimeout: 60_000 });
+// the oracle blocks the worker, so its own bound is the one that ends a hang
+vi.setConfig({ testTimeout: SPAWN_SYNC_BOUNDS.timeout });
 
 const ORACLE = join(paths.root, 'crates/gro_cli/tests/fixtures/host/oracle.js');
 

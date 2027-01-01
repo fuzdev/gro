@@ -25,17 +25,10 @@ npm i -D @sveltejs/package
 ## behavior
 
 In production (`gro build`), runs `svelte-package` during `setup`
-to compile `src/lib/` into `dist/`, then rewrites relative `.ts` import
-specifiers to `.js` (and `.svelte.ts` to `.svelte.js`) in the emitted `.js` files,
-`.d.ts` declarations, and `.svelte` `<script>` blocks,
-so the published `dist` resolves for consumers without
-`allowImportingTsExtensions`. Bare `@fuzdev/*.ts` specifiers (resolved by the
-package `exports` `.js`/`.ts` mirror), `.svelte` component imports, and
-already-`.js` specifiers are left untouched.
-
-The rewrite in `.js` and `.svelte` files changes only real import requests, so a
-template string or comment holding an import statement ships as written. A file that
-doesn't parse is rewritten by pattern instead, with a warning.
+to compile `src/lib/` into `dist/`: the modules, components, and assets in `dist/src/`, their
+relative `.ts` imports rewritten to `.js`, and the type declarations in `dist/types/`.
+Gro's [generated `exports`](config.md#map_package_json) point there, which takes `@sveltejs/package` 4 or later.
+A `bin` names its file there too, like `dist/src/cli.js`.
 
 In development (`gro dev`), does nothing — `svelte-package` is a build-time tool.
 

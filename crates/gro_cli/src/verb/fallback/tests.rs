@@ -279,8 +279,8 @@ fn an_unlisted_task_s_reason_says_whether_the_policy_could_list_it() {
          there, in the kernel box"
     );
     assert_eq!(
-        reason("node_modules/@fuzdev/fuz_blog/dist/init.task.js"),
-        "node_modules/@fuzdev/fuz_blog/dist/init.task.js is a package's task, which \
+        reason("node_modules/@fuzdev/fuz_blog/dist/src/init.task.js"),
+        "node_modules/@fuzdev/fuz_blog/dist/src/init.task.js is a package's task, which \
          gro.policy.json can't list"
     );
     for (path, shown) in [

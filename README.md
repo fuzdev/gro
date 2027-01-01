@@ -87,7 +87,7 @@ AI disclosure: much of this codebase is LLM-generated with uneven human review.
 
 ## Install
 
-> depends on node >=24.14
+> depends on node >=26.15
 
 Typical usage installs [@fuzdev/gro](https://www.npmjs.com/package/@fuzdev/gro)
 as a dev dependency:
@@ -262,15 +262,15 @@ For more see [the tasks index](/src/docs/tasks.md),
 ```bash
 npm ci # the locked dependencies: the binary's build embeds the code cache of the locked peers' files
 npm run bootstrap # build `dist/`, this checkout's own Node gro - again after changes to `src/lib`
-./dist/gro.js build # rebuilds `dist/`
-./dist/gro.js test # make sure everything looks good - same as `npm test`
-./dist/gro.js test some.test another.test
+./dist/src/gro.js build # rebuilds `dist/`
+./dist/src/gro.js test # make sure everything looks good - same as `npm test`
+./dist/src/gro.js test some.test another.test
 
 # use your development version of Gro locally in another project:
 cd ../otherproject
 npm link ../gro # from `otherproject/`
 node_modules/.bin/gro check # the linked checkout; a `gro` on PATH may be the binary
-(cd ../gro && ./dist/gro.js build) # on changes
+(cd ../gro && ./dist/src/gro.js build) # on changes
 ```
 
 The Rust runtime in `crates/` ([docs](/src/docs/runtime.md)) builds on x86_64 Linux.

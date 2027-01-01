@@ -42,7 +42,7 @@ and [designed](#designed) the questions the design has no answer for.
 Code starts with nothing and gets only what it's granted, by a flag, the policy file, or a run's defaults, which today give the project's own modules `args`, `exit`, `stdout`, `stderr`, and an `fs` reading the whole project ([run](run.md#what-a-run-reaches)), and as designed are the ones below;
 a program a run starts is bounded by its box, which grants only shape.
 Confinement is the default, with no flag to turn it on; `-A` (the [escape hatch](glossary.md#escape-hatch), Deno's `--allow-all`, which gro spells only `-A`) turns it off for `gro run`.
-A command of Gro's that gro runs itself refuses `-A`, so its run is always boxed, and the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout) is the one unconfined way to run it
+A command of Gro's that gro runs itself refuses `-A`, so its run is always boxed, and the Node gro (`node_modules/.bin/gro`, or `./dist/src/gro.js` in Gro's own checkout) is the one unconfined way to run it
 (a command gro leaves to Node passes `-A` to the Node gro).
 Widening is a visible act, reviewed like a lockfile change.
 As designed, a run gets:
@@ -387,7 +387,7 @@ Two things would otherwise put one of the check commands, or `gro run`, outside 
 gro refuses each of these by default, exit 2, before anything runs, naming `GRO_FALLBACK=all`, and `gro run` in no box on a build with no snapshot too (built).
 Read from the process's environment alone, never the project's files, the refusal is a [boundary](glossary.md#boundary) against a project pinning its way out
 and keeps a person or a sandbox from running unconfined because of the kernel it landed on.
-It's defeated only by setting `GRO_FALLBACK=all` or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), each the user's choice.
+It's defeated only by setting `GRO_FALLBACK=all` or by running the project's Gro another way (`node_modules/.bin/gro`, `./dist/src/gro.js` in Gro's own checkout, or a package script), each the user's choice.
 A build with no snapshot, which is never released, also reads a variable its own tests set to run `gro run` in no box.
 `GRO_FALLBACK=all` takes every fallback, running the Node gro, or `gro run` in no box, after a `note:` line saying why (built);
 `GRO_FALLBACK=command` spells the default, and any other value is refused.
@@ -479,7 +479,7 @@ What the release leaves, most with their rule in [box](box.md):
   (no import resolves through a `package.json` or a `node_modules` there, [resolver](resolver.md#departures-from-node))
 - a second run cooperating with the first
 - install time, since `npm install` and its scripts run outside any run
-- `-A`, the Node gro run on its own (`node_modules/.bin/gro`, `./dist/gro.js` in Gro's own checkout, or a package script), and the named unconfined phases (Gro's `publish`, `deploy`, `commit`, and `changeset`),
+- `-A`, the Node gro run on its own (`node_modules/.bin/gro`, `./dist/src/gro.js` in Gro's own checkout, or a package script), and the named unconfined phases (Gro's `publish`, `deploy`, `commit`, and `changeset`),
   where `publish` and `deploy` run their build unconfined too
 - availability, since a confined run can spend CPU, memory, and descriptors, and fill its writable roots;
   `gro eval` caps its own, and a run in the run's box caps none ([box](box.md#resource-limits))

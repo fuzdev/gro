@@ -16,7 +16,6 @@
 		"constants.ts",
 		"deploy.task.ts",
 		"dev.task.ts",
-		"dist_rewrite_imports.ts",
 		"env_declarations.ts",
 		"env_files.ts",
 		"error_detail.ts",

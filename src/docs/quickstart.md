@@ -32,7 +32,7 @@ The build needs:
 
 - Rust through rustup, which installs the toolchain `rust-toolchain.toml` pins
 - a C toolchain for linking (`build-essential` on Debian)
-- Node 24.14 or later with npm, since the binary embeds a code cache of Gro's peer dependencies from `node_modules`
+- Node 26.15 or later with npm, since the binary embeds a code cache of Gro's peer dependencies from `node_modules`
 - `curl` and `sha256sum`
 - the network on the first build, which downloads the crates and the pinned V8 archive, checking the archive's SHA-256
 

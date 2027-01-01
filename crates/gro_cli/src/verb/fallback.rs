@@ -449,9 +449,9 @@ const NODE: &str = "node";
 /// why ([`fallback_note`]), then replaces the process with `node`, found on
 /// `path` as a pin finds a bare name ([`find_on_path`]: absolute entries
 /// only, each `node_modules/.bin` one skipped), running the Node gro's
-/// `dist/invoke.js` with its `dist/loader.js` registered as the Node gro
+/// `dist/src/invoke.js` with its `dist/src/loader.js` registered as the Node gro
 /// registers it ([`loader_args`]), in the same working directory and with
-/// the whole environment. An installed Gro with no `dist/invoke.js` is
+/// the whole environment. An installed Gro with no `dist/src/invoke.js` is
 /// refused before anything runs, and so is Gro's own checkout with either
 /// file missing, naming its build. Returns only when it can't.
 ///

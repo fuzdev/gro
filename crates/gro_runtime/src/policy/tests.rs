@@ -925,7 +925,7 @@ fn a_task_key_is_a_project_path_ending_in_a_task_suffix() {
         assert_eq!(task_key_fault(key), Some(TaskKeyFault::Path), "{key:?}");
     }
     for key in [
-        "node_modules/@fuzdev/fuz_blog/dist/init.task.js",
+        "node_modules/@fuzdev/fuz_blog/dist/src/init.task.js",
         "src/node_modules/a.task.ts",
     ] {
         assert_eq!(task_key_fault(key), Some(TaskKeyFault::Package), "{key}");

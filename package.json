@@ -20,14 +20,14 @@
   "bugs": "https://github.com/fuzdev/gro/issues",
   "funding": "https://www.ryanatkn.com/funding",
   "scripts": {
-    "bootstrap": "rm -rf .gro dist && svelte-kit sync && svelte-package && node -e \"Promise.all([import('./src/lib/dist_rewrite_imports.ts'), import('./src/lib/fs.ts'), import('./src/lib/fs_paths.ts')]).then(([m, { fs }, { create_fs_paths }]) => m.rewrite_dist_imports(create_fs_paths(fs, { cwd: process.cwd(), home: process.env.HOME })))\" && chmod +x ./dist/gro.js",
-    "start": "./dist/gro.js dev",
-    "dev": "./dist/gro.js dev",
-    "build": "./dist/gro.js build",
-    "check": "./dist/gro.js check",
-    "test": "./dist/gro.js test",
+    "bootstrap": "rm -rf .gro dist && svelte-kit sync && svelte-package && chmod +x ./dist/src/gro.js",
+    "start": "./dist/src/gro.js dev",
+    "dev": "./dist/src/gro.js dev",
+    "build": "./dist/src/gro.js build",
+    "check": "./dist/src/gro.js check",
+    "test": "./dist/src/gro.js test",
     "preview": "vite preview",
-    "deploy": "./dist/gro.js deploy"
+    "deploy": "./dist/src/gro.js deploy"
   },
   "type": "module",
   "imports": {
@@ -35,10 +35,10 @@
     "#routes/*": "./src/routes/*"
   },
   "engines": {
-    "node": ">=24.14"
+    "node": ">=26.15"
   },
   "bin": {
-    "gro": "dist/gro.js"
+    "gro": "dist/src/gro.js"
   },
   "keywords": [
     "web",
@@ -84,8 +84,8 @@
     "vitest": "^5"
   },
   "devDependencies": {
-    "@changesets/changelog-git": "^0.2.1",
-    "@changesets/types": "^6.1.0",
+    "@changesets/changelog-git": "^1.0.1",
+    "@changesets/types": "^7.1.0",
     "@fuzdev/blake3-wasm": "^0.2.1",
     "@fuzdev/fuz_code": "^0.63.0",
     "@fuzdev/fuz_css": "^0.89.0",
@@ -94,21 +94,21 @@
     "@fuzdev/fuz_util": "^0.89.0",
     "@fuzdev/mdz": "^0.15.0",
     "@ryanatkn/eslint-config": "^0.13.2",
-    "@sveltejs/adapter-static": "^4.0.1",
-    "@sveltejs/kit": "^3.4.0",
-    "@sveltejs/package": "^3.0.3",
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "@types/estree": "^1.0.8",
-    "@types/node": "^24.10.1",
+    "@sveltejs/adapter-static": "^4.0.3",
+    "@sveltejs/kit": "^3.7.1",
+    "@sveltejs/package": "^4.0.1",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/estree": "^1.0.11",
+    "@types/node": "^26.6.12",
     "eslint": "^9.39.1",
     "eslint-plugin-svelte": "^3.13.1",
-    "svelte": "^5.63.0",
-    "svelte-check": "^4.7.8",
+    "svelte": "^5.64.0",
+    "svelte-check": "^4.8.2",
     "svelte-docinfo": "^0.24.0",
-    "svelte2tsx": "^0.7.63",
+    "svelte2tsx": "^0.7.68",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.71.1",
-    "vite": "^8.3.8",
+    "vite": "^8.4.6",
     "vitest": "^5.0.0"
   },
   "sideEffects": [
@@ -124,16 +124,16 @@
     "./package.json": "./package.json",
     "./internal/*": null,
     ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/src/index.js"
     },
     "./*.js": {
-      "types": "./dist/*.d.ts",
-      "default": "./dist/*.js"
+      "types": "./dist/types/*.d.ts",
+      "default": "./dist/src/*.js"
     },
     "./*.ts": {
-      "types": "./dist/*.d.ts",
-      "default": "./dist/*.js"
+      "types": "./dist/types/*.d.ts",
+      "default": "./dist/src/*.js"
     }
   }
 }

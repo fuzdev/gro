@@ -378,7 +378,7 @@ fn planted_project(name: &str) -> Scratch {
         &[
             ("package.json", r#"{"name": "p", "type": "module"}"#),
             ("node_modules/@fuzdev/gro/package.json", package.as_str()),
-            ("node_modules/@fuzdev/gro/dist/invoke.js", "throw 1;\n"),
+            ("node_modules/@fuzdev/gro/dist/src/invoke.js", "throw 1;\n"),
             ("held.txt", "held"),
         ],
     )

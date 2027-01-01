@@ -37,46 +37,6 @@ const cases: Record<string, Case> = runInThisContext(
 const expected: Record<string, unknown> = JSON.parse(readFileSync(EXPECTED, 'utf8'));
 const is_updating = process.env.GRO_UPDATE_NET_FETCH === '1';
 
-const is_node_24 = process.versions.node.startsWith('24.');
-if (is_updating && is_node_24) throw Error('write net_fetch_expected.json on Node 26 or later');
-
-const no_referer = { a: [['/ok', null]], b: [] };
-
-/** The entries of each case that Node 24's `fetch` gives otherwise than the one the file is from. */
-const node_24_expected: Record<string, Record<string, unknown>> = {
-	headers_sent: {
-		// a `Connection` that names another header fails
-		ours: ['failed', []],
-		// a length given twice is sent once
-		'length 3, 3': [
-			200,
-			[
-				{
-					method: 'POST',
-					path: '/ok',
-					host: 'A',
-					headers: { accept: '*/*', 'content-type': 'text/plain;charset=UTF-8' },
-					framing: '3',
-					body: 'abc'
-				}
-			]
-		]
-	},
-	// a `Request` made from another, as `fetch` makes one of its input, loses its referrer
-	referrers: {
-		request: no_referer,
-		clone: no_referer,
-		'of a request': no_referer,
-		'empty init': no_referer,
-		'undefined init': no_referer
-	}
-};
-
-const expected_of = (name: string): unknown =>
-	is_node_24 && node_24_expected[name]
-		? { ...(expected[name] as object), ...node_24_expected[name] }
-		: expected[name];
-
 /**
  * What a case leaves out of the headers it saw: those Node's `fetch` adds and the binary doesn't, and
  * those each client writes for its connection, of which the host and the framing are recorded apart.
@@ -302,7 +262,7 @@ describe('net.fetch as both runtimes have it', () => {
 				c!.close();
 			}
 			if (is_updating && !is_tls) got[name] = JSON.parse(value);
-			assert.deepEqual(JSON.parse(value), is_updating ? got[name] : expected_of(name));
+			assert.deepEqual(JSON.parse(value), is_updating ? got[name] : expected[name]);
 		});
 	}
 

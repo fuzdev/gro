@@ -321,9 +321,10 @@ pub enum CliError {
     #[error("the grants table this binary carries can't be read: {0}")]
     Table(#[source] TableError),
     /// A command runs on the Node gro, and its installed package has no
-    /// `dist/invoke.js` to run.
+    /// `dist/src/invoke.js` to run.
     #[error(
-        "{} runs on the Node gro, and {} is missing: the installed {GRO_PACKAGE} isn't built",
+        "{} runs on the Node gro, and {} is missing: the installed {GRO_PACKAGE} isn't built, \
+         or is older than this gro",
         command_line(.command.as_deref()),
         escape_controls(&.path.to_string_lossy())
     )]
@@ -334,7 +335,7 @@ pub enum CliError {
         path: PathBuf,
     },
     /// A command runs on the Node gro in Gro's own checkout, and its build
-    /// has no `dist/invoke.js` or `dist/loader.js` to run: the checkout is
+    /// has no `dist/src/invoke.js` or `dist/src/loader.js` to run: the checkout is
     /// unbuilt, or partly built.
     #[error(
         "{} runs on the Node gro, and {} is missing: this checkout of {GRO_PACKAGE} isn't built. \

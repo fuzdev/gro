@@ -494,7 +494,7 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                 (
                     roots.clone(),
                     NodeGroFix::Checkout,
-                    "unconfined on the Node gro from the checkout's root (./dist/gro.js <args>)",
+                    "unconfined on the Node gro from the checkout's root (./dist/src/gro.js <args>)",
                 ),
                 (
                     roots.clone().with_gro_checkout(false),
@@ -677,7 +677,7 @@ fn a_split_module_with_none_on_gro_names_the_node_gro() {
     for (node_gro, on_node_gro) in [
         (
             NodeGroFix::Checkout,
-            "unconfined on the Node gro from the checkout's root (./dist/gro.js <args>)",
+            "unconfined on the Node gro from the checkout's root (./dist/src/gro.js <args>)",
         ),
         (
             NodeGroFix::Installed,

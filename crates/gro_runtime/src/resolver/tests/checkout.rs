@@ -300,7 +300,7 @@ fn a_svelte_module_s_fix_names_the_checkout_s_node_gro() {
         ResolveErrorKind::SvelteModule(NodeGroFix::Checkout).to_string(),
         "a Svelte module (.svelte.ts, .svelte.js, or a name like .svelte.test.ts) needs the \
          Svelte compiler, which is not supported yet. Fix: run it unconfined on the Node gro from \
-         the checkout's root (./dist/gro.js <args>, like ./dist/gro.js test for a .svelte.test.ts)"
+         the checkout's root (./dist/src/gro.js <args>, like ./dist/src/gro.js test for a .svelte.test.ts)"
     );
     assert_eq!(
         ResolveErrorKind::SvelteModule(NodeGroFix::Installed).to_string(),

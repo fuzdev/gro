@@ -348,7 +348,7 @@ fn a_package_s_esm_fix_in_gro_s_checkout_names_its_node_gro() {
     };
     let fix = "Fix: use a version with an ESM build, vendor an ESM bundle of it into the \
                project, or run it unconfined on the Node gro from the checkout's root \
-               (./dist/gro.js <args>)";
+               (./dist/src/gro.js <args>)";
     assert_eq!(
         message("no_exports"),
         format!(

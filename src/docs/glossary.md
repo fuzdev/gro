@@ -138,7 +138,7 @@ the value, or an error with its kind, which a caller branches on.
 
 `-A` (Deno's `--allow-all`, which `gro run` spells only `-A`), which makes a run [unconfined](#unconfined):
 built on `gro run`, where it grants every builtin module to every module of the run, `env` with every variable, `fs` with every directory, `net` with every host at any address, `spawn` with any program.
-`gro <command>` refuses it before the command word, and after it for every command gro runs itself, since that run is always boxed (a command left to Node passes it to the Node gro), so a command of Gro's runs unconfined only on the Node gro (`node_modules/.bin/gro`, or `./dist/gro.js` in Gro's own checkout).
+`gro <command>` refuses it before the command word, and after it for every command gro runs itself, since that run is always boxed (a command left to Node passes it to the Node gro), so a command of Gro's runs unconfined only on the Node gro (`node_modules/.bin/gro`, or `./dist/src/gro.js` in Gro's own checkout).
 It's the one flag that widens every default at once, the [deny overlays](#deny-overlays) included as designed, and never a default itself; some grants are as strong (a child's whole environment) and are shown that way.
 Narrower ways to widen sit beside each default, like a blanket net grant (`--allow-net='*'`) and the JIT flag for `gro eval`.
 

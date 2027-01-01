@@ -200,7 +200,7 @@ fn what_gro_s_library_doesn_t_serve_is_refused_by_kind() {
     };
     assert_eq!(
         message("@fuzdev/gro/invoke.ts"),
-        node_only("from the checkout's root (./dist/gro.js <args>)")
+        node_only("from the checkout's root (./dist/src/gro.js <args>)")
     );
     let other = roots.clone().with_gro_checkout(false);
     let error = resolve_gro(&watched, "@fuzdev/gro/invoke.ts", &main, &other).unwrap_err();
@@ -663,7 +663,7 @@ fn an_embedded_module_s_common_js_peer_names_the_project_s_node_gro() {
         ),
         (
             "@fuzdev/gro",
-            "unconfined on the Node gro from the checkout's root (./dist/gro.js <args>)",
+            "unconfined on the Node gro from the checkout's root (./dist/src/gro.js <args>)",
         ),
     ] {
         let package_json = format!(r#"{{"name": "{project}", "type": "module"}}"#);

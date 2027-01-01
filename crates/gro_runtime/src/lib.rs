@@ -280,7 +280,7 @@ pub const INSTALLED_GRO: &str = "node_modules/.bin/gro";
 /// Gro's own checkout's Node CLI, as a command names it: the build's
 /// `bin`, which runs by its shebang, and never a `gro` on `PATH`, which
 /// may be gro itself.
-pub const CHECKOUT_GRO: &str = "./dist/gro.js";
+pub const CHECKOUT_GRO: &str = "./dist/src/gro.js";
 
 /// The UTF-8 encoding of U+FEFF, the byte order mark, which a module's
 /// source and git's config may start with.

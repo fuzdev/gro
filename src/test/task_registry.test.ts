@@ -102,7 +102,7 @@ describe('task_registry_find', () => {
 
 	test('skips tasks in node_modules and build output', async () => {
 		const dir = create_project([
-			'node_modules/@fuzdev/gro/dist/check.task.js',
+			'node_modules/@fuzdev/gro/dist/src/check.task.js',
 			'dist/b.task.js',
 			'build/c.task.js',
 			'.svelte-kit/e.task.js',

@@ -52,8 +52,7 @@ pub fn sentences() -> Vec<Said> {
             "So a rename or hard link between two directories the run writes separately fails with \
              `EXDEV`, where a copy works.",
         ),
-        said("so removing or renaming one that isn't there says `EROFS` too"),
-        said("and Node's recursive `mkdir` there says `ENOENT`."),
+        said("so removing or renaming one that isn't there says `EROFS` too."),
     ]
 }
 
@@ -257,7 +256,7 @@ fn a_run_s_mounts_answer_as_the_docs_state() {
     ));
     assert_eq!(code, Some(0), "{output}");
     let (between, missing, node) = if mounted() {
-        ("EXDEV", "EROFS", "ENOENT")
+        ("EXDEV", "EROFS", "EROFS")
     } else {
         ("ok", "ENOENT", "EACCES")
     };

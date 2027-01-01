@@ -102,6 +102,7 @@ const PACKAGE_MODULES = [
 	'gro_helpers.ts',
 	'gro_plugin_server.ts',
 	'gro_plugin_sveltekit_app.ts',
+	'gro_plugin_sveltekit_library.ts',
 	'input_path.ts',
 	'internal/code_points.ts',
 	'internal/env_name.ts',
@@ -158,12 +159,10 @@ const PACKAGE_MODULES_BEYOND_THE_CLI = [
 // library modules whose closure still reaches Node, each with what it reaches
 const EXCEPTIONS = [
 	// the tsv host module, whose Node file a relative import loads
-	'dist_rewrite_imports.ts',
 	'gen_helpers.ts',
 	// and through them the default config and its plugins
 	'gro.config.default.ts',
 	'gro_plugin_gen.ts',
-	'gro_plugin_sveltekit_library.ts',
 	// the config, which hashes with the blake3 host module and loads the default config
 	'gro_config.ts',
 	// the CLI's body, which loads the config through `gro_config.ts`

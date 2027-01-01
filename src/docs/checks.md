@@ -74,7 +74,7 @@ or finds no network (`ENETUNREACH`, or `EAI_AGAIN` for a host name).
 When a run fails after a tool it started did, it ends with a `note:` line naming the box's network, what each tool may write, and the flags that widen it.
 The note can't tell a wall from the tool's own failure, so it says the failure may be the tool's own
 ([box](box.md#when-a-command-hits-a-wall)).
-What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/gro.js <command>` in Gro's own checkout, which confines nothing.
+What no flag reaches runs on the Node gro, `node_modules/.bin/gro <command>`, or `./dist/src/gro.js <command>` in Gro's own checkout, which confines nothing.
 
 ## What it doesn't hold
 

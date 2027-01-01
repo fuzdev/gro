@@ -128,37 +128,6 @@ export const has_forwarded_flag = (
 };
 
 /**
- * Gets the value of the last flag `name` in `forwarded_argv`, by a scan, not a parse:
- * `--name value` or `--name=value`, and for a one-character `short`, `-short value` or `-shortvalue`,
- * not inside a group of short flags like `-wo dir`.
- * @param forwarded_argv - the verbatim forwarded args, from `to_forwarded_argv`
- * @param name - the long flag name without dashes
- * @param short - the one-character short flag name, if any
- * @returns the value, `''` for `--name=`, and the next arg even when it's a flag, or `null` when the
- * flag is absent or is the last arg
- */
-export const to_forwarded_flag_value = (
-	forwarded_argv: Array<string>,
-	name: string,
-	short?: string
-): string | null => {
-	let value: string | null = null;
-	for (let i = 0; i < forwarded_argv.length; i++) {
-		const arg = forwarded_argv[i]!;
-		const next = forwarded_argv[i + 1];
-		if (arg === '--' + name || (short !== undefined && arg === '-' + short)) {
-			value = next ?? null;
-			i++;
-		} else if (arg.startsWith('--' + name + '=')) {
-			value = arg.slice(name.length + 3);
-		} else if (short !== undefined && arg.length > 2 && arg.startsWith('-' + short)) {
-			value = arg.slice(2);
-		}
-	}
-	return value;
-};
-
-/**
  * Gets the parsed args forwarded to the Gro task `command`,
  * like `gro test` given `gro check -- gro test --coverage`, or `{}` when none are.
  * Outside tools get verbatim args with `to_forwarded_argv` instead.

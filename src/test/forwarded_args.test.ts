@@ -11,7 +11,6 @@ import {
 	to_forwarded_args,
 	to_forwarded_args_by_command,
 	to_forwarded_argv,
-	to_forwarded_flag_value,
 	to_implicit_rest_args,
 	to_unread_flag_sections
 } from '#lib/forwarded_args.ts';
@@ -205,29 +204,6 @@ describe('to_forwarded_argv', () => {
 	test('a command named only as a later arg is no section', () => {
 		const raw_rest_args = to_raw_rest_args('x -- --tool eslint --fix'.split(' '));
 		expect(to_forwarded_argv('eslint', raw_rest_args)).toEqual([]);
-	});
-});
-
-describe('to_forwarded_flag_value', () => {
-	test('reads the value of each form', () => {
-		expect(to_forwarded_flag_value(['--output', 'a'], 'output', 'o')).toBe('a');
-		expect(to_forwarded_flag_value(['--output=a'], 'output', 'o')).toBe('a');
-		expect(to_forwarded_flag_value(['--output='], 'output', 'o')).toBe('');
-		expect(to_forwarded_flag_value(['-o', 'a'], 'output', 'o')).toBe('a');
-		expect(to_forwarded_flag_value(['-oa'], 'output', 'o')).toBe('a');
-	});
-
-	test('the last one wins', () => {
-		expect(to_forwarded_flag_value(['-o', 'a', '--x', '--output=b'], 'output', 'o')).toBe('b');
-		expect(to_forwarded_flag_value(['--output=b', '-oc'], 'output', 'o')).toBe('c');
-	});
-
-	test('null when absent or without a value', () => {
-		expect(to_forwarded_flag_value(['-wo', 'd'], 'output', 'o')).toBe(null); // groups aren't read
-		expect(to_forwarded_flag_value([], 'output', 'o')).toBe(null);
-		expect(to_forwarded_flag_value(['--outputs', 'a', '-x', 'o'], 'output', 'o')).toBe(null);
-		expect(to_forwarded_flag_value(['-oa'], 'output')).toBe(null);
-		expect(to_forwarded_flag_value(['--output'], 'output', 'o')).toBe(null);
 	});
 });
 

@@ -22,11 +22,11 @@ test('to_gro_package_dir finds the package dir from source or dist under any dir
 		'/a/.claude/worktrees/wt1/'
 	);
 	assert.strictEqual(
-		to_gro_package_dir('/a/node_modules/@fuzdev/gro/dist/internal/node_platform.js'),
+		to_gro_package_dir('/a/node_modules/@fuzdev/gro/dist/src/internal/node_platform.js'),
 		'/a/node_modules/@fuzdev/gro/'
 	);
 	assert.strictEqual(
-		to_gro_package_dir('/a/my_fork/dist/internal/node_platform.js'),
+		to_gro_package_dir('/a/my_fork/dist/src/internal/node_platform.js'),
 		'/a/my_fork/'
 	);
 });

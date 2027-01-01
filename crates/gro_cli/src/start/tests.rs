@@ -413,7 +413,7 @@ fn a_kernel_below_the_floor_falls_back_unless_the_policy_refuses() {
         format!(
             "{BINARY_NAME} refuses running the project's Node gro, which confines nothing, in the \
              kernel box's place, unless GRO_FALLBACK=all: the kernel's Landlock is ABI 5, below \
-             the ABI 6 (Linux 6.12) the kernel box needs. Run ./dist/gro.js check --watch for \
+             the ABI 6 (Linux 6.12) the kernel box needs. Run ./dist/src/gro.js check --watch for \
              the project's, unconfined"
         )
     );
@@ -470,7 +470,7 @@ fn the_binary_main_plan_is_the_run_s() {
             cli_name: BINARY_NAME,
             command_line: format!("{BINARY_NAME} check"),
             grant_flags: &["--allow-read=src".to_owned(), "--allow-env=B".to_owned()],
-            node_command: Some("./dist/gro.js check --watch".to_owned()),
+            node_command: Some("./dist/src/gro.js check --watch".to_owned()),
             vitest_module_cache: None,
             diffs_policy: true,
             listed_task: Some(&listed),
@@ -542,7 +542,7 @@ fn the_node_builtin_hint_names_the_project_s_node_gro() {
     );
     assert_eq!(
         node_builtin_hint(NodeGro::Checkout, &cli_args),
-        format!("{hint}: ./dist/gro.js gen 'src/a b' --check")
+        format!("{hint}: ./dist/src/gro.js gen 'src/a b' --check")
     );
     assert_eq!(
         node_builtin_hint(NodeGro::Absent, &cli_args),
@@ -578,7 +578,7 @@ fn the_refusals_before_the_box_print_their_texts_and_codes() {
         unconfined(NodeGro::Checkout),
         format!(
             "-A would run a command of Gro's unconfined, and {BINARY_NAME} runs each in a kernel box: \
-             the project's Node gro is the unconfined spelling (./dist/gro.js check)"
+             the project's Node gro is the unconfined spelling (./dist/src/gro.js check)"
         )
     );
     assert_eq!(

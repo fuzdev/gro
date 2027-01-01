@@ -11,4 +11,6 @@ import { noop, noop_async } from '@fuzdev/fuz_util/function.ts';
 
 export const applyAction: typeof base_applyAction = noop_async;
 export const deserialize: typeof base_deserialize = () => ({}) as any;
-export const enhance: typeof base_enhance = () => ({ destroy: noop });
+// an attachment as `{@attach enhance()}`, and an action result as `use:enhance`, called with the form
+export const enhance = ((form_or_submit?: unknown) =>
+	typeof form_or_submit === 'object' ? { destroy: noop } : noop) as typeof base_enhance;
