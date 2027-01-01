@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::support::{
-    DEADLINE, FGRO, KillOnDrop, Scratch, fgro_command, lines, spawn, wait_bounded,
+    COLOR_VARS, DEADLINE, FGRO, KillOnDrop, Scratch, fgro_command, lines, spawn, wait_bounded,
 };
 use crate::{REFUSALS_FAIL, run_in, run_with, temp_fixtures};
 
@@ -265,6 +265,10 @@ fn a_terminal_is_read_a_line_at_a_time() {
         script
             .args(["-qec", &format!("'{FGRO}' run {flags}main.js"), "/dev/null"])
             .current_dir(&fixtures.0);
+        for name in COLOR_VARS {
+            script.env_remove(name);
+        }
+        script.env("NO_COLOR", "1");
         let output = spawn(script, b"typed\n");
         let shown = String::from_utf8_lossy(&output.stdout);
         assert!(shown.contains("true \"typed\\n\"\r\n"), "{flags}: {shown}");
