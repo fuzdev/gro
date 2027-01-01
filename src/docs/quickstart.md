@@ -11,19 +11,28 @@ This page is the short path in. The [runtime](runtime.md) doc has the why and th
 
 ## What it needs
 
-- Linux on x86_64: the build links a pinned x86_64 V8 archive, and the crates don't compile for another OS.
-- Landlock at its sixth ABI, which is Linux 6.12 or later, for the kernel box.
-  Below it, `gro run` and a command like `gro check` are refused, exit 2, unless `GRO_FALLBACK=all` is set,
-  which runs `gro run` in no box and the command on the Node gro instead, each saying so ([box](box.md#how-it-goes-up)).
-- Unprivileged user namespaces, for the box's own network, mounts, and process list. Ubuntu restricts them through AppArmor by default.
-  There the box still goes up, with its limits on what a run reads, writes, and starts,
-  but no program in it opens an internet socket, so a test that binds `127.0.0.1` fails,
-  a run can change the mode and times of files it doesn't write,
-  and its programs can read the command line of every process you can see.
-  A run that may start a program says so in a `note:` line, and one that starts none says nothing ([box](box.md#namespaces)).
-- glibc 2.36 or later.
-- For a command of Gro's, a real `node` first on `PATH`: a script there, like a version manager's shim, is refused before anything runs, exit 2,
-  naming the fix, unless `--allow-run-in=` names its directory ([box](box.md#how-it-goes-up)).
+- **Linux on x86_64.** The build links a pinned x86_64 V8 archive, and the crates don't compile for another OS.
+- **Linux 6.12 or later with Landlock on**, since the kernel box needs Landlock's sixth ABI.
+  Without it, `gro run` and a command like `gro check` are refused, exit 2.
+  Under `GRO_FALLBACK=all`, `gro run` runs in no box and the command runs on the Node gro, each saying so ([box](box.md#how-it-goes-up)).
+- **Unprivileged user namespaces**, for the box's own network, mounts, and process list.
+  Ubuntu restricts them by default, through AppArmor.
+  There the box still goes up, with its limits on what a run reads, writes, and starts, but it leaves more open and has no loopback
+  ([below](#without-user-namespaces)).
+- **glibc 2.36 or later.**
+- **A real `node` first on `PATH`**, for a command that starts the project's Node tools, like `gro check`.
+  A script there, like a version manager's shim, is refused before anything runs, exit 2, naming the fix.
+  `--allow-run-in=` naming its directory lifts the refusal ([box](box.md#how-it-goes-up)).
+
+### Without user namespaces
+
+- No program in the box opens an internet socket, so a test that binds `127.0.0.1` fails.
+- A run can change the mode and times of files it doesn't write.
+- The programs a run starts can read the command line of every process you can see.
+- `--allow-net=` is refused for a run that may start a program, exit 2.
+
+A run that may start a program says so in a `note:` line.
+One that starts none says nothing ([box](box.md#namespaces)).
 
 ## Get the binary
 
@@ -46,13 +55,16 @@ gro --version
 ```
 
 The built file is `fgro`, so a development build never collides with a `gro` on `PATH`,
-and it prints `gro`. Installed as `gro`, it runs what it can itself and hands some commands, like `dev` and `build`, to the project's [Node gro](glossary.md#the-node-gro), saying so ([below](#gro-check-in-its-box)).
+and it prints `gro`. Installed as `gro`, it runs what it can itself.
+It hands some commands, like `dev` and `build`, to the project's [Node gro](glossary.md#the-node-gro), saying so ([below](#gro-check-in-its-box)).
 [Install](runtime.md#install) has more, like pinning the binary by its hash.
 
 ## A confined run
 
-`gro run` runs a JS or TypeScript module. In a project, its own modules can read the project's tree and write to the terminal,
-and everything else takes a flag for that run.
+`gro run` runs a JS or TypeScript module. In a project, the project's own modules can read its files and write to the terminal.
+Writing a file, reading one outside the project, reading an environment variable, starting a program, or using the network
+takes a flag for that run.
+
 Make a project in a directory you own (the transcripts below show it at `/home/you/demo`):
 
 ```bash
@@ -106,10 +118,13 @@ The flags are listed in [run](run.md#usage), and `-A` runs with every grant and 
 
 ## A package's grant
 
-A dependency that imports a [host module](glossary.md#host-modules) that needs a grant, like `fs` or `stdout`, needs an entry in the project's policy file, `gro.policy.json`.
+Some [host modules](glossary.md#host-modules), like `fs` and `stdout`, need a grant.
+A dependency that imports one needs an entry in the project's policy file, `gro.policy.json`.
 Here `reader` stands for an installed package whose module imports `fs` and reads a directory it's given.
-Install Gro and TypeScript first, since a later `npm i` would remove the hand-written `reader`, a package npm didn't install
-(the next section uses them; `<version>` is what `gro --version` prints):
+
+The next section uses Gro and TypeScript, so install them first:
+a later `npm i` would remove `reader`, which you write by hand and npm didn't install.
+`<version>` is what `gro --version` prints:
 
 ```bash
 npm i -D --save-exact @fuzdev/gro@<version> typescript@6
@@ -184,25 +199,37 @@ error: a refusal fails the run, whether or not the program caught it
 hint: add the directory to packages["reader"].fs.read in the project's gro.policy.json to grant what fs refused package 'reader'
 ```
 
-A package can be accepted `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`, the hosts it reaches, so far.
-`env` and `spawn` can't be accepted for a package yet, so a package that imports one fails to link on gro, short of `gro run -A`.
+So far the file can accept a package `args`, `exit`, `stdout`, `stderr`, `fs`, and `net`, by the hosts it reaches.
+It can't accept `env` or `spawn` yet, so a package that imports either fails to link on gro, short of `gro run -A`.
 The refusal names the ways through: the project's code can hand the package what it needs, or the project can use a version that doesn't import it
 ([the policy file](authority.md#the-policy-file)).
 
 ## `gro check` in its box
 
-A command of Gro's, like `gro check`, `test`, `typecheck`, `gen`, or `format`, runs from Gro's code embedded in the binary,
-in a kernel box with every tool it starts.
-The project installs the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside `@fuzdev/gro`,
-and installs `@fuzdev/gro` at the binary's version or not at all; another version is refused, exit 2, unless `GRO_FALLBACK=all` ([task](task.md#commands-left-to-the-node-gro)).
-`gro check`'s typecheck runs `tsc`, so the project installs TypeScript, as above, and has a `tsconfig.json` too.
-In the box the project is read-only but for the command's own [write roots](glossary.md#write-root), and there's no network but the run's own loopback, short of the hosts `--allow-net=` gives the project's own modules.
-Under your home directory the run reads only the project's own trees, the directories outside it that this machine trusts for it, the programs the run pins,
-what git reads there, what cargo and rustup read there when a flag grants them, what a grant flag names, and its temp directory where `TMPDIR` puts it there ([box](box.md#what-a-commands-box-admits)).
+Gro's check commands, like `gro check`, `test`, `typecheck`, `gen`, and `format`, run from Gro's code embedded in the binary,
+in a kernel box with every tool they start.
+
+In that box:
+
+- **Writes:** the project is read-only but for the command's own [write roots](glossary.md#write-root).
+- **Network:** there's none but the run's own loopback. `--allow-net=` gives the project's own modules the hosts it names, and the tools nothing.
+- **Reads under your home directory:** the run reads only these ([box](box.md#what-a-commands-box-admits)):
+  - the project's own trees, and the directories outside it that this machine trusts for it
+  - the programs the run pins, like `node`
+  - what git reads, and what cargo and rustup read when a flag grants them
+  - what a grant flag names
+  - the run's temp directory, where `TMPDIR` puts it there
+
 A project whose `node_modules` links a directory outside it, like a sibling checkout, is refused until you trust that directory with `gro trust` ([box](box.md#machine-trust)).
 [checks](checks.md) has the walls a project's own checks meet first, and the flag for each.
 
-`tsconfig.json`:
+The project installs:
+
+- the peers Gro's code imports, like `@fuzdev/fuz_util` and `@fuzdev/fuz_schema`, which npm installs beside `@fuzdev/gro`
+- `@fuzdev/gro` at the binary's version, or not at all. Another version is refused, exit 2, unless `GRO_FALLBACK=all` ([task](task.md#commands-left-to-the-node-gro)).
+- TypeScript, as above, since `gro check`'s typecheck runs `tsc` here
+
+`tsc` also needs a `tsconfig.json`:
 
 ```json
 {
@@ -216,9 +243,9 @@ A project whose `node_modules` links a directory outside it, like a sibling chec
 }
 ```
 
-Before any JS runs, `gro check` diffs the policy file against what packages import when the project's config, its genfiles, or the tasks the file lists ([its tasks](authority.md#its-tasks)) reach them,
-never a `gro run` script, so give the project a genfile that imports `reader`
-(in `gro format`'s style, which `gro check` holds `src/` to), and generate its output:
+Before any JS runs, `gro check` diffs the policy file against what packages import.
+It looks at the packages that the project's config, its genfiles, and [the tasks the file lists](authority.md#its-tasks) reach, never at those only a `gro run` script reaches.
+So give the project a genfile that imports `reader`, in `gro format`'s style, which `gro check` holds `src/` to:
 
 ```ts
 // src/notes.gen.ts
@@ -229,6 +256,8 @@ export const gen = async (): Promise<string> => {
 	return `export const NOTES = ${JSON.stringify(notes)};\n`;
 };
 ```
+
+Generate its output, then check:
 
 ```console
 $ gro gen
@@ -252,7 +281,7 @@ error: gro check fails because gro.policy.json doesn't accept what the packages 
 ```
 
 `gro policy` prints the same diff, then lists the policy file against what every installed package's files import.
-It writes nothing, and recording an acceptance is an edit you make by hand:
+It writes nothing. To accept a need, edit the file by hand.
 
 ```console
 $ gro policy
@@ -274,9 +303,13 @@ Some commands run on the project's Node gro, which confines nothing, after a `no
 `dev`, `build`, `clean`, `check --build`, a command that installs, `task`'s listing, and a project task the policy file doesn't list
 ([task](task.md#commands-left-to-the-node-gro)).
 Those are the command line's choice. For any other reason gro refuses to leave the box, exit 2, before anything runs:
-a project that installed another version of `@fuzdev/gro`, a kernel below Landlock's sixth ABI, or a `gro run` without `-A` whose box can't go up.
+
+- a project that installed another version of `@fuzdev/gro`
+- a kernel below Landlock's sixth ABI
+- a `gro run` without `-A` whose box can't go up
+
 `GRO_FALLBACK=all` allows each, after a `note:` line.
-Unset, the refusal reads:
+Unset, the refusal for another version reads:
 
 ```console
 $ gro check
@@ -294,11 +327,13 @@ TypeScript is stripped, not compiled, so only erasable syntax loads ([typescript
 ## What it doesn't hold
 
 - The box reads the whole project, so `.env*` files and any other secret kept in the tree are readable to every process in a run
-  ([box](box.md#open)). With `--allow-net=`, the project's code can send them to the hosts it names, and a package accepted `net` to those its entry holds too, no other flag needed.
+  ([box](box.md#open)).
+  With `--allow-net=`, the project's code can send them to the hosts the flag names, with no other flag.
+    So can a package accepted `net`, but only to those of the flag's hosts that its entry also names.
 - The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing a host module.
-  A package's `fs` view, the directories its entry names, and the hosts its `net` reaches are each a [guardrail](glossary.md#guardrail) until the intrinsics are frozen:
-  a package granted nothing can patch a shared prototype and catch a handle the project passes through it,
-  so against a dependency written to steal, the bound is the run's whole grant set and its box ([threat model](authority.md#threat-model)).
+  The directories a package's `fs` reaches and the hosts its `net` reaches are each only a [guardrail](glossary.md#guardrail) until the intrinsics are frozen.
+  Until then, a package granted nothing can patch a shared prototype and catch a handle the project passes through it.
+  So against a dependency written to steal, the bound is the run's whole grant set and its box ([threat model](authority.md#threat-model)).
 - `gro policy` and `gro check`'s diff are [review signals](glossary.md#review-signal): they see what files import by name,
   not what a module is handed, what a computed `import()` reaches, or a `gro run` script.
 - Install runs outside any run, and so do the commands gro leaves to the Node gro
