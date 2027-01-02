@@ -619,13 +619,14 @@ Reportable upstream: no, a policy of gro's.
 
 `deno_web` carries web APIs gro installs no global for: the geometry
 classes (`DOMMatrix` and its kin), the stylesheet classes, `ImageData`,
-`BroadcastChannel`, and the lock manager. Upstream declares and links
-their ops and classes, which no gro runtime registers, and the geometry
-module's CSS parsing needs `cssparser`.
+`BroadcastChannel`, `MessageChannel`, and the lock manager. Upstream declares
+and links their ops and classes, which no gro runtime registers, and the
+geometry module's CSS parsing needs `cssparser`.
 
 - `lib.rs`, the `mod` list: no `broadcast_channel`, `css_stylesheet`,
-  `css_value`, `f64`, `geometry`, `image_data`, or `locks`, and no
-  `pub use` of `create_css_style_sheet` or `InMemoryBroadcastChannel`
+  `css_value`, `f64`, `geometry`, `image_data`, `locks`, or `message_port`,
+  and no `pub use` of `create_css_style_sheet`, `InMemoryBroadcastChannel`, or
+  the message ports' names
 - `lib.rs`, the `extension!` call: none of those modules' ops or classes,
   no `enable_css_parser_features` or `bc` option, and none of their state
 - `Cargo.toml`: no `cssparser` dependency, which only `css_value.rs` and
@@ -636,12 +637,31 @@ reapplies over an upstream change to them. The scripts of these APIs
 (`01_broadcast_channel.js`, `16_image_data.js`, `17_geometry.js`,
 `18_css_stylesheet.js`) and the others no script gro loads names
 (`01_mimesniff.js`, `04_global_interfaces.js`, `10_filereader.js`,
-`12_location.js`) stay too, undeclared (the lazy scripts' entry above).
+`12_location.js`) stay too, undeclared (the lazy scripts' entry above), as
+does `13_message_port.js`, which gro's bootstrap answers for.
 An upgrade whose kept code uses a module left out fails to compile, and
 one whose loaded script names a script gro doesn't declare fails
 `gro_runtime`'s walk of the scripts (`bootstrap/web_scripts.rs`). The
 crate's own benches still call `init` with the two options; they're
 never built.
+
+Reportable upstream: no, gro's.
+
+### Only the ops gro's scripts read
+
+No script gro loads reads five ops of the modules it keeps. No gro runtime
+registers them, and the binary linked each for nothing.
+
+- `lib.rs`: no `op_base64_decode_into`, `op_base64url_decode`,
+  `op_base64url_decode_into`, or `op_base64url_encode_from_buffer`, nor
+  `base64_decode_into_slice`, which only they call
+- `console/mod.rs`: no `mod preview`, whose one op is `op_preview_entries`;
+  `preview.rs` stays on disk, compiled by nothing
+
+The crate's own tests of `base64_decode_into_slice`, in `lib.rs`, no longer
+compile; they're never built. `gro_runtime`'s tests fail on an op `deno_web`
+declares that no script gro loads reads, and on one a script reads that the
+runtime doesn't register (`bootstrap/web_scripts.rs`).
 
 Reportable upstream: no, gro's.
 
@@ -954,14 +974,14 @@ Reportable upstream: no, it's for gro's snapshot.
    then `cargo xtask check` reruns the vendor check and, in its snapshot
    build, the check that the snapshot reproduces byte for byte.
 6. For `deno_core` and `deno_web`, review each op the upgrade adds, removes,
-   or renames: the pins in `crates/gro_runtime/tests/` fail until they match
-   (`op_names.txt`, the ops the runtime registers, and `dropped_op_names.txt`,
-   the web ops it drops). An op a script the runtime loads reads joins
-   `bootstrap::WEB_OPS` (a class, `WEB_CLASSES`), which the tests of
-   `bootstrap/web_scripts.rs` check against the scripts, and an op the
+   or renames: the pin in `crates/gro_runtime/tests/`, `op_names.txt`, the ops
+   the runtime registers, fails until it matches. An op a script the runtime
+   loads reads joins `bootstrap::WEB_OPS` (a class, `WEB_CLASSES`), and one no
+   script reads joins the ones the patch leaves out of `deno_web`; the tests
+   of `bootstrap/web_scripts.rs` check both against the scripts. An op the
    runtime registers that compiles code, imports, or reads the clock or
-   randomness joins `bootstrap::REFUSED_OPS` (a web op no script reads stays
-   dropped, and eval refuses only registered ops).
+   randomness joins `bootstrap::REFUSED_OPS` (eval refuses only registered
+   ops).
 7. For `deno_core`, check that it still asks the loader's
    `should_load_synthetic_esm` afresh at each site that would build or
    evaluate a synthetic module (the `import()` fast path in

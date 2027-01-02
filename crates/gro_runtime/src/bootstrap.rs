@@ -105,15 +105,14 @@
 //!
 //! **The web ops.** gro builds `deno_web` without its modules for more of the
 //! web than the bootstrap installs (the geometry and stylesheet classes,
-//! `ImageData`, the broadcast channel, the lock manager: gro's patch,
-//! `vendor/README.md`), and the crate still declares a few ops no script
-//! the runtime loads reads (base64url's among them). The runtime registers
+//! `ImageData`, the broadcast channel, the lock manager, the message ports)
+//! and without the other ops no script the runtime loads reads (base64url's
+//! among them): gro's patch, `vendor/README.md`. The runtime registers
 //! the ops on [`WEB_OPS`] and the classes on [`WEB_CLASSES`], which a script
-//! it can load reads, and drops the rest from the extension before the
-//! runtime or the snapshot is made ([`restrict`]), so no start makes a
-//! function for an op no script reads, and an op or class a `deno_web`
-//! upgrade adds is dropped until it's reviewed. `web_scripts` holds the two
-//! lists to the scripts.
+//! it can load reads, and drops any other from the extension before the
+//! runtime or the snapshot is made ([`restrict`]), so an op or class a
+//! `deno_web` upgrade adds is dropped until it's reviewed. `web_scripts`
+//! holds the two lists to the scripts, and the crate to declaring no other.
 //!
 //! **The lazily loaded globals.** No snapshot holds the scripts of
 //! `URLPattern`, the streams, `Blob` and `File`, the compression streams,

@@ -79,9 +79,9 @@ fn every_op_a_loadable_script_reads_is_registered() {
 /// that adds, removes, or renames one fails here and gets a look: an op
 /// that compiles code, imports, or reads the clock or randomness joins
 /// `bootstrap::REFUSED_OPS`. Of the web extensions' ops these are the
-/// kept ones (`bootstrap::WEB_OPS`, `bootstrap::WEB_CLASSES`); the ones
-/// the runtime drops are pinned beside them, in
-/// `tests/dropped_op_names.txt`, where a `deno_web` bump's new op lands.
+/// kept ones (`bootstrap::WEB_OPS`, `bootstrap::WEB_CLASSES`); a
+/// `deno_web` bump's new op is dropped, and fails a test of
+/// `bootstrap::web_scripts`.
 /// An eval runtime registers the same names, since the middleware keeps
 /// each refused op's name, and every name eval refuses is registered, so
 /// none is refused in name only. To accept a change deliberately, write

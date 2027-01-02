@@ -104,7 +104,7 @@ break without noticing, each with the file that owns it.
 - These fail when the surface moves, and each is updated by review, not by
   regenerating it blind:
   - `gro_runtime/tests/native_members.txt`, `bootstrap_functions.txt`,
-    `op_names.txt`, `dropped_op_names.txt`, and `refused_op_names.txt` pin the
+    `op_names.txt`, and `refused_op_names.txt` pin the
     members, the functions the bootstrap is handed, and the ops. `bootstrap::REFUSED_OPS` lists the ops eval refuses, and `WEB_OPS` and
     `WEB_CLASSES` what is registered of `deno_web`
   - `gro_runtime/tests/host_modules.txt` pins the host modules, the one list

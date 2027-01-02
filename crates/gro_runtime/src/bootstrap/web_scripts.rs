@@ -335,19 +335,18 @@ fn the_kept_web_ops_are_the_ones_a_loadable_script_reads() {
     }
 }
 
-/// Every op and class the web extensions declare and the runtime drops,
-/// pinned in `tests/dropped_op_names.txt` as the registered ones are in
-/// `tests/op_names.txt`, a class by its constructor and its methods: a
-/// `deno_web` upgrade that adds an op or a class adds it here, since it's on
-/// neither kept list, and fails until it's reviewed. One a loadable script
-/// reads then joins the kept list (the test above fails until it does), and
-/// `REFUSED_OPS` too when it compiles code, imports, or reads the clock or
-/// randomness; one no script reads stays dropped, which no list of refusals
-/// names, since eval refuses only ops the runtime registers. To accept a
-/// change deliberately, write the list the assertion prints over the file,
-/// one name a line.
+/// The web extensions declare no op or class the runtime would drop: gro's
+/// patch of `deno_web` leaves out each one no loadable script reads, so the
+/// binary links none. A `deno_web` upgrade that adds one, or that brings one
+/// back, fails here, since it's on neither kept list, a class by its
+/// constructor and its methods. One a loadable script reads then joins the
+/// kept list (the test above fails until it does), and `REFUSED_OPS` too when
+/// it compiles code, imports, or reads the clock or randomness; one no script
+/// reads joins the ones the patch leaves out (`vendor/README.md`). Until then
+/// the runtime drops it, and no list of refusals names it, since eval refuses
+/// only ops the runtime registers.
 #[test]
-fn the_dropped_web_ops_are_pinned() {
+fn the_web_extensions_declare_no_op_the_runtime_drops() {
     let mut dropped: Vec<&str> = Vec::new();
     for extension in declared_extensions(Some(crate::test_support::web_scripts())) {
         if extension.name == "gro" {
@@ -364,12 +363,8 @@ fn the_dropped_web_ops_are_pinned() {
         let ops = extension.ops.iter().map(|op| op.name);
         dropped.extend(ops.filter(|name| !WEB_OPS.contains(name)));
     }
-    let mut listed = dropped.join("\n");
-    listed.push('\n');
-    assert_eq!(
-        listed,
-        include_str!("../../tests/dropped_op_names.txt"),
-        "the dropped ops differ from tests/dropped_op_names.txt; update it only if the change \
-         is deliberate (see this test's doc)"
+    assert!(
+        dropped.is_empty(),
+        "deno_web declares {dropped:?}, which the runtime drops (see this test's doc)"
     );
 }

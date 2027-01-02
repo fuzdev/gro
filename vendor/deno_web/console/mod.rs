@@ -9,7 +9,7 @@
 mod css;
 mod error_fmt;
 mod inspect;
-mod preview;
+// gro patch: no preview, whose one op no script gro loads reads
 mod quote;
 mod table;
 mod width;
@@ -24,7 +24,6 @@ use deno_core::OpState;
 use deno_core::op2;
 use deno_core::v8;
 use inspect::*;
-pub use preview::op_preview_entries;
 
 const DEFAULT_INDENT: &str = "  "; // Default indent string
 // Upper bound on repeated-indent / pre-allocation counts derived from

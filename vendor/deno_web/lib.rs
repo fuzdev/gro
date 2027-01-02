@@ -1,11 +1,10 @@
 // Copyright 2018-2026 the Deno authors. MIT license.
 
-// gro patch: only the modules gro loads; broadcast_channel, css_stylesheet, css_value, f64, geometry, image_data, and locks stay on disk, compiled by nothing
+// gro patch: only the modules gro loads; broadcast_channel, css_stylesheet, css_value, f64, geometry, image_data, locks, and message_port stay on disk, compiled by nothing
 mod blob;
 
 mod compression;
 mod console;
-mod message_port;
 mod stream_resource;
 mod timers;
 mod url;
@@ -27,7 +26,6 @@ use encoding_rs::CoderResult;
 use encoding_rs::Decoder;
 use encoding_rs::DecoderResult;
 use encoding_rs::Encoding;
-pub use message_port::MessagePortError;
 pub use stream_resource::StreamResourceError;
 
 pub use crate::blob::Blob;
@@ -43,18 +41,6 @@ use crate::blob::op_blob_read_part;
 use crate::blob::op_blob_remove_part;
 use crate::blob::op_blob_revoke_object_url;
 use crate::blob::op_blob_slice_part;
-pub use crate::message_port::JsMessageData;
-pub use crate::message_port::MessagePort;
-pub use crate::message_port::RecvMessageData;
-pub use crate::message_port::Transferable;
-pub use crate::message_port::create_entangled_message_port;
-pub use crate::message_port::deserialize_js_transferables;
-use crate::message_port::op_message_port_create_entangled;
-use crate::message_port::op_message_port_post_message;
-use crate::message_port::op_message_port_post_message_raw;
-use crate::message_port::op_message_port_recv_message;
-use crate::message_port::op_message_port_recv_message_sync;
-pub use crate::message_port::serialize_transferables;
 pub use crate::timers::StartTime;
 use crate::timers::op_defer;
 use crate::timers::op_now;
@@ -62,16 +48,12 @@ use crate::timers::op_time_origin;
 
 deno_core::extension!(deno_web,
   deps = [ deno_webidl ],
-  // gro patch: no op, class, option, or state of the modules left out
+  // gro patch: no op, class, option, or state of the modules left out, and no op that no script gro loads reads
   ops = [
     op_base64_decode,
-    op_base64_decode_into,
     op_base64_encode_from_buffer,
     op_base64_atob,
     op_base64_btoa,
-    op_base64url_decode,
-    op_base64url_decode_into,
-    op_base64url_encode_from_buffer,
     op_encoding_normalize_label,
     op_encoding_decode_single,
     op_encoding_decode_utf8,
@@ -88,11 +70,6 @@ deno_core::extension!(deno_web,
     op_blob_create_object_url,
     op_blob_revoke_object_url,
     op_blob_from_object_url,
-    op_message_port_create_entangled,
-    op_message_port_post_message,
-    op_message_port_post_message_raw,
-    op_message_port_recv_message,
-    op_message_port_recv_message_sync,
     compression::op_compression_new,
     compression::op_compression_write,
     compression::op_compression_finish,
@@ -115,7 +92,6 @@ deno_core::extension!(deno_web,
     url::op_url_stringify_search_params,
     urlpattern::op_urlpattern_parse,
     urlpattern::op_urlpattern_process_match_input,
-    console::op_preview_entries,
     console::op_console_inspect,
     console::op_console_inspect_args,
     console::op_console_format_value,
@@ -281,40 +257,7 @@ fn op_base64_decode(
   Ok(v.into())
 }
 
-/// Decode base64 into `target` at `offset`, truncating when the remaining
-/// target is smaller than the decoded output. Returns the number of bytes
-/// written, or the -1 invalid-input sentinel (see base64_decode_into_slice).
-///
-/// Fast path: strict decode straight into target — clean padded input is the
-/// common case for the standard alphabet, unlike base64url.
-#[op2(fast)]
-fn op_base64_decode_into(
-  #[string(onebyte)] input: Cow<[u8]>,
-  #[buffer] target: &mut [u8],
-  #[smi] offset: u32,
-) -> Result<i32, WebError> {
-  let offset = offset as usize;
-  let target = target.get_mut(offset..).ok_or(WebError::BufferTooSmall)?;
-
-  let max_len = v8::simdutf::maximal_binary_length_from_base64(&input);
-  if target.len() >= max_len
-    && let Some(len) = simdutf_base64_decode_into(
-      &input,
-      target,
-      v8::simdutf::Base64Options::Default,
-      v8::simdutf::LastChunkHandling::Strict,
-    )
-  {
-    return Ok(len as i32);
-  }
-
-  Ok(base64_decode_into_slice(
-    &input,
-    target,
-    v8::simdutf::Base64Options::Default,
-  ))
-}
-
+// gro patch: no op_base64_decode_into, which no script gro loads reads
 #[op2]
 fn op_base64_atob(#[scoped] mut s: ByteString) -> Result<ByteString, WebError> {
   // Decode into a temporary buffer — simdutf requires non-overlapping buffers.
@@ -444,123 +387,7 @@ pub fn forgiving_base64_encode(s: &[u8]) -> String {
   }
 }
 
-// Base64url (RFC 4648 section 5, URL-safe alphabet, unpadded output) ops.
-// These mirror the standard base64 ops above, sharing the parameterized
-// simdutf helpers with the Url alphabet option. The Url option rejects the
-// standard `+`/`/` alphabet on decode and emits unpadded output on encode.
-
-#[op2]
-fn op_base64url_decode(
-  #[string(onebyte)] input: Cow<[u8]>,
-) -> Result<Uint8Array, WebError> {
-  let v =
-    simdutf_base64_decode_to_vec(&input, v8::simdutf::Base64Options::Url)?;
-  Ok(v.into())
-}
-
-/// Decode base64 into `target` with Loose last-chunk handling, truncating
-/// when `target` is smaller than the decoded output. Returns the number of
-/// bytes written, or -1 if the input is not valid base64 for the given
-/// alphabet. Decode failure is a sentinel rather than an error so the JS
-/// callers' cleaning fallbacks do not pay for a thrown exception on dirty
-/// input. The count always fits i32: it is bounded by 3/4 of V8's maximum
-/// string length.
-#[inline]
-fn base64_decode_into_slice(
-  input: &[u8],
-  target: &mut [u8],
-  options: v8::simdutf::Base64Options,
-) -> i32 {
-  use v8::simdutf::LastChunkHandling;
-
-  // Fast path: decode directly into target when it can hold the worst-case
-  // decoded length (zero intermediate copies).
-  let max_len = v8::simdutf::maximal_binary_length_from_base64(input);
-  if target.len() >= max_len {
-    return match simdutf_base64_decode_into(
-      input,
-      target,
-      options,
-      LastChunkHandling::Loose,
-    ) {
-      Some(len) => len as i32,
-      None => -1,
-    };
-  }
-
-  // Slow path: target is smaller than the decoded output (truncating
-  // write); decode to scratch and copy what fits.
-  const STACK_BUF_SIZE: usize = 8192;
-  if max_len <= STACK_BUF_SIZE {
-    let mut buf = std::mem::MaybeUninit::<[u8; STACK_BUF_SIZE]>::uninit();
-    // Safety: simdutf writes into buf without reading uninitialized data.
-    let decoded_len = match simdutf_base64_decode_into(
-      input,
-      unsafe {
-        std::slice::from_raw_parts_mut(
-          buf.as_mut_ptr() as *mut u8,
-          STACK_BUF_SIZE,
-        )
-      },
-      options,
-      LastChunkHandling::Loose,
-    ) {
-      Some(len) => len,
-      None => return -1,
-    };
-    let bytes_to_write = decoded_len.min(target.len());
-    // Safety: decoded_len bytes were written by simdutf.
-    target[..bytes_to_write].copy_from_slice(unsafe {
-      std::slice::from_raw_parts(buf.as_ptr() as *const u8, bytes_to_write)
-    });
-    bytes_to_write as i32
-  } else {
-    let decoded = match simdutf_base64_decode_to_vec(input, options) {
-      Ok(v) => v,
-      Err(_) => return -1,
-    };
-    let bytes_to_write = decoded.len().min(target.len());
-    target[..bytes_to_write].copy_from_slice(&decoded[..bytes_to_write]);
-    bytes_to_write as i32
-  }
-}
-
-/// Decode base64url into `target` at `offset`. Returns the number of bytes
-/// written, or the -1 invalid-input sentinel (see base64_decode_into_slice).
-///
-/// Unlike op_base64_decode_into there is no strict pre-pass: base64url input
-/// is typically unpadded and simdutf Strict rejects unpadded final chunks, so
-/// the direct path decodes Loose straight into the target.
-#[op2(fast)]
-fn op_base64url_decode_into(
-  #[string(onebyte)] input: Cow<[u8]>,
-  #[buffer] target: &mut [u8],
-  #[smi] offset: u32,
-) -> Result<i32, WebError> {
-  let offset = offset as usize;
-  let target = target.get_mut(offset..).ok_or(WebError::BufferTooSmall)?;
-  Ok(base64_decode_into_slice(
-    &input,
-    target,
-    v8::simdutf::Base64Options::Url,
-  ))
-}
-
-/// Encode a sub-range of a buffer to base64url, avoiding a JS-side slice copy.
-#[op2]
-fn op_base64url_encode_from_buffer<'a>(
-  scope: &mut v8::PinScope<'a, '_>,
-  #[buffer] s: &[u8],
-  #[smi] offset: u32,
-  #[smi] length: u32,
-) -> Result<v8::Local<'a, v8::String>, WebError> {
-  let offset = offset as usize;
-  let length = length as usize;
-  let end = offset.checked_add(length).ok_or(WebError::BufferTooSmall)?;
-  let s = s.get(offset..end).ok_or(WebError::BufferTooSmall)?;
-  base64_encode_to_v8_string(scope, s, v8::simdutf::Base64Options::Url)
-}
-
+// gro patch: no base64url ops, which no script gro loads reads
 #[op2]
 #[string]
 fn op_encoding_normalize_label(
