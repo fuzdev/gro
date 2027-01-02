@@ -835,12 +835,11 @@ class URL {
       const newParams = op_url_parse_search_params(
         StringPrototypeSlice(this.search, 1),
       );
-      ArrayPrototypeSplice(
-        params,
-        0,
-        params.length,
-        ...new SafeArrayIterator(newParams),
-      );
+      // gro patch: copied one at a time, since a long query's parameters spread into a call overflow the stack
+      params.length = 0;
+      for (let i = 0; i < newParams.length; ++i) {
+        ArrayPrototypePush(params, newParams[i]);
+      }
     }
   }
 

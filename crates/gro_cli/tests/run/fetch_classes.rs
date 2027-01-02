@@ -767,6 +767,18 @@ fn an_invalid_url_s_error_prints_none_of_it() {
     assert_is_nodes_but("url_invalid", INVALID_DIFFERS);
 }
 
+/// A URL's `searchParams` holds the query its `search` or `href` was set to,
+/// however many parameters that has, and stays the one object.
+#[test]
+fn a_long_query_reaches_a_url_s_search_params() {
+    let run = run("url_search_long.js");
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    assert_eq!(
+        run.stdout,
+        "true 200000 s0 s199999\ntrue 200000 h0 h199999\ntrue 2 x y\nx\nb\nc\n0\n"
+    );
+}
+
 /// The report of a `new URL` nothing catches prints none of the text it was
 /// given.
 #[test]

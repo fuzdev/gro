@@ -746,6 +746,22 @@ logs.
 Reportable upstream: yes, as a credential printed by an error. Node's message
 is the same, though its error keeps both as properties.
 
+### A long query's `searchParams`
+
+Setting a URL's `search` or `href` replaces the list its `searchParams`
+holds, if that was read before, by a splice the new parameters were spread
+into. Arguments are on the stack, so a query of about 120,000 parameters
+threw a `RangeError` there, once the URL itself was set: `href`'s setter threw
+it, and `search`'s caught it, and either way `searchParams` went on holding
+the old query beside the new URL.
+
+- `00_url.js`, `URL`'s `#updateSearchParams`: empties the list and pushes each
+  parameter, the list still the one object, which a `forEach` under way reads
+
+`gro_cli`'s `a_long_query_reaches_a_url_s_search_params` holds it.
+
+Reportable upstream: yes, as a URL and its `searchParams` that disagree.
+
 ### The streams' read request, exported
 
 A reader's `read()` resolves a promise with a plain `{value, done}`, whose

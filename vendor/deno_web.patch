@@ -1,5 +1,5 @@
 diff --git a/00_url.js b/00_url.js
-index fa792a4..d25eb7f 100644
+index fa792a4..8384e46 100644
 --- a/00_url.js
 +++ b/00_url.js
 @@ -110,10 +110,8 @@ function getSerialization(status, href, maybeBase) {
@@ -14,6 +14,24 @@ index fa792a4..d25eb7f 100644
 +    throw new TypeError("Invalid URL");
    }
  }
+ 
+@@ -837,12 +835,11 @@ class URL {
+       const newParams = op_url_parse_search_params(
+         StringPrototypeSlice(this.search, 1),
+       );
+-      ArrayPrototypeSplice(
+-        params,
+-        0,
+-        params.length,
+-        ...new SafeArrayIterator(newParams),
+-      );
++      // gro patch: copied one at a time, since a long query's parameters spread into a call overflow the stack
++      params.length = 0;
++      for (let i = 0; i < newParams.length; ++i) {
++        ArrayPrototypePush(params, newParams[i]);
++      }
+     }
+   }
  
 diff --git a/01_console.js b/01_console.js
 index 13d7478..fdfe54a 100644
