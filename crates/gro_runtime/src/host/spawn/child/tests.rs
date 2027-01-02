@@ -19,12 +19,15 @@ use gro_sys::signal::GroupGuard;
 use tokio::net::unix::pipe;
 
 use super::super::run_of_scopes;
+use super::super::start::finish_chunk_by;
 use super::super::watch::{Children, Guard, Held, Stop};
 use super::{Child, ChildTask, Chunk, Pulled, Source, StartedChild};
 use crate::Authority;
 use crate::host::HostData;
 use crate::host::abort::Abort;
+use crate::host::copied::UNALLOCATED_BUFFER;
 use crate::host::later::{Settler, defer};
+use crate::host::{chunk_result, throw_range_error};
 use crate::runtime_state::state_of;
 use crate::runtime_state::testing::put_new_run;
 
@@ -32,29 +35,28 @@ use crate::runtime_state::testing::put_new_run;
 const HUNG: Duration = Duration::from_secs(10);
 
 thread_local! {
-    /// What this thread's readers read, in the order they settled: each
-    /// test runs its event loop on its own thread.
+    /// The chunks this thread's readers were to make a result of, in the order
+    /// they settled: each test runs its event loop on its own thread.
     static READ: RefCell<Vec<Chunk>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The readers' `finish`, a model of `start`'s `finish_chunk`: none
-/// once the stream is lost, and the first chunk read lost, as one that
-/// couldn't be made into a value is.
-#[expect(clippy::unnecessary_wraps, reason = "the shape `Finish` takes")]
+/// The readers' `finish`, a `next()`'s own but for how its result is made: the
+/// first chunk read can't be, as one whose buffer can't be allocated.
 fn finish<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     pulled: Pulled,
 ) -> Option<v8::Local<'s, v8::Value>> {
-    let Pulled { chunk, source } = pulled;
-    let chunk = chunk.filter(|_| !source.is_lost());
-    let first = READ.with_borrow_mut(|read| {
-        read.push(chunk.clone());
-        read.iter().flatten().count() == 1 && chunk.is_some()
-    });
-    if first {
-        source.lose();
-    }
-    Some(v8::undefined(scope).into())
+    finish_chunk_by(scope, pulled, |scope, chunk| {
+        let is_first = READ.with_borrow_mut(|read| {
+            read.push(chunk.clone());
+            chunk.is_some() && read.iter().flatten().count() == 1
+        });
+        if is_first {
+            throw_range_error(scope, UNALLOCATED_BUFFER);
+            return None;
+        }
+        chunk_result(scope, chunk)
+    })
 }
 
 /// A process that outlives its test unless it's killed, leading a group of its
@@ -104,14 +106,16 @@ fn with_child(test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime, &Arc<C
 }
 
 /// A reader's `next()` on stdout, pending, its settlement read by
-/// [`finish`].
+/// [`finish`], its rejection left to no one.
 fn next(runtime: &mut JsRuntime, child: &Arc<Child>) {
     let state = state_of(runtime.v8_isolate()).unwrap();
     deno_core::scope!(scope, runtime);
     defer(state.run.as_ref().unwrap(), scope, finish, |settler| {
         child.next(0, settler);
     })
-    .unwrap();
+    .unwrap()
+    .promise()
+    .mark_as_handled();
 }
 
 /// A chunk read from stdout's pipe.

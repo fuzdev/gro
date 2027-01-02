@@ -671,7 +671,6 @@ describe('rename and copy', () => {
 	});
 
 	test("copy without recursive gives the source's bits less setuid, setgid, and sticky", async () => {
-		require_modes_bind();
 		// empty, so the kernel clears no bit by a write, whoever runs the test
 		writeFileSync(join(sandbox.root, 'suid'), '');
 		chmodSync(join(sandbox.root, 'suid'), 0o4755);
@@ -683,11 +682,16 @@ describe('rename and copy', () => {
 		assert.strictEqual(mode('made'), 0o755);
 		await dir.copy('sticky', 'over');
 		assert.strictEqual(mode('over'), 0o644);
-		// a copy onto itself leaves the file as it is, bits included, but opens it for writing
+		// a copy onto itself leaves the file as it is, bits included
 		await dir.copy('suid', 'suid');
 		assert.strictEqual(mode('suid'), 0o4755);
-		chmodSync(join(sandbox.root, 'suid'), 0o4555);
-		await assert_fs_error_rejects(dir.copy('suid', 'suid'), 'permission_denied');
+	});
+
+	test('a copy onto itself opens the file for writing, so a mode that refuses a write refuses it', async () => {
+		require_modes_bind();
+		await dir.write('a.txt', 'a');
+		chmodSync(join(sandbox.root, 'a.txt'), 0o444);
+		await assert_fs_error_rejects(dir.copy('a.txt', 'a.txt'), 'permission_denied');
 	});
 
 	test('a source a `/` follows through a symlink out is no source, never read outside', async () => {

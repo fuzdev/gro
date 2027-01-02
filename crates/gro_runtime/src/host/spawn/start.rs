@@ -38,7 +38,7 @@ use std::sync::Arc;
 
 use gro_sys::child::Ended;
 
-use super::child::{Child, ChildTask, Closed, Pulled, StartedChild};
+use super::child::{Child, ChildTask, Chunk, Closed, Pulled, StartedChild};
 use super::launch::{self, Reads, Stream};
 use super::watch::{Capture, Outcome};
 use super::{Failure, read_handle, run_state, throw};
@@ -644,9 +644,18 @@ fn finish_chunk<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     pulled: Pulled,
 ) -> Option<v8::Local<'s, v8::Value>> {
+    finish_chunk_by(scope, pulled, chunk_result)
+}
+
+/// [`finish_chunk`], its result made by `make`, which a test has fail.
+pub(super) fn finish_chunk_by<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    pulled: Pulled,
+    make: impl FnOnce(&mut v8::PinScope<'s, '_>, Chunk) -> Option<v8::Local<'s, v8::Value>>,
+) -> Option<v8::Local<'s, v8::Value>> {
     let Pulled { chunk, source } = pulled;
     let chunk = chunk.filter(|_| !source.is_lost());
-    let result = chunk_result(scope, chunk);
+    let result = make(scope, chunk);
     if result.is_none() {
         source.lose();
     }

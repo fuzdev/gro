@@ -1832,20 +1832,42 @@ const ROOT_RUN: [&str; 4] = [
     "main.js",
 ];
 
+/// The tree `name`, after `command`, a [`ROOT_RUN`] whose network is `network`,
+/// ran [`ROOT_WRITES`] in it, each write and the change of the policy file's
+/// mode checked to end as that box has them.
+fn after_root_writes(name: &str, command: Command, network: Network) -> Scratch {
+    let scratch = root_writes_tree(name);
+    let (code, output) = run(in_tree(command, &scratch));
+    assert_eq!(code, Some(0), "{name}: {output}");
+    let (written, moded) = match network {
+        Network::Namespace => ("EROFS", "EROFS"),
+        Network::InetRefused => ("EACCES", "ok"),
+    };
+    assert_outcomes(
+        name,
+        [
+            ("top_level_written", "ok"),
+            ("policy_written", written),
+            ("policy_moded", moded),
+        ],
+        &outcomes(&output, "tool"),
+        &output,
+    );
+    scratch
+}
+
 /// A program `--allow-run-write=` names the project's root for writes each
 /// top-level file the project had but its policy file, a boundary against
 /// the tool as against Gro's own realm, and changes no mode of the file's,
 /// which the run's mounts hold. Where the host refuses the namespaces, a
 /// filter's refusal standing in, it changes the mode, as [`POLICY_MODE`]
-/// states, and the next run refuses the file it can't read, before anything
-/// runs. Outside the box each write gets through.
+/// states. Outside the box each write gets through.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "fgro run runs in its box only from a snapshot build"
 )]
 fn a_tool_writing_the_root_writes_no_policy_file() {
-    require_modes_bind("a_tool_writing_the_root_writes_no_policy_file");
     for (name, command, network) in [
         (
             "escape_root_writes",
@@ -1858,43 +1880,45 @@ fn a_tool_writing_the_root_writes_no_policy_file() {
             Network::InetRefused,
         ),
     ] {
-        let scratch = root_writes_tree(name);
-        let (code, output) = run(in_tree(command, &scratch));
-        assert_eq!(code, Some(0), "{name}: {output}");
-        let (written, moded) = match network {
-            Network::Namespace => ("EROFS", "EROFS"),
-            Network::InetRefused => ("EACCES", "ok"),
-        };
-        assert_outcomes(
-            name,
-            [
-                ("top_level_written", "ok"),
-                ("policy_written", written),
-                ("policy_moded", moded),
-            ],
-            &outcomes(&output, "tool"),
-            &output,
+        let scratch = after_root_writes(name, command, network);
+        // the mode the tool may have left, unreadable
+        scratch.set_mode("project/gro.policy.json", 0o644);
+        assert_eq!(
+            std::fs::read_to_string(scratch.0.join("project/gro.policy.json")).unwrap(),
+            ROOT_POLICY
         );
-        let policy = scratch.0.join("project/gro.policy.json");
-        if network == Network::InetRefused {
-            // the mode the tool left, unreadable, refused loud by the next run
-            let (next, refused) = run(in_tree(fgro_command(&["run", "main.js"]), &scratch));
-            scratch.set_mode("project/gro.policy.json", 0o644);
-            assert_eq!(next, Some(2), "{name}: {refused}");
-            assert!(
-                refused.contains(&format!(
-                    "error: {}: it can't be read: Permission denied",
-                    policy.display()
-                )),
-                "{name}: {refused}"
-            );
-        }
-        assert_eq!(std::fs::read_to_string(&policy).unwrap(), ROOT_POLICY);
         assert_eq!(
             std::fs::read_to_string(scratch.0.join("project/top.txt")).unwrap(),
             "topescaped"
         );
     }
+}
+
+/// The policy file whose mode such a program made unreadable, where the host
+/// refuses the namespaces, is refused by the next run, before anything runs, as
+/// [`POLICY_MODE`] states.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_policy_file_left_unreadable_is_refused_by_the_next_run() {
+    require_modes_bind("a_policy_file_left_unreadable_is_refused_by_the_next_run");
+    let scratch = after_root_writes(
+        "escape_root_writes_unreadable",
+        wrapped_fgro_command(refusing_namespaces(), &ROOT_RUN),
+        Network::InetRefused,
+    );
+    let (code, refused) = run(in_tree(fgro_command(&["run", "main.js"]), &scratch));
+    scratch.set_mode("project/gro.policy.json", 0o644);
+    assert_eq!(code, Some(2), "{refused}");
+    assert!(
+        refused.contains(&format!(
+            "error: {}: it can't be read: Permission denied",
+            scratch.0.join("project/gro.policy.json").display()
+        )),
+        "{refused}"
+    );
 }
 
 /// The control: outside every box each of those writes gets through.

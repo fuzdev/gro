@@ -827,18 +827,45 @@ fn a_background_compile_that_settles_completes_within_the_timeout() {
     eval(&["wasm_compile.js", "--jit", "--timeout", "5000"]).assert_value(&json!(true));
 }
 
+/// Evaluates the fixture `file` with its `spin` replaced by `ended`, so its
+/// getter's reads end at once. Run before the fixture itself, it has what of the
+/// binary the throw and a read run in memory, which the disk can take longer than
+/// a timeout to read, so the fixture's getter is read before its timeout passes.
+fn eval_with_reads_that_end(file: &str, spin: &str, ended: &str) -> Eval {
+    let source = std::fs::read_to_string(fixtures().join(file)).unwrap();
+    let ends = source.replace(spin, ended);
+    assert_ne!(ends, source);
+    let scratch = Scratch::new(
+        file,
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            ("ends.js", &ends),
+        ],
+    );
+    eval_long(&[&scratch.path("ends.js")])
+}
+
 /// The timeout stops JS that starts after the stop: an uncaught error's
 /// `message` getter, read again as the error is converted, once the first
 /// read was stopped, and the eval fails as `timeout` within a margin of it
 /// that covers the process's start and exit. `getter_loop.js`'s getter never
 /// returns, so a second read past the stop would run until the test kills it.
-/// The timeout is seconds long, so the module throws before it passes.
+/// The getter says on stderr that a read started, or the timeout could have
+/// stopped the eval before it. The same module with reads that end shows that
+/// the report reads `message` again.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "a confined eval needs a snapshot build"
 )]
 fn the_timeout_stops_a_getter_read_after_the_stop() {
+    let run = eval_with_reads_that_end("getter_loop.js", "for (;;) {}", "return 'read';");
+    run.assert_failed("module_threw", 1);
+    assert!(
+        run.stderr.matches("read started\n").count() > 1,
+        "the report reads `message` once: {}",
+        run.stderr
+    );
     let timeout = Duration::from_secs(2);
     let started = Instant::now();
     let run = eval(&[
@@ -848,6 +875,11 @@ fn the_timeout_stops_a_getter_read_after_the_stop() {
     ]);
     let elapsed = started.elapsed();
     run.assert_failed("timeout", 1);
+    assert!(
+        run.stderr.contains("read started\n"),
+        "the getter never ran: {}",
+        run.stderr
+    );
     assert!(
         elapsed >= timeout,
         "the run stopped {elapsed:?} after the eval started, before its {timeout:?} timeout"
@@ -861,28 +893,14 @@ fn the_timeout_stops_a_getter_read_after_the_stop() {
 /// A getter that ends stops at the timeout as one that never does: each read
 /// of `getter_spin.js`'s `message` spins far past the timeout, then returns,
 /// and the eval fails as `timeout` with no read having ended, the one the
-/// stop cut and every one after it alike. The module must throw before the
-/// timeout fires, so the same module with reads that end at once runs first,
-/// with no such hurry: what of the binary the throw and the read run is in
-/// memory by then, where the disk can hold a read of it for longer than the
-/// timeout.
+/// stop cut and every one after it alike.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "a confined eval needs a snapshot build"
 )]
 fn the_timeout_stops_every_getter_read_that_outlasts_it() {
-    let spin = std::fs::read_to_string(fixtures().join("getter_spin.js")).unwrap();
-    let ends = spin.replace("1e9", "1");
-    assert_ne!(ends, spin);
-    let scratch = Scratch::new(
-        "getter_ends",
-        &[
-            ("package.json", r#"{"name": "p", "type": "module"}"#),
-            ("getter_ends.js", &ends),
-        ],
-    );
-    let run = eval_long(&[&scratch.path("getter_ends.js")]);
+    let run = eval_with_reads_that_end("getter_spin.js", "1e9", "1");
     run.assert_failed("module_threw", 1);
     assert!(run.stderr.contains("read 1 ended\n"), "{}", run.stderr);
     let timeout = Duration::from_secs(2);

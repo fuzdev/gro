@@ -735,11 +735,9 @@ fn trust_and_untrust_work_the_machine_s_store() {
 
 /// Trusting is refused, exit 2, writing nothing: with no store, a store
 /// in the project or in a root it would trust, a root holding the home
-/// directory, and a `node_modules` link the box refuses; and it fails,
-/// exit 1, where the store can't be written.
+/// directory, and a `node_modules` link the box refuses.
 #[test]
 fn trusting_refuses_what_it_can_t_keep() {
-    require_modes_bind("trusting_refuses_what_it_can_t_keep");
     let scratch = linked("trust_refusals");
     let project = scratch.0.join("w/project");
     let sibling = scratch.0.join("w/sibling");
@@ -803,25 +801,35 @@ fn trusting_refuses_what_it_can_t_keep() {
         ),
     );
     assert!(!sibling.join("inner").exists());
-    // a store directory that can't be written
-    std::fs::create_dir_all(state.join("gro")).unwrap();
-    set_mode(&state.join("gro"), 0o500);
-    let (code, stdout, stderr) = parts(&in_state(&project, Some(&state), "trust"));
-    set_mode(&state.join("gro"), 0o700);
-    assert_eq!((code, stdout.as_str()), (1, ""), "{stderr}");
-    assert!(
-        stderr.starts_with(&format!(
-            "error: this machine's trust store, {}: it can't be written: ",
-            state.join("gro/trust.lock").display()
-        )),
-        "{stderr}"
-    );
     // a `node_modules` symlink the box refuses
     std::fs::rename(project.join("node_modules"), scratch.0.join("w/elsewhere")).unwrap();
     symlink(scratch.0.join("w/elsewhere"), project.join("node_modules")).unwrap();
     refused(
         &in_state(&project, Some(&state), "trust"),
         "error: node_modules is a symlink to ",
+    );
+    assert!(!state.exists());
+}
+
+/// Trusting fails, exit 1, where the store's directory can't be written.
+#[test]
+fn trusting_fails_where_the_store_can_t_be_written() {
+    require_modes_bind("trusting_fails_where_the_store_can_t_be_written");
+    let scratch = linked("trust_unwritable");
+    let state = scratch.0.join("state");
+    let store = state.join("gro");
+    std::fs::create_dir_all(&store).unwrap();
+    set_mode(&store, 0o500);
+    let output = in_state(&scratch.0.join("w/project"), Some(&state), "trust");
+    set_mode(&store, 0o700);
+    let (code, stdout, stderr) = parts(&output);
+    assert_eq!((code, stdout.as_str()), (1, ""), "{stderr}");
+    assert!(
+        stderr.starts_with(&format!(
+            "error: this machine's trust store, {}: it can't be written: ",
+            store.join("trust.lock").display()
+        )),
+        "{stderr}"
     );
 }
 
