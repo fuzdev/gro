@@ -37,7 +37,8 @@ export interface ProcessOutput {
 	 * @throws `TypeError` - for data that's neither a well-formed string nor a `Uint8Array`, or a
 	 * call on anything but the handle
 	 * @throws `StdioError` - `io_error`, any other write failure, like a full disk or a descriptor
-	 * open only for reading. On Node either fails an empty write too
+	 * open only for reading. On Node a descriptor open only for reading
+	 * fails an empty write too
 	 */
 	write(data: string | Uint8Array): Promise<boolean>;
 }

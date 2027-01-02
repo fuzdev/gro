@@ -41,8 +41,8 @@
 //! the Node module's message. Empty data resolves `true` with no system
 //! call, whatever the descriptor is, where Node's empty write is a write of
 //! no bytes answered as the descriptor answers it: `true` on a pipe whose
-//! reader has gone, `false` on such a socket, and a rejection on a full disk
-//! or a descriptor open only for reading. A reader gone (`EPIPE` or
+//! reader has gone or a file whose disk is full, `false` on such a socket, and
+//! a rejection on a descriptor open only for reading or `/dev/full`. A reader gone (`EPIPE` or
 //! `ECONNRESET`) resolves `false`, as the kernel says each time; any other
 //! failure rejects with `StdioError` `io_error`, its target the stream, its
 //! `cause` an `Error` holding what the OS said.

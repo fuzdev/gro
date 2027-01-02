@@ -1142,11 +1142,7 @@ fn a_run_killed_by_a_signal_after_a_refusal_ends_by_the_signal() {
             Ok("refused\n"),
             "{name}"
         );
-        let killed = Command::new("kill")
-            .args([format!("-{name}"), child.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(killed.success(), "{name}");
+        support::signal(&format!("-{name}"), child.id());
         let status = support::wait_bounded(
             &format!("SIG{name} (a run that inherits it ignored never ends by it)"),
             &mut child,

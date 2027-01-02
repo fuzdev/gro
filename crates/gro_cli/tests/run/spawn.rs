@@ -9,11 +9,15 @@
 //! go. Each child the run must kill takes a [`Lifeline`], and the test
 //! waits, bounded, for its end.
 
+use std::fs::File;
+use std::os::fd::AsRawFd as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use super::nonblocking::O_NONBLOCK;
 use super::{run_with, temp_fixtures};
 use crate::support::{
     self, KillOnDrop, Lifeline, Scratch, fgro_command, run_takes_a_proc_grant, spawn,
@@ -213,11 +217,7 @@ fn a_signal_ending_the_run_kills_its_groups_and_is_passed_on() {
         let stderr = support::drain(child.stderr.take().unwrap());
         grouped.await_held("the grouped child");
         shared.await_held("the child sharing the run's group");
-        let status = std::process::Command::new("kill")
-            .args([&format!("-{signal}"), &child.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(status.success());
+        support::signal(&format!("-{signal}"), child.id());
         let status = support::wait_bounded(signal, &mut child);
         assert_eq!(status.signal(), Some(number), "{signal}: {status}");
         grouped.await_gone(&format!("{signal}: the grouped child"));
@@ -388,24 +388,15 @@ console.log('ready');
 await new Promise(() => {});
 ";
 
-/// Fills `pipe` until it takes no more, by a `dd` that writes to it without
-/// waiting, through a description of its own, so the pipe's other writers
-/// still wait.
-fn fill(pipe: std::io::PipeWriter) {
-    let filled = std::process::Command::new("dd")
-        .args([
-            "if=/dev/zero",
-            "of=/proc/self/fd/1",
-            "oflag=nonblock",
-            "bs=4096",
-            "count=1024",
-        ])
-        .stdout(pipe)
-        .stderr(Stdio::null())
-        .status()
+/// Fills `pipe` until it takes no more, through a description of its own, the
+/// non-blocking one, so the pipe's other writers still wait.
+fn fill(pipe: &std::io::PipeWriter) {
+    let filling = File::options()
+        .write(true)
+        .custom_flags(O_NONBLOCK)
+        .open(format!("/proc/self/fd/{}", pipe.as_raw_fd()))
         .unwrap();
-    // refused a write, so full, well before the count
-    assert!(!filled.success());
+    assert!(support::fill(filling) > 0);
 }
 
 /// No promise settles for what a signal ending the run does to its children,
@@ -450,19 +441,16 @@ fn a_signal_ending_the_run_settles_nothing_of_the_children_it_kills() {
             "ready\n",
             "{case}"
         );
-        fill(full);
-        let status = std::process::Command::new("kill")
-            .args(["-INT", &child.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(status.success());
+        fill(&full);
+        drop(full);
+        support::signal("-INT", child.id());
         let status = support::wait_bounded(case, &mut child);
         reached.extend(stdout.iter().map(|line| (case, line)));
         assert_eq!(status.signal(), Some(SIGINT), "{case}: {status}");
         let stderr = support::drain(stderr).join().unwrap();
         assert_eq!(
             stderr.last(),
-            Some(&0),
+            Some(&b'.'),
             "{case}: printed past what filled it"
         );
     }
@@ -1178,11 +1166,7 @@ await Promise.all(launched);
         await_marked(&mark, 1);
         // spread over the burst, from its first launches on
         std::thread::sleep(Duration::from_millis(trial * 15));
-        let status = std::process::Command::new("kill")
-            .args(["-TERM", &run.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(status.success());
+        support::signal("-TERM", run.id());
         let status = support::wait_bounded("the burst", &mut run);
         assert_eq!(status.signal(), Some(SIGTERM), "trial {trial}: {status}");
         let left = left_running(&mark);
@@ -1337,11 +1321,7 @@ fn no_started_child_outlives_its_run() {
     let mut child = KillOnDrop(command.spawn().unwrap());
     grouped.await_held("the grouped child");
     shared.await_held("the child in the run's group");
-    let status = std::process::Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(status.success());
+    support::signal("-TERM", child.id());
     let status = support::wait_bounded("TERM", &mut child);
     assert_eq!(status.signal(), Some(SIGTERM), "{status}");
     grouped.await_gone("the grouped child");
@@ -1865,11 +1845,7 @@ console.log(await child.closed);
     let mut run = KillOnDrop(command.spawn().unwrap());
     let stdout = support::lines(run.stdout.take().unwrap());
     assert_eq!(stdout.recv_timeout(support::DEADLINE).unwrap(), "aborted\n");
-    let status = std::process::Command::new("kill")
-        .args(["-TERM", &run.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(status.success());
+    support::signal("-TERM", run.id());
     let status = support::wait_bounded("TERM", &mut run);
     assert_eq!(status.signal(), Some(SIGTERM), "{status}");
     child.await_gone("the child in its abort's grace");

@@ -842,11 +842,7 @@ fn an_interrupted_command_whose_tool_runs_says_it_ran_boxed() {
     let mut child = KillOnDrop(command.spawn().unwrap());
     let stderr = support::drain(child.0.stderr.take().unwrap());
     tool.await_held("the tool");
-    let killed = Command::new("kill")
-        .args(["-INT", &child.0.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(killed.success());
+    support::signal("-INT", child.0.id());
     let status = support::wait_bounded("an interrupted command", &mut child.0);
     assert_eq!(status.signal(), Some(2), "{status}");
     let stderr = String::from_utf8(stderr.join().unwrap()).unwrap();

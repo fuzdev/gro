@@ -800,14 +800,21 @@ impl Future for Watch {
 mod tests {
     use std::io::{BufRead as _, BufReader};
     use std::os::unix::process::CommandExt as _;
+    use std::pin::Pin;
     use std::process::{Command, Stdio};
     use std::sync::Arc;
+    use std::task::Poll;
     use std::time::{Duration, Instant};
 
     use gro_sys::child::Pidfd;
     use gro_sys::signal::GroupGuard;
 
-    use super::{Children, Guard, Held, MIN_CAPTURE_BYTES, add_chunk, try_reserve};
+    use super::{
+        Capture, Children, Guard, Held, MIN_CAPTURE_BYTES, Started, Stop, Watch, add_chunk,
+        try_reserve,
+    };
+    use crate::host::abort::Abort;
+    use crate::host::later::Settler;
 
     /// Whether `pid` is a process that hasn't exited.
     fn is_running(pid: u32) -> bool {
@@ -904,6 +911,39 @@ mod tests {
         let killed = gone(member);
         kill(member);
         assert!(killed, "the member outlived its group's kill");
+    }
+
+    /// An abort and a timeout both due before one poll stop the child as
+    /// aborted: the abort is read first.
+    #[test]
+    fn an_abort_is_read_before_a_timeout_due_in_the_same_poll() {
+        let event_loop = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _entered = event_loop.enter();
+        let (held, _) = held_leader_with_member();
+        let exit = held.pidfd.as_ref().unwrap().watch().unwrap();
+        let abort = Arc::new(Abort::default());
+        let started = Started {
+            held,
+            exit,
+            capture: Capture::None,
+            max_bytes: 0,
+            pipes: None,
+            feed: None,
+            timeout: Some(Duration::from_millis(1)),
+            abort: Some(Arc::clone(&abort)),
+        };
+        let mut watch = Watch::new(started, Settler::of_nothing());
+        event_loop.block_on(async {
+            // the timeout passes before the watch is polled at all
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            abort.abort();
+            std::future::poll_fn(|cx| Poll::Ready(Pin::new(&mut watch).poll(cx).is_ready())).await
+        });
+        assert!(watch.timeout.is_none(), "the timeout wasn't due");
+        assert_eq!(watch.stop, Some(Stop::Aborted));
     }
 
     /// A capture grows by doubling from its first capacity, never past

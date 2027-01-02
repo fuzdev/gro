@@ -109,6 +109,15 @@ describe('stdout and stderr', () => {
 			assert.include(stderr, 'EBADF');
 		});
 
+		test('an empty write rejects too, as the descriptor answers it', () => {
+			const { status, stderr } = run_on_unwritable(
+				`const kind = await stdout.write('').catch((e) => e.kind + ' ' + e.cause.code);
+				 await stderr.write(JSON.stringify(kind));`
+			);
+			assert.strictEqual(status, 0, stderr);
+			assert.strictEqual(JSON.parse(stderr), 'io_error EBADF');
+		});
+
 		test('a listener of another writer still gets the error', () => {
 			const { status, stderr } = run_on_unwritable(
 				`let seen = 0;
@@ -124,6 +133,51 @@ describe('stdout and stderr', () => {
 				'2'
 			]);
 		});
+	});
+
+	test('an empty write to a pipe whose reader has gone resolves true', () => {
+		// a shell's pipe, as Node's own `'pipe'` is a socket pair
+		const { status, stderr } = spawnSync(
+			'/bin/sh',
+			[
+				'-c',
+				'"$0" "$1" | :',
+				process.execPath,
+				write_fixture(
+					`while (await stdout.write('x')) await new Promise((r) => setTimeout(r, 5));
+					 await stderr.write(JSON.stringify([await stdout.write(''), await stdout.write('x')]));`
+				)
+			],
+			{ ...SPAWN_SYNC_BOUNDS, cwd: runner.sandbox.root, env: {}, encoding: 'utf8', timeout: 20_000 }
+		);
+		assert.strictEqual(status, 0, stderr);
+		assert.deepEqual(JSON.parse(stderr), [true, false]);
+	});
+
+	test('an empty write to a socket whose reader has gone resolves false, the first one', async () => {
+		const child = node_spawn(
+			process.execPath,
+			[
+				write_fixture(
+					`import {stdin} from ${JSON.stringify(to_lib_url('stdin.ts'))};
+					 for await (const _ of stdin);
+					 await stderr.write(JSON.stringify(await stdout.write('')));`
+				)
+			],
+			{ cwd: runner.sandbox.root, env: {}, stdio: 'pipe' }
+		);
+		// its stdin ends, so it writes, only once its stdout has no reader
+		child.stdout.on('close', () => child.stdin.end());
+		child.stdout.destroy();
+		let stderr = '';
+		child.stderr.on('data', (chunk: Buffer) => {
+			stderr += chunk.toString();
+		});
+		const code = await new Promise<number | null>((resolve) => {
+			child.on('close', (c) => resolve(c));
+		});
+		assert.strictEqual(code, 0, stderr);
+		assert.strictEqual(stderr, 'false');
 	});
 
 	test('a broken pipe resolves false, with no crash or stack', async () => {

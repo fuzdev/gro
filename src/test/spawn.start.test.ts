@@ -1,5 +1,5 @@
 import { describe, test, assert, beforeEach, afterEach, vi } from 'vitest';
-import { ChildProcess } from 'node:child_process';
+import { ChildProcess, spawnSync } from 'node:child_process';
 import { getEventListeners } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ import {
 	read_pid_when_ready,
 	write_script
 } from './spawn_test_helpers.ts';
-import { assert_rejects_type, paths } from './test_helpers.ts';
+import { assert_rejects_type, paths, SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 // grace periods and child startups on a loaded machine, none of them a sleep the assertions rest on
 vi.setConfig({ testTimeout: 30_000 });
@@ -638,6 +638,49 @@ describe('kill', () => {
 		await child.closed;
 	});
 
+	test.skipIf(process.platform !== 'linux')(
+		'a child inherits a non-blocking stdin and stdout as blocking ones',
+		() => {
+			const fixture = join(sandbox.base, 'nonblocking.ts');
+			const lib = (name: string): string =>
+				JSON.stringify(new URL(join(paths.lib, name), 'file:').href);
+			writeFileSync(
+				fixture,
+				`import {readFileSync} from 'node:fs';
+				 import {spawn} from ${lib('spawn.ts')};
+				 import {stdin} from ${lib('stdin.ts')};
+				 import {stdout} from ${lib('stdout.ts')};
+				 const flags = (pid) => [0, 1].map((fd) => {
+				   const info = readFileSync('/proc/' + pid + '/fdinfo/' + fd, 'utf8');
+				   return (parseInt(/flags:\\s*(\\d+)/.exec(info)[1], 8) & 0o4000) !== 0;
+				 });
+				 // Node makes each non-blocking as it opens its stream
+				 stdin[Symbol.asyncIterator]();
+				 await stdout.write('');
+				 const before = flags('self');
+				 const child = await spawn.program('sleep').start(['100'], {stdio: 'inherit'});
+				 const inherited = flags(child.pid);
+				 child.kill('SIGKILL');
+				 await child.closed;
+				 await stdout.write(JSON.stringify({before, inherited, after: flags('self')}));`
+			);
+			const { status, stdout, stderr } = spawnSync(process.execPath, [fixture], {
+				...SPAWN_SYNC_BOUNDS,
+				cwd: sandbox.root,
+				env: { PATH: SYSTEM_PATH },
+				input: '',
+				encoding: 'utf8',
+				timeout: 20_000
+			});
+			assert.strictEqual(status, 0, stderr);
+			assert.deepEqual(JSON.parse(stdout), {
+				before: [true, true],
+				inherited: [false, false],
+				after: [false, false]
+			});
+		}
+	);
+
 	test('a piped child is its own group, an inheriting one stays in the terminal session', async () => {
 		const piped = await program_of('groups', 'ps -o pid=,pgid=,sid= -p $$').start([], {
 			stdio: ['ignore', 'pipe', 'ignore']
@@ -683,6 +726,30 @@ describe('kill', () => {
 });
 
 describe('timeout_ms and signal', () => {
+	test("an abort's and a disposal's `SIGTERM` is sent at once, before this thread yields", async () => {
+		for (const how of ['abort', 'dispose']) {
+			const ready = join(sandbox.base, `${how}_ready`);
+			const got = join(sandbox.base, `${how}_got`);
+			const controller = new AbortController();
+			const child = await program_of(
+				how,
+				`trap ": > '${got}'; exit" TERM\n: > '${ready}'\nwhile :; do sleep 0.02; done`
+			).start([], { stdio: 'ignore', signal: controller.signal });
+			tracked_pids.push(child.pid);
+			await poll_until(() => existsSync(ready), 'the trap to be set');
+			assert.ok(!existsSync(got), how);
+			let disposed: PromiseLike<void> | undefined;
+			if (how === 'abort') controller.abort();
+			else disposed = child[Symbol.asyncDispose]();
+			// kept, so nothing the event loop runs could send it
+			const deadline = Date.now() + 8000;
+			while (!existsSync(got) && Date.now() < deadline);
+			assert.ok(existsSync(got), how);
+			await disposed;
+			await child.closed;
+		}
+	});
+
 	test('a timeout ends the child, reporting `timed_out` with how it ended', async () => {
 		const program = program_of('slow', 'exec sleep 100');
 		for (const call of [

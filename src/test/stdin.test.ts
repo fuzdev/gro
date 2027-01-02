@@ -1,7 +1,10 @@
 import { describe, test, assert, vi } from 'vitest';
-import { spawn as node_spawn } from 'node:child_process';
+import { spawn as node_spawn, spawnSync } from 'node:child_process';
+import { closeSync, openSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { to_check_handles_body, to_lib_url, use_fixture_runner } from './host_fixture_helpers.ts';
+import { SPAWN_SYNC_BOUNDS } from './test_helpers.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -10,6 +13,27 @@ const runner = use_fixture_runner(
 	 import {stdout} from ${JSON.stringify(to_lib_url('stdout.ts'))};`
 );
 const { write_fixture, run_fixture_json } = runner;
+
+/**
+ * Runs a shell `command` with `$0` the path of `node` and `$1` a fixture script of `body`, its stdin
+ * the open file `fd`, parsing its stdout as JSON.
+ */
+const run_shell_json = (command: string, body: string, fd: number | 'ignore'): unknown => {
+	const { status, stdout, stderr } = spawnSync(
+		'/bin/sh',
+		['-c', command, process.execPath, write_fixture(body)],
+		{
+			...SPAWN_SYNC_BOUNDS,
+			cwd: runner.sandbox.root,
+			env: {},
+			stdio: [fd, 'pipe', 'pipe'],
+			encoding: 'utf8',
+			timeout: 20_000
+		}
+	);
+	assert.strictEqual(status, 0, stderr);
+	return JSON.parse(stdout);
+};
 
 describe('stdin', () => {
 	test('reads bytes as plain `Uint8Array` copies, through to the end', () => {
@@ -92,6 +116,39 @@ describe('stdin', () => {
 		});
 		assert.strictEqual(code, 0);
 		assert.strictEqual(stdout, `ready${LINES.join('')}`);
+	});
+
+	test('a child inheriting stdin after a loop can start past the chunk it ended on', () => {
+		const path = join(runner.sandbox.base, 'input');
+		const size = 1 << 20;
+		writeFileSync(path, Buffer.alloc(size));
+		const fd = openSync(path, 'r');
+		try {
+			const { taken, left } = run_shell_json(
+				'exec "$0" "$1"',
+				`import {spawnSync} from 'node:child_process';
+				 let taken = 0;
+				 for await (const chunk of stdin) { taken = chunk.length; break; }
+				 const { stdout: rest } = spawnSync('/usr/bin/env', ['cat'], { stdio: ['inherit', 'pipe', 'inherit'], maxBuffer: ${size} });
+				 console.log(JSON.stringify({ taken, left: rest.length }));`,
+				fd
+			) as { taken: number; left: number };
+			assert.ok(taken > 0 && left > 0, `${taken} ${left}`);
+			assert.isBelow(taken + left, size);
+		} finally {
+			closeSync(fd);
+		}
+	});
+
+	test('a stdin that is a directory or was closed reads as empty', () => {
+		const count = `let chunks = 0; for await (const _ of stdin) chunks++; console.log(chunks);`;
+		const fd = openSync(runner.sandbox.root, 'r');
+		try {
+			assert.strictEqual(run_shell_json('exec "$0" "$1"', count, fd), 0);
+		} finally {
+			closeSync(fd);
+		}
+		assert.strictEqual(run_shell_json('exec "$0" "$1" <&-', count, 'ignore'), 0);
 	});
 
 	test('a chunk that is not bytes is a `StdioError` `io_error`, whether from an encoding or a forged result', () => {

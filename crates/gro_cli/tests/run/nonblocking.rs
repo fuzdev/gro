@@ -18,7 +18,7 @@ use crate::support::{
 };
 
 /// Linux's `O_NONBLOCK`, `libc` being no dependency of the tests.
-const O_NONBLOCK: i32 = 0o4000;
+pub const O_NONBLOCK: i32 = 0o4000;
 
 /// What a program below begins with: `reports`, which runs a child that
 /// inherits the three streams and prints whether each is non-blocking, and

@@ -567,11 +567,7 @@ fn the_backstop_s_envelope_waits_for_a_full_nonblocking_stdout() {
     assert_eq!(status.code(), Some(1));
     for (signal, number) in support::ENDING_SIGNALS {
         let (mut child, _reader, _) = held_backstop("memory_then_heap.js", 0);
-        let sent = Command::new("kill")
-            .args([format!("-{signal}"), child.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(sent.success(), "{signal}");
+        support::signal(&format!("-{signal}"), child.id());
         let status = support::wait_bounded("the eval", &mut child);
         assert_eq!(status.signal(), Some(number), "{signal}");
     }

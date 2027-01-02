@@ -363,11 +363,7 @@ impl FirstProcess {
 
     /// Sends it `signal`, by name.
     pub fn signal(&self, signal: &str) {
-        let sent = Command::new("kill")
-            .args([format!("-{signal}"), self.pid.to_string()])
-            .status()
-            .unwrap();
-        assert!(sent.success(), "{signal}");
+        self::signal(&format!("-{signal}"), self.pid);
     }
 
     /// Waits, bounded, for it to end, returning its code, and `None` when a

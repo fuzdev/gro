@@ -101,7 +101,7 @@ struct AbortState {
 
 impl Abort {
     /// The signal aborted.
-    fn abort(&self) {
+    pub(super) fn abort(&self) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         state.aborted = true;
         let waker = state.waker.take();

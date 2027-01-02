@@ -140,11 +140,7 @@ fn a_run_that_is_not_the_first_process_handles_no_signal_until_it_starts_a_child
         for (name, number) in ENDING_SIGNALS {
             assert!(!support::catches(run.id(), number), "{name}");
         }
-        let killed = Command::new("kill")
-            .args([format!("-{signal}"), run.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(killed.success(), "{signal}");
+        support::signal(&format!("-{signal}"), run.id());
         let status = support::wait_bounded(signal, &mut run);
         assert_eq!(status.signal(), Some(number), "{signal}: {status}");
     }

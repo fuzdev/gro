@@ -1,26 +1,30 @@
 //! A started child's output streams, on a runtime from source holding the
 //! run's table of pending settlements: what a reader's pending `next()`
-//! reads once a chunk of the stream is lost.
+//! reads once a chunk of the stream is lost. And the order its task reads
+//! what stops it in.
 
 use std::cell::RefCell;
 use std::os::unix::process::CommandExt as _;
+use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Weak};
+use std::task::Poll;
 use std::time::Duration;
 
 use deno_core::{JsRuntime, PollEventLoopOptions, RuntimeOptions};
-use gro_sys::child::Pidfd;
+use gro_sys::child::{Pidfd, PidfdWatch};
 use gro_sys::signal::GroupGuard;
 use tokio::net::unix::pipe;
 
 use super::super::run_of_scopes;
-use super::super::watch::{Children, Guard, Held};
-use super::{Child, Chunk, Pulled, Source, StartedChild};
+use super::super::watch::{Children, Guard, Held, Stop};
+use super::{Child, ChildTask, Chunk, Pulled, Source, StartedChild};
 use crate::Authority;
 use crate::host::HostData;
-use crate::host::later::defer;
+use crate::host::abort::Abort;
+use crate::host::later::{Settler, defer};
 use crate::runtime_state::state_of;
 use crate::runtime_state::testing::put_new_run;
 
@@ -53,18 +57,10 @@ fn finish<'s>(
     Some(v8::undefined(scope).into())
 }
 
-/// Runs `test` with a started child whose stdout is a pipe the test
-/// holds the other end of, on a runtime from source inside a fresh event
-/// loop's runtime, then reaps the child.
-fn with_child(test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime, &Arc<Child>)) {
-    let event_loop = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let _entered = event_loop.enter();
-    let mut runtime = JsRuntime::new(RuntimeOptions::default());
-    put_new_run(&mut runtime, Authority::default(), HostData::default());
-    let mut process = Command::new("sleep")
+/// A process that outlives its test unless it's killed, leading a group of its
+/// own, held and watched as a launch does. Called inside an event loop's runtime.
+fn sleeper() -> (std::process::Child, Held, PidfdWatch) {
+    let process = Command::new("sleep")
         .arg("60")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -77,6 +73,21 @@ fn with_child(test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime, &Arc<C
     let guard = GroupGuard::reserve().unwrap().arm(pid).unwrap();
     let children = Arc::new(Children::default());
     let held = Held::track(pidfd, Some(pid), Guard::Group(guard), &children);
+    (process, held, exit)
+}
+
+/// Runs `test` with a started child whose stdout is a pipe the test
+/// holds the other end of, on a runtime from source inside a fresh event
+/// loop's runtime, then reaps the child.
+fn with_child(test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime, &Arc<Child>)) {
+    let event_loop = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _entered = event_loop.enter();
+    let mut runtime = JsRuntime::new(RuntimeOptions::default());
+    put_new_run(&mut runtime, Authority::default(), HostData::default());
+    let (mut process, held, exit) = sleeper();
     let (_writer, reader) = pipe::pipe().unwrap();
     let child = Arc::new(Child::new(StartedChild {
         held,
@@ -202,4 +213,39 @@ fn a_stream_lost_after_its_child_is_gone_reads_lost() {
     assert!(!second.is_lost());
     first.lose();
     assert!(second.is_lost());
+}
+
+/// An abort and a timeout both due before one poll stop the child as aborted: the
+/// abort is read first.
+#[test]
+fn an_abort_is_read_before_a_timeout_due_in_the_same_poll() {
+    let event_loop = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _entered = event_loop.enter();
+    let (mut process, held, exit) = sleeper();
+    let abort = Arc::new(Abort::default());
+    let child = Arc::new(Child::new(StartedChild {
+        held,
+        exit,
+        stdin: None,
+        outputs: [None, None],
+        timeout: Some(Duration::from_millis(1)),
+        abort: Some(Arc::clone(&abort)),
+    }));
+    let mut task = ChildTask::new(Arc::clone(&child), Settler::of_nothing());
+    event_loop.block_on(async {
+        // the timeout passes before the task is polled at all
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        abort.abort();
+        std::future::poll_fn(|cx| Poll::Ready(Pin::new(&mut task).poll(cx).is_ready())).await
+    });
+    {
+        let state = child.lock();
+        assert!(state.timeout.is_none(), "the timeout wasn't due");
+        assert_eq!(state.stop, Some(Stop::Aborted));
+    }
+    drop((task, child));
+    process.wait().unwrap();
 }

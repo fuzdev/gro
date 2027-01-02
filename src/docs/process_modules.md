@@ -121,9 +121,9 @@ Writes you don't await queue in memory.
 - A broken pipe, as when a task is piped to `head`, resolves `false` instead of throwing, and so does every later write of data.
 - An empty write sends no bytes and resolves once the writes before it are accepted, so awaiting one flushes.
   It's still a write of no bytes to the descriptor, which answers it:
-  - `true` on a pipe whose reader has gone
+  - `true` on a pipe whose reader has gone, and on a file whose disk is full
   - `false` on a socket whose reader has gone, the first empty write included. Node's own `'pipe'` stdio is a socket pair.
-  - a rejection on a full disk, or on a descriptor open only for reading
+  - a rejection on a descriptor open only for reading, and on `/dev/full`, which refuses even no bytes
 - Data that's neither a well-formed string nor bytes is a `TypeError`.
 - Any other write failure, like a full disk, rejects with `StdioError` of kind `io_error`.
 
