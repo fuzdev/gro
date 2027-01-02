@@ -147,9 +147,9 @@ lists them).
   embedded and `package.json`'s version stamped, reading the files of Gro's
   peers whose code cache it embeds from `node_modules`, so a fresh checkout
   runs `npm ci` first; `--profiling` builds the
-  `profiling` profile, release with symbols and line tables, for profiling
-  by hand, which `--verify` doesn't take; a plain `cargo build` makes an
-  `fgro` with no snapshot that runs only from its build tree, can't
+  `profiling` profile, release with symbols, line tables, and unwind tables,
+  for profiling by hand, which `--verify` doesn't take; a plain `cargo build`
+  makes an `fgro` with no snapshot that runs only from its build tree, can't
   `eval`, run a command of Gro's, or run `gro run` in its box (`gro run` runs
   in no box under `GRO_FALLBACK=all`), and names Cargo's `0.0.0`
 - `cargo xtask check-reproducible` - two release builds and a clone, so

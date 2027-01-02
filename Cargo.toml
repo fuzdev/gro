@@ -170,13 +170,14 @@ opt-level = "s"
 opt-level = "s"
 
 # For profiling by hand (`perf record`, `perf report`, `perf annotate`):
-# `release` plus what a profiler needs, symbols and line tables. Line tables
-# rather than full debuginfo keep the link output small. Neither setting is
-# meant to change codegen, so a `profiling` binary runs the code `release`
-# ships. A custom profile rather than Cargo's built-in `bench` because `bench`
-# shares `target/release/` with `release`; this one builds into
-# `target/profiling/`, so a profiled binary and the shipped one never overwrite
-# each other.
+# `release` plus what a profiler needs, symbols and line tables, and the unwind
+# tables that `cargo xtask build --release` leaves out
+# (`crates/gro_cli/build.rs`). Line tables rather than full debuginfo keep the
+# link output small. None of these is meant to change codegen, so a `profiling`
+# binary runs the code `release` ships. A custom profile rather than Cargo's
+# built-in `bench` because `bench` shares `target/release/` with `release`; this
+# one builds into `target/profiling/`, so a profiled binary and the shipped one
+# never overwrite each other.
 [profile.profiling]
 inherits = "release"
 debug = "line-tables-only"

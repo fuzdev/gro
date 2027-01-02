@@ -397,4 +397,10 @@ apart. It isn't one of the perf rule's three, and CI doesn't run it. Its rows
 are for what is being changed: add the ones a change needs before it.
 To profile by hand (`perf record`, `perf report`, `perf annotate`), build with
 `cargo xtask build --profiling` (gro's root `CLAUDE.md`), which makes
-`<target>/gro_snapshot/profiling/fgro`.
+`<target>/gro_snapshot/profiling/fgro`. The release `fgro` has neither symbols
+nor unwind tables (`gro_cli/build.rs`), so neither a debugger nor `perf
+--call-graph dwarf` can walk its stack, a core dump's included. A panic still
+prints its message and place, and its backtrace holds one address at most; V8's
+report of a fatal error, out of memory among them, still says what it was, and
+its C stack trace holds one address. To look into a crash of it, reproduce the crash with
+the profiling build.

@@ -54,7 +54,10 @@
 //!    `fgro --version` prints and a script's `runtime_version` carries; cargo
 //!    tracks the variables, so a new commit, a change to the tree's
 //!    dirtiness, or a new version rebuilds `gro_cli`, as a changed embed or
-//!    code cache does.
+//!    code cache does. In the release profile it also leaves the unwind
+//!    tables out of the binary, which unwinds nothing
+//!    (`crates/gro_cli/build.rs`); the `profiling` and debug binaries keep
+//!    theirs, and so does the plain `fgro` of each.
 //!
 //! `make-snapshot`'s stdout, which carries only `deno_core`'s
 //! progress lines, is discarded; its errors print to stderr.
@@ -147,6 +150,10 @@ const COMMIT_ENV: &str = "GRO_COMMIT";
 /// with `env!`, requiring it in a snapshot build.
 const VERSION_ENV: &str = "GRO_VERSION";
 
+/// The variable that has `gro_cli`'s build script link `fgro` with no unwind
+/// tables, set to `1`.
+const NO_UNWIND_TABLES_ENV: &str = "GRO_NO_UNWIND_TABLES";
+
 /// The file `fgro make-embed` writes beside the snapshot's, which stage two
 /// embeds (`gro_runtime::embed::EMBED_FILE`).
 pub const EMBED_FILE: &str = "embed.bin";
@@ -193,6 +200,9 @@ pub struct SnapshotDir {
     pub commit: String,
     /// The `GRO_VERSION` it goes with.
     pub version: String,
+    /// Whether stage two leaves the unwind tables out of `fgro`
+    /// ([`NO_UNWIND_TABLES_ENV`]): in the release profile, which ships.
+    pub no_unwind_tables: bool,
 }
 
 impl SnapshotDir {
@@ -200,11 +210,15 @@ impl SnapshotDir {
     /// the `snapshot` feature takes to embed this directory: [`verify`]'s
     /// builds, so they reuse stage two's `gro_cli` rather than rebuilding
     /// it, and `cargo xtask faults`' of a snapshot test.
-    pub const fn env(&self) -> [(&'static str, &str); 3] {
+    pub const fn env(&self) -> [(&'static str, &str); 4] {
         [
             ("GRO_SNAPSHOT_DIR", self.dir.as_str()),
             (COMMIT_ENV, self.commit.as_str()),
             (VERSION_ENV, self.version.as_str()),
+            (
+                NO_UNWIND_TABLES_ENV,
+                if self.no_unwind_tables { "1" } else { "0" },
+            ),
         ]
     }
 }
@@ -373,6 +387,7 @@ pub fn make_snapshot_dir(
         maker,
         commit,
         version,
+        no_unwind_tables: profile == Profile::Release,
     })
 }
 
