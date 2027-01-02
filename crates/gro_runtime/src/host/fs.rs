@@ -99,7 +99,9 @@ use super::copied::{TextFault, Unallocated, nul_free_of, text_of};
 use super::error_class::DeclaredFamily;
 use super::handle::{self, HandleKind};
 use super::native::Holder;
-use super::{HostData, name, string, throw_error, throw_type_error, throw_unallocated};
+use super::{
+    HostData, frozen_record, name, string, throw_error, throw_type_error, throw_unallocated,
+};
 use crate::loader::refused::{FsHolder, NOT_GRANTED, NotGranted};
 use crate::runtime_state::RunState;
 use crate::{Authority, FsNeed};
@@ -1099,23 +1101,17 @@ fn make_dir<'s>(
     holder: Holder,
 ) -> Option<v8::Local<'s, v8::Object>> {
     let index = u32::try_from(index).ok()?;
-    let keys = [
-        name(scope, ROOT)?,
-        name(scope, BENEATH)?,
-        name(scope, READ)?,
-        name(scope, WRITE)?,
-        name(scope, HOLDER)?,
+    let held = [
+        (ROOT, v8::Integer::new_from_unsigned(scope, index).into()),
+        (BENEATH, string(scope, beneath)?.into()),
+        (READ, v8::Boolean::new(scope, access.read).into()),
+        (WRITE, v8::Boolean::new(scope, access.write).into()),
+        (
+            HOLDER,
+            v8::Integer::new_from_unsigned(scope, holder.number()).into(),
+        ),
     ];
-    let values = [
-        v8::Integer::new_from_unsigned(scope, index).into(),
-        string(scope, beneath)?.into(),
-        v8::Boolean::new(scope, access.read).into(),
-        v8::Boolean::new(scope, access.write).into(),
-        v8::Integer::new_from_unsigned(scope, holder.number()).into(),
-    ];
-    let null = v8::null(scope).into();
-    let held = v8::Object::with_prototype_and_properties(scope, null, &keys, &values);
-    held.set_integrity_level(scope, v8::IntegrityLevel::Frozen)?;
+    let held = frozen_record(scope, &held)?;
     let path = string(scope, &join(root_path, beneath))?;
     handle::make(scope, kind, prototype, held.into(), &[path.into()])
 }

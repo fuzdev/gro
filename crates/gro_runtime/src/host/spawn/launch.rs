@@ -101,7 +101,10 @@ use crate::host::error_class::DeclaredFamily;
 use crate::host::fs::{HandleDirFault, open_handle_dir};
 use crate::host::handle::{FS_READ_DIR, SPAWN_PROGRAM};
 use crate::host::later::{self, Deferred};
-use crate::host::{bytes_value, is_detached, name, own_data, string, throw_range_error};
+use crate::host::{
+    bytes_value, frozen_record, is_detached, name, own_data, safe_integer, string,
+    throw_range_error,
+};
 use crate::runtime_state::RunState;
 
 /// The most bytes a captured call keeps of each stream by default, the
@@ -110,9 +113,6 @@ const DEFAULT_MAX_BYTES: usize = 64 * 1024 * 1024;
 
 /// The longest `timeout_ms`, the Node module's `MAX_TIMEOUT_MS`.
 const MAX_TIMEOUT_MS: f64 = 2_147_483_647.0;
-
-/// The largest safe integer, `Number.MAX_SAFE_INTEGER`.
-const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// The most bytes `out_bytes` hands back in one buffer, the most Node's
 /// `readFile` reads, a bound the fs reads keep too.
@@ -288,15 +288,6 @@ pub(super) fn read_argv(
             checked_text(scope, element, "a spawn argument")
         })
         .collect()
-}
-
-/// `value` as a number that's a safe integer, `None` for anything else.
-fn safe_integer(value: v8::Local<'_, v8::Value>) -> Option<f64> {
-    let number = v8::Local::<v8::Number>::try_from(value).ok()?.value();
-    // an integer is its own truncation, exactly
-    #[expect(clippy::float_cmp, reason = "an integer equals its truncation exactly")]
-    let integer = number.trunc() == number;
-    (number.is_finite() && integer && number.abs() <= MAX_SAFE_INTEGER).then_some(number)
 }
 
 /// A call's `options`, read and checked once, in the Node module's order:
@@ -1114,7 +1105,7 @@ pub(super) fn finish<'s>(
     if capture != Capture::None {
         entries.push(("truncated", v8::Boolean::new(scope, truncated).into()));
     }
-    super::frozen_record(scope, &entries).map(Into::into)
+    frozen_record(scope, &entries).map(Into::into)
 }
 
 #[cfg(test)]

@@ -35,7 +35,7 @@ use crate::host::abort::{self, Ends, Heeded};
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::{self, FS_READ_DIR, NativeTable, WATCH_ITERATOR, WATCHER};
 use crate::host::later::{self, Deferred, LaterId};
-use crate::host::{name, native, string, throw_type_error};
+use crate::host::{frozen_record, native, safe_integer, string, throw_type_error};
 use crate::runtime_state::{RunState, state_of};
 use queue::{Answer, Queue, Unwatched, WatchEvent};
 use tree::{Ended, Tree};
@@ -45,9 +45,6 @@ mod tree;
 
 /// How many events not yet read are buffered by default.
 const MAX_PENDING: usize = 4096;
-
-/// The largest safe integer, the most `max_pending` may be.
-const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// The stack of the thread that closes a watch's queue, which does nothing else.
 const CLOSING_STACK_BYTES: usize = 128 * 1024;
@@ -267,15 +264,18 @@ fn read_options<'s>(
     let signal = read("signal")?;
     let max_pending = match read("max_pending")?.filter(|value| !value.is_null()) {
         None => MAX_PENDING,
-        Some(value) => v8::Local::<v8::Number>::try_from(value)
-            .ok()
-            .filter(|number| {
-                let number = number.value();
-                number.fract() == 0.0 && (1.0..=MAX_SAFE_INTEGER).contains(&number)
-            })
-            .and_then(|number| number.integer_value(scope))
-            .and_then(|number| usize::try_from(number).ok())
-            .ok_or_else(|| refused("`max_pending` is a positive safe integer"))?,
+        Some(value) => {
+            let max_pending = safe_integer(value)
+                .filter(|max_pending| *max_pending >= 1.0)
+                .ok_or_else(|| refused("`max_pending` is a positive safe integer"))?;
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a positive safe integer, exact as an f64, saturating past usize"
+            )]
+            let max_pending = max_pending as usize;
+            max_pending
+        }
     };
     Ok(Options {
         recursive,
@@ -452,18 +452,18 @@ fn to_result<'s>(
         Some(Change::Updated) => "update",
         Some(Change::Removed) => "delete",
     };
-    let mut keys = vec![name(scope, "kind")?, name(scope, "path")?];
-    let mut values = vec![string(scope, kind)?.into(), string(scope, &path)?.into()];
+    let mut entries: Vec<(&str, v8::Local<v8::Value>)> = vec![
+        ("kind", string(scope, kind)?.into()),
+        ("path", string(scope, &path)?.into()),
+    ];
     if let Some(is_directory) = is_directory {
-        keys.push(name(scope, "is_directory")?);
-        values.push(v8::Boolean::new(scope, is_directory).into());
+        entries.push(("is_directory", v8::Boolean::new(scope, is_directory).into()));
     }
     if let Some(error) = error {
-        keys.push(name(scope, "error")?);
-        values.push(error);
+        entries.push(("error", error));
     }
-    let event = frozen(scope, &keys, &values)?;
-    result(scope, Some(event))
+    let event = frozen_record(scope, &entries)?;
+    result(scope, Some(event.into()))
 }
 
 /// The `FsError` of a `rescan` that says why its directory isn't watched, as an
@@ -485,21 +485,7 @@ fn result<'s>(
     scope: &v8::PinScope<'s, '_>,
     event: Option<v8::Local<'s, v8::Value>>,
 ) -> Option<v8::Local<'s, v8::Value>> {
-    let keys = [name(scope, "done")?, name(scope, "value")?];
     let done = v8::Boolean::new(scope, event.is_none()).into();
     let value = event.unwrap_or_else(|| v8::undefined(scope).into());
-    frozen(scope, &keys, &[done, value])
-}
-
-/// A frozen null-prototype record, so a promise settled with it finds no `then`
-/// of the realm's.
-fn frozen<'s>(
-    scope: &v8::PinScope<'s, '_>,
-    keys: &[v8::Local<'s, v8::Name>],
-    values: &[v8::Local<'s, v8::Value>],
-) -> Option<v8::Local<'s, v8::Value>> {
-    let null = v8::null(scope).into();
-    let record = v8::Object::with_prototype_and_properties(scope, null, keys, values);
-    record.set_integrity_level(scope, v8::IntegrityLevel::Frozen)?;
-    Some(record.into())
+    frozen_record(scope, &[("done", done), ("value", value)]).map(Into::into)
 }

@@ -26,7 +26,9 @@
 use super::copied::{TextFault, nul_free_of};
 use super::error_class::DeclaredFamily;
 use super::handle::{self, ENV_HANDLE};
-use super::{native, own_data, string, throw_error, throw_type_error, throw_unallocated};
+use super::{
+    frozen_record, native, own_data, string, throw_error, throw_type_error, throw_unallocated,
+};
 use crate::loader::refused::{NOT_GRANTED, NotGranted};
 use crate::runtime_state::RunState;
 use crate::{Authority, EnvNameFault, Grants, env_name_fault};
@@ -213,10 +215,7 @@ fn make<'s>(
         }
         None => v8::null(scope).into(),
     };
-    let keys = [string(scope, VARS)?.into(), string(scope, NAMES)?.into()];
-    let null = v8::null(scope).into();
-    let held = v8::Object::with_prototype_and_properties(scope, null, &keys, &[vars.into(), names]);
-    held.set_integrity_level(scope, v8::IntegrityLevel::Frozen)?;
+    let held = frozen_record(scope, &[(VARS, vars.into()), (NAMES, names)])?;
     handle::make(scope, &ENV_HANDLE, prototype, held.into(), &[])
 }
 

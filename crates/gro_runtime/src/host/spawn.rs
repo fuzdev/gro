@@ -104,7 +104,9 @@ use super::error_class::DeclaredFamily;
 use super::fs::{FsFault, HandleDirFault};
 use super::handle::{self, FS_READ_DIR, HandleKind, SPAWN, SPAWN_PROGRAM};
 use super::net::loopback::ProgramLoopback;
-use super::{name, native, own_data, string, throw_error, throw_type_error, throw_unallocated};
+use super::{
+    frozen_record, name, native, own_data, string, throw_error, throw_type_error, throw_unallocated,
+};
 use crate::confine::plan::ProgramFile;
 use crate::confine::program::{ProgramBox, ProgramBoxes, ProgramRules, ProgramWrites};
 use crate::loader::refused::{NOT_GRANTED, NotGranted, SpawnNeed};
@@ -772,23 +774,6 @@ fn make_root<'s>(
     let place = v8::Integer::new_from_unsigned(scope, u32::try_from(place).ok()?).into();
     let held = frozen_record(scope, &[(SCOPE, place), (NAMES, names)])?;
     handle::make(scope, &SPAWN, prototype, held.into(), &[])
-}
-
-/// A new frozen null-prototype record of `entries`.
-fn frozen_record<'s>(
-    scope: &v8::PinScope<'s, '_>,
-    entries: &[(&str, v8::Local<'s, v8::Value>)],
-) -> Option<v8::Local<'s, v8::Object>> {
-    let mut keys = Vec::with_capacity(entries.len());
-    let mut values = Vec::with_capacity(entries.len());
-    for (key, value) in entries {
-        keys.push(name(scope, key)?);
-        values.push(*value);
-    }
-    let null = v8::null(scope).into();
-    let record = v8::Object::with_prototype_and_properties(scope, null, &keys, &values);
-    record.set_integrity_level(scope, v8::IntegrityLevel::Frozen)?;
-    Some(record)
 }
 
 /// A root, as a member reads the one it's handed.

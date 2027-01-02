@@ -41,7 +41,7 @@ use gro_sys::child::Ended;
 use super::child::{Child, ChildTask, Closed, Pulled, StartedChild};
 use super::launch::{self, Reads, Stream};
 use super::watch::{Capture, Outcome};
-use super::{Failure, frozen_record, read_handle, run_state, throw};
+use super::{Failure, read_handle, run_state, throw};
 use crate::host::copied::word_of;
 use crate::host::error_class::DeclaredFamily;
 use crate::host::handle::{
@@ -50,8 +50,8 @@ use crate::host::handle::{
 use crate::host::later::{self, Deferred};
 use crate::host::net::client;
 use crate::host::{
-    ChunkMessages, Unread, chunk_result, name, native, read_chunk, throw_error, throw_type_error,
-    throw_unallocated,
+    ChunkMessages, Unread, chunk_result, frozen_record, name, native, read_chunk, throw_error,
+    throw_type_error, throw_unallocated,
 };
 use crate::runtime_state::{RunState, state_of};
 

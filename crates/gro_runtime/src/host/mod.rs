@@ -70,6 +70,9 @@ use crate::{
 /// run that grants `exit` holds it.
 const NO_EXIT_STATE: &str = "exit is granted, but this runtime was started without its state";
 
+/// The largest safe integer, `Number.MAX_SAFE_INTEGER`.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
 /// What `cwd` throws when the working directory's path isn't UTF-8.
 const CWD_NOT_UTF8: &str = "the working directory's path isn't UTF-8, so Gro can't name it";
 
@@ -197,6 +200,33 @@ fn string<'s>(scope: &v8::PinScope<'s, '_>, text: &str) -> Option<v8::Local<'s, 
 /// `text` as a property name.
 fn name<'s>(scope: &v8::PinScope<'s, '_>, text: &str) -> Option<v8::Local<'s, v8::Name>> {
     v8::String::new(scope, text).map(Into::into)
+}
+
+/// A new frozen null-prototype record of `entries`, so a promise
+/// settled with it finds no `then` of the realm's.
+fn frozen_record<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    entries: &[(&str, v8::Local<'s, v8::Value>)],
+) -> Option<v8::Local<'s, v8::Object>> {
+    let mut keys = Vec::with_capacity(entries.len());
+    let mut values = Vec::with_capacity(entries.len());
+    for (key, value) in entries {
+        keys.push(name(scope, key)?);
+        values.push(*value);
+    }
+    let null = v8::null(scope).into();
+    let record = v8::Object::with_prototype_and_properties(scope, null, &keys, &values);
+    record.set_integrity_level(scope, v8::IntegrityLevel::Frozen)?;
+    Some(record)
+}
+
+/// `value` as a number that's a safe integer, `None` for anything else.
+fn safe_integer(value: v8::Local<'_, v8::Value>) -> Option<f64> {
+    let number = v8::Local::<v8::Number>::try_from(value).ok()?.value();
+    // an integer is its own truncation, exactly
+    #[expect(clippy::float_cmp, reason = "an integer equals its truncation exactly")]
+    let integer = number.trunc() == number;
+    (number.is_finite() && integer && number.abs() <= MAX_SAFE_INTEGER).then_some(number)
 }
 
 /// Throws `unallocated`, a copy of what the program passed that memory has
