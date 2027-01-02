@@ -9,6 +9,7 @@ import { spawn } from '@fuzdev/gro/spawn.ts';
 import { stdin } from '@fuzdev/gro/stdin.ts';
 import { stdout } from '@fuzdev/gro/stdout.ts';
 import { stderr } from '@fuzdev/gro/stderr.ts';
+import { watch } from '@fuzdev/gro/watch.ts';
 import { create_hasher } from '@fuzdev/gro/blake3.ts';
 import { create_ignore_stack } from '@fuzdev/gro/tsv.ts';
 
@@ -43,6 +44,16 @@ let written_dir;
  */
 let stdin_reader;
 
+/** @type {Array<{ close: () => Promise<void> }>} */
+const watchers = [];
+
+/** A watcher of `src`, closed at the end. */
+const watched = async () => {
+	const watcher = await watch.dir(fs.project.dir('src'));
+	watchers.push(watcher);
+	return watcher;
+};
+
 /**
  * A fresh handle of each kind, by its brand, the name `tests/native_members.txt` gives it.
  * @type {Record<string, () => Promise<any>>}
@@ -60,6 +71,9 @@ const MAKERS = {
 	'@fuzdev/gro/fs.ts#FsReadFile': async () => fs.project.open_read('package.json'),
 	'@fuzdev/gro/fs.ts#FsWriteFile': async () =>
 		(await (written_dir ??= fs.temp_dir())).open_write('opened'),
+	'@fuzdev/gro/watch.ts#Watch': async () => watch,
+	'@fuzdev/gro/watch.ts#Watcher': watched,
+	'@fuzdev/gro/watch.ts#AsyncIterator': async () => (await watched())[Symbol.asyncIterator](),
 	'@fuzdev/gro/spawn.ts#Spawn': async () => spawn,
 	'@fuzdev/gro/spawn.ts#SpawnProgram': async () => spawn.program('cat'),
 	'@fuzdev/gro/spawn.ts#SpawnChild': started,
@@ -334,6 +348,7 @@ export const attack = async (kinds) => {
 		probe('scope.net_renarrowed_wider', await past(() => narrowed.narrow(wider).fetch(other)));
 	}
 	for (const child of children) child.kill();
+	for (const watcher of watchers) await watcher.close();
 	for (const brand of Object.keys(handles)) {
 		if (brand.endsWith('#AsyncDisposable')) await handles[brand][Symbol.asyncDispose]();
 	}

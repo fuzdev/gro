@@ -24,12 +24,11 @@
 //! aren't sorted, whose `embedded` list names something other than a `.ts`
 //! file inside `lib/` or names a host module's file, or whose
 //! `host_modules` group isn't exactly the runtime's host modules: the
-//! builtin table's rows and the ones it reserves unbuilt
-//! ([`crate::resolver::BUILTINS`], [`crate::resolver::UNBUILT_HOST_MODULES`]).
+//! builtin table's rows ([`crate::resolver::BUILTINS`]).
 //! So a builtin that lands, or a host module added to Gro, fails the build
 //! until the data names it, and the embed never holds a host module's Node
 //! file, which the runtime serves as its builtin: a host module's file is
-//! the builtin table's ([`crate::resolver::HostModule::file`]), the one
+//! the builtin table's ([`crate::resolver::Builtin::file`]), the one
 //! mapping the resolver reads too. Each module is stripped by
 //! the loader's own strip, which blanks the types in place, every line
 //! keeping its length in UTF-16 units, so a frame's line and column point
@@ -80,7 +79,7 @@ use crate::code_cache::{CodeCache, CodeCacheError};
 use crate::loader::prepass::import_lines;
 use crate::loader::strip::{js_module_imports, strip_module};
 use crate::resolver::semver::VersionRange;
-use crate::resolver::{EMBEDDED_URL_PREFIX, GroLibrary, host_modules};
+use crate::resolver::{BUILTINS, EMBEDDED_URL_PREFIX, GroLibrary};
 
 /// The name of the blob's file, which the binary's build includes.
 pub const EMBED_FILE: &str = "embed.bin";
@@ -146,8 +145,7 @@ pub enum EmbedError {
     },
     /// The `host_modules` group isn't the runtime's host modules.
     #[error(
-        "{}'s host_modules must be the runtime's host modules, its builtins and the ones it \
-         reserves unbuilt: {}",
+        "{}'s host_modules must be the runtime's host modules, its builtins: {}",
         file.display(),
         host_modules_difference(missing, extra)
     )]
@@ -473,13 +471,13 @@ fn check_sort(file: &Path, sort: &SortJson) -> Result<(), EmbedError> {
     Ok(())
 }
 
-/// The runtime's host modules, each by its file's path in `lib/`: every
-/// row of the builtin table, and each module it reserves unbuilt. A
-/// specifier outside Gro's package, which no row has, stays whole, so it
-/// can't match a path and fails the check naming itself.
+/// The runtime's host modules, each row of the builtin table, by its file's
+/// path in `lib/`. A specifier outside Gro's package, which no row has, stays
+/// whole, so it can't match a path and fails the check naming itself.
 fn host_module_paths() -> BTreeSet<String> {
-    host_modules()
-        .map(|module| module.file().into_owned())
+    BUILTINS
+        .iter()
+        .map(|builtin| builtin.file().to_owned())
         .collect()
 }
 

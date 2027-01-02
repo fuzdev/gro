@@ -29285,5 +29285,598 @@
 				"TypeError"
 			]
 		]
+	},
+	"watch_shape": {
+		"code": 0,
+		"output": {
+			"namespace": {
+				"type": "object",
+				"prototype": null,
+				"frozen": false,
+				"own": {
+					"watch": {
+						"type": "object",
+						"writable": true,
+						"enumerable": true,
+						"configurable": false
+					},
+					"Symbol(Symbol.toStringTag)": {
+						"type": "string",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"watch": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"dir": {
+						"type": "function",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					}
+				}
+			},
+			"dir": {
+				"type": "function",
+				"prototype": "other",
+				"frozen": true,
+				"own": {
+					"length": {
+						"type": "number",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"name": {
+						"type": "string",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"dir_name": "watch_dir",
+			"dir_length": 2,
+			"dir_new": "TypeError",
+			"watcher": {
+				"type": "object",
+				"prototype": "other",
+				"frozen": true,
+				"own": {}
+			},
+			"prototype": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"constructor": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"close": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"Symbol(Symbol.asyncIterator)": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"Symbol(Symbol.asyncDispose)": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"iterator": {
+				"type": "object",
+				"prototype": "other",
+				"frozen": true,
+				"own": {}
+			},
+			"iterator_prototype": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"constructor": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"next": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					},
+					"return": {
+						"type": "function",
+						"writable": false,
+						"enumerable": false,
+						"configurable": false
+					}
+				}
+			},
+			"names": [
+				"close",
+				"[Symbol.asyncDispose]",
+				"[Symbol.asyncIterator]",
+				"next",
+				"return"
+			],
+			"lengths": [
+				0,
+				0,
+				0,
+				0,
+				0
+			],
+			"promise": true,
+			"first": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"done": {
+						"type": "boolean",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					},
+					"value": {
+						"type": "object",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					}
+				}
+			},
+			"event": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"kind": {
+						"type": "string",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					},
+					"path": {
+						"type": "string",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					},
+					"is_directory": {
+						"type": "boolean",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					}
+				}
+			},
+			"event_line": "add made.txt",
+			"receivers": {
+				"iterate_plain": "TypeError",
+				"iterate_undefined": "TypeError",
+				"iterate_proxy": "TypeError",
+				"iterate_iterator": "TypeError",
+				"close_plain": "threw TypeError",
+				"close_iterator": "threw TypeError",
+				"dispose_plain": "threw TypeError",
+				"next_plain": "threw TypeError",
+				"next_watcher": "threw TypeError",
+				"return_plain": "rejected TypeError",
+				"return_proxy": "rejected TypeError"
+			},
+			"closed": true,
+			"closed_again": true,
+			"end": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"done": {
+						"type": "boolean",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					},
+					"value": {
+						"type": "undefined",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					}
+				}
+			},
+			"returned": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"done": {
+						"type": "boolean",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					},
+					"value": {
+						"type": "undefined",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					}
+				}
+			}
+		}
+	},
+	"watch_options": {
+		"code": 0,
+		"output": {
+			"options": [
+				[
+					"TypeError",
+					"`watch.dir` options are an object"
+				],
+				[
+					"TypeError",
+					"`watch.dir` options are an object"
+				],
+				[
+					"TypeError",
+					"`watch.dir` options are an object"
+				]
+			],
+			"recursive": [
+				[
+					"TypeError",
+					"`recursive` is a boolean"
+				],
+				[
+					"TypeError",
+					"`recursive` is a boolean"
+				],
+				true,
+				true
+			],
+			"signal": [
+				[
+					"TypeError",
+					"`signal` is an `AbortSignal`"
+				],
+				[
+					"TypeError",
+					"`signal` is an `AbortSignal`"
+				],
+				[
+					"TypeError",
+					"`signal` is an `AbortSignal`"
+				],
+				true
+			],
+			"signal_inherits": {
+				"prototype": [
+					"TypeError",
+					"Value of \"this\" must be of type AbortSignal"
+				],
+				"signal": null
+			},
+			"max_pending": [
+				[
+					"TypeError",
+					"`max_pending` is a positive safe integer"
+				],
+				[
+					"TypeError",
+					"`max_pending` is a positive safe integer"
+				],
+				[
+					"TypeError",
+					"`max_pending` is a positive safe integer"
+				],
+				[
+					"TypeError",
+					"`max_pending` is a positive safe integer"
+				],
+				[
+					"TypeError",
+					"`max_pending` is a positive safe integer"
+				],
+				[
+					"TypeError",
+					"`max_pending` is a positive safe integer"
+				],
+				[
+					"TypeError",
+					"`max_pending` is a positive safe integer"
+				],
+				[
+					"TypeError",
+					"`max_pending` is a positive safe integer"
+				],
+				true,
+				true
+			],
+			"inherited": true,
+			"unknown": true
+		}
+	},
+	"watch_handles": {
+		"code": 0,
+		"output": {
+			"forged": [
+				[
+					"TypeError",
+					"`watch.dir`'s `dir` must be an fs directory handle from this copy of Gro"
+				],
+				[
+					"TypeError",
+					"`watch.dir`'s `dir` must be an fs directory handle from this copy of Gro"
+				],
+				[
+					"TypeError",
+					"`watch.dir`'s `dir` must be an fs directory handle from this copy of Gro"
+				],
+				[
+					"TypeError",
+					"`watch.dir`'s `dir` must be an fs directory handle from this copy of Gro"
+				],
+				[
+					"TypeError",
+					"`watch.dir`'s `dir` must be an fs directory handle from this copy of Gro"
+				],
+				[
+					"TypeError",
+					"`watch.dir`'s `dir` must be an fs directory handle from this copy of Gro"
+				]
+			],
+			"gone": [
+				"FsError",
+				"not_found",
+				"not_found: {base}/gone"
+			],
+			"file": [
+				"FsError",
+				"not_a_directory",
+				"not_a_directory: {base}/filed"
+			],
+			"swapped": [
+				"FsError",
+				"outside_root",
+				"outside_root: "
+			],
+			"locked": [
+				"FsError",
+				"permission_denied",
+				"permission_denied: {base}/locked"
+			]
+		}
+	},
+	"watch_events": {
+		"code": 0,
+		"output": {
+			"created": [
+				"add a.txt"
+			],
+			"written": [
+				"update before.txt"
+			],
+			"made_dir": [
+				"add d/"
+			],
+			"created_beneath": [
+				"add d/b.txt"
+			],
+			"made_deep": [
+				"add e/",
+				"add e/f/",
+				"add e/f/g/"
+			],
+			"created_deep": [
+				"add e/f/g/c.txt"
+			],
+			"moved": [
+				"add e/moved/",
+				"add e/moved/b.txt",
+				"delete d/"
+			],
+			"written_moved": [
+				"update e/moved/b.txt"
+			],
+			"renamed": [
+				"add renamed.txt",
+				"delete a.txt"
+			],
+			"linked": [
+				"add link"
+			],
+			"linked_out": [
+				"add out"
+			],
+			"unlinked": [
+				"delete link"
+			],
+			"removed": [
+				"delete e/"
+			]
+		}
+	},
+	"watch_flat": {
+		"code": 0,
+		"output": {
+			"made": [
+				"add new/"
+			],
+			"beneath": [
+				"add mark.txt"
+			],
+			"removed": [
+				"delete old/"
+			]
+		}
+	},
+	"watch_unwatched": {
+		"code": 0,
+		"output": {
+			"alone": {
+				"event": {
+					"type": "object",
+					"prototype": null,
+					"frozen": true,
+					"own": {
+						"kind": {
+							"type": "string",
+							"writable": false,
+							"enumerable": true,
+							"configurable": false
+						},
+						"path": {
+							"type": "string",
+							"writable": false,
+							"enumerable": true,
+							"configurable": false
+						},
+						"error": {
+							"type": "object",
+							"writable": false,
+							"enumerable": true,
+							"configurable": false
+						}
+					}
+				},
+				"path": "locked",
+				"is_fs_error": true,
+				"message": "permission_denied: {base}/locked",
+				"has_cause": true
+			},
+			"collapsed": {
+				"event": {
+					"type": "object",
+					"prototype": null,
+					"frozen": true,
+					"own": {
+						"kind": {
+							"type": "string",
+							"writable": false,
+							"enumerable": true,
+							"configurable": false
+						},
+						"path": {
+							"type": "string",
+							"writable": false,
+							"enumerable": true,
+							"configurable": false
+						},
+						"error": {
+							"type": "object",
+							"writable": false,
+							"enumerable": true,
+							"configurable": false
+						}
+					}
+				},
+				"path": "",
+				"is_fs_error": true,
+				"message": "permission_denied: {base}/pair/_",
+				"has_cause": true
+			},
+			"overflowed": {
+				"type": "object",
+				"prototype": null,
+				"frozen": true,
+				"own": {
+					"kind": {
+						"type": "string",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					},
+					"path": {
+						"type": "string",
+						"writable": false,
+						"enumerable": true,
+						"configurable": false
+					}
+				}
+			},
+			"overflowed_path": ""
+		}
+	},
+	"watch_ends": {
+		"code": 0,
+		"output": {
+			"closed": {
+				"again": "TypeError",
+				"pending": true,
+				"rest": [
+					true,
+					true
+				]
+			},
+			"left": "TypeError",
+			"aborted_before": true,
+			"aborted": {
+				"pending": true,
+				"rest": [
+					true,
+					true
+				]
+			},
+			"removed": {
+				"first": [
+					"add a.txt"
+				],
+				"kind": "not_found",
+				"message": "not_found: {base}/root",
+				"cause": "the watched {base}/root is gone",
+				"rest": [
+					true,
+					true
+				],
+				"closed": true
+			},
+			"moved": {
+				"first": [
+					"add a.txt"
+				],
+				"kind": "not_found",
+				"message": "not_found: {base}/root",
+				"cause": "the watched {base}/root is gone",
+				"rest": [
+					true,
+					true
+				],
+				"closed": true
+			},
+			"replaced": {
+				"first": [
+					"add a.txt"
+				],
+				"kind": "not_found",
+				"message": "not_found: {base}/root",
+				"cause": "the watched {base}/root is gone",
+				"rest": [
+					true,
+					true
+				],
+				"closed": true
+			}
+		}
 	}
 }

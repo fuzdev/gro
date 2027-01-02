@@ -19,10 +19,9 @@
 //! `import.meta.url`, and none does: its own imports are specifiers. Its
 //! relative specifiers resolve by their text, inside `src/lib`, never above
 //! it, and row first: a path that is a host module's file is that builtin
-//! ([`HostModule::file`]), or refused as unbuilt, so the Node file never
-//! loads. A bare one is a builtin, a reserved specifier, or one of Gro's
-//! package as from any importer, or else a package resolved from the
-//! project root's `node_modules`, with no self-reference, as Gro installed
+//! ([`super::builtin::Builtin::file`]), so the Node file never loads. A bare
+//! one is a builtin, a reserved specifier, or one of Gro's package as from any
+//! importer, or else a package resolved from the project root's `node_modules`, with no self-reference, as Gro installed
 //! there would find it, so one package serves Gro's library and the
 //! project's modules alike. That package must be one of Gro's peer
 //! dependencies, at a version in the range Gro's `package.json` declares,
@@ -41,8 +40,7 @@
 //! Gro's own checkout ([`Roots::gro_checkout`]) runs its source the same
 //! way: a module of the project's that names a host module's own file in
 //! the checkout's `src/lib`, by a relative, absolute, `file:`, or `#`
-//! specifier, gets that builtin, or the refusal as unbuilt
-//! ([`resolve_checkout_host_module`]).
+//! specifier, gets that builtin ([`resolve_checkout_host_module`]).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -50,8 +48,7 @@ use std::path::Path;
 use url::Url;
 
 use super::builtin::{
-    GRO_PACKAGE, HostModule, Reserved, find_builtin, find_host_module_file, find_reserved,
-    gro_module_path,
+    GRO_PACKAGE, find_builtin, find_host_module_file, find_reserved, gro_module_path,
 };
 use super::error::{GroModuleFault, NodeGroFix, PeerFault, ResolveError, ResolveErrorKind};
 use super::package::{parse_package_name, resolve_package};
@@ -166,8 +163,8 @@ pub(super) fn resolve_gro_package(
     Some(resolve_lib_path(library, path, node_gro))
 }
 
-/// What the path `path` in `src/lib` names: a host module's builtin, or
-/// its refusal as unbuilt, else the run's copy of the module, else the
+/// What the path `path` in `src/lib` names: a host module's builtin, else
+/// the run's copy of the module, else the
 /// refusal of a path the copy leaves out or doesn't have, a refusal's fix
 /// naming `node_gro`.
 fn resolve_lib_path(
@@ -175,8 +172,8 @@ fn resolve_lib_path(
     path: &str,
     node_gro: NodeGroFix,
 ) -> Result<Resolved, ResolveErrorKind> {
-    if let Some(module) = find_host_module_file(path) {
-        return to_host_module(module, node_gro);
+    if let Some(builtin) = find_host_module_file(path) {
+        return Ok(Resolved::Builtin(builtin));
     }
     let embed = library.map_err(|reason| ResolveErrorKind::NoGroLibrary(reason.map(Box::from)))?;
     if let Some(module) = find_embedded(embed, path) {
@@ -341,7 +338,7 @@ pub fn resolve_from_embedded(
         return Ok(Resolved::Builtin(builtin));
     }
     if let Some(reserved) = find_reserved(specifier) {
-        return Err(error(ResolveErrorKind::Reserved { reserved, node_gro }));
+        return Err(error(ResolveErrorKind::Reserved(reserved)));
     }
     if let Some(resolved) = resolve_gro_package(library, specifier, node_gro) {
         return resolved.map_err(error);
@@ -439,27 +436,15 @@ fn resolve_peer(
     )
 }
 
-/// What a host module's file resolves to: its builtin, or its refusal as
-/// unbuilt, its fix naming `node_gro`.
-fn to_host_module(module: HostModule, node_gro: NodeGroFix) -> Result<Resolved, ResolveErrorKind> {
-    match module {
-        HostModule::Builtin(builtin) => Ok(Resolved::Builtin(builtin)),
-        HostModule::Unbuilt(stem) => Err(ResolveErrorKind::Reserved {
-            reserved: Reserved::Unbuilt(stem),
-            node_gro,
-        }),
-    }
-}
-
 /// The directory of Gro's library in its checkout, below the project root.
 const CHECKOUT_LIB_DIR: &str = "src/lib";
 
 /// What the module at `path`, whose URL is `url`, is when one of Gro's own
 /// checkout's modules ([`Roots::gro_checkout`]) imports it by a relative,
 /// absolute, `file:`, or `#` specifier: a host module's own file in the
-/// checkout's `src/lib` ([`HostModule::file`]) is that builtin, or refused
-/// as unbuilt, as from Gro's library, so the Node implementation never
-/// loads there either; `None` for any other path, which resolves on disk.
+/// checkout's `src/lib` ([`super::builtin::Builtin::file`]) is that builtin, as
+/// from Gro's library, so the Node implementation never loads there either;
+/// `None` for any other path, which resolves on disk.
 ///
 /// Decided by the path's text alone, before anything is looked up or read.
 /// The importer's root must be the project's, so a package's module is
@@ -479,7 +464,7 @@ pub(super) fn resolve_checkout_host_module(
     url: &Url,
     importer_root: &Root,
     roots: &Roots,
-) -> Option<Result<Resolved, ResolveErrorKind>> {
+) -> Option<Resolved> {
     if !roots.gro_checkout()
         || importer_root.origin != Origin::Project
         || url.query().is_some()
@@ -494,8 +479,7 @@ pub(super) fn resolve_checkout_host_module(
         .ok()?
         .strip_prefix(CHECKOUT_LIB_DIR)
         .ok()?;
-    find_host_module_file(below.to_str()?)
-        .map(|module| to_host_module(module, NodeGroFix::Checkout))
+    find_host_module_file(below.to_str()?).map(Resolved::Builtin)
 }
 
 /// The path in `src/lib` that the relative `specifier` names from the

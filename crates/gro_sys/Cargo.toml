@@ -15,9 +15,9 @@ thiserror.workspace = true
 tokio = { workspace = true, optional = true }
 
 [features]
-# `child` and `helper`: a child process held by its pidfd, and a helper's
-# control pair, each waited on by tokio's reactor, which `gro_runtime` enables,
-# so a crate without it builds no tokio
+# `child`, `helper`, and `inotify`: a child process held by its pidfd, a helper's
+# control pair, and watches on directories, each waited on by tokio's reactor,
+# which `gro_runtime` enables, so a crate without it builds no tokio
 child = ["dep:tokio"]
 # `signal::signal_thread`, `signal::reserving_on_this_thread`,
 # `map_anonymous`, and `protect_anonymous`, for tests of the box from inside

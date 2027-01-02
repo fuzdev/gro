@@ -11,35 +11,29 @@ use super::{kind, resolve, resolve_any, resolve_gro, roots};
 use crate::BINARY_NAME;
 use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
-    BUILTINS, HostModule, NodeGroFix, Origin, Reserved, ResolveErrorKind, Resolved, Root,
-    SPLIT_MODULES, UNBUILT_HOST_MODULES, find_builtin, find_host_module_file, find_reserved,
-    gro_module_path, host_modules,
+    BUILTINS, Builtin, GroModuleFault, NodeGroFix, Origin, Reserved, ResolveErrorKind, Resolved,
+    Root, SPLIT_MODULES, find_builtin, find_host_module_file, find_reserved, gro_module_path,
 };
 
-/// The line `tests/host_modules.txt` pins `module` as: its `.ts`
+/// The line `tests/host_modules.txt` pins `builtin` as: its `.ts`
 /// specifier, then what it is: `grant` and the capability its importer
 /// needs, `error` and the family of an error row (one named `_error.ts`,
-/// which `host/error_class.rs` holds to the families) that needs none,
-/// `grant-free` for any other row that needs none, or `unbuilt`.
-fn pinned_line(module: HostModule) -> String {
-    match module {
-        HostModule::Builtin(builtin) => {
-            let what = match (builtin.grant, builtin.exports.first()) {
-                (Some(grant), _) => format!("grant {grant}"),
-                (None, Some(family)) if builtin.specifier.ends_with("_error.ts") => {
-                    format!("error {family}")
-                }
-                (None, _) => "grant-free".to_owned(),
-            };
-            format!("{} {what}", builtin.specifier)
+/// which `host/error_class.rs` holds to the families) that needs none, or
+/// `grant-free` for any other row that needs none.
+fn pinned_line(builtin: &Builtin) -> String {
+    let what = match (builtin.grant, builtin.exports.first()) {
+        (Some(grant), _) => format!("grant {grant}"),
+        (None, Some(family)) if builtin.specifier.ends_with("_error.ts") => {
+            format!("error {family}")
         }
-        HostModule::Unbuilt(stem) => format!("{stem}.ts unbuilt"),
-    }
+        (None, _) => "grant-free".to_owned(),
+    };
+    format!("{} {what}", builtin.specifier)
 }
 
 /// Every host module, pinned in `tests/host_modules.txt` in
-/// [`host_modules`]' order, one a line ([`pinned_line`]), so a row added,
-/// removed, regranted, or built fails here and gets a look; each row's
+/// [`BUILTINS`]' order, one a line ([`pinned_line`]), so a row added,
+/// removed, or regranted fails here and gets a look; each row's
 /// exports are pinned with its members in `tests/native_members.txt`.
 /// The file is the list Gro's TypeScript side reads: `src/test/` holds
 /// each builtin to its Node module, the embed's closures and its sort of
@@ -48,8 +42,9 @@ fn pinned_line(module: HostModule) -> String {
 /// assertion prints over the file, one module a line.
 #[test]
 fn the_host_modules_are_pinned() {
-    let listed: String = host_modules()
-        .map(|module| pinned_line(module) + "\n")
+    let listed: String = BUILTINS
+        .iter()
+        .map(|builtin| pinned_line(builtin) + "\n")
         .collect();
     assert_eq!(
         listed,
@@ -157,7 +152,7 @@ fn near_misses_are_not_the_builtin() {
             .kind,
         ResolveErrorKind::GroModule {
             path: Box::from("args"),
-            fault: crate::resolver::GroModuleFault::Missing,
+            fault: GroModuleFault::Missing,
         }
     );
     for specifier in [
@@ -179,12 +174,10 @@ fn near_misses_are_not_the_builtin() {
 }
 
 /// Every specifier the table reserves, pinned: the `.js` spelling of each
-/// row's, and both spellings of each host module not built yet and of each
-/// split module. None is a row's, each unbuilt one is a host module of the
-/// npm package's, and each split one is none, each of its modules one.
+/// row's, and both spellings of each split module, which is no host module,
+/// though each of its modules is one. None is a row's.
 #[test]
 fn the_reserved_specifiers_are_pinned() {
-    let unbuilt = |stem| Some(Reserved::Unbuilt(stem));
     let process = Some(Reserved::Split(&SPLIT_MODULES[0]));
     let process_error = Some(Reserved::Split(&SPLIT_MODULES[1]));
     let expected = [
@@ -230,45 +223,48 @@ fn the_reserved_specifiers_are_pinned() {
         ),
         (
             "@fuzdev/gro/spawn_error.js",
-            Some(Reserved::JsSpelling(&BUILTINS[10])),
+            Some(Reserved::JsSpelling(&BUILTINS[11])),
         ),
         (
             "@fuzdev/gro/spawn.js",
-            Some(Reserved::JsSpelling(&BUILTINS[11])),
+            Some(Reserved::JsSpelling(&BUILTINS[12])),
         ),
         ("@fuzdev/gro/spawn.ts", None),
         ("@fuzdev/gro/net.ts", None),
         (
             "@fuzdev/gro/net.js",
-            Some(Reserved::JsSpelling(&BUILTINS[18])),
+            Some(Reserved::JsSpelling(&BUILTINS[19])),
         ),
         ("@fuzdev/gro/net_error.ts", None),
         (
             "@fuzdev/gro/net_error.js",
-            Some(Reserved::JsSpelling(&BUILTINS[17])),
+            Some(Reserved::JsSpelling(&BUILTINS[18])),
         ),
-        ("@fuzdev/gro/watch.ts", unbuilt("@fuzdev/gro/watch")),
-        ("@fuzdev/gro/watch.js", unbuilt("@fuzdev/gro/watch")),
+        ("@fuzdev/gro/watch.ts", None),
+        (
+            "@fuzdev/gro/watch.js",
+            Some(Reserved::JsSpelling(&BUILTINS[10])),
+        ),
         ("@fuzdev/gro/env.ts", None),
         ("@fuzdev/gro/stdin.ts", None),
         (
             "@fuzdev/gro/stdin.js",
-            Some(Reserved::JsSpelling(&BUILTINS[14])),
+            Some(Reserved::JsSpelling(&BUILTINS[15])),
         ),
         ("@fuzdev/gro/stdout.ts", None),
         (
             "@fuzdev/gro/stdout.js",
-            Some(Reserved::JsSpelling(&BUILTINS[15])),
+            Some(Reserved::JsSpelling(&BUILTINS[16])),
         ),
         ("@fuzdev/gro/stderr.ts", None),
         (
             "@fuzdev/gro/stderr.js",
-            Some(Reserved::JsSpelling(&BUILTINS[16])),
+            Some(Reserved::JsSpelling(&BUILTINS[17])),
         ),
         ("@fuzdev/gro/stdio_error.ts", None),
         (
             "@fuzdev/gro/stdio_error.js",
-            Some(Reserved::JsSpelling(&BUILTINS[13])),
+            Some(Reserved::JsSpelling(&BUILTINS[14])),
         ),
         ("@fuzdev/gro/process.ts", process),
         ("@fuzdev/gro/process.js", process),
@@ -331,10 +327,6 @@ fn the_reserved_specifiers_are_pinned() {
         let name = specifier.strip_prefix("@fuzdev/gro/").unwrap();
         lib.join(name).is_file()
     };
-    for unbuilt in UNBUILT_HOST_MODULES {
-        assert!(in_lib(&format!("{unbuilt}.ts")), "{unbuilt}");
-        assert_eq!(find_builtin(&format!("{unbuilt}.ts")), None, "{unbuilt}");
-    }
     for split in SPLIT_MODULES {
         assert!(!in_lib(&format!("{}.ts", split.stem)), "{}", split.stem);
         for module in split.modules {
@@ -345,25 +337,18 @@ fn the_reserved_specifiers_are_pinned() {
 }
 
 /// Each host module's file is its specifier's path in `src/lib`, a file
-/// there, and found by that path alone: a row's, an unbuilt one's, and no
-/// other module's of Gro's.
+/// there, and found by that path alone, as no other module's of Gro's is.
 #[test]
 fn a_host_module_is_found_by_its_file() {
     let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/lib");
-    let modules: Vec<HostModule> = host_modules().collect();
-    assert_eq!(modules.len(), BUILTINS.len() + UNBUILT_HOST_MODULES.len());
-    for module in &modules {
-        let file = module.file();
-        assert!(lib.join(&*file).is_file(), "{file}");
-        assert_eq!(find_host_module_file(&file), Some(*module), "{file}");
+    for builtin in BUILTINS {
+        let file = builtin.file();
+        assert!(lib.join(file).is_file(), "{file}");
+        assert_eq!(find_host_module_file(file), Some(builtin), "{file}");
     }
     assert_eq!(
         find_host_module_file("fs.ts"),
-        find_builtin("@fuzdev/gro/fs.ts").map(HostModule::Builtin)
-    );
-    assert_eq!(
-        find_host_module_file("watch.ts"),
-        Some(HostModule::Unbuilt("@fuzdev/gro/watch"))
+        find_builtin("@fuzdev/gro/fs.ts")
     );
     for path in [
         "fs.js",
@@ -392,8 +377,6 @@ fn a_host_module_is_found_by_its_file() {
 /// and from a package alike, with no lookup or read of any file: not the
 /// project's self-reference of that name (a project named `@fuzdev/gro`,
 /// as gro's own checkout is) nor the installed package that exports it.
-/// A fix that sends it to the Node gro names the checkout's in Gro's own
-/// checkout, and an installed Gro's in any other project.
 #[test]
 fn a_reserved_specifier_is_refused_reading_nothing() {
     let mut files = shadowed().files;
@@ -444,18 +427,10 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                  so it never resolves to a package. Fix: import '@fuzdev/gro/args.ts'",
             ),
             (
-                "@fuzdev/gro/watch.ts",
-                Reserved::Unbuilt("@fuzdev/gro/watch"),
-                "it names Gro's host module '@fuzdev/gro/watch.ts', which isn't on {BINARY_NAME} \
-                 yet, and a host module's specifier never resolves to a package. Fix: run this \
-                 {NODE_GRO}",
-            ),
-            (
                 "@fuzdev/gro/watch.js",
-                Reserved::Unbuilt("@fuzdev/gro/watch"),
-                "it names Gro's host module '@fuzdev/gro/watch.ts', which isn't on {BINARY_NAME} \
-                 yet, and a host module's specifier never resolves to a package. Fix: run this \
-                 {NODE_GRO}",
+                Reserved::JsSpelling(&BUILTINS[10]),
+                "it is the .js spelling of the builtin module '@fuzdev/gro/watch.ts', reserved \
+                 so it never resolves to a package. Fix: import '@fuzdev/gro/watch.ts'",
             ),
             (
                 "@fuzdev/gro/process.ts",
@@ -476,59 +451,75 @@ fn a_reserved_specifier_is_refused_reading_nothing() {
                  '@fuzdev/gro/stdio_error.ts'",
             ),
         ] {
-            // the fix names the checkout's Node gro in Gro's own checkout, as this
-            // project is, and an installed Gro's in any other, and in the run of a
-            // task the policy file lists, in either, dropping its entry
-            for (roots, node_gro, on_node_gro) in [
-                (
-                    roots.clone(),
-                    NodeGroFix::Checkout,
-                    "unconfined on the Node gro from the checkout's root (./dist/src/gro.js <args>)",
-                ),
-                (
-                    roots.clone().with_gro_checkout(false),
-                    NodeGroFix::Installed,
-                    "unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a \
-                     project that installs @fuzdev/gro)",
-                ),
-                (
-                    roots
-                        .clone()
-                        .with_listed_task(Some(Arc::new("src/n.task.ts".to_owned()))),
-                    NodeGroFix::Unlist(Arc::new("src/n.task.ts".to_owned())),
-                    "unconfined on the Node gro, by dropping src/n.task.ts from gro.policy.json's \
-                     tasks, so gro task falls back to it",
-                ),
-                (
-                    roots
-                        .clone()
-                        .with_gro_checkout(false)
-                        .with_listed_task(Some(Arc::new("src/n.task.ts".to_owned()))),
-                    NodeGroFix::Unlist(Arc::new("src/n.task.ts".to_owned())),
-                    "unconfined on the Node gro, by dropping src/n.task.ts from gro.policy.json's \
-                     tasks, so gro task falls back to it",
-                ),
-            ] {
-                let error = resolve_any(&watched, specifier, &importer, &roots).unwrap_err();
-                assert_eq!(
-                    error.kind,
-                    ResolveErrorKind::Reserved { reserved, node_gro },
-                    "{importer}"
-                );
-                assert!(error.kind.is_refusal());
-                assert_eq!(
-                    error.to_string(),
-                    format!(
-                        "cannot resolve '{specifier}' from {importer}: {}",
-                        message
-                            .replace("{BINARY_NAME}", BINARY_NAME)
-                            .replace("{NODE_GRO}", on_node_gro)
-                    )
-                );
-            }
+            let error = resolve_any(&watched, specifier, &importer, &roots).unwrap_err();
+            assert_eq!(
+                error.kind,
+                ResolveErrorKind::Reserved(reserved),
+                "{importer}"
+            );
+            assert!(error.kind.is_refusal());
+            assert_eq!(
+                error.to_string(),
+                format!("cannot resolve '{specifier}' from {importer}: {message}")
+            );
         }
     }
     assert_eq!(watched.paths(), Vec::<PathBuf>::new());
+}
+
+/// The fix of a module of Gro's that runs only on Node names the checkout's
+/// Node gro in Gro's own checkout, an installed Gro's in any other project,
+/// and in the run of a task the policy file lists, in either, dropping its
+/// entry.
+#[test]
+fn a_node_only_module_s_fix_fits_the_run() {
+    let tree = shadowed();
+    let main = Url::parse("file:///p/main.js").unwrap();
+    let roots = roots(&tree, &main);
+    let other = roots.clone().with_gro_checkout(false);
+    let listed = Arc::new("src/n.task.ts".to_owned());
+    let unlist = "unconfined on the Node gro, by dropping src/n.task.ts from gro.policy.json's \
+                  tasks, so gro task falls back to it";
+    for (roots, node_gro, on_node_gro) in [
+        (
+            roots.clone(),
+            NodeGroFix::Checkout,
+            "unconfined on the Node gro from the checkout's root (./dist/src/gro.js <args>)",
+        ),
+        (
+            other.clone(),
+            NodeGroFix::Installed,
+            "unconfined on the Node gro (node_modules/.bin/gro <args> at the root of a project \
+             that installs @fuzdev/gro)",
+        ),
+        (
+            roots.with_listed_task(Some(Arc::clone(&listed))),
+            NodeGroFix::Unlist(Arc::clone(&listed)),
+            unlist,
+        ),
+        (
+            other.with_listed_task(Some(Arc::clone(&listed))),
+            NodeGroFix::Unlist(listed),
+            unlist,
+        ),
+    ] {
+        let error = resolve_gro(&tree, "@fuzdev/gro/invoke.ts", &main, &roots).unwrap_err();
+        assert_eq!(
+            error.kind,
+            ResolveErrorKind::GroModule {
+                path: Box::from("invoke.ts"),
+                fault: GroModuleFault::NodeOnly(node_gro)
+            }
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "cannot resolve '@fuzdev/gro/invoke.ts' from {main}: it names Gro's module \
+                 'invoke.ts', which runs only on Node, so {BINARY_NAME} doesn't carry it, and a \
+                 specifier of Gro's never resolves to a package. Fix: run this {on_node_gro}"
+            )
+        );
+    }
 }
 
 /// A builtin's or reserved specifier respelled, as URL parsing and the
@@ -569,7 +560,7 @@ fn a_respelled_specifier_is_reserved() {
         (
             "stdio_error.ts?x",
             "stdio_error.ts",
-            Reserved::Respelled(&BUILTINS[13]),
+            Reserved::Respelled(&BUILTINS[14]),
         ),
         ("f%73.ts", "fs.ts", fs),
         ("f%73.js", "fs.js", fs_js),
@@ -580,11 +571,7 @@ fn a_respelled_specifier_is_reserved() {
         ("f\ts.ts", "fs.ts", fs),
         ("fs.ts\n", "fs.ts", fs),
         ("fs.ts ", "fs.ts", fs),
-        (
-            "%77atch.ts",
-            "watch.ts",
-            Reserved::Unbuilt("@fuzdev/gro/watch"),
-        ),
+        ("%77atch.ts", "watch.ts", Reserved::Respelled(&BUILTINS[10])),
     ];
     let tree = MemoryTree {
         files: BTreeMap::from([
@@ -624,11 +611,7 @@ fn a_respelled_specifier_is_reserved() {
         );
     }
     assert_eq!(
-        ResolveErrorKind::Reserved {
-            reserved: Reserved::Respelled(args),
-            node_gro: NodeGroFix::Installed
-        }
-        .to_string(),
+        ResolveErrorKind::Reserved(Reserved::Respelled(args)).to_string(),
         "it respells the builtin module '@fuzdev/gro/args.ts', reserved so no spelling of it \
          resolves to a package. Fix: import '@fuzdev/gro/args.ts'"
     );
@@ -699,10 +682,7 @@ fn a_respelled_specifier_is_refused_reading_nothing() {
             let error = resolve_any(&watched, specifier, &importer, &roots).unwrap_err();
             assert_eq!(
                 error.kind,
-                ResolveErrorKind::Reserved {
-                    reserved,
-                    node_gro: NodeGroFix::Checkout
-                },
+                ResolveErrorKind::Reserved(reserved),
                 "{specifier} from {importer}"
             );
         }
@@ -729,7 +709,6 @@ fn every_respelling_the_lookup_reads_as_a_table_module_is_reserved() {
     let stems: Vec<&str> = BUILTINS
         .iter()
         .map(|builtin| builtin.specifier.strip_suffix(".ts").unwrap())
-        .chain(UNBUILT_HOST_MODULES.iter().copied())
         .chain(SPLIT_MODULES.iter().map(|split| split.stem))
         .map(|stem| stem.strip_prefix("@fuzdev/gro/").unwrap())
         .collect();

@@ -31,6 +31,7 @@ mod streams;
 mod terminal;
 mod typescript;
 mod usage;
+mod watch;
 
 use std::path::PathBuf;
 use std::process::{Command, Output};

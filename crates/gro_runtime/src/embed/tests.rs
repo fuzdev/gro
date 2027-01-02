@@ -1,5 +1,5 @@
 use super::*;
-use crate::resolver::{BUILTINS, UNBUILT_HOST_MODULES};
+use crate::resolver::BUILTINS;
 use crate::test_support::embed_contents;
 
 /// A run's copy is loaded once, the first time it's asked for, and a
@@ -331,12 +331,11 @@ fn a_module_s_code_is_checked_when_read() {
     ));
 }
 
-/// The runtime's host modules, as the check reads them: a row's and an
-/// unbuilt one's file each.
+/// The runtime's host modules, as the check reads them: each row's file.
 #[test]
-fn host_module_paths_are_the_rows_and_the_unbuilt() {
+fn host_module_paths_are_the_rows() {
     let paths = host_module_paths();
-    assert_eq!(paths.len(), BUILTINS.len() + UNBUILT_HOST_MODULES.len());
+    assert_eq!(paths.len(), BUILTINS.len());
     for path in ["fs.ts", "fs_error.ts", "tsv.ts", "net.ts", "watch.ts"] {
         assert!(paths.contains(path), "{path}");
     }

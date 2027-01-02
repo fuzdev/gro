@@ -430,7 +430,7 @@ The host functions behind a builtin module refuse in an eval too, whatever reach
 
 Other specifiers of `@fuzdev/gro` are each a `resolve`:
 
-- One the builtin table reserves is refused before the graph links, as in [run](run.md#the-builtin-modules-and-gros-library): `@fuzdev/gro/args.js`, a host module not built yet, `@fuzdev/gro/process.ts`, or a respelling of any of these or of a builtin module's.
+- One the builtin table reserves is refused before the graph links, as in [run](run.md#the-builtin-modules-and-gros-library): `@fuzdev/gro/args.js`, `@fuzdev/gro/process.ts`, or a respelling of any of these or of a builtin module's.
 - Any other is refused since an eval holds no copy of [Gro's library](resolver.md#gros-library).
 
 Each `package.json` the run's resolutions read is read once, as [resolver](resolver.md#departures-from-node) describes.

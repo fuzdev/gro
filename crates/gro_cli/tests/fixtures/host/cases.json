@@ -1685,5 +1685,129 @@
 		"args": ["receiver"],
 		"flags": ["-A"],
 		"differs": []
+	},
+	{
+		"name": "watch_shape",
+		"module": "watch",
+		"args": ["shape"],
+		"flags": ["--allow-write=scratch"],
+		"scratch": {"dir": "scratch", "links": {}},
+		"differs": [
+			{
+				"at": "/namespace/own/default",
+				"fgro": {"type": "undefined", "writable": true, "enumerable": true, "configurable": false},
+				"why": "a builtin module's namespace has a default export of undefined, where a Node module has none"
+			},
+			{
+				"at": "/dir/prototype",
+				"fgro": "Function.prototype",
+				"why": "the root's functions are native functions of the realm's Function.prototype, where the Node module's are async functions"
+			},
+			{
+				"at": "/dir_name",
+				"fgro": "dir",
+				"why": "a native function is named as the member is, where the Node module's keeps its declaration's name"
+			},
+			{
+				"at": "/prototype/own",
+				"fgro": {"close": {"type": "function", "writable": false, "enumerable": true, "configurable": false}, "Symbol(Symbol.asyncIterator)": {"type": "function", "writable": false, "enumerable": true, "configurable": false}, "Symbol(Symbol.asyncDispose)": {"type": "function", "writable": false, "enumerable": true, "configurable": false}},
+				"why": "a handle's prototype is the host's frozen null-prototype record of native methods, each an enumerable property as an object literal's is, with no constructor"
+			},
+			{
+				"at": "/iterator_prototype/own",
+				"fgro": {"next": {"type": "function", "writable": false, "enumerable": true, "configurable": false}, "return": {"type": "function", "writable": false, "enumerable": true, "configurable": false}},
+				"why": "a handle's prototype is the host's frozen null-prototype record of native methods, each an enumerable property as an object literal's is, with no constructor"
+			},
+			{
+				"at": "/receivers/close_plain",
+				"fgro": "rejected TypeError",
+				"why": "an async method rejects whatever it refuses, where the Node module's reads a private field before its promise and throws"
+			},
+			{
+				"at": "/receivers/close_iterator",
+				"fgro": "rejected TypeError",
+				"why": "an async method rejects whatever it refuses, where the Node module's reads a private field before its promise and throws"
+			},
+			{
+				"at": "/receivers/dispose_plain",
+				"fgro": "rejected TypeError",
+				"why": "an async method rejects whatever it refuses, where the Node module's reads a private field before its promise and throws"
+			},
+			{
+				"at": "/receivers/next_plain",
+				"fgro": "rejected TypeError",
+				"why": "an async method rejects whatever it refuses, where the Node module's reads a private field before its promise and throws"
+			},
+			{
+				"at": "/receivers/next_watcher",
+				"fgro": "rejected TypeError",
+				"why": "an async method rejects whatever it refuses, where the Node module's reads a private field before its promise and throws"
+			}
+		]
+	},
+	{
+		"name": "watch_options",
+		"module": "watch",
+		"args": ["options"],
+		"flags": ["--allow-write=scratch"],
+		"scratch": {"dir": "scratch", "links": {}},
+		"differs": [
+			{
+				"at": "/signal_inherits/prototype",
+				"fgro": ["TypeError", "`signal` is an `AbortSignal`"],
+				"why": "a signal is told by what the host's class made, where the Node module takes what inherits from the prototype and fails to read it"
+			},
+			{
+				"at": "/signal_inherits/signal",
+				"fgro": ["TypeError", "`signal` is an `AbortSignal`"],
+				"why": "a signal is told by what the host's class made, where the Node module takes what inherits from one"
+			}
+		]
+	},
+	{
+		"name": "watch_handles",
+		"module": "watch",
+		"args": ["handles"],
+		"flags": ["--allow-write=scratch"],
+		"scratch": {"dir": "scratch", "links": {}},
+		"differs": [
+			{
+				"at": "/forged",
+				"fgro": [["TypeError", "`watch.dir`'s `dir` must be an fs directory handle"], ["TypeError", "`watch.dir`'s `dir` must be an fs directory handle"], ["TypeError", "`watch.dir`'s `dir` must be an fs directory handle"], ["TypeError", "`watch.dir`'s `dir` must be an fs directory handle"], ["TypeError", "`watch.dir`'s `dir` must be an fs directory handle"], ["TypeError", "`watch.dir`'s `dir` must be an fs directory handle"]],
+				"why": "a handle is the host's own brand, so the message names no copy of Gro"
+			}
+		]
+	},
+	{
+		"name": "watch_events",
+		"module": "watch",
+		"args": ["events"],
+		"flags": ["--allow-write=scratch"],
+		"scratch": {"dir": "scratch", "links": {}},
+		"differs": []
+	},
+	{
+		"name": "watch_flat",
+		"module": "watch",
+		"args": ["flat"],
+		"flags": ["--allow-write=scratch"],
+		"scratch": {"dir": "scratch", "links": {}},
+		"differs": []
+	},
+	{
+		"name": "watch_unwatched",
+		"module": "watch",
+		"args": ["unwatched"],
+		"flags": ["--allow-write=scratch"],
+		"scratch": {"dir": "scratch", "links": {}},
+		"differs": []
+	},
+	{
+		"name": "watch_ends",
+		"module": "watch",
+		"args": ["ends"],
+		"flags": ["--allow-write=scratch"],
+		"scratch": {"dir": "scratch", "links": {}},
+		"differs": []
 	}
 ]

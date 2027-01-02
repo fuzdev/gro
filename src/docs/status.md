@@ -31,7 +31,6 @@ The rows are kept in [`src/runtime_status.json`](../runtime_status.json).
 | --- | --- | --- |
 | the link-time grant check, by origin, over the builtin modules | built | [authority](authority.md#how-grants-are-proposed-and-accepted) |
 | the grant flags `--allow-env=`, `--allow-read=`, `--allow-write=`, `--allow-temp`, `--allow-net=`, `--allow-run=`, `--allow-run-in=`, `--allow-run-env=`, `--allow-run-write=`, and `-A` | built | [run](run.md#usage) |
-| the grant flags of the host modules to come | designed | [authority](authority.md#how-grants-are-proposed-and-accepted) |
 | a refusal that fails the run, caught or not: an `import()` refused by a rule, or a call that `env`, `fs`, `spawn`, or `net` refuses `not_granted`, except one a server's answer brought | built | [run](run.md#errors-and-exit-codes) |
 | a child's `net`, HTTP over loopback to the servers a run starts, in a run with a network of its own or under `-A`. It needs no grant past the one that started the child | built | [spawn](spawn.md#a-childs-net) |
 | the policy file's `packages`, accepting `args`, `exit`, `stdin`, `stdout`, `stderr`, `fs`, and `net` for a package | built | [authority](authority.md#the-policy-file) |
@@ -108,8 +107,7 @@ from the list the runtime's own table is pinned to:
 | | modules |
 | --- | --- |
 | built, each its own grant | `args`, `exit`, `env`, `fs`, `spawn`, `stdin`, `stdout`, `stderr`, `net` |
-| built, no grant | `cwd`, `pid`, `runtime_version`, `blake3`, `tsv` |
-| not yet | `watch` |
+| built, no grant | `cwd`, `pid`, `runtime_version`, `blake3`, `watch`, `tsv` |
 
 Each module's error module, like `fs_error.ts`, is built beside it and needs no grant.
 

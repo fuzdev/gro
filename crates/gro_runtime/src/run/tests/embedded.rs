@@ -182,7 +182,7 @@ fn a_run_loads_its_copy_only_when_it_names_gro_s_library() {
     };
     let main = "import { cwd } from '@fuzdev/gro/cwd.ts';
                 import { util } from 'util_pkg/x.js';
-                try { await import('@fuzdev/gro/watch.ts'); } catch {}
+                try { await import('@fuzdev/gro/process.ts'); } catch {}
                 export default [cwd, util, import.meta.resolve('./main.mjs')];
 ";
     let mut files = PLANTED.to_vec();

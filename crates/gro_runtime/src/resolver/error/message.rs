@@ -139,36 +139,19 @@ impl fmt::Display for ResolveErrorKind {
                 name,
                 importer,
             } => write_imports_refusal(f, key, target, name, importer),
-            Self::Reserved {
-                reserved: Reserved::JsSpelling(builtin),
-                ..
-            } => write!(
+            Self::Reserved(Reserved::JsSpelling(builtin)) => write!(
                 f,
                 "it is the .js spelling of the builtin module '{}', reserved so it never \
                  resolves to a package. Fix: import '{0}'",
                 builtin.specifier
             ),
-            Self::Reserved {
-                reserved: Reserved::Respelled(builtin),
-                ..
-            } => write!(
+            Self::Reserved(Reserved::Respelled(builtin)) => write!(
                 f,
                 "it respells the builtin module '{}', reserved so no spelling of it resolves to \
                  a package. Fix: import '{0}'",
                 builtin.specifier
             ),
-            Self::Reserved {
-                reserved: Reserved::Unbuilt(stem),
-                node_gro,
-            } => write!(
-                f,
-                "it names Gro's host module '{stem}.ts', which isn't on {BINARY_NAME} yet, and a \
-                 host module's specifier never resolves to a package. Fix: run this {node_gro}"
-            ),
-            Self::Reserved {
-                reserved: Reserved::Split(split),
-                ..
-            } => {
+            Self::Reserved(Reserved::Split(split)) => {
                 write!(
                     f,
                     "it names '{}.ts', which isn't one of Gro's modules: its members are modules \

@@ -167,9 +167,8 @@ fn a_fault_names_its_json_path() {
     }
 }
 
-/// A kind no package can be accepted is refused as such, the grants and the
-/// host modules not built yet alike, whatever it holds; one that needs no
-/// grant says so; and a key that's none says what is.
+/// A kind no package can be accepted is refused as such, whatever it holds;
+/// a host module that needs no grant says so; and a key that's none says what is.
 #[test]
 fn a_kind_no_package_can_be_accepted_is_refused() {
     let key = |key: &str, value: &str| {
@@ -178,7 +177,7 @@ fn a_kind_no_package_can_be_accepted_is_refused() {
         ))
     };
     for value in ["true", "[\"HOME\"]", "{}"] {
-        for kind in ["env", "spawn", "watch"] {
+        for kind in ["env", "spawn"] {
             assert_eq!(
                 key(kind, value),
                 format!(

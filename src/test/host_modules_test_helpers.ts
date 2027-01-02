@@ -8,8 +8,7 @@ import { paths } from './test_helpers.ts';
 
 The host modules, read from `crates/gro_runtime/tests/host_modules.txt`, which a Rust test
 holds equal to the runtime's builtin table: each module a line, its `.ts` specifier then what
-it is on gro, `grant <capability>`, `grant-free`, `error <family>` for an error module, or
-`unbuilt` for one the table reserves until it's built.
+it is on gro, `grant <capability>`, `grant-free`, or `error <family>` for an error module.
 
 */
 
@@ -23,8 +22,7 @@ const SPECIFIER_PREFIX = '@fuzdev/gro/';
 export type HostModuleKind =
 	| { kind: 'granted'; capability: string }
 	| { kind: 'grant_free' }
-	| { kind: 'error'; family: string }
-	| { kind: 'unbuilt' };
+	| { kind: 'error'; family: string };
 
 export type HostModuleRow = HostModuleKind & {
 	/** Its specifier, like `@fuzdev/gro/args.ts`. */
@@ -58,8 +56,6 @@ export const parse_host_modules = (text: string): Array<HostModuleRow> => {
 			kind = { kind: 'error', family: detail };
 		} else if (what === 'grant-free' && detail === undefined) {
 			kind = { kind: 'grant_free' };
-		} else if (what === 'unbuilt' && detail === undefined) {
-			kind = { kind: 'unbuilt' };
 		} else {
 			assert.fail(`a host module's line of no known form: ${line}`);
 		}
@@ -70,7 +66,7 @@ export const parse_host_modules = (text: string): Array<HostModuleRow> => {
 };
 
 /**
- * The host modules, in the builtin table's order, then the unbuilt ones.
+ * The host modules, in the builtin table's order.
  */
 export const read_host_modules = (): Array<HostModuleRow> =>
 	parse_host_modules(readFileSync(HOST_MODULES_PATH, 'utf8'));

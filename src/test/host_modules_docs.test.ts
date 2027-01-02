@@ -15,8 +15,8 @@ import {
 `src/docs/host_modules.md`'s table of the modules is the reference for what's on gro, so it
 lists exactly the host modules and their error modules of the runtime's builtin table, as
 `crates/gro_runtime/tests/host_modules.txt` pins them, each marked as the table holds it:
-`built, the <capability> grant`, `built, no grant` for a grant-free module or an error module,
-which reaches nothing, or `not yet`.
+`built, the <capability> grant`, or `built, no grant` for a grant-free module or an error
+module, which reaches nothing.
 
 */
 
@@ -61,8 +61,6 @@ const to_on_gro = (row: HostModuleRow): string => {
 		case 'grant_free':
 		case 'error':
 			return 'built, no grant';
-		case 'unbuilt':
-			return 'not yet';
 	}
 };
 
@@ -123,16 +121,16 @@ describe("host_modules.md's table", () => {
 			);
 			return doc_rows.map((row) => (row.file === file ? { ...row, ...change } : row));
 		};
-		// a module built, on either side
+		// a module's grant, on either side
 		assert.deepEqual(
 			differences(
 				doc_rows,
-				mutate(PINNED, '@fuzdev/gro/watch.ts unbuilt', '@fuzdev/gro/watch.ts grant watch')
+				mutate(PINNED, '@fuzdev/gro/net.ts grant net', '@fuzdev/gro/net.ts grant network')
 			),
-			['watch.ts is "not yet" in the doc, "built, the `watch` grant" on gro']
+			['net.ts is "built, the `net` grant" in the doc, "built, the `network` grant" on gro']
 		);
-		assert.deepEqual(differences(with_row('watch.ts', { on_gro: 'built, no grant' })), [
-			'watch.ts is "built, no grant" in the doc, "not yet" on gro'
+		assert.deepEqual(differences(with_row('net.ts', { on_gro: 'built, no grant' })), [
+			'net.ts is "built, no grant" in the doc, "built, the `net` grant" on gro'
 		]);
 		// what a module reaches, on the doc's side
 		assert.deepEqual(differences(with_row('cwd.ts', { reaches: 'the working directory' })), [
@@ -142,9 +140,10 @@ describe("host_modules.md's table", () => {
 		assert.deepEqual(differences(doc_rows, PINNED + '@fuzdev/gro/clock.ts grant-free\n'), [
 			'clock.ts is not in the doc'
 		]);
-		assert.deepEqual(differences(doc_rows, mutate(PINNED, '@fuzdev/gro/watch.ts unbuilt\n', '')), [
-			'watch.ts is no host module'
-		]);
+		assert.deepEqual(
+			differences(doc_rows, mutate(PINNED, '@fuzdev/gro/watch.ts grant-free\n', '')),
+			['watch.ts is no host module']
+		);
 		// an error module is grant-free, and a module that needs no grant reaches nothing
 		assert.deepEqual(
 			differences(

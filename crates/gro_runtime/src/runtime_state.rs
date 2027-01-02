@@ -36,6 +36,7 @@ use crate::host::error_class::ErrorClasses;
 use crate::host::exit::ExitState;
 use crate::host::fetched::FetchedState;
 use crate::host::fs::FsState;
+use crate::host::fs::watch::WatchState;
 use crate::host::later::LaterState;
 use crate::host::native::NativeNamespaces;
 use crate::host::net::client::NetState;
@@ -85,6 +86,8 @@ pub struct RunState {
     pub net: NetState,
     /// The stdin module's reader.
     pub stdin: StdinState,
+    /// The watch module's watchers.
+    pub watch: WatchState,
     /// The tsv module's ignore stacks.
     pub tsv: TsvState,
     /// The pending settlements.
@@ -156,6 +159,7 @@ impl RunState {
             fs: FsState::default(),
             net: NetState::default(),
             stdin: StdinState::default(),
+            watch: WatchState::default(),
             tsv: TsvState::default(),
             later: LaterState::new(
                 state.borrow::<V8CrossThreadTaskSpawner>().clone(),
@@ -179,6 +183,7 @@ impl RunState {
         self.fs.close_files();
         self.net.clear();
         self.tsv.clear();
+        self.watch.clear();
         if let Some(spawn) = &self.data.spawn {
             spawn.release_children();
         }

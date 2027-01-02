@@ -104,17 +104,12 @@ pub enum ResolveErrorKind {
         importer: Box<BuiltinImporter>,
     },
     /// A specifier the builtin table reserves without serving: the `.js`
-    /// spelling of a builtin module's, a host module's not built yet, a
-    /// module's whose members are modules of their own, or a respelling of
-    /// any of these or of a builtin module's. It's refused ahead of
+    /// spelling of a builtin module's, a module's whose members are modules
+    /// of their own, or a respelling of either or of a builtin module's. It's
+    /// refused ahead of
     /// any package lookup, so it never resolves to a package, gro's own Node
     /// implementation included.
-    Reserved {
-        /// What the table reserves it as.
-        reserved: Reserved,
-        /// The Node gro the fix of one not on gro yet sends it to.
-        node_gro: NodeGroFix,
-    },
+    Reserved(Reserved),
     /// A specifier of Gro's package, or an embedded module's relative one,
     /// naming a module of Gro's library the run doesn't serve. Gro's
     /// package is gro's own, so such a specifier never resolves to a
@@ -692,7 +687,7 @@ impl ResolveErrorKind {
             Self::Remote
             | Self::UnsupportedScheme(_)
             | Self::NodeBuiltin { .. }
-            | Self::Reserved { .. }
+            | Self::Reserved(_)
             | Self::InvalidUrl(UrlFault::EncodedSeparator(_) | UrlFault::EncodedNul(_))
             | Self::WorldWritablePackage { .. }
             | Self::InvalidTarget {

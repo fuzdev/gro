@@ -27,8 +27,8 @@ What such a run depends on is known, so it can be replayed and its output cached
 > - **Runs today:** `gro run <file>` ([run](run.md)), `gro eval <module>` ([eval](eval.md)), and Gro's check commands ([checks](checks.md)).
 >   Each runs in a kernel box, except `gro run -A`. Where the box can't go up, each is refused.
 >   Under `GRO_FALLBACK=all`, `gro run` runs in no box and a check command runs on the Node gro. `gro eval` is still refused.
-> - **What code can use today:** its module graph, the [pure globals](glossary.md#pure-globals), and the host modules [marked built](host_modules.md#the-modules).
-> - **Not built:** the `watch` host module, the policy file past what [it accepts so far](authority.md#the-policy-file), and the [seal](glossary.md#seal) on the global object.
+> - **What code can use today:** its module graph, the [pure globals](glossary.md#pure-globals), and the [host modules](host_modules.md#the-modules).
+> - **Not built:** the policy file past what [it accepts so far](authority.md#the-policy-file), and the [seal](glossary.md#seal) on the global object.
 > - **Runs no JS, in no box:** `gro --version`, `gro policy`, `gro trust`, `gro untrust`, and the help of gro and of its own commands. A builtin's `--help`, like `gro check --help`, runs in the box.
 >
 > The design doesn't have every answer yet ([open questions](#open-questions)),
@@ -149,7 +149,7 @@ any language compiled to it (see [polyglot confinement](#what-the-design-opens-u
   - A denial in the entry's static graph fires at link time, before any confined code has written to your terminal.
   - A denial in a graph an `import()` loads fires at that call.
   - A scoped check inside a grant fails at the call, and fails the run too, so a `try/catch` can't hide it.
-    That's built for `env`, `fs`, `spawn`, and what the code itself asks of `net`, and designed for the modules to come.
+    That's built for `env`, `fs`, `spawn`, and what the code itself asks of `net`.
 - **The bound against a hostile dependency** is the run's whole grant set and the kernel box, not the realm.
   Every module in the realm shares its prototypes, so a package can patch one and catch what another passes through it.
   Attributing imports catches overreach, and the box bounds deliberate code ([threat model](authority.md#threat-model)).
@@ -199,7 +199,7 @@ Each part of the design below says what's built and what's designed:
 
 - **Web standards, not Node compat.** As designed, the API is the
   [WinterTC minimum common API](https://min-common-api.proposal.wintertc.org/) plus a small set of Gro's own host modules, each an explicit import.
-  Today gro has the web globals [run](run.md#the-global-scope) lists and the host modules [marked built](host_modules.md#the-modules).
+  Today gro has the web globals [run](run.md#the-global-scope) lists and the [host modules](host_modules.md#the-modules).
   Every host module also has a Node implementation.
 
   The running process is one module per kind of authority it carries, so each is imported on its own, and granted on its own where it needs a grant

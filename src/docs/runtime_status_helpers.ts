@@ -68,19 +68,18 @@ export type RuntimeStatus = s.Infer<typeof RuntimeStatus>;
 export interface RuntimeStatusHostModules {
 	granted: Array<string>;
 	grant_free: Array<string>;
-	unbuilt: Array<string>;
 }
 
 const HOST_MODULE_PREFIX = '@fuzdev/gro/';
 
 /**
  * Parses the pinned host modules, one a line: its `.ts` specifier, then `grant <capability>`,
- * `grant-free`, `error <family>`, or `unbuilt`.
+ * `grant-free`, or `error <family>`.
  * @param text - the text of `crates/gro_runtime/tests/host_modules.txt`
  * @throws Error on a line of no known form, so a new kind fails the gen until it's rendered
  */
 export const parse_runtime_status_host_modules = (text: string): RuntimeStatusHostModules => {
-	const result: RuntimeStatusHostModules = { granted: [], grant_free: [], unbuilt: [] };
+	const result: RuntimeStatusHostModules = { granted: [], grant_free: [] };
 	for (const line of text.split('\n')) {
 		if (line === '') continue;
 		const [specifier, what] = line.split(' ');
@@ -92,8 +91,6 @@ export const parse_runtime_status_host_modules = (text: string): RuntimeStatusHo
 			result.granted.push(name);
 		} else if (what === 'grant-free') {
 			result.grant_free.push(name);
-		} else if (what === 'unbuilt') {
-			result.unbuilt.push(name);
 		} else if (what !== 'error') {
 			throw Error(`unknown host module line: ${line}`);
 		}
@@ -160,7 +157,6 @@ from the list the runtime's own table is pinned to:
 | --- | --- |
 | built, each its own grant | ${render_names(host_modules.granted)} |
 | built, no grant | ${render_names(host_modules.grant_free)} |
-| not yet | ${render_names(host_modules.unbuilt)} |
 
 Each module's error module, like \`fs_error.ts\`, is built beside it and needs no grant.`;
 };

@@ -487,7 +487,7 @@ every builtin module to every module of the run, a package's included, and every
 - `net`'s root reaches every host at any address, private ones and the machine's own among them.
 - `spawn`'s root makes any program, found when it's asked for, as Node's does, passed any variable, `pass_env: 'all'` included.
 - Names, directories, and `--allow-temp` given beside it are still checked, and add nothing.
-- It lifts no rule but a grant: a host module not built yet, a reserved specifier, a package's import of the project,
+- It lifts no rule but a grant: a reserved specifier, a package's import of the project,
   and an `import()` in code compiled from a string stay refused, and it adds no global.
 
 ### The process
@@ -538,11 +538,10 @@ Each child inherits the raised limit. A raise the kernel refuses leaves the limi
   A first `import()` runs none of its caller's queued jobs inside the call, as Node orders an `import()` of one of its builtins.
   Near the stack's limit the `import()` can reject with the engine's `RangeError`, as any can.
 
-Some specifiers of `@fuzdev/gro` are refused ahead of package lookup, naming the specifier to import, the modules to import instead, or that the module isn't on gro yet,
+Some specifiers of `@fuzdev/gro` are refused ahead of package lookup, naming the specifier to import or the modules to import instead,
 and never loaded from the npm package's Node implementation:
 
 - a builtin module's `.js` spelling (`@fuzdev/gro/args.js`)
-- the host module not on gro yet (`@fuzdev/gro/watch.ts`, either spelling)
 - `@fuzdev/gro/process.ts` and `process_error.ts`, which Gro has none of (either spelling)
 - a respelling of these or of a builtin module's specifier (`@fuzdev/gro/arg%73.ts`)
 

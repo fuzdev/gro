@@ -14,3 +14,4 @@ fetched.hold refused
 fetch.end_fetch refused
 fetch.give_chunk refused
 fetch.fail_upload refused
+signal.end_signaled refused

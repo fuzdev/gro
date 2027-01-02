@@ -87,6 +87,47 @@ index 13d7478..fdfe54a 100644
  
    debug = (...args) => {
      this.#getWrap().debug(...new SafeArrayIterator(args));
+diff --git a/03_abort_signal.js b/03_abort_signal.js
+index e12ad21..17edbaa 100644
+--- a/03_abort_signal.js
++++ b/03_abort_signal.js
+@@ -393,7 +393,12 @@ function createDependentAbortSignal(signals, prefix) {
+     prefix,
+     "Argument 1",
+   );
++  // gro patch: the rest is a function of its own, exported
++  return followAbortSignals(signals);
++}
+ 
++// gro patch: added, the rest of `createDependentAbortSignal`, which finds nothing on `AbortSignal.prototype` or `Array.prototype`: `signals` is an array of signals its caller made
++function followAbortSignals(signals) {
+   const resultSignal = new AbortSignal(illegalConstructorKey);
+   for (let i = 0; i < signals.length; ++i) {
+     const signal = signals[i];
+@@ -459,12 +464,23 @@ function createDependentAbortSignal(signals, prefix) {
+   return resultSignal;
+ }
+ 
++// gro patch: added, what `[add]` does, with no lookup on the realm's prototype, where a program can replace `[add]` and the `aborted` it reads
++function addAbortSteps(signal, algorithm) {
++  if (signal[abortReason] !== undefined) {
++    return;
++  }
++  signal[abortAlgos] ??= new SafeSet();
++  SetPrototypeAdd(signal[abortAlgos], algorithm);
++}
++
+ return {
+   AbortController,
+   AbortSignal,
+   AbortSignalPrototype,
+   add,
++  addAbortSteps,
+   createDependentAbortSignal,
++  followAbortSignals,
+   newSignal,
+   remove,
+   signalAbort,
 diff --git a/06_streams.js b/06_streams.js
 index 4bb089d..a91fbfc 100644
 --- a/06_streams.js

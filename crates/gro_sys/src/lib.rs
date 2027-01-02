@@ -90,6 +90,8 @@
 //!   box is spoken to over, passes a descriptor across it, reads and writes a
 //!   socket another process shares without waiting whatever its flags, waits on
 //!   both with tokio, and moves the helper to a session with no terminal.
+//! - `inotify`, which watches directories for changes to their entries, each by
+//!   its descriptor, and waits for them with tokio.
 //! - `process_list`, which gives a run a process list of its own, a pid namespace
 //!   with a `/proc` that shows it, made with its other namespaces: the calling
 //!   process stays outside, waits for the run, and ends as it ended.
@@ -139,6 +141,8 @@ pub mod child;
 pub mod file_handle;
 #[cfg(feature = "child")]
 pub mod helper;
+#[cfg(feature = "child")]
+pub mod inotify;
 pub mod mounts;
 pub mod namespace;
 pub mod private_dir;

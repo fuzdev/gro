@@ -196,8 +196,7 @@ fn what_gro_runs_is_the_config_the_genfiles_and_the_listed_tasks() {
 /// loads (`import {type Y}` and `export *` and a literal `import()` reach,
 /// `import type` doesn't, and a grant-free builtin needs nothing), a
 /// package keyed by its real root, a linked one included, each with the
-/// shortest chain from the first entry that reached it; a package's host
-/// module not on gro yet is a need, the project's a refusal.
+/// shortest chain from the first entry that reached it.
 #[test]
 fn each_origin_s_needs_have_their_chains() {
     let (dir, root) = fixture("inference_needs");
@@ -209,10 +208,9 @@ fn each_origin_s_needs_have_their_chains() {
         inference.project,
         Needs {
             capabilities: [Capability::Fs, Capability::Spawn].into_iter().collect(),
-            unbuilt: Vec::new(),
             chains: vec![
-                (Need::Grant(Capability::Fs), project(&["gro.config.ts"])),
-                (Need::Grant(Capability::Spawn), project(&["src/t.task.ts"])),
+                (Capability::Fs, project(&["gro.config.ts"])),
+                (Capability::Spawn, project(&["src/t.task.ts"])),
             ],
         }
     );
@@ -232,9 +230,8 @@ fn each_origin_s_needs_have_their_chains() {
                 root: nm("alpha"),
                 needs: Needs {
                     capabilities: std::iter::once(Capability::Stdout).collect(),
-                    unbuilt: Vec::new(),
                     chains: vec![(
-                        Need::Grant(Capability::Stdout),
+                        Capability::Stdout,
                         project(&[
                             "gro.config.ts",
                             "node_modules/alpha/index.js",
@@ -248,11 +245,10 @@ fn each_origin_s_needs_have_their_chains() {
                 root: beta.clone(),
                 needs: Needs {
                     capabilities: [Capability::Fs, Capability::Spawn].into_iter().collect(),
-                    unbuilt: Vec::new(),
                     // reached only by an `import()`, marked
                     chains: vec![
                         (
-                            Need::Grant(Capability::Fs),
+                            Capability::Fs,
                             marked(
                                 [root.join("src/a.gen.ts"), beta.join("index.js")],
                                 &[1],
@@ -260,7 +256,7 @@ fn each_origin_s_needs_have_their_chains() {
                             ),
                         ),
                         (
-                            Need::Grant(Capability::Spawn),
+                            Capability::Spawn,
                             marked(
                                 [root.join("src/a.gen.ts"), beta.join("index.js")],
                                 &[1],
@@ -275,11 +271,7 @@ fn each_origin_s_needs_have_their_chains() {
                 root: nm("gamma"),
                 needs: Needs {
                     capabilities: std::iter::once(Capability::Env).collect(),
-                    unbuilt: vec!["@fuzdev/gro/watch"],
-                    chains: vec![
-                        (Need::Grant(Capability::Env), project(&deep)),
-                        (Need::Unbuilt("@fuzdev/gro/watch"), project(&deep)),
-                    ],
+                    chains: vec![(Capability::Env, project(&deep)),],
                 },
             },
             InferredPackage {
@@ -287,9 +279,8 @@ fn each_origin_s_needs_have_their_chains() {
                 root: inner,
                 needs: Needs {
                     capabilities: std::iter::once(Capability::Exit).collect(),
-                    unbuilt: Vec::new(),
                     chains: vec![(
-                        Need::Grant(Capability::Exit),
+                        Capability::Exit,
                         project(&[
                             "src/a.gen.ts",
                             "src/lib/deep.ts",
@@ -304,8 +295,8 @@ fn each_origin_s_needs_have_their_chains() {
 }
 
 /// What gro refuses on an entry's graph is kept by entry, fatal where every
-/// import to it is static: a Node built-in, the project's import of a host
-/// module not on gro yet, and a module that doesn't load; the origins with
+/// import to it is static: a Node built-in and a module that doesn't load;
+/// the origins with
 /// an `import()` of a computed name are kept too.
 #[test]
 fn each_entry_keeps_what_gro_refuses() {
@@ -367,18 +358,9 @@ fn each_entry_keeps_what_gro_refuses() {
     assert_eq!(a.computed, [Holder::Project]);
     assert!(a.fails());
     assert_eq!(t.kind, EntryKind::ListedTask);
-    let [watch, unloaded] = t.refused.as_slice() else {
-        panic!("two refusals: {:#?}", t.refused);
+    let [unloaded] = t.refused.as_slice() else {
+        panic!("one refusal: {:#?}", t.refused);
     };
-    assert_eq!(
-        watch,
-        &EntryRefusal {
-            specifier: Some("@fuzdev/gro/watch.ts".to_owned()),
-            fatal: true,
-            why: RefusalWhy::Unbuilt,
-            chain: project(&["src/t.task.ts"]),
-        }
-    );
     assert_eq!(unloaded.specifier.as_deref(), Some("./enum.ts"));
     assert!(unloaded.fatal);
     assert_eq!(unloaded.chain, project(&["src/t.task.ts"]));
@@ -431,8 +413,7 @@ fn an_entry_that_doesn_t_load_is_refused_itself() {
 /// each entry's real root: a kind the entry doesn't accept, and every kind
 /// of a package no entry names, needs acceptance where an entry could accept
 /// it, a kind a package can be accepted of a copy an entry can name, and
-/// else is what no edit to the file accepts, a host module not on gro yet
-/// and a nested copy, with why no entry can name it, an entry of its name
+/// else is what no edit to the file accepts, a nested copy among them, with why no entry can name it, an entry of its name
 /// accepting it included; what an entry accepts that nothing reached
 /// needs, a package not installed included, is listed by kind, beside the
 /// gone tasks.
@@ -444,50 +425,38 @@ fn the_diff_sorts_the_packages_against_the_file() {
     let entries = run_entries(&root, Some(&policy));
     let inference = infer(&root, &entries, InferOptions::default());
     let policy_diff = diff(&DiskTree, &root, &packages, &inference);
-    let sorted = |packages: &[NeedsAcceptance]| -> Vec<(String, Vec<Need>, Option<Unnameable>)> {
-        packages
-            .iter()
-            .map(|package| {
-                (
-                    package.name.clone(),
-                    package.needs.chains.iter().map(|(need, _)| *need).collect(),
-                    package.unnameable.clone(),
-                )
-            })
-            .collect()
-    };
+    let sorted =
+        |packages: &[NeedsAcceptance]| -> Vec<(String, Vec<Capability>, Option<Unnameable>)> {
+            packages
+                .iter()
+                .map(|package| {
+                    (
+                        package.name.clone(),
+                        package.needs.chains.iter().map(|(need, _)| *need).collect(),
+                        package.unnameable.clone(),
+                    )
+                })
+                .collect()
+        };
     assert_eq!(
         sorted(&policy_diff.needs_acceptance),
-        [("beta".to_owned(), vec![Need::Grant(Capability::Fs)], None)]
+        [("beta".to_owned(), vec![Capability::Fs], None)]
     );
     assert_eq!(
         sorted(&policy_diff.cannot_accept),
         [
-            (
-                "beta".to_owned(),
-                vec![Need::Grant(Capability::Spawn)],
-                None
-            ),
-            (
-                "gamma".to_owned(),
-                vec![
-                    Need::Grant(Capability::Env),
-                    Need::Unbuilt("@fuzdev/gro/watch")
-                ],
-                None
-            ),
+            ("beta".to_owned(), vec![Capability::Spawn], None),
+            ("gamma".to_owned(), vec![Capability::Env], None),
             (
                 "inner".to_owned(),
-                vec![Need::Grant(Capability::Exit)],
+                vec![Capability::Exit],
                 Some(Unnameable::NotAtName)
             ),
         ]
     );
     // each need keeps the chain that reached it
     assert_eq!(
-        policy_diff.needs_acceptance[0]
-            .needs
-            .chain(Need::Grant(Capability::Fs)),
+        policy_diff.needs_acceptance[0].needs.chain(Capability::Fs),
         Some(&marked(
             [
                 root.join("src/a.gen.ts"),
@@ -634,8 +603,7 @@ fn gro_s_library_is_walked_into_the_packages_it_reaches() {
             root: root.join("node_modules/peer_pkg"),
             needs: Needs {
                 capabilities: std::iter::once(Capability::Fs).collect(),
-                unbuilt: Vec::new(),
-                chains: vec![(Need::Grant(Capability::Fs), through_main.clone())],
+                chains: vec![(Capability::Fs, through_main.clone())],
             },
         }]
     );
@@ -1099,7 +1067,7 @@ fn a_static_chain_replaces_one_through_an_import() {
         panic!("dep and lazy: {needs:#?}");
     };
     assert_eq!(
-        dep.chain(Need::Grant(Capability::Fs)),
+        dep.chain(Capability::Fs),
         Some(&marked(
             [
                 root.join("src/a.gen.ts"),
@@ -1110,7 +1078,7 @@ fn a_static_chain_replaces_one_through_an_import() {
         ))
     );
     assert_eq!(
-        lazy.chain(Need::Grant(Capability::Stdout)),
+        lazy.chain(Capability::Stdout),
         Some(&marked(
             [
                 root.join("gro.config.ts"),
@@ -1150,39 +1118,36 @@ fn a_copy_named_outside_npm_s_form_needs_what_no_edit_accepts() {
     let entries = run_entries(&root, None);
     let inference = infer(&root, &entries, InferOptions::default());
     let policy_diff = diff(&DiskTree, &root, &[], &inference);
-    let sorted = |packages: &[NeedsAcceptance]| -> Vec<(String, Vec<Need>, Option<Unnameable>)> {
-        let mut sorted: Vec<_> = packages
-            .iter()
-            .map(|package| {
-                (
-                    package.name.clone(),
-                    package.needs.chains.iter().map(|(need, _)| *need).collect(),
-                    package.unnameable.clone(),
-                )
-            })
-            .collect();
-        sorted.sort_by(|a, b| a.0.cmp(&b.0));
-        sorted
-    };
+    let sorted =
+        |packages: &[NeedsAcceptance]| -> Vec<(String, Vec<Capability>, Option<Unnameable>)> {
+            let mut sorted: Vec<_> = packages
+                .iter()
+                .map(|package| {
+                    (
+                        package.name.clone(),
+                        package.needs.chains.iter().map(|(need, _)| *need).collect(),
+                        package.unnameable.clone(),
+                    )
+                })
+                .collect();
+            sorted.sort_by(|a, b| a.0.cmp(&b.0));
+            sorted
+        };
     assert_eq!(
         sorted(&policy_diff.needs_acceptance),
-        [(
-            "React".to_owned(),
-            vec![Need::Grant(Capability::Stdout)],
-            None
-        )]
+        [("React".to_owned(), vec![Capability::Stdout], None)]
     );
     assert_eq!(
         sorted(&policy_diff.cannot_accept),
         [
             (
                 "_a".to_owned(),
-                vec![Need::Grant(Capability::Args)],
+                vec![Capability::Args],
                 Some(Unnameable::Name)
             ),
             (
                 "a\u{202e}b".to_owned(),
-                vec![Need::Grant(Capability::Exit)],
+                vec![Capability::Exit],
                 Some(Unnameable::Name)
             ),
         ]

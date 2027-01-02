@@ -499,6 +499,13 @@ describe('a `\\` in a name', () => {
 });
 
 describe('rescan', () => {
+	/** Asserts that `event` is the `rescan` of the directory `locked`, unreadable. */
+	const assert_locked = (event: WatchEvent | undefined): void => {
+		assert.ok(event?.kind === 'rescan' && event.path === 'locked', JSON.stringify(event));
+		assert.ok(is_fs_error(event.error, 'permission_denied'));
+		assert.strictEqual(event.error.path, join(sandbox.root, 'locked'));
+	};
+
 	test('a subdirectory that can’t be read is a `rescan` of it', async () => {
 		require_modes_bind();
 		mkdirSync(join(sandbox.root, 'locked'));
@@ -506,7 +513,8 @@ describe('rescan', () => {
 		try {
 			const events = await start(sandbox.dir, { recursive: true });
 			const read = await read_until(events, (e) => e.kind === 'rescan');
-			assert.deepEqual(read, [{ kind: 'rescan', path: 'locked' }]);
+			assert.strictEqual(read.length, 1);
+			assert_locked(read[0]);
 		} finally {
 			chmodSync(join(sandbox.root, 'locked'), 0o755);
 		}
@@ -520,7 +528,7 @@ describe('rescan', () => {
 		try {
 			const read = await read_until(events, (e) => e.kind === 'rescan');
 			// chokidar's error names `locked/locked`, which doesn't exist
-			assert.deepEqual(read.at(-1), { kind: 'rescan', path: 'locked' });
+			assert_locked(read.at(-1));
 		} finally {
 			chmodSync(join(sandbox.root, 'locked'), 0o755);
 		}

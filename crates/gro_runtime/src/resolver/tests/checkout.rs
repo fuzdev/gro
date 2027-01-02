@@ -12,8 +12,7 @@ use url::Url;
 use super::{resolve_any, roots};
 use crate::resolver::test_tree::{LoggingTree, MemoryTree};
 use crate::resolver::{
-    NodeGroFix, Origin, PackageField, Reserved, ResolveErrorKind, Resolved, Root, find_builtin,
-    resolve_entry,
+    NodeGroFix, Origin, PackageField, ResolveErrorKind, Resolved, Root, find_builtin, resolve_entry,
 };
 
 /// The `package.json` of Gro's checkout, its `#lib/*` mapping Gro's.
@@ -182,23 +181,6 @@ fn a_checkout_s_other_paths_resolve_on_disk() {
         ),
         "{resolved:?}"
     );
-}
-
-/// An unbuilt host module's file is refused as unbuilt, as from Gro's
-/// library, never its Node file.
-#[test]
-fn a_checkout_s_unbuilt_host_module_is_refused_as_unbuilt() {
-    let tree = checkout(GRO_PACKAGE_JSON);
-    for specifier in ["./watch.ts", "#lib/watch.ts", "/p/src/lib/watch.ts"] {
-        assert_eq!(
-            resolved_in(&tree, specifier, &genfile()),
-            Err(ResolveErrorKind::Reserved {
-                reserved: Reserved::Unbuilt("@fuzdev/gro/watch"),
-                node_gro: NodeGroFix::Checkout
-            }),
-            "{specifier}"
-        );
-    }
 }
 
 /// A project not named Gro's package gets its own files.

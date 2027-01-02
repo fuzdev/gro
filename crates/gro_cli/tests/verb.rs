@@ -1526,7 +1526,8 @@ fn installed_linked_project(name: &str, files: &[(&str, &str)]) -> Scratch {
     project
 }
 
-/// A listed task whose module imports a host module not on gro yet is
+/// A listed task whose module imports a module of Gro's that runs only on
+/// Node is
 /// refused with the fix that fits its run: in a project with a Node gro,
 /// dropping its entry from the policy file, so `gro task` falls back to
 /// it, never a command typed by hand, which would leave the entry in
@@ -1537,7 +1538,7 @@ fn installed_linked_project(name: &str, files: &[(&str, &str)]) -> Scratch {
     not(feature = "snapshot"),
     ignore = "a command of Gro's runs on gro only from a snapshot build"
 )]
-fn a_listed_task_s_unbuilt_host_module_names_its_entry() {
+fn a_listed_task_s_node_only_module_names_its_entry() {
     let files = [
         (
             "gro.policy.json",
@@ -1545,14 +1546,14 @@ fn a_listed_task_s_unbuilt_host_module_names_its_entry() {
         ),
         (
             "src/routes/n.task.ts",
-            "import {watch} from '@fuzdev/gro/watch.ts';\n\
-             export const task = {summary: 'n', run: () => console.log(typeof watch)};\n",
+            "import * as invoke from '@fuzdev/gro/invoke.ts';\n\
+             export const task = {summary: 'n', run: () => console.log(typeof invoke)};\n",
         ),
     ];
-    let refused = "it names Gro's host module '@fuzdev/gro/watch.ts', which isn't on gro yet, and a \
-                   host module's specifier never resolves to a package. Fix: run this unconfined \
-                   on the Node gro";
-    let installed = installed_linked_project("verb_listed_unbuilt", &files);
+    let refused = "it names Gro's module 'invoke.ts', which runs only on Node, so gro doesn't carry \
+                   it, and a specifier of Gro's never resolves to a package. Fix: run this \
+                   unconfined on the Node gro";
+    let installed = installed_linked_project("verb_listed_node_only", &files);
     let (code, stdout, stderr) = run(fgro_in(&installed.0, &["task", "./src/routes/n.task.ts"]));
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(
@@ -1566,7 +1567,7 @@ fn a_listed_task_s_unbuilt_host_module_names_its_entry() {
         !stderr.contains("node_modules/.bin/gro"),
         "{stdout}{stderr}"
     );
-    let none = linked_project("verb_listed_unbuilt_none", &files);
+    let none = linked_project("verb_listed_node_only_none", &files);
     let (code, stdout, stderr) = run(fgro_in(&none.0, &["task", "./src/routes/n.task.ts"]));
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(

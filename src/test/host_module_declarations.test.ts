@@ -13,7 +13,9 @@ declarations (`transpileDeclaration`, so also checking they need no inference), 
 them against TypeScript's ES and DOM libs with no `@types` loaded, and fails on:
 
 - any import, re-export, `import()` type, or type reference directive, except a type-only
-  named import of another host module, so `spawn.ts` and `watch.ts` can name the fs handle they take
+  named import of another host module, so `spawn.ts` and `watch.ts` can name the fs handle they take,
+  and a named import of an error module, which grants nothing, so `watch.ts` can both make an
+  `FsError` and name it
 - `declare global`, which could reshape a lib type
 - a type reference, heritage clause, `typeof` query, or `export default`/`export =` of a
   name whose symbol has a declaration outside the module and the ES libs, unless it's a
@@ -60,14 +62,18 @@ const is_host_module_file = (file: ts.SourceFile): boolean =>
 	HOST_MODULES.includes(file.fileName.slice(paths.lib.length).replace(/^\//, ''));
 
 /**
- * `import type {X} from './fs.ts'`, a type-only named import of another host module.
+ * `import type {X} from './fs.ts'`, a type-only named import of another host module, or
+ * `import {X} from './fs_error.ts'`, a named import of an error module.
  */
 const is_host_module_type_import = (node: ts.ImportDeclaration): boolean =>
-	node.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword &&
-	node.importClause.namedBindings !== undefined &&
+	node.importClause?.namedBindings !== undefined &&
 	ts.isNamedImports(node.importClause.namedBindings) &&
 	ts.isStringLiteral(node.moduleSpecifier) &&
-	HOST_MODULE_SPECIFIERS.has(node.moduleSpecifier.text);
+	HOST_MODULE_SPECIFIERS.has(node.moduleSpecifier.text) &&
+	(node.importClause.phaseModifier === ts.SyntaxKind.TypeKeyword ||
+		(node.importClause.phaseModifier === undefined &&
+			node.importClause.name === undefined &&
+			node.moduleSpecifier.text.endsWith('_error.ts')));
 
 const to_declarations = (module_path: string): string => {
 	const result = ts.transpileDeclaration(readFileSync(module_path, 'utf8'), {
@@ -135,7 +141,7 @@ const find_foreign_type_references = (module_path: string, declarations: string)
 	}
 	const visit = (node: ts.Node): void => {
 		if (ts.isImportDeclaration(node) && is_host_module_type_import(node)) {
-			// a type-only import of a sibling host module: its names are checked by reference below
+			// a type-only import of a sibling host module, or one of an error module: its names are checked by reference below
 		} else if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
 			if (node.moduleSpecifier) found.push(`import of ${node.moduleSpecifier.getText(source)}`);
 		} else if (ts.isImportTypeNode(node)) {
@@ -197,6 +203,16 @@ describe('host module declarations', () => {
 		assert.deepEqual(found, []);
 	});
 
+	test('allows a named import of an error module', () => {
+		const found = find_in_fixture(
+			[
+				`import { FsError } from './fs_error.ts';`,
+				`export interface Event { error?: FsError }`
+			].join('\n')
+		);
+		assert.deepEqual(found, []);
+	});
+
 	test('flags a Node type, a Node import, and an unresolved type', () => {
 		const found = find_in_fixture(
 			[
@@ -239,6 +255,10 @@ describe('host module declarations', () => {
 			'import { type FsReadDir } from "./fs.ts"; export declare const d: FsReadDir;',
 		host_module_namespace_import:
 			'import type * as fs from "./fs.ts"; export declare const d: fs.FsReadDir;',
+		error_module_namespace_import:
+			'import * as errors from "./fs_error.ts"; export declare const e: errors.FsError;',
+		non_host_error_module_import:
+			'import { TaskError } from "./task_error.ts"; export declare const e: TaskError;',
 		non_host_module_type_import:
 			'import type { Paths } from "./paths.ts"; export declare const p: Paths;'
 	};

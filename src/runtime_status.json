@@ -97,13 +97,6 @@
 					]
 				},
 				{
-					"what": "the grant flags of the host modules to come",
-					"state": "designed",
-					"docs": [
-						"authority.md#how-grants-are-proposed-and-accepted"
-					]
-				},
-				{
 					"what": "a refusal that fails the run, caught or not: an `import()` refused by a rule, or a call that `env`, `fs`, `spawn`, or `net` refuses `not_granted`, except one a server's answer brought",
 					"state": "built",
 					"docs": [

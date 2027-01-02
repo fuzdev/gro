@@ -60,15 +60,6 @@ const PINNED_PATH = join(paths.root, 'crates/gro_runtime/tests/native_members.tx
 const read_pinned = (): string => readFileSync(PINNED_PATH, 'utf8');
 
 /**
- * The host modules with members on gro, in the builtin table's order: its rows, the error
- * modules among them, then each unbuilt one whose members are pinned before it has a row.
- */
-const read_builtin_rows = (): Array<HostModuleRow> => {
-	const pinned = read_pinned_members(read_pinned());
-	return read_host_modules().filter((row) => row.kind !== 'unbuilt' || pinned.has(row.specifier));
-};
-
-/**
  * A row's members, each by where it goes and its name (`export args`,
  * `method of @fuzdev/gro/env.ts#Env get`, `data of @fuzdev/gro/fs.ts#FsReadDir path`), with
  * what it is: `function <length>` (the Node side's `function <least>..<most>` when its
@@ -351,7 +342,7 @@ const compare_members = (gro: Members, node: Members): Array<string> => {
 	return differences;
 };
 
-const rows = read_builtin_rows();
+const rows = read_host_modules();
 
 /**
  * How `row`'s members differ, the pinned table's text as `pinned` and the Node modules'
@@ -392,7 +383,8 @@ describe('the builtin table', () => {
  * that neither runtime's handle has, which the differential cases hold, by the row's name.
  */
 const OPTIONAL_ON_NEITHER: Record<string, Array<string>> = {
-	stdin: ['method of @fuzdev/gro/stdin.ts#AsyncIterator throw (function 0..1) is on Node only']
+	stdin: ['method of @fuzdev/gro/stdin.ts#AsyncIterator throw (function 0..1) is on Node only'],
+	watch: ['method of @fuzdev/gro/watch.ts#AsyncIterator throw (function 0..1) is on Node only']
 };
 
 describe.each(rows)('the $name builtin', (row) => {

@@ -19,6 +19,8 @@
  *   seen, and one created as the watch lands may be reported twice.
  * - A directory removed or moved out is a `delete`, and its entries may or may not have
  *   `delete`s of their own.
+ * - On gro, an entry's consecutive `update`s not yet read arrive as one, and so do a directory's
+ *   consecutive `rescan`s, with the first `error` among them.
  * - Debouncing is the caller's.
  *
  * This is the Node implementation, over chokidar. It misses or misreports some changes without an
@@ -53,6 +55,7 @@ import type { FSWatcher } from 'chokidar';
 import type { FsReadDir } from './fs.ts';
 import { FsError } from './fs_error.ts';
 import { dispose_abort_listener, listen_for_abort } from './internal/abort_listener.ts';
+import { code_of, to_fs_error } from './internal/fs_confine.ts';
 import { to_fs_handle_resolve } from './internal/fs_handles.ts';
 import { create_record, freeze_methods, read_own } from './internal/records.ts';
 
@@ -75,15 +78,25 @@ export interface WatchChange {
 }
 
 /**
- * Changes beneath `path` may have been missed, so its state is to be read again: the events not yet
- * read overflowed `max_pending`, or a directory couldn't be watched, such as one this user can't
- * read. Later changes beneath such a directory may go unreported for the rest of the watch, and an
- * entry already in it may arrive as an `add`.
+ * Changes beneath `path` may have been missed, so its state is to be read again.
+ *
+ * Without an `error`, reading it once is enough: the events not yet read overflowed `max_pending`,
+ * or on gro the kernel dropped some, a name wasn't UTF-8, or a directory was unmounted.
  */
 export interface WatchRescan {
 	readonly kind: 'rescan';
 	/** The directory to read again, relative to the watched handle, `''` for all of it. */
 	readonly path: string;
+	/**
+	 * Why a directory isn't being watched, such as one this user can't read or one past the system's
+	 * watch limit, absent when none failed. The rest of the watch goes on, but later changes beneath
+	 * that directory may go unreported until the watch ends, so a program that ignores this may miss
+	 * them. An entry already in it may arrive as an `add`.
+	 *
+	 * The error's own `path` is that directory's, absolute as in the handle's other errors, or on gro
+	 * the one holding it when its name isn't UTF-8. When `max_pending` collapses several into one `rescan` of `''`, this is the first's.
+	 */
+	readonly error?: FsError;
 }
 
 export type WatchEvent = WatchChange | WatchRescan;
@@ -102,7 +115,8 @@ export interface WatchDirOptions {
 	signal?: AbortSignal;
 	/**
 	 * How many events not yet read are buffered, a positive safe integer. Past it they're dropped for
-	 * one `rescan` of `''`, and so are the events after it until that `rescan` is read.
+	 * one `rescan` of `''`, and so are the events after it until that `rescan` is read, but for the
+	 * first `error` among them, which it keeps.
 	 * @default 4096
 	 */
 	max_pending?: number;
@@ -114,7 +128,8 @@ export interface WatchDirOptions {
  * It ends when it's closed (`close`, `await using`, or leaving its `for await`) or its `signal`
  * aborts, which ends the iteration and drops the events not yet read. It also ends when the watched
  * directory is removed, moved, or replaced: the iteration delivers what was queued, then throws
- * `FsError` `not_found`.
+ * `FsError` `not_found`. On gro it can end for a failed read of the kernel's events too, thrown as
+ * `FsError` `io_error` with the failure as its `cause`.
  *
  * It keeps the process alive until it ends.
  */
@@ -127,7 +142,7 @@ export interface Watcher extends AsyncIterable<WatchEvent>, AsyncDisposable {
 export interface Watch {
 	/**
 	 * Watches the directory a handle is on, resolving once the watch is in place. What was already
-	 * there brings no event, but for a directory that can't be read (`WatchRescan`).
+	 * there brings no event, but for a directory that can't be watched (`WatchRescan`).
 	 * @param dir - the handle to watch, read-only or not
 	 * @throws `FsError` - `not_found`, `not_a_directory`, `permission_denied`, `outside_root`, or
 	 * `io_error`, as listing the handle's directory throws, and for a directory removed or replaced
@@ -151,8 +166,29 @@ const DEFAULT_MAX_PENDING = 4096;
 const to_change = (kind: WatchChange['kind'], path: string, is_directory: boolean): WatchChange =>
 	freeze(create_record<WatchChange>({ kind, path, is_directory }));
 
-const to_rescan = (path: string): WatchRescan =>
-	freeze(create_record<WatchRescan>({ kind: 'rescan', path }));
+const to_rescan = (path: string, error?: FsError): WatchRescan =>
+	freeze(
+		create_record<WatchRescan>(
+			error === undefined ? { kind: 'rescan', path } : { kind: 'rescan', path, error }
+		)
+	);
+
+const to_rescan_error = (event: WatchEvent): FsError | undefined =>
+	event.kind === 'rescan' ? event.error : undefined;
+
+/**
+ * The error of a directory chokidar couldn't watch. Linux's `ENOSPC` reads as a full disk, and from
+ * a watch it's the user's limit, which the error names. An `EMFILE` stays Node's, since nothing in it
+ * says whether the limit is the user's inotify instances or the process's open files.
+ */
+const to_unwatched_error = (error: unknown, path: string): FsError =>
+	code_of(error) === 'ENOSPC'
+		? new FsError('io_error', path, {
+				cause: new Error(
+					"the user's limit of inotify watches, `fs.inotify.max_user_watches`, is reached"
+				)
+			})
+		: to_fs_error(error, path);
 
 const DONE: IteratorResult<WatchEvent> = freeze(
 	create_record<IteratorResult<WatchEvent>>({ done: true, value: undefined })
@@ -262,9 +298,19 @@ class WatchQueue {
 			waiter.resolve(to_result(event));
 			return;
 		}
-		if (this.#overflowed) return;
+		if (this.#overflowed) {
+			// the `rescan` held stands for this one too, and says why if nothing before it did
+			const error = to_rescan_error(event);
+			const held = this.#events[0];
+			if (error !== undefined && held !== undefined && to_rescan_error(held) === undefined) {
+				this.#events[0] = to_rescan('', error);
+			}
+			return;
+		}
 		if (this.#events.length >= this.#max_pending) {
-			this.#events = [to_rescan('')];
+			let error: FsError | undefined;
+			for (const held of this.#events) error ??= to_rescan_error(held);
+			this.#events = [to_rescan('', error ?? to_rescan_error(event))];
 			this.#overflowed = true;
 			return;
 		}
@@ -528,7 +574,9 @@ const watch_dir = async (dir: FsReadDir, raw_options?: WatchDirOptions): Promise
 	watcher.on('error', (error: unknown) => {
 		// a directory chokidar couldn't watch or scan, like `EACCES` or the system's watch limit,
 		// all of it when the error names no path beneath the root
-		queue.push(to_rescan(to_rescan_path((error as { path?: unknown } | null)?.path)));
+		const relative = to_rescan_path((error as { path?: unknown } | null)?.path);
+		const path = relative === '' ? root : prefix + relative;
+		queue.push(to_rescan(relative, to_unwatched_error(error, path)));
 	});
 
 	try {

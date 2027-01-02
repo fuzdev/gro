@@ -37,8 +37,9 @@ const HANDLES: &str = include_str!("../fixtures/escape/handles.js");
 const MEMBERS: &str = include_str!("../../../gro_runtime/tests/native_members.txt");
 
 /// The kinds whose one object is a record of functions that take no
-/// receiver, `fs`'s root, which acts as itself whatever it's called on.
-const RECORDS: [&str; 1] = ["@fuzdev/gro/fs.ts#Fs"];
+/// receiver, `fs`'s root and `watch`'s, each acting as itself whatever it's
+/// called on.
+const RECORDS: [&str; 2] = ["@fuzdev/gro/fs.ts#Fs", "@fuzdev/gro/watch.ts#Watch"];
 
 /// Each kind that extends another, whose handles hold the other's brand
 /// beside their own, so the other's methods take them.
@@ -58,13 +59,14 @@ const RETURN_THEIR_RECEIVER: [(&str, &str); 1] = [(
 )];
 
 /// The kinds `structuredClone` refuses whole, for what they hold that it
-/// can't copy: `fs`'s root its functions, a child its `closed` promise, and a
+/// can't copy: `fs`'s root and `watch`'s their functions, a child its `closed` promise, and a
 /// `net` its `fetch`.
-const UNCLONEABLE: [&str; 4] = [
+const UNCLONEABLE: [&str; 5] = [
     "@fuzdev/gro/net.ts#Net",
     "@fuzdev/gro/fs.ts#Fs",
     "@fuzdev/gro/spawn.ts#SpawnChild",
     "@fuzdev/gro/spawn.ts#Net",
+    "@fuzdev/gro/watch.ts#Watch",
 ];
 
 /// The forgeries of a kind's handle each method is called on.

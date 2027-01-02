@@ -65,6 +65,20 @@ const write_file = await written.open_write('opened.txt');
 const temp = await namespace_of('@fuzdev/gro/fs.ts').fs.temp_dir('exercised-');
 
 /**
+ * The directory the exercised `watch.dir` watches, removed once the realm is restored, which ends
+ * each watch a call started, and the signal two of them are given.
+ */
+await written.mkdir('watched', { recursive: true });
+const watched_dir = written.dir('watched');
+const { signal: watch_signal } = new AbortController();
+
+/**
+ * A watch made before the realm is armed, past the walk's reach as a call's result is: its methods
+ * are exercised below, and its iterator's.
+ */
+const watcher = await namespace_of('@fuzdev/gro/watch.ts').watch.dir(watched_dir);
+
+/**
  * A child of `tool`, which exits at once, started with its streams piped before the realm is
  * armed: its methods, its stdin's, and its streams' and their iterators' are exercised through
  * it, as a call's result is past the walk's reach.
@@ -391,6 +405,20 @@ const EXERCISES = new Map([
 	['@fuzdev/gro/spawn.ts started.net.fetch', [['no url', { __proto__: null, method: 'POST' }]]],
 	['@fuzdev/gro/spawn.ts started.net.narrow', [[{ hosts: ['localhost:3000'] }]]],
 	['@fuzdev/gro/spawn.ts started.Symbol(Symbol.asyncDispose)', [[], []]],
+	// a watch, and one started with every option; the watcher's iterator, the first call taking it
+	// and the rest refused; the iterator's `next()`, which its `return()` ends; and its two closes
+	[
+		'@fuzdev/gro/watch.ts watch.dir',
+		[
+			[watched_dir, { __proto__: null, signal: watch_signal }],
+			[watched_dir, { __proto__: null, recursive: true, max_pending: 2, signal: watch_signal }]
+		]
+	],
+	['@fuzdev/gro/watch.ts watcher.Symbol(Symbol.asyncIterator)', []],
+	['@fuzdev/gro/watch.ts watcher.Symbol(Symbol.asyncIterator)().next', []],
+	['@fuzdev/gro/watch.ts watcher.Symbol(Symbol.asyncIterator)().return', []],
+	['@fuzdev/gro/watch.ts watcher.close', []],
+	['@fuzdev/gro/watch.ts watcher.Symbol(Symbol.asyncDispose)', []],
 	['@fuzdev/gro/spawn.ts started_iterator.next', []],
 	['@fuzdev/gro/spawn.ts started_iterator.return', []],
 	['@fuzdev/gro/spawn.ts started_iterator.throw', [[1]]]
@@ -444,6 +472,9 @@ exerciser.exercise('@fuzdev/gro/spawn.ts started', started, undefined, DEPTH);
 
 exerciser.exercise('@fuzdev/gro/spawn.ts started_iterator', started_iterator, undefined, DEPTH);
 
+// a watcher's methods and its iterator's, reached through it
+exerciser.exercise('@fuzdev/gro/watch.ts watcher', watcher, undefined, DEPTH);
+
 // the open files' methods, reached through each file
 exerciser.exercise('@fuzdev/gro/fs.ts read_file', read_file, undefined, DEPTH);
 
@@ -459,5 +490,6 @@ exerciser.exercise(
 
 const replaced = count_replaced();
 restore_realm();
+await written.remove('watched', { recursive: true });
 await exerciser.settle();
 report('done', { replaced, unused: exerciser.unused() });

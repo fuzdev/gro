@@ -59,7 +59,8 @@ use gro_v8::PendingArrayBuffer;
 use handle::{
     BLAKE3_HASHER, ENV_HANDLE, FS_DIR, FS_LISTING, FS_READ_DIR, FS_READ_FILE, FS_ROOT, FS_TEMP_DIR,
     FS_WRITE_FILE, NET, SPAWN, SPAWN_CHILD, SPAWN_NET, SPAWN_OUTPUT, SPAWN_OUTPUT_ITERATOR,
-    SPAWN_PROGRAM, SPAWN_STDIN, STDERR, STDIN, STDIN_ITERATOR, STDOUT, TSV_IGNORE_STACK,
+    SPAWN_PROGRAM, SPAWN_STDIN, STDERR, STDIN, STDIN_ITERATOR, STDOUT, TSV_IGNORE_STACK, WATCH,
+    WATCH_ITERATOR, WATCHER,
 };
 use native::native_members;
 use native::{ASYNC_DISPOSE, ASYNC_ITERATOR};
@@ -1143,6 +1144,48 @@ native_members! {
     /// of `kind` when it's given ([`error_class::guard`]).
     fn is_stdio_error(state; scope, error, kind) for "@fuzdev/gro/stdio_error.ts" {
         error_class::guard(scope, &STDIO_ERROR, error, kind)
+    }
+
+    /// `watch`, the root: the record of its one function.
+    value watch(state; scope) for "@fuzdev/gro/watch.ts" handle WATCH(root) {
+        Some(root.into())
+    }
+
+    /// `watch.dir(dir, options?)` ([`fs::watch::dir`]).
+    async dir(state; scope, dir, options) for "@fuzdev/gro/watch.ts" on WATCH
+        throws FS_ERROR(errors)
+    {
+        fs::watch::dir(state, scope, dir, options, errors)
+    }
+
+    /// A watcher's `close()`, called on `watcher` ([`fs::watch::close`]).
+    later close(state; scope) for "@fuzdev/gro/watch.ts" on WATCHER(watcher) {
+        fs::watch::close(state, scope, watcher)
+    }
+
+    /// A watcher's `[Symbol.asyncIterator]()`, called on `watcher`
+    /// ([`fs::watch::iterate`]).
+    fn [ASYNC_ITERATOR](state; scope) for "@fuzdev/gro/watch.ts" on WATCHER(watcher) {
+        fs::watch::iterate(state, scope, watcher)
+    }
+
+    /// A watcher's `[Symbol.asyncDispose]()`, called on `watcher`
+    /// ([`fs::watch::close`]).
+    later [ASYNC_DISPOSE](state; scope) for "@fuzdev/gro/watch.ts" on WATCHER(watcher) {
+        fs::watch::close(state, scope, watcher)
+    }
+
+    /// A watcher's iterator's `next()`, called on `iterator` ([`fs::watch::next`]).
+    later next(state; scope) for "@fuzdev/gro/watch.ts" on WATCH_ITERATOR(iterator)
+        throws FS_ERROR(errors)
+    {
+        fs::watch::next(state, scope, iterator, errors)
+    }
+
+    /// A watcher's iterator's `return()`, called on `iterator`
+    /// ([`fs::watch::iterator_return`]).
+    later return(state; scope) for "@fuzdev/gro/watch.ts" on WATCH_ITERATOR(iterator) {
+        fs::watch::iterator_return(state, scope, iterator)
     }
 
     /// `stdin`, the handle of the process's standard input ([`stdin::input`]).

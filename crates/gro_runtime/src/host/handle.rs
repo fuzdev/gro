@@ -268,6 +268,27 @@ pub const STDIN_ITERATOR: HandleKind = HandleKind {
     fields: &[],
 };
 
+/// The watch host module's root, its `Watch`: a record, of no handle.
+pub const WATCH: HandleKind = HandleKind {
+    brand: "@fuzdev/gro/watch.ts#Watch",
+    parent: None,
+    fields: &[],
+};
+
+/// A running watch, the watch host module's `Watcher`.
+pub const WATCHER: HandleKind = HandleKind {
+    brand: "@fuzdev/gro/watch.ts#Watcher",
+    parent: None,
+    fields: &[],
+};
+
+/// A watcher's iterator, a TypeScript `AsyncIterator`.
+pub const WATCH_ITERATOR: HandleKind = HandleKind {
+    brand: "@fuzdev/gro/watch.ts#AsyncIterator",
+    parent: None,
+    fields: &[],
+};
+
 /// The stdout host module's handle, its `ProcessOutput`, holding whether
 /// the stream is a terminal as its `is_terminal`, and whether output to it
 /// is colored as its `colors`.

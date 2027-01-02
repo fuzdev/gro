@@ -846,6 +846,30 @@ open. A program's own streams ask for neither.
 Reportable upstream: the failure is, since a fetched body of its own does the
 same. The patch is gro's.
 
+### A signal followed, without the realm's prototypes
+
+What ends by a program's signal follows it: a signal of its own, made by
+`createDependentAbortSignal`, with a step added to it by `[add]`. Both read
+what a program can replace: `[add]` and the `aborted` it asks are found on
+`AbortSignal.prototype`, and the list of signals is copied by a push, which a
+setter on `Array.prototype` is handed the signal by. So one package could take
+the signal another gives a host module, or keep it from ending anything.
+
+- `03_abort_signal.js`, `followAbortSignals`, added:
+  `createDependentAbortSignal` past its conversion of the list, which calls it
+- `03_abort_signal.js`, `addAbortSteps`, added: what `[add]` does, as a function
+- `03_abort_signal.js`, its exports: both, which fetch's requests and bodies and
+  `watch.dir` follow a signal by (`gro_runtime`'s `js/fetch_classes.js`)
+
+An abort itself still runs `AbortSignal.prototype`'s own steps, as the
+program's call it is. So does making a follower run what a program put as
+`AbortSignal`'s parent class. A package that patches either can still take or
+stop another's signal: this is a guardrail. `gro_cli`'s
+`every_builtin_is_the_same_in_a_patched_realm_and_uses_none_of_it`
+(`tests/host/patched.rs`) holds it.
+
+Reportable upstream: no, since its own APIs find `[add]` the same way.
+
 ### Functions compiled with their scripts
 
 V8 compiles a function the first time it's called unless it's a function

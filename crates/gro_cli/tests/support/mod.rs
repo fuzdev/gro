@@ -677,7 +677,7 @@ pub fn needs_a_process_list(case: &str) -> bool {
 
 /// Says that `case`, or a row of it, isn't run and `why`, on stderr itself: libtest
 /// keeps what a passing case prints by `println!` and `eprintln!` to itself.
-fn says_not_run(case: &str, why: &str) {
+pub fn says_not_run(case: &str, why: &str) {
     use std::io::Write as _;
     let _ = writeln!(std::io::stderr(), "{case}: not run: {why}");
 }

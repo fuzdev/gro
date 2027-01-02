@@ -7,8 +7,8 @@ use std::path::Path;
 
 use gro_runtime::policy::inference::diff::{NeedsAcceptance, PolicyDiff};
 use gro_runtime::policy::inference::{
-    Chain, EntryKind, EntryRefusal, Holder, Hop, Inference, InferredEntry, Link, Need, Needs,
-    RefusalWhy, RunEntries, json_quoted, unbuilt_name,
+    Chain, EntryKind, EntryRefusal, Holder, Hop, Inference, InferredEntry, Link, Needs, RefusalWhy,
+    RunEntries, json_quoted,
 };
 use gro_runtime::policy::{POLICY_FILE, Unnameable, is_acceptable};
 use gro_runtime::prose::{Conjunction, prose_list};
@@ -174,22 +174,6 @@ fn push_needs_acceptance(out: &mut String, package: &NeedsAcceptance, root: &Pat
             prose_list(&never, Conjunction::And)
         ));
     }
-    if !needs.unbuilt.is_empty() {
-        let unbuilt: Vec<&str> = needs
-            .unbuilt
-            .iter()
-            .map(|stem| unbuilt_name(stem))
-            .collect();
-        let verb = if unbuilt.len() == 1 {
-            "isn't"
-        } else {
-            "aren't"
-        };
-        notes.push(format!(
-            "{} {verb} on gro yet",
-            prose_list(&unbuilt, Conjunction::And)
-        ));
-    }
     let name = escape_controls(&package.name);
     let name = match &package.unnameable {
         None => name.into_owned(),
@@ -210,20 +194,10 @@ fn push_needs_acceptance(out: &mut String, package: &NeedsAcceptance, root: &Pat
         format!(" ({})", notes.join("; "))
     };
     let _ = writeln!(out, "  {name}: {}{notes}", need_names(needs).join(", "));
-    let all = needs
-        .capabilities
-        .iter()
-        .map(Need::Grant)
-        .chain(needs.unbuilt.iter().map(|stem| Need::Unbuilt(stem)));
-    for need in all {
+    for need in needs.capabilities.iter() {
         if let Some(chain) = needs.chain(need) {
             let by_import = if chain.last_by_import { BY_IMPORT } else { "" };
-            let _ = writeln!(
-                out,
-                "    {}{by_import}: {}",
-                need_name(need),
-                shown_chain(chain, root)
-            );
+            let _ = writeln!(out, "    {need}{by_import}: {}", shown_chain(chain, root));
         }
     }
 }
@@ -239,8 +213,7 @@ fn push_needs_acceptance(out: &mut String, package: &NeedsAcceptance, root: &Pat
 /// before the modules beneath it. Past [`TREE_DEPTH`] hops the arrow stays
 /// at that depth's column and the hop's depth is printed in brackets
 /// (`-> [9] path`), so a line's width never grows with the depth.
-/// Specifiers refused as Node built-ins, or as host modules not on gro yet,
-/// share one row per importing module, where the first of them is; any
+/// Specifiers refused as Node built-ins share one row per importing module, where the first of them is; any
 /// other refusal is a row of its own. Modules print in the order the walk
 /// first reached them.
 fn push_refusals(out: &mut String, inference: &Inference, fatal: bool, root: &Path) {
@@ -374,13 +347,12 @@ impl<'a> RefusalTree<'a> {
 }
 
 /// The rows of `refusals`, all of one importing module: the Node built-ins
-/// in one row and the host modules not on gro yet in another, each where
-/// its first is, those imported by an `import()` apart from the rest and
-/// marked so, and any other refusal in a row of its own.
+/// in one row, where its first is, those imported by an `import()` apart from
+/// the rest and marked so, and any other refusal in a row of its own.
 fn refusal_rows(refusals: &[&EntryRefusal]) -> Vec<String> {
     let mut rows = Vec::new();
-    // by whether they're Node built-ins, then whether by an `import()`
-    let mut slots: [[Option<usize>; 2]; 2] = [[None; 2]; 2];
+    // by whether by an `import()`
+    let mut slots: [Option<usize>; 2] = [None; 2];
     for refusal in refusals {
         let Some(specifier) = &refusal.specifier else {
             rows.push(Row::Text(entry_row(&refusal.why)));
@@ -388,21 +360,16 @@ fn refusal_rows(refusals: &[&EntryRefusal]) -> Vec<String> {
         };
         let specifier = quoted(specifier);
         let by_import = refusal.chain.last_by_import;
-        let builtin = match &refusal.why {
-            RefusalWhy::NodeBuiltin => true,
-            RefusalWhy::Unbuilt => false,
-            why => {
-                rows.push(Row::Text(import_row(&specifier, by_import, why)));
-                continue;
-            }
-        };
-        let slot = &mut slots[usize::from(builtin)][usize::from(by_import)];
-        if let Some(Row::Joined { specifiers, .. }) = slot.and_then(|at| rows.get_mut(at)) {
+        if refusal.why != RefusalWhy::NodeBuiltin {
+            rows.push(Row::Text(import_row(&specifier, by_import, &refusal.why)));
+            continue;
+        }
+        let slot = &mut slots[usize::from(by_import)];
+        if let Some(Row::NodeBuiltins { specifiers, .. }) = slot.and_then(|at| rows.get_mut(at)) {
             specifiers.push(specifier);
         } else {
             *slot = Some(rows.len());
-            rows.push(Row::Joined {
-                builtin,
+            rows.push(Row::NodeBuiltins {
                 by_import,
                 specifiers: vec![specifier],
             });
@@ -411,16 +378,14 @@ fn refusal_rows(refusals: &[&EntryRefusal]) -> Vec<String> {
     rows.into_iter()
         .map(|row| match row {
             Row::Text(text) => text,
-            Row::Joined {
-                builtin,
+            Row::NodeBuiltins {
                 by_import,
                 specifiers,
             } => {
-                let noun = match (builtin, specifiers.len()) {
-                    (true, 1) => "a Node built-in",
-                    (true, _) => "Node built-ins",
-                    (false, 1) => "a host module not on gro yet",
-                    (false, _) => "host modules not on gro yet",
+                let noun = if specifiers.len() == 1 {
+                    "a Node built-in"
+                } else {
+                    "Node built-ins"
                 };
                 let by_import = if by_import { BY_IMPORT } else { "" };
                 format!(
@@ -436,11 +401,8 @@ fn refusal_rows(refusals: &[&EntryRefusal]) -> Vec<String> {
 enum Row {
     /// A row of its own.
     Text(String),
-    /// The specifiers refused as Node built-ins, or as host modules not on
-    /// gro yet, joined.
-    Joined {
-        /// Whether they're Node built-ins.
-        builtin: bool,
+    /// The specifiers refused as Node built-ins, joined.
+    NodeBuiltins {
         /// Whether they're imported by an `import()`.
         by_import: bool,
         /// Each, quoted.
@@ -456,8 +418,7 @@ const BY_IMPORT: &str = " by import()";
 const IMPORT_CALL: &str = "import() ";
 
 /// The row of an import of `specifier`, quoted, by an `import()` where
-/// `by_import`, refused for `why`, neither a Node built-in nor a host module
-/// not on gro yet.
+/// `by_import`, refused for `why`.
 fn import_row(specifier: &str, by_import: bool, why: &RefusalWhy) -> String {
     let by_import = if by_import { BY_IMPORT } else { "" };
     match why {
@@ -473,9 +434,6 @@ fn import_row(specifier: &str, by_import: bool, why: &RefusalWhy) -> String {
             escape_controls(why)
         ),
         RefusalWhy::NodeBuiltin => format!("imports {specifier}{by_import}, a Node built-in"),
-        RefusalWhy::Unbuilt => {
-            format!("imports {specifier}{by_import}, a host module not on gro yet")
-        }
     }
 }
 
@@ -489,9 +447,7 @@ fn entry_row(why: &RefusalWhy) -> String {
         RefusalWhy::Unloaded(why) => {
             format!("doesn't load on gro, because {}", escape_controls(why))
         }
-        RefusalWhy::NodeBuiltin | RefusalWhy::Unbuilt | RefusalWhy::Peer { .. } => {
-            "doesn't load on gro".to_owned()
-        }
+        RefusalWhy::NodeBuiltin | RefusalWhy::Peer { .. } => "doesn't load on gro".to_owned(),
     }
 }
 
@@ -501,28 +457,13 @@ fn quoted(specifier: &str) -> String {
     escape_controls(&json_quoted(specifier)).into_owned()
 }
 
-/// The names of what `needs` holds: its kinds of grant in order, then the
-/// host modules not on gro yet.
+/// The names of the kinds of grant `needs` holds, in order.
 fn need_names(needs: &Needs) -> Vec<String> {
     needs
         .capabilities
         .iter()
         .map(|capability| capability.to_string())
-        .chain(
-            needs
-                .unbuilt
-                .iter()
-                .map(|stem| unbuilt_name(stem).to_owned()),
-        )
         .collect()
-}
-
-/// The name of `need`.
-fn need_name(need: Need) -> String {
-    match need {
-        Need::Grant(capability) => capability.to_string(),
-        Need::Unbuilt(stem) => unbuilt_name(stem).to_owned(),
-    }
 }
 
 /// `chain`'s modules, each as [`shown_link`] shows it, joined by ` -> `.

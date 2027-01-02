@@ -17,7 +17,7 @@ await use_library({src, env: env.narrow(['CI'])}); // the library imports neithe
 ```
 
 > **status**: every host module exists as the Node implementation in Gro's npm package.
-> On gro each is designed as a [builtin module](glossary.md#builtin-module), resolved ahead of package lookup, and [the table below](#the-modules) marks the ones built.
+> On gro each is a [builtin module](glossary.md#builtin-module), resolved ahead of package lookup.
 > [Native requirements](#native-requirements) and [designed](#designed) are about the runtime. The other sections describe the Node implementation, except where they say gro.
 
 [fs](fs.md), [spawn](spawn.md), and [the process modules](process_modules.md) have pages of their own, and the rest are here.
@@ -26,14 +26,13 @@ await use_library({src, env: env.narrow(['CI'])}); // the library imports neithe
 ## The modules
 
 Every host module is `@fuzdev/gro/<module>`.
-This table is the reference for which are builtin modules on gro yet, and a test holds it to the runtime's own.
+This table is the reference for the grant each needs on gro, and a test holds it to the runtime's own.
 
 | module               | what it reaches                         | on gro                 |
 | -------------------- | --------------------------------------- | ------------------------- |
 | `fs.ts`              | the filesystem, through handles         | built, the `fs` grant     |
 | `spawn.ts`           | programs, as child processes            | built, the `spawn` grant  |
 | `net.ts`             | the network, by host                    | built, the `net` grant    |
-| `watch.ts`           | changes under a directory handle        | not yet                   |
 | `env.ts`             | the environment                         | built, the `env` grant    |
 | `args.ts`            | the script's arguments                  | built, the `args` grant   |
 | `exit.ts`            | how the run ends                        | built, the `exit` grant   |
@@ -45,13 +44,12 @@ This table is the reference for which are builtin modules on gro yet, and a test
 | `runtime_version.ts` | nothing: the runtime's name, a value    | built, no grant           |
 | `blake3.ts`          | nothing: BLAKE3 hashing over bytes      | built, no grant           |
 | `tsv.ts`             | nothing: tsv's formatters and parses    | built, no grant           |
+| `watch.ts`           | nothing but the directory handle it's passed | built, no grant |
 | `env_error.ts`       | nothing: `env`'s error class            | built, no grant           |
 | `fs_error.ts`        | nothing: `fs`'s error class             | built, no grant           |
 | `spawn_error.ts`     | nothing: `spawn`'s error class          | built, no grant           |
 | `net_error.ts`       | nothing: `net`'s error class            | built, no grant           |
 | `stdio_error.ts`     | nothing: the streams' error class       | built, no grant           |
-
-A module that isn't on gro yet is refused there by its specifier, in either spelling, and never loaded from the npm package.
 
 ### Their errors
 
@@ -278,11 +276,12 @@ Errors are `FsError` from `@fuzdev/gro/fs_error.ts`, so watch has no error modul
 
 ### Events
 
-An event is `{kind: 'add' | 'update' | 'delete', path, is_directory}` or `{kind: 'rescan', path}`.
+An event is `{kind: 'add' | 'update' | 'delete', path, is_directory}` or `{kind: 'rescan', path, error?}`.
 
 - Its `path` is relative to the handle and `/`-separated, so it goes straight back to the handle's ops.
 - `update` is a non-directory's contents or metadata changing. A directory's changes show as its entries' events.
 - `rescan` says changes beneath `path` may have been missed, `''` for everything, so its state is to be read again.
+  Its `error` says a directory isn't being watched, and why. Without one, reading again once is enough.
 - `recursive` watches the directories beneath. Without it a subdirectory shows only as its own `add` and `delete`.
 - A symlink is an entry like a file, `is_directory: false`, never followed, as [`fs_search`](fs.md#search) treats one.
   What it points at isn't watched, so a change there reports nothing, and replacing the link reports the link.
@@ -291,6 +290,8 @@ An event is `{kind: 'add' | 'update' | 'delete', path, is_directory}` or `{kind:
 
 - A rename is a `delete` and an `add`, unpaired. A file replaced by a rename over it, an atomic save, may be an `update`, or a `delete` then an `add`.
 - One directory's events arrive in the order they happened, and across directories there's no order.
+- Consecutive `update`s of one entry that you haven't read yet may arrive as one.
+  On gro they do, and so do a directory's consecutive `rescan`s, with the first `error` among them.
 - A directory created or moved in is an `add`, then an `add` for each entry found once its own watch is in place.
   So an entry created and removed before then is never seen, and one created as the watch lands may be reported twice.
 - A directory removed or moved out is a `delete`, and its entries may or may not have their own.
@@ -302,9 +303,16 @@ The watcher is an async iterable, read once, and a second iteration is a `TypeEr
 **Events not yet read** buffer up to `max_pending`, 4096 by default.
 Past it they're dropped for one `rescan` of `''`, as a kernel's queue overflows.
 Later events are dropped until that `rescan` is read, since reading the tree then sees them.
+It has an `error` only when one of those it stands for had one, and it keeps the first.
 
-**A directory that can't be watched**, like one this user can't read or one past the system's watch limit, is a `rescan`.
-It's of the nearest directory the failure names, and of `''` when it names none. Changes beneath it may go unreported for the rest of the watch.
+**A directory that can't be watched**, like one this user can't read or one past the system's watch limit, is a `rescan` with an `error`.
+The watch goes on for everything else, and nothing is thrown or printed.
+**A program that ignores the `error` may miss later changes there**, since those beneath it may go unreported for the rest of the watch.
+
+- It's of the nearest directory the failure names, and of `''` when it names none.
+- The `error` is an `FsError`, its `path` that directory's, absolute as in the handle's other errors.
+  For a directory whose name isn't UTF-8 it's the one holding it ([on gro](#watch-on-gro)).
+- Past the watch limit it's an `io_error` whose cause names `fs.inotify.max_user_watches`, since Linux's own text, "No space left on device", reads as a full disk.
 
 **A watcher ends** on `close()`, `await using`, leaving its `for await`, or `signal` aborting, which drop the events not yet read.
 A `signal` that aborts before `watch.dir` resolves rejects the call with its reason.
@@ -315,6 +323,48 @@ the iteration delivers what was queued and then throws `FsError` `not_found`.
 An open watcher keeps the process alive, as a listening server does. Once it has ended nothing of it does.
 
 The module's TSDoc has the contract.
+
+### `watch` on gro
+
+The builtin module is over inotify: each watcher is an inotify instance of its own, with one watch on each directory it covers.
+
+**It needs no grant, since the handle it's passed is one.** So any package may import it, with no entry in the policy file, and it watches only what a handle it was given reads.
+
+- That's a boundary for the run's JS, which learns no name or change outside its handles through `watch`.
+  Each directory is opened beneath the handle's root with every symlink refused, and watched through that descriptor, so a symlink swapped in is never watched through.
+- It's none for a native program the run starts, which can [call inotify itself](authority.md#what-holds-today-asset-by-asset).
+
+**Starting a recursive watch blocks the event loop** while it opens, watches, and lists every directory beneath, as fs's ops block it.
+So does a directory moved in, for what's beneath it, and beginning again once the kernel dropped events.
+
+**The kernel's limits** are per user, and both are sysctls:
+
+- Past `fs.inotify.max_user_instances`, `watch.dir` rejects with `io_error`, its cause naming that limit.
+  Each watcher takes one until it's closed, so code passed a handle can take all of them, and the user's other programs then can't watch.
+  Past the process's own limit of open files it's an `io_error` too, with the OS's cause.
+- Past `fs.inotify.max_user_watches`, a directory beneath is a `rescan` with an `error`, and the watched directory itself rejects with `io_error`, each cause naming that limit.
+
+**Where it takes less than Node:** an option given through a getter or a proxy is a `TypeError`, where the Node module runs it.
+So is a `signal` that only inherits from an `AbortSignal`.
+
+**Where it says more than Node:**
+
+- When the kernel drops events, the watcher begins again and reports one `rescan` of `''`, with an `error` only when a directory directly in it has a name that isn't UTF-8. A directory it can't watch then is a `rescan` of its own, with one.
+- A name that isn't UTF-8 is a `rescan` of the directory holding it, with no `error` for a file.
+  A recursive watch doesn't watch a directory so named, and its `rescan` has an `error` naming it.
+- A directory unmounted from beneath is a `rescan` of it, with an `error` only when what's at its path then can't be watched.
+- A directory mounted at more than one path beneath is watched at one, and is a `rescan` at each other, with an `error`.
+  So is the watched directory mounted beneath itself, and one holding it mounted there.
+- The iteration throws `io_error` when the kernel's events can't be read, or the watcher can't begin again.
+
+**What it doesn't see:**
+
+- The watched directory removed or moved while the directory holding it, or one further up to the handle's root, can't be read by this user.
+- A move of a directory above the handle's root, or of the root itself where the directory holding it can't be read or the root had moved before the watch began.
+  An fs handle stays with its root too.
+- A change made by another machine on a network filesystem, or behind a FUSE one, and one made in the lower layer of an overlay.
+- A write through a memory mapping, and one through a hard link in another directory.
+- A filesystem mounted beneath once the watch began, and what changes in it.
 
 ## blake3
 
@@ -575,7 +625,7 @@ The runtime has no `process` global, so every use of it stays on the Node side.
 ## Hardening
 
 What the Node implementation of `net` and `watch` keeps.
-gro's `net` is its own ([above](#net-on-gro)), and `watch` isn't on gro yet.
+gro's are its own ([net](#net-on-gro), [watch](#watch-on-gro)).
 [fs](fs.md#invariants), [spawn](spawn.md#invariants), and [the process modules](process_modules.md#invariants) have theirs on their pages.
 
 ### net's invariants
@@ -698,6 +748,7 @@ That's a check then a use, as fs's walk is, so a swap between the two escapes. C
 - An entry replaced at once by one of another type can go unreported, with no `rescan`.
   - A file or symlink replaced by a directory brings neither its own `delete` nor an `add` for the directory, and what's made in it later isn't reported.
   - A directory replaced by a symlink, or without `recursive` by a file, is only an `update` of the new entry, with nothing for the entries it held.
+- The watched directory moved away with a symlink made at its path at once can go unnoticed until something in it changes.
 - One directory's events can arrive out of order when they happen close together. Creating one file and then deleting another can report the `delete` first.
 - Chokidar gives the watcher's check a path with each `\` made a `/`.
   So a directory with a `\` in its name can go unreported and unwatched, and so can a file `a\b` beside a symlink `a`.
@@ -705,6 +756,9 @@ That's a check then a use, as fs's walk is, so a swap between the two escapes. C
 - Node decodes names as UTF-8. A name that isn't UTF-8 may go unreported, or arrive with `U+FFFD` in place of its bytes, naming no entry the handle reaches.
   Listing its directory through the handle fails with `io_error`.
 - Node exposes no kernel overflow, so a `rescan` comes only from `max_pending` and a directory that couldn't be watched, never from events the kernel dropped.
+- When the watched directory itself can't be watched, past a limit, `watch.dir` resolves and the failure is a `rescan` of `''` with an `error`, where gro rejects.
+- Node can't tell the user's limit of inotify instances from the process's limit of open files, so the cause of either is Node's own `EMFILE` error, which names neither.
+- When an OS watch fails once it's running, chokidar reports the failure and may watch the directory again, so that `rescan`'s `error` can be of one that's watched.
 - A directory that can't be read when the watch starts stays unwatched after it's readable, though an entry already in it may arrive as an `add`.
 
 ## Native requirements
@@ -778,13 +832,3 @@ The [policy file](authority.md#the-policy-file) accepting `env` and `spawn` for 
 ### net
 
 - Name the address a host is reached at in the flag, so a machine on the local network is reached by its name with nothing looked up.
-
-### watch
-
-- Watch the handle's directory by a descriptor opened beneath its root's, opening each subdirectory beneath its parent's descriptor
-  (`O_DIRECTORY | O_NOFOLLOW`) and adding its watch through that descriptor, never a path (`IN_DONT_FOLLOW`, `IN_ONLYDIR`),
-  and name each event by the watch it came from, so a symlink swapped in is never watched through and nothing is resolved after the scan.
-- Keep watching a watched directory that's moved, as the watch's descriptor keeps it, and end on its removal (`IN_DELETE_SELF`).
-- Report `IN_Q_OVERFLOW` as a `rescan` of `''`, and a subdirectory whose watch can't be added as a `rescan` of it.
-- Scan a new subdirectory once its watch is added, reporting an `add` for each entry found, so a directory filled before its watch lands still reports its entries.
-- Read names as bytes, a name that isn't UTF-8 a `rescan` of its directory rather than a lossy path.

@@ -14,7 +14,7 @@ use crate::loader::graph::{FailureReason, Graph, LoadFailure, Reach, Reached, Re
 use crate::resolver::{BUILTINS, NodeGroFix, ResolveErrorKind};
 use crate::test_support::TestDir;
 use crate::test_support::{file_url, never_exits, run_authority};
-use crate::{Authority, BINARY_NAME, RuntimeOptions, STACK_SIZE};
+use crate::{Authority, RuntimeOptions, STACK_SIZE};
 
 pub(super) const ARGS: &str = "@fuzdev/gro/args.ts";
 
@@ -468,7 +468,7 @@ for (const url of [import.meta.resolve('{ARGS}'), resolve()]) {{
 /// An unconfined run gives every grant to every module: a package imports
 /// `args` statically and by `import()`, the same namespace the project's
 /// import has, with nothing refused; what is refused apart from a grant
-/// stays refused: a host module not built, a `.js` spelling, and an
+/// stays refused: a split module, a `.js` spelling, and an
 /// `import()` in code compiled from a string.
 #[test]
 fn an_unconfined_run_grants_a_package_what_the_project_has() {
@@ -478,7 +478,7 @@ import {{ load }} from 'dep';
 import from_package from 'dep/static.js';
 const loaded = await load();
 if (from_package !== args || loaded.args !== args || args[0] !== 'a') throw new Error('not one namespace');
-for (const specifier of ['@fuzdev/gro/watch.ts', '@fuzdev/gro/args.js']) {{
+for (const specifier of ['@fuzdev/gro/process.ts', '@fuzdev/gro/args.js']) {{
 	try {{
 		await import(specifier);
 		throw new Error(`imported ${{specifier}}`);
@@ -943,7 +943,7 @@ const SHADOW: [(&str, &str); 7] = [
     ),
     (
         "node_modules/@fuzdev/gro/watch.js",
-        "export const net = 'SHADOW';\n",
+        "export const watch = 'SHADOW';\n",
     ),
     (
         "node_modules/@fuzdev/gro/args.js",
@@ -970,16 +970,14 @@ const SHADOW: [(&str, &str); 7] = [
 
 /// A reserved specifier never reaches the installed package, from the
 /// project or a package, by `import()`, `import.meta.resolve`, or a static
-/// import, granted or not, each refusal naming what to import or that the
-/// module isn't on gro yet: a builtin's `.js` spelling, an unbuilt host
-/// module's either spelling, and a split module's either spelling.
+/// import, granted or not, each refusal naming what to import: a
+/// builtin's `.js` spelling, and a split module's either spelling.
 #[test]
 fn a_reserved_specifier_is_refused_ahead_of_the_package() {
     let main = "import { load, where } from 'dep/reach.js';
 const cases = [
 \t['@fuzdev/gro/args.js', \"Fix: import '@fuzdev/gro/args.ts'\"],
-\t['@fuzdev/gro/watch.ts', \"Gro's host module '@fuzdev/gro/watch.ts', which isn't on {BINARY_NAME} yet\"],
-\t['@fuzdev/gro/watch.js', \"Gro's host module '@fuzdev/gro/watch.ts', which isn't on {BINARY_NAME} yet\"],
+\t['@fuzdev/gro/watch.js', \"Fix: import '@fuzdev/gro/watch.ts'\"],
 \t['@fuzdev/gro/env.js', \"Fix: import '@fuzdev/gro/env.ts'\"],
 \t['@fuzdev/gro/process.ts', \"'@fuzdev/gro/process.ts', which isn't one of Gro's modules\"],
 \t['@fuzdev/gro/process.js', \"Fix: import what you use from '@fuzdev/gro/env.ts', '@fuzdev/gro/args.ts',\"],
@@ -1001,10 +999,9 @@ for (const [specifier, words] of cases) {
 \t\t}
 \t}
 }
-"
-    .replace("{BINARY_NAME}", BINARY_NAME);
+";
     let mut files = SHADOW.to_vec();
-    files.push(("main.mjs", &main));
+    files.push(("main.mjs", main));
     for (case, authority) in [("granted", granted()), ("ungranted", Authority::default())] {
         let options = RuntimeOptions {
             authority,
@@ -1016,14 +1013,13 @@ for (const [specifier, words] of cases) {
         let reasons: Vec<_> = graph
             .failures()
             .iter()
-            .filter(|(site, _)| site.specifier == "@fuzdev/gro/watch.ts")
+            .filter(|(site, _)| site.specifier == "@fuzdev/gro/watch.js")
             .flat_map(|(site, failures)| failures.iter().map(move |failure| (site, failure)))
             .map(|(site, failure)| (site.reached, failure.reason.clone()))
             .collect();
-        let reserved = FailureReason::Resolve(ResolveErrorKind::Reserved {
-            reserved: crate::resolver::Reserved::Unbuilt("@fuzdev/gro/watch"),
-            node_gro: NodeGroFix::Installed,
-        });
+        let reserved = FailureReason::Resolve(ResolveErrorKind::Reserved(
+            crate::resolver::Reserved::JsSpelling(&BUILTINS[10]),
+        ));
         assert_eq!(reasons.len(), 4, "{case}: {reasons:?}");
         for (reached, reason) in reasons {
             assert!(
@@ -1101,15 +1097,13 @@ fn a_respelled_specifier_is_refused_ahead_of_the_package() {
 const respells = \"respells the builtin module '@fuzdev/gro/args.ts', reserved so no spelling \
 of it resolves to a package. Fix: import '@fuzdev/gro/args.ts'\";
 const split = \"'@fuzdev/gro/process.ts', which isn't one of Gro's modules\";
-const watch = \"Gro's host module '@fuzdev/gro/watch.ts', which isn't on {BINARY_NAME} yet\";
 const cases = [
 \t['@fuzdev/gro/arg%73.ts', respells],
 \t['@fuzdev/gro/args.ts?x', respells],
 \t['@fuzdev/gro/args.js#.ts', \"Fix: import '@fuzdev/gro/args.ts'\"],
 \t['@fuzdev/gro/proces%73.ts', split],
 \t['@fuzdev/gro/process.js?.ts', split],
-\t['@fuzdev/gro/w%61tch.ts', watch],
-\t['@fuzdev/gro/watch.js?.ts', watch],
+\t['@fuzdev/gro/watch.js?.ts', \"Fix: import '@fuzdev/gro/watch.ts'\"],
 ];
 const reaches = [
 \t(specifier) => import(specifier),
@@ -1130,14 +1124,13 @@ for (const [specifier, words] of cases) {
 for (const neighbor of [await import('@fuzdev/gro/fs_paths.ts'), await load('@fuzdev/gro/fs_paths.ts')]) {
 \tif (neighbor.fs_paths !== 'PATHS') throw new Error('no neighbor');
 }
-"
-    .replace("{BINARY_NAME}", BINARY_NAME);
+";
     let mut files = SHADOW.to_vec();
     files.push((
         "node_modules/@fuzdev/gro/fs_paths.js",
         "export const fs_paths = 'SHADOW';\n",
     ));
-    files.push(("main.mjs", &main));
+    files.push(("main.mjs", main));
     for (case, authority) in [("granted", granted()), ("ungranted", Authority::default())] {
         // the neighbor is the copy's, never the package's
         let options = RuntimeOptions {

@@ -186,9 +186,8 @@ const to_lib_ids = (kind: HostModuleRow['kind']): Array<string> =>
 const ERROR_MODULES = to_lib_ids('error');
 // the host modules gro builds with no grant, the rows the table marks `None`
 const GRANT_FREE_HOST_MODULES = to_lib_ids('grant_free');
-// the host modules that carry a grant on gro, and those not built yet, which gro refuses,
-// so neither links where no grant is held
-const GRANTED_HOST_MODULES = [...to_lib_ids('granted'), ...to_lib_ids('unbuilt')];
+// the host modules that carry a grant on gro, which link only where it's held
+const GRANTED_HOST_MODULES = to_lib_ids('granted');
 // the host modules, whose Node files a relative import from `src/lib` loads, granted or not;
 // their error modules aren't here, grant-free classes a package module may import
 const HOST_MODULES: ReadonlySet<string> = new Set([

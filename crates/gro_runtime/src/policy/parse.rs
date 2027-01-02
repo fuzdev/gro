@@ -13,7 +13,7 @@ use super::{
     name_fault, package_path, task_entry_path, task_key_fault,
 };
 use crate::host::net::hosts::{GrantFault, HostFault, HostList, InvalidGrant};
-use crate::resolver::{BUILTINS, Capability, UNBUILT_HOST_MODULES, gro_module_path};
+use crate::resolver::{BUILTINS, Capability};
 use crate::{ArgsGrant, ExitGrant, StderrGrant, StdinGrant, StdoutGrant};
 
 /// A JSON value as the policy reads one: an object's members in order, a key
@@ -499,7 +499,7 @@ fn directory_holds(outer: &str, inner: &str) -> bool {
 enum Kind {
     /// A grant a package can be accepted.
     Acceptable(Capability),
-    /// A grant, or a host module not built yet, that no package can be.
+    /// A grant that no package can be.
     NotYet,
     /// A host module that needs no grant.
     GrantFree,
@@ -511,20 +511,13 @@ impl Kind {
     /// What `key` names: a host module, by its file's name without the
     /// extension, as a grant is named.
     fn of(key: &str) -> Self {
-        let builtin = BUILTINS.iter().find(|builtin| {
-            gro_module_path(builtin.specifier).and_then(|file| file.strip_suffix(".ts"))
-                == Some(key)
-        });
+        let builtin = BUILTINS
+            .iter()
+            .find(|builtin| builtin.file().strip_suffix(".ts") == Some(key));
         match builtin.map(|builtin| builtin.grant) {
             Some(Some(capability)) if is_acceptable(capability) => Self::Acceptable(capability),
             Some(Some(_)) => Self::NotYet,
             Some(None) => Self::GrantFree,
-            None if UNBUILT_HOST_MODULES
-                .iter()
-                .any(|stem| gro_module_path(stem) == Some(key)) =>
-            {
-                Self::NotYet
-            }
             None => Self::Unknown,
         }
     }

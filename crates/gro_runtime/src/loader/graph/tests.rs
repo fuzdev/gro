@@ -505,22 +505,15 @@ fn the_refusals_by_rule_are_the_ones_that_guard_the_run() {
         }),
         FailureReason::Resolve(ResolveErrorKind::UnsupportedScheme("builtin".to_owned())),
         // each kind of reserved specifier
-        FailureReason::Resolve(ResolveErrorKind::Reserved {
-            reserved: Reserved::JsSpelling(&BUILTINS[0]),
-            node_gro: NodeGroFix::Installed,
-        }),
-        FailureReason::Resolve(ResolveErrorKind::Reserved {
-            reserved: Reserved::Respelled(&BUILTINS[0]),
-            node_gro: NodeGroFix::Installed,
-        }),
-        FailureReason::Resolve(ResolveErrorKind::Reserved {
-            reserved: Reserved::Unbuilt("@fuzdev/gro/fs"),
-            node_gro: NodeGroFix::Installed,
-        }),
-        FailureReason::Resolve(ResolveErrorKind::Reserved {
-            reserved: Reserved::Split(&SPLIT_MODULES[0]),
-            node_gro: NodeGroFix::Installed,
-        }),
+        FailureReason::Resolve(ResolveErrorKind::Reserved(Reserved::JsSpelling(
+            &BUILTINS[0],
+        ))),
+        FailureReason::Resolve(ResolveErrorKind::Reserved(Reserved::Respelled(
+            &BUILTINS[0],
+        ))),
+        FailureReason::Resolve(ResolveErrorKind::Reserved(Reserved::Split(
+            &SPLIT_MODULES[0],
+        ))),
         FailureReason::Resolve(ResolveErrorKind::OutsideRoot {
             path: path(),
             root: path(),

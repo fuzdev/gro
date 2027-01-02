@@ -57,8 +57,7 @@ break without noticing, each with the file that owns it.
   `bootstrap/template.rs`, every module of the embed) is 7-bit ASCII.
 - The embed (`embed.rs`) is the modules of `src/lib` that `src/embed.json`
   lists. `make-embed` refuses an `embed.json` whose `host_modules` aren't the
-  builtin table's rows and its unbuilt ones, so a builtin that lands moves that
-  list with it.
+  builtin table's rows, so a builtin that lands moves that list with it.
 - The code caches of the embed (`code_cache.rs`), of Gro's peers
   (`code_cache/peers.rs`), and of the web scripts (`code_cache/scripts.rs`)
   are V8's bytecode, which V8 reads unhardened. They carry the binary's trust,

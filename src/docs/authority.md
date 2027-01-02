@@ -12,7 +12,6 @@
 >   - the policy file for what [it accepts so far](#the-policy-file), with `gro policy` and `gro check`'s diff of it
 >   - the kernel [box](box.md) under `gro eval`, every `gro run` but `-A`, and every command of Gro's that gro runs, where the box can go up
 > - **Not built:**
->   - the `watch` host module
 >   - a package's `env` and `spawn`, and a task's or a script's own grants
 >   - this machine's acceptance of anything but linked directories, and the command that accepts a package
 >   - the deny overlays, the seal, and lockdown
@@ -142,7 +141,7 @@ Built so far are these package grants:
 - `fs`, an object whose `read` and `write` are each a list of the project's directories and whose `temp` is `true`
 - `net`, an object whose `hosts` is a list of hosts spelled as [`--allow-net=`](run.md#the-grant-flags) takes them
 
-`env`, `spawn`, and the host modules not on gro yet can't be accepted for a package.
+`env` and `spawn` can't be accepted for a package.
 A module that needs no grant takes no entry, and neither does a package that takes its capabilities as parameters. No package is known to need an entry yet.
 
 A package holds only what's both accepted and granted to the run, so what `packages` accepts widens no run.
@@ -855,7 +854,7 @@ So a malformed file refuses `gro task <path>` of an unlisted task too, which the
   That holds for the listed task and for every project task it invokes by path. It fails the run even when the task catches it, unless the task then calls `exit`.
 - **Asking for what only the Node gro has fails the run**, the Svelte config or the module graph, even when the task catches the refusal, unless it then calls `exit`.
 - **A refusal whose fix is the Node gro names the task's entry to drop** instead of a command, since `gro task` then runs the task on the Node gro.
-  Such a refusal is of an import, like a Node built-in or a host module not on gro yet, or of the Svelte config or the module graph.
+  Such a refusal is of an import, like a Node built-in, or of the Svelte config or the module graph.
   In a project with no Node gro, whose fallback is refused, it reads as any run's fix does.
 - **A task written for Node can still run less on gro without failing.**
   Code that tests `typeof process` or `typeof fetch` takes its other branch, which Gro doesn't guard, so list a task once it runs green on gro.
@@ -935,11 +934,11 @@ With no file, a line says so first, and the diff reads it as one that accepts no
 It prints:
 
 - **What needs acceptance**, which an entry of the file could accept: a kind a package can be accepted, of a copy an entry can name. It's by package and kind of grant, with each kind's chain.
-- **What needs what the file can't accept**, apart: `env`, `spawn`, and a host module not on gro yet, saying they can't be accepted for a package yet.
+- **What needs what the file can't accept**, apart: `env` and `spawn`, saying they can't be accepted for a package yet.
   Anything a copy no entry can name needs is here too, saying why.
 - **What's accepted and needed by nothing gro runs**, a package not installed, and a listed task with no file there, included.
 - **Each entry that fails on gro**, with what refuses it, each reached by static imports alone, with a short reason and no fix:
-  a Node built-in, a host module not on gro yet that the project imports, or an import that doesn't resolve or load on gro.
+  a Node built-in, or an import that doesn't resolve or load on gro.
   - Each specifier is quoted as JSON quotes it, so a module's own specifier can't end its quotes or start a line.
   - At most 20 fatal and 20 if-run refusals print per entry, with a count of the rest.
 
@@ -948,7 +947,7 @@ Beneath each such entry:
 - A peer of Gro's that isn't installed or is out of Gro's range is one row, whatever the subpaths Gro imports.
   One installed but refused another way (linked back to the project, or with no `"exports"`) is a row per specifier.
 - The modules on the way to what else is refused print as a tree in the order the walk reached them, each once and indented beneath the module importing it, with its refusals beneath it.
-  A module's Node built-ins share one row, its host modules not on gro yet another, and any other refusal is a row of its own.
+  A module's Node built-ins share one row, and any other refusal is a row of its own.
 - Past eight hops a module isn't indented further but shows its depth in brackets. So a deep chain prints a line per module, none wider than the last.
 
 When none of those holds and gro runs a module of the project's own, one line says the file matches what gro runs.

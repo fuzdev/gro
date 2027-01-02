@@ -261,13 +261,12 @@ fn without_a_copy_only_the_table_s_specifiers_resolve() {
             ))
         );
         assert_eq!(
-            resolve_any(&watched, "@fuzdev/gro/watch.ts", &importer, &roots)
+            resolve_any(&watched, "@fuzdev/gro/fs.js", &importer, &roots)
                 .unwrap_err()
                 .kind,
-            ResolveErrorKind::Reserved {
-                reserved: Reserved::Unbuilt("@fuzdev/gro/watch"),
-                node_gro: NodeGroFix::Checkout
-            }
+            ResolveErrorKind::Reserved(Reserved::JsSpelling(
+                find_builtin("@fuzdev/gro/fs.ts").unwrap()
+            ))
         );
     }
     assert_eq!(watched.paths(), Vec::<PathBuf>::new());
@@ -342,8 +341,8 @@ fn from_embedded(
 
 /// An embedded module's relative specifiers resolve by their text inside
 /// Gro's `src/lib`, internal modules included, row first, so a host
-/// module's file is its builtin or refused as unbuilt, its fix naming the
-/// Node gro of the project, Gro's checkout or another; one past `src/lib`,
+/// module's file is its builtin, and the fix of one that runs only on Node
+/// names the Node gro of the project, Gro's checkout or another; one past `src/lib`,
 /// and every specifier that is neither relative nor bare, is refused,
 /// naming the specifier and the importer.
 #[test]
@@ -378,30 +377,9 @@ fn an_embedded_module_s_relative_specifiers_resolve_by_text() {
         from_embedded(tree, &roots, "dir/a.ts", "../fs.ts"),
         Ok(Resolved::Builtin(fs))
     );
-    assert_eq!(
-        from_embedded(tree, &roots, "index.ts", "./watch.ts")
-            .unwrap_err()
-            .kind,
-        ResolveErrorKind::Reserved {
-            reserved: Reserved::Unbuilt("@fuzdev/gro/watch"),
-            node_gro: NodeGroFix::Checkout
-        }
-    );
     // outside Gro's checkout, a fix names the project's Node gro, by its
     // relative specifiers and its bare ones alike
     let other = roots.clone().with_gro_checkout(false);
-    for specifier in ["./watch.ts", "@fuzdev/gro/watch.ts"] {
-        assert_eq!(
-            from_embedded(tree, &other, "index.ts", specifier)
-                .unwrap_err()
-                .kind,
-            ResolveErrorKind::Reserved {
-                reserved: Reserved::Unbuilt("@fuzdev/gro/watch"),
-                node_gro: NodeGroFix::Installed
-            },
-            "{specifier}"
-        );
-    }
     for (roots, node_gro) in [
         (&roots, NodeGroFix::Checkout),
         (&other, NodeGroFix::Installed),
@@ -526,10 +504,7 @@ fn an_embedded_module_s_bare_specifiers_are_the_table_gro_or_a_package() {
         from_embedded(tree, &roots, "index.ts", "@fuzdev/gro/args.js")
             .unwrap_err()
             .kind,
-        ResolveErrorKind::Reserved {
-            reserved: Reserved::JsSpelling(&BUILTINS[0]),
-            node_gro: NodeGroFix::Checkout
-        }
+        ResolveErrorKind::Reserved(Reserved::JsSpelling(&BUILTINS[0]))
     );
     assert_eq!(
         embedded_path(from_embedded(

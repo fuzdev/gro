@@ -114,12 +114,9 @@
 	const webidl = core.loadExtScript('ext:deno_webidl/00_webidl.js');
 	const { createFilteredInspectProxy } = core.loadExtScript('ext:deno_web/01_console.js');
 	const { URL, URLSearchParamsPrototype } = core.loadExtScript('ext:deno_web/00_url.js');
-	const {
-		AbortSignalPrototype,
-		add: ADD_ABORT_STEPS,
-		createDependentAbortSignal,
-		newSignal
-	} = core.loadExtScript('ext:deno_web/03_abort_signal.js');
+	const { AbortSignalPrototype, addAbortSteps, followAbortSignals, newSignal } = core.loadExtScript(
+		'ext:deno_web/03_abort_signal.js'
+	);
 
 	// The scripts only some bodies need, each kept once it's loaded, whoever
 	// loaded it. A value is a stream, a blob, or a form only when that class's
@@ -1597,7 +1594,7 @@
 	const arrive = (handle, signal) => {
 		const arriving = new Arriving(handle, signal === null ? null : follow(signal));
 		// adds nothing to one that has aborted
-		if (signal !== null) arriving.signal[ADD_ABORT_STEPS](() => heed_abort(arriving));
+		if (signal !== null) addAbortSteps(arriving.signal, () => heed_abort(arriving));
 		heed_abort(arriving);
 		return arriving;
 	};
@@ -3296,7 +3293,7 @@
 	 * @param {object} signal
 	 * @returns {object}
 	 */
-	const follow = (signal) => createDependentAbortSignal(new Only(signal), undefined);
+	const follow = (signal) => followAbortSignals([signal]);
 
 	/** What makes a request with nothing in it, to be filled. */
 	const BLANK = ObjectFreeze({ __proto__: null });
@@ -3710,10 +3707,26 @@
 	const heed = (signal, id) => {
 		const reason = ReflectApply(signal_reason, signal, []);
 		if (reason === undefined) {
-			signal[ADD_ABORT_STEPS](() => end_fetch(id, ReflectApply(signal_reason, signal, [])));
+			addAbortSteps(signal, () => end_fetch(id, ReflectApply(signal_reason, signal, [])));
 		}
 		return reason;
 	};
+
+	/**
+	 * Takes what a watch's signal calls, and returns what the host calls: a
+	 * follower of a signal, `undefined` for anything else, and what has a watch
+	 * ended when its follower aborts. It's called once, before the run's first
+	 * watch given a signal (`host/fs/watch.rs`).
+	 * @param {(watch: number) => void} end
+	 */
+	const open_signal = (end) => [
+		(/** @type {any} */ signal) => (is_signal(signal) ? follow(signal) : undefined),
+		(/** @type {any} */ signal, /** @type {number} */ watch) => {
+			const reason = ReflectApply(signal_reason, signal, []);
+			if (reason === undefined) addAbortSteps(signal, () => end(watch));
+			return reason;
+		}
+	];
 
 	/** @param {Upload} upload */
 	const pull_upload = (upload) => upload.read();
@@ -3774,6 +3787,7 @@
 		is_uncloneable,
 		open_fetch,
 		open_fetched,
+		open_signal,
 		table_data,
 		read_wasm,
 		// what `FormData`'s script shares

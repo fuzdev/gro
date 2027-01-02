@@ -8,13 +8,14 @@
 //! take, and the grant a refusal needs ([`walk`]); the members that make a
 //! handle ([`dirs`]), read beneath one ([`reads`]), list a directory
 //! ([`listing`]), write ([`writes`]), and open a file to hold
-//! ([`files`]); and the calls each op makes ([`sys`]). This module's doc
+//! ([`files`]); the calls each op makes ([`sys`]); and the watch host module,
+//! whose one function takes an fs handle ([`watch`]). This module's doc
 //! owns what they share: a handle's state and scope, the lookup of a path
 //! beneath a handle, the check that the kernel serves `openat2`, how an
 //! argument is read and a failure thrown, and how an op's I/O runs.
 //!
 //! A root holds a descriptor, and so does an open file ([`files`]), its
-//! own, which `close` ends; no directory handle does. A handle, an
+//! own, which `close` ends, and a watch; no directory handle does. A handle, an
 //! `FsReadDir` or an `FsDir` (`handle.rs`), holds plain data under its
 //! brand: its root's place in the table, its directory's real path beneath
 //! the root, its scope, whether it may read and whether it may write, and
@@ -84,6 +85,7 @@ pub(super) mod reads;
 mod roots;
 mod sys;
 mod walk;
+pub mod watch;
 pub(super) mod writes;
 
 use std::cell::{Cell, Ref, RefCell};
@@ -1298,27 +1300,9 @@ fn read_option<'s>(
             "fs options are plain data, read without running code: {key}"
         ))
     };
-    let name_key = name(scope, key).ok_or(Failure::Thrown)?;
-    let value_key = name(scope, "value").ok_or(Failure::Thrown)?;
     loop {
-        if object.is_proxy() {
-            return Err(plain());
-        }
-        let descriptor = object
-            .get_own_property_descriptor(scope, name_key)
-            .ok_or(Failure::Thrown)?;
-        if let Ok(descriptor) = v8::Local::<v8::Object>::try_from(descriptor) {
-            // a descriptor V8 made is an ordinary object of its fields
-            if !descriptor
-                .has_own_property(scope, value_key)
-                .ok_or(Failure::Thrown)?
-            {
-                return Err(plain());
-            }
-            return descriptor
-                .get(scope, value_key.into())
-                .map(Some)
-                .ok_or(Failure::Thrown);
+        if let Some(value) = own_value(scope, object, key, plain)? {
+            return Ok(Some(value));
         }
         match object
             .get_prototype(scope)
@@ -1328,6 +1312,38 @@ fn read_option<'s>(
             None => return Ok(None),
         }
     }
+}
+
+/// The value of `object`'s own property `key`, none when it has none, and
+/// `plain`'s failure for a proxy or an accessor.
+fn own_value<'s>(
+    scope: &v8::PinScope<'s, '_>,
+    object: v8::Local<'s, v8::Object>,
+    key: &str,
+    plain: impl Fn() -> Failure,
+) -> Result<Option<v8::Local<'s, v8::Value>>, Failure> {
+    if object.is_proxy() {
+        return Err(plain());
+    }
+    let name_key = name(scope, key).ok_or(Failure::Thrown)?;
+    let descriptor = object
+        .get_own_property_descriptor(scope, name_key)
+        .ok_or(Failure::Thrown)?;
+    let Ok(descriptor) = v8::Local::<v8::Object>::try_from(descriptor) else {
+        return Ok(None);
+    };
+    // a descriptor V8 made is an ordinary object of its fields
+    let value_key = name(scope, "value").ok_or(Failure::Thrown)?;
+    if !descriptor
+        .has_own_property(scope, value_key)
+        .ok_or(Failure::Thrown)?
+    {
+        return Err(plain());
+    }
+    descriptor
+        .get(scope, value_key.into())
+        .map(Some)
+        .ok_or(Failure::Thrown)
 }
 
 /// Whether `options`' `key` is truthy, as the Node module reads a flag

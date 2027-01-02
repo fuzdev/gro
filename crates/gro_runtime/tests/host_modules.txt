@@ -8,6 +8,7 @@
 @fuzdev/gro/blake3.ts grant-free
 @fuzdev/gro/fs_error.ts error FsError
 @fuzdev/gro/fs.ts grant fs
+@fuzdev/gro/watch.ts grant-free
 @fuzdev/gro/spawn_error.ts error SpawnError
 @fuzdev/gro/spawn.ts grant spawn
 @fuzdev/gro/tsv.ts grant-free
@@ -17,4 +18,3 @@
 @fuzdev/gro/stderr.ts grant stderr
 @fuzdev/gro/net_error.ts error NetError
 @fuzdev/gro/net.ts grant net
-@fuzdev/gro/watch.ts unbuilt

@@ -30,12 +30,11 @@
 //! declare, or refuse only if an `import()` of theirs runs, is Gro's. For
 //! each origin, the project and each package by
 //! its real root, it keeps the kinds of grant the host modules its modules
-//! import need and the host modules not on gro yet, each with a chain of
+//! import need, each with a chain of
 //! imports that reached it, the shortest from the first entry that did, the
 //! first of static imports alone where one reached it, so an `import()` met
-//! first doesn't hide a static reach; and for each entry, what gro refuses on the way (a Node built-in, a
-//! host module the project imports that isn't on gro yet, an import that
-//! doesn't resolve or a module that doesn't load), fatal when every import
+//! first doesn't hide a static reach; and for each entry, what gro refuses on the way (a Node built-in, an
+//! import that doesn't resolve or a module that doesn't load), fatal when every import
 //! from the entry to it is static, at most [`MAX_REFUSALS`] of each with a
 //! count of the rest, ordered by the modules on their way in the order the
 //! walk reached them, and the origins with an `import()` of a computed
@@ -45,8 +44,8 @@
 //! package at its real root, and a copy no entry can name
 //! ([`check_nameable`](super::check_nameable)) says why. What a package needs that an entry could
 //! accept, a kind a package can be accepted ([`is_acceptable`](super::is_acceptable)) of a copy an
-//! entry can name, is kept apart from what no edit to the file clears: `env` and `spawn`, a host
-//! module not on gro yet, and anything a copy no entry can name needs.
+//! entry can name, is kept apart from what no edit to the file clears: `env` and `spawn`, and
+//! anything a copy no entry can name needs.
 //!
 //! The project's own modules hold every kind under a command, scoped at each
 //! call, so what they reach is told, never diffed.
@@ -76,8 +75,8 @@ use crate::embed::LoadEmbed;
 use crate::loader::graph::{FailureReason, LoadFailure, Reach, StripFailure};
 use crate::loader::walk::{ImportWalk, ModuleImports, Step};
 use crate::resolver::{
-    Capability, Conditions, GRO_PACKAGE, GroModuleFault, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix,
-    Origin, ParsedPackages, PeerFault, Reserved, ResolveErrorKind, module_format,
+    Capability, Conditions, GroModuleFault, MAX_MODULE_SIZE, ModuleFormat, NodeGroFix, Origin,
+    ParsedPackages, PeerFault, Reserved, ResolveErrorKind, module_format,
 };
 
 /// The project's config, in its root.
@@ -219,24 +218,6 @@ fn shown(path: &Path, root: &Path) -> String {
         .into_owned()
 }
 
-/// What a module can need: a kind of grant, or a host module not on gro
-/// yet, by its specifier without the extension.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Need {
-    /// A kind of grant.
-    Grant(Capability),
-    /// A host module not on gro yet.
-    Unbuilt(&'static str),
-}
-
-/// The name of the host module not on gro yet whose specifier without the
-/// extension is `stem`: `net` for `@fuzdev/gro/net`.
-pub fn unbuilt_name(stem: &str) -> &str {
-    stem.strip_prefix(GRO_PACKAGE)
-        .and_then(|rest| rest.strip_prefix('/'))
-        .unwrap_or(stem)
-}
-
 /// One module of a chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hop {
@@ -299,19 +280,16 @@ impl Chain {
 pub struct Needs {
     /// The kinds of grant.
     pub capabilities: Capabilities,
-    /// The host modules not on gro yet, by their specifiers without the
-    /// extension, sorted.
-    pub unbuilt: Vec<&'static str>,
     /// Each need with the first chain of static imports that reached it, or
     /// with none, the first chain that did.
-    pub chains: Vec<(Need, Chain)>,
+    pub chains: Vec<(Capability, Chain)>,
 }
 
 impl Needs {
     /// Adds `need`, reached by the chain `chain` makes when it's new, or
     /// when that's static and the chain it has isn't, so an `import()` an
     /// earlier entry's walk met doesn't hide a static reach.
-    fn add(&mut self, need: Need, chain: impl FnOnce() -> Chain) {
+    fn add(&mut self, need: Capability, chain: impl FnOnce() -> Chain) {
         if let Some(at) = self.chains.iter().position(|(had, _)| *had == need) {
             if !self.chains[at].1.is_static() {
                 let chain = chain();
@@ -321,18 +299,12 @@ impl Needs {
             }
             return;
         }
-        match need {
-            Need::Grant(capability) => self.capabilities.insert(capability),
-            Need::Unbuilt(stem) => {
-                self.unbuilt.push(stem);
-                self.unbuilt.sort_unstable();
-            }
-        }
+        self.capabilities.insert(need);
         self.chains.push((need, chain()));
     }
 
     /// The chain that reached `need`, if it was.
-    pub fn chain(&self, need: Need) -> Option<&Chain> {
+    pub fn chain(&self, need: Capability) -> Option<&Chain> {
         self.chains
             .iter()
             .find_map(|(had, chain)| (*had == need).then_some(chain))
@@ -340,7 +312,7 @@ impl Needs {
 
     /// Whether nothing is needed.
     pub const fn is_empty(&self) -> bool {
-        self.capabilities.is_empty() && self.unbuilt.is_empty()
+        self.capabilities.is_empty()
     }
 }
 
@@ -369,8 +341,6 @@ pub enum Holder {
 pub enum RefusalWhy {
     /// It's a Node built-in.
     NodeBuiltin,
-    /// It's a host module not on gro yet, imported by the project.
-    Unbuilt,
     /// It doesn't resolve, with why, short ([`resolve_reason`]).
     Unresolved(String),
     /// It's a JS module tsv can't parse for its imports.
@@ -709,18 +679,8 @@ pub fn infer(project: &Path, entries: &RunEntries, options: InferOptions<'_>) ->
                 match step {
                     Step::Builtin(builtin) => {
                         if let Some(capability) = builtin.grant {
-                            needs.add(Need::Grant(capability), || chain(url).reaching(*reach));
+                            needs.add(capability, || chain(url).reaching(*reach));
                         }
-                    }
-                    Step::Refused {
-                        reason:
-                            FailureReason::Resolve(ResolveErrorKind::Reserved {
-                                reserved: Reserved::Unbuilt(stem),
-                                ..
-                            }),
-                        ..
-                    } if matches!(holder, Holder::Package(_)) => {
-                        needs.add(Need::Unbuilt(stem), || chain(url).reaching(*reach));
                     }
                     Step::Refused { reason, .. } => {
                         let fatal = statics.contains(url) && *reach == Reach::Static;
@@ -850,7 +810,7 @@ const fn is_the_project_s(reason: &FailureReason) -> bool {
         | K::NoImportScope { .. }
         | K::ImportNotDefined { .. }
         | K::ImportsPackage { .. }
-        | K::Reserved { .. }
+        | K::Reserved(_)
         | K::GroModule { .. }
         | K::NoGroLibrary(_)
         | K::OutsideGroLibrary
@@ -934,10 +894,6 @@ fn chain_to(
 fn refusal_why(reason: &FailureReason, root: &Path) -> RefusalWhy {
     match reason {
         FailureReason::Resolve(ResolveErrorKind::NodeBuiltin { .. }) => RefusalWhy::NodeBuiltin,
-        FailureReason::Resolve(ResolveErrorKind::Reserved {
-            reserved: Reserved::Unbuilt(_),
-            ..
-        }) => RefusalWhy::Unbuilt,
         FailureReason::Resolve(ResolveErrorKind::GroPeer { name, fault }) => RefusalWhy::Peer {
             name: name.to_string(),
             why: peer_reason(None, fault),
@@ -1055,7 +1011,7 @@ pub fn resolve_reason(kind: &ResolveErrorKind, root: &Path) -> String {
         K::ImportsPackage { .. } => {
             "package.json's \"imports\" target for it names a package".to_owned()
         }
-        K::Reserved { reserved, .. } => match reserved {
+        K::Reserved(reserved) => match reserved {
             Reserved::JsSpelling(builtin) => {
                 format!(
                     "it's the .js spelling of {}",
@@ -1064,9 +1020,6 @@ pub fn resolve_reason(kind: &ResolveErrorKind, root: &Path) -> String {
             }
             Reserved::Respelled(builtin) => {
                 format!("it respells {}", json_quoted(builtin.specifier))
-            }
-            Reserved::Unbuilt(stem) => {
-                format!("{} isn't on gro yet", json_quoted(&format!("{stem}.ts")))
             }
             Reserved::Split(split) => format!(
                 "Gro has no {}, whose members are modules of their own",

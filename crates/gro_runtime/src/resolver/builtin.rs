@@ -9,27 +9,23 @@
 //! builtin's URL and grant.
 //!
 //! The table also reserves specifiers it doesn't serve ([`find_reserved`]):
-//! the `.js` spelling of each row's specifier, the host modules not built
-//! yet ([`UNBUILT_HOST_MODULES`]), the modules Gro has none of whose
-//! members are host modules of their own ([`SPLIT_MODULES`]), and every
+//! the `.js` spelling of each row's specifier, the modules Gro has none of
+//! whose members are host modules of their own ([`SPLIT_MODULES`]), and every
 //! respelling of these or of a row's specifier that a package's `"exports"`
 //! would turn into the same path. The resolver refuses one ahead of any
 //! package lookup, so a host module's specifier never resolves to a
-//! package, and none changes meaning when its builtin lands. A reserved
-//! specifier is data only: it has no backing script, members, or
-//! synthetic module.
+//! package. A reserved specifier is data only: it has no backing script,
+//! members, or synthetic module.
 //!
 //! `tests/host_modules.txt` pins every host module the table holds, each
-//! granted, grant-free, an error row, or unbuilt: the list Gro's TypeScript
-//! tests read, so the table is the one place a host module's kind is
-//! written.
+//! granted, grant-free, or an error row: the list Gro's TypeScript tests
+//! read, so the table is the one place a host module's kind is written.
 //!
 //! A builtin's URL is its specifier in the `builtin:` scheme, which the
 //! resolver refuses from source like every scheme but `file:`
 //! ([`ResolveErrorKind::UnsupportedScheme`](super::ResolveErrorKind::UnsupportedScheme)),
 //! so only the bare specifier reaches one, and only through the table.
 
-use std::borrow::Cow;
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -37,7 +33,7 @@ use super::specifier::to_plain_spelling;
 
 /// The name of Gro's package. A specifier of it past `@fuzdev/gro/` is a
 /// module's path in Gro's `src/lib`, as a host module's specifier is its
-/// file's ([`HostModule::file`]).
+/// file's ([`Builtin::file`]).
 pub const GRO_PACKAGE: &str = "@fuzdev/gro";
 
 /// The path in Gro's `src/lib` that a specifier of Gro's package names past
@@ -150,6 +146,7 @@ macro_rules! builtin_rows {
                 Some($crate::resolver::Capability::Fs),
                 ["fs"]
             ),
+            $row!("@fuzdev/gro/watch.ts", None, ["watch"]),
             $row!(
                 "@fuzdev/gro/spawn_error.ts",
                 None,
@@ -237,74 +234,31 @@ pub fn find_builtin(specifier: &str) -> Option<&'static Builtin> {
         .find(|builtin| builtin.specifier == specifier)
 }
 
-/// The host modules not built as builtin modules yet, each by its specifier
-/// without the extension, reserved under `.ts` and `.js`.
-///
-/// None resolves to the package's copy before its row lands. A module joins
-/// the table's rows when it's built, and leaves this list.
-pub const UNBUILT_HOST_MODULES: &[&str] = &["@fuzdev/gro/watch"];
-
-/// A host module: a row of the table, or one it reserves unbuilt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostModule {
-    /// A builtin, a row of the table.
-    Builtin(&'static Builtin),
-    /// A host module not built yet, by its specifier without the extension
-    /// ([`UNBUILT_HOST_MODULES`]).
-    Unbuilt(&'static str),
-}
-
-impl HostModule {
-    /// Its file's path in Gro's `src/lib`: its `.ts` specifier past
-    /// `@fuzdev/gro/`, which an unbuilt one's stem takes `.ts` for. A
-    /// specifier outside Gro's package, which no row has, stays whole, so
+impl Builtin {
+    /// Its file's path in Gro's `src/lib`: its specifier past `@fuzdev/gro/`.
+    /// A specifier outside Gro's package, which no row has, stays whole, so
     /// it names no file of `src/lib`.
-    pub fn file(self) -> Cow<'static, str> {
-        match self {
-            Self::Builtin(builtin) => {
-                Cow::Borrowed(gro_module_path(builtin.specifier).unwrap_or(builtin.specifier))
-            }
-            Self::Unbuilt(stem) => {
-                Cow::Owned(format!("{}.ts", gro_module_path(stem).unwrap_or(stem)))
-            }
-        }
+    pub fn file(&self) -> &'static str {
+        gro_module_path(self.specifier).unwrap_or(self.specifier)
     }
 }
 
-/// Every host module: the table's rows in its order, then the unbuilt ones.
-pub fn host_modules() -> impl Iterator<Item = HostModule> {
-    BUILTINS.iter().map(HostModule::Builtin).chain(
-        UNBUILT_HOST_MODULES
-            .iter()
-            .map(|stem| HostModule::Unbuilt(stem)),
-    )
-}
-
 /// The host module whose file is `path` in Gro's `src/lib`, if any
-/// ([`HostModule::file`]), by a binary search, since a resolution from
+/// ([`Builtin::file`]), by a binary search, since a resolution from
 /// Gro's library asks for each relative import.
-pub fn find_host_module_file(path: &str) -> Option<HostModule> {
-    HOST_MODULE_FILES
-        .binary_search_by(|(file, _)| (**file).cmp(path))
+pub fn find_host_module_file(path: &str) -> Option<&'static Builtin> {
+    BUILTINS_BY_FILE
+        .binary_search_by(|builtin| builtin.file().cmp(path))
         .ok()
-        .and_then(|index| HOST_MODULE_FILES.get(index))
-        .map(|(_, module)| *module)
+        .and_then(|index| BUILTINS_BY_FILE.get(index))
+        .copied()
 }
 
-/// A host module and its file ([`HostModule::file`]).
-type HostModuleFile = (Cow<'static, str>, HostModule);
-
-/// Every host module by its file, in the files' order, made once.
-///
-/// Of two modules with one file, the first in [`host_modules`]' order
-/// stays: the sort is stable and the later is dropped.
-static HOST_MODULE_FILES: LazyLock<Box<[HostModuleFile]>> = LazyLock::new(|| {
-    let mut files: Vec<_> = host_modules()
-        .map(|module| (module.file(), module))
-        .collect();
-    files.sort_by(|(a, _), (b, _)| a.cmp(b));
-    files.dedup_by(|(later, _), (kept, _)| later == kept);
-    files.into_boxed_slice()
+/// Every builtin in its file's order ([`Builtin::file`]), sorted once.
+static BUILTINS_BY_FILE: LazyLock<Box<[&'static Builtin]>> = LazyLock::new(|| {
+    let mut builtins: Vec<_> = BUILTINS.iter().collect();
+    builtins.sort_by_key(|builtin| builtin.file());
+    builtins.into_boxed_slice()
 });
 
 /// A module Gro has none of, whose members are modules of their own.
@@ -351,9 +305,6 @@ pub enum Reserved {
     /// percent-encoding, or what else URL parsing drops, which a package's
     /// `"exports"` would turn into the same path.
     Respelled(&'static Builtin),
-    /// A host module not built yet, by its specifier without the extension
-    /// ([`UNBUILT_HOST_MODULES`]).
-    Unbuilt(&'static str),
     /// A module Gro has none of, whose members are modules of their own
     /// ([`SPLIT_MODULES`]).
     Split(&'static SplitModule),
@@ -390,14 +341,8 @@ fn find_reserved_exact(specifier: &str) -> Option<Reserved> {
     let stem = specifier
         .strip_suffix(".ts")
         .or_else(|| specifier.strip_suffix(".js"))?;
-    UNBUILT_HOST_MODULES
+    SPLIT_MODULES
         .iter()
-        .find(|unbuilt| **unbuilt == stem)
-        .map(|unbuilt| Reserved::Unbuilt(unbuilt))
-        .or_else(|| {
-            SPLIT_MODULES
-                .iter()
-                .find(|split| split.stem == stem)
-                .map(Reserved::Split)
-        })
+        .find(|split| split.stem == stem)
+        .map(Reserved::Split)
 }

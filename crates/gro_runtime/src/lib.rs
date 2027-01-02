@@ -490,7 +490,7 @@ pub enum Authority {
     /// module the runtime serves, whatever it needs, and each scoped grant
     /// whole (every environment variable). What the
     /// resolver and the loader refuse by rule apart from a grant stays
-    /// refused: a host module not built yet, a reserved specifier, a
+    /// refused: a reserved specifier, a
     /// package's import of the project, an `import()` in code compiled
     /// from a string. It adds no global.
     Unconfined,

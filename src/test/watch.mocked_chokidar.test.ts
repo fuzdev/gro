@@ -1,7 +1,9 @@
 import { describe, test, assert, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { is_fs_error, type FsError } from '#lib/fs_error.ts';
 import { watch, type WatchDirOptions, type WatchEvent, type Watcher } from '#lib/watch.ts';
 
 import { create_fs_sandbox, remove_fs_sandbox, type FsSandbox } from './fs_test_helpers.ts';
@@ -49,6 +51,10 @@ interface Started {
 	 * Emits an `add` for each name, as chokidar reports a file made in the watched directory.
 	 */
 	add: (...names: Array<string>) => void;
+	/**
+	 * Emits the error chokidar reports for a directory it couldn't watch.
+	 */
+	fail: (name: string, code: string) => void;
 }
 
 const start = async (options?: WatchDirOptions): Promise<Started> => {
@@ -62,6 +68,10 @@ const start = async (options?: WatchDirOptions): Promise<Started> => {
 		events: watcher[Symbol.asyncIterator](),
 		add: (...names) => {
 			for (const name of names) fake.emit('add', join(fake.root, name));
+		},
+		fail: (name, code) => {
+			const path = join(fake.root, name);
+			fake.emit('error', Object.assign(new Error(`${code}: watch ${path}`), { code, path }));
 		}
 	};
 };
@@ -168,3 +178,78 @@ for (const { name, max_pending, options } of bounds) {
 		});
 	});
 }
+
+describe('a directory that couldn’t be watched', () => {
+	/**
+	 * Reads the one event buffered, a `rescan` of `path` with the error of the directory `name`.
+	 */
+	const read_error = async (
+		events: AsyncIterator<WatchEvent>,
+		path: string,
+		name: string
+	): Promise<FsError> => {
+		const [event] = await read_buffered(events, 1);
+		assert.ok(event?.kind === 'rescan' && is_fs_error(event.error), JSON.stringify(event));
+		assert.strictEqual(event.path, path);
+		assert.strictEqual(event.error.path, name === '' ? sandbox.root : join(sandbox.root, name));
+		return event.error;
+	};
+
+	test('a `rescan` of it says why', async () => {
+		mkdirSync(join(sandbox.root, 'd'));
+		const { events, fail } = await start();
+		fail('d', 'EACCES');
+		const error = await read_error(events, 'd', 'd');
+		assert.strictEqual(error.kind, 'permission_denied');
+		fail('', 'EIO');
+		assert.strictEqual((await read_error(events, '', '')).kind, 'io_error');
+	});
+
+	test('past the watch limit it names the limit, and no full disk', async () => {
+		const { events, fail } = await start();
+		fail('', 'ENOSPC');
+		const error = await read_error(events, '', '');
+		assert.strictEqual(error.kind, 'io_error');
+		assert.strictEqual(
+			(error.cause as Error).message,
+			"the user's limit of inotify watches, `fs.inotify.max_user_watches`, is reached"
+		);
+	});
+
+	test('a limit of open files stays as Node reports it', async () => {
+		const { events, fail } = await start();
+		fail('', 'EMFILE');
+		const error = await read_error(events, '', '');
+		assert.strictEqual(error.kind, 'io_error');
+		assert.match((error.cause as Error).message, /^EMFILE: /);
+	});
+
+	test('the `rescan` past `max_pending` keeps the first error, whenever it came', async () => {
+		for (const name of ['d', 'e']) mkdirSync(join(sandbox.root, name));
+		const { events, add, fail } = await start({ max_pending: 2 });
+		const orders: Array<() => void> = [
+			() => {
+				add('a');
+				fail('d', 'EACCES');
+				fail('e', 'EIO');
+			},
+			() => {
+				add('a', 'b');
+				fail('d', 'EACCES');
+				fail('e', 'EIO');
+			},
+			() => {
+				add('a', 'b', 'c');
+				fail('d', 'EACCES');
+				fail('e', 'EIO');
+			}
+		];
+		for (const emit of orders) {
+			emit();
+			add('z');
+			assert.strictEqual((await read_error(events, '', 'd')).kind, 'permission_denied');
+		}
+		add('end');
+		assert.deepEqual(to_summary(await read_buffered(events, 1)), ['add end']);
+	});
+});

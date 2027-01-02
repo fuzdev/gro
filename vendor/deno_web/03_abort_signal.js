@@ -393,7 +393,12 @@ function createDependentAbortSignal(signals, prefix) {
     prefix,
     "Argument 1",
   );
+  // gro patch: the rest is a function of its own, exported
+  return followAbortSignals(signals);
+}
 
+// gro patch: added, the rest of `createDependentAbortSignal`, which finds nothing on `AbortSignal.prototype` or `Array.prototype`: `signals` is an array of signals its caller made
+function followAbortSignals(signals) {
   const resultSignal = new AbortSignal(illegalConstructorKey);
   for (let i = 0; i < signals.length; ++i) {
     const signal = signals[i];
@@ -459,12 +464,23 @@ function createDependentAbortSignal(signals, prefix) {
   return resultSignal;
 }
 
+// gro patch: added, what `[add]` does, with no lookup on the realm's prototype, where a program can replace `[add]` and the `aborted` it reads
+function addAbortSteps(signal, algorithm) {
+  if (signal[abortReason] !== undefined) {
+    return;
+  }
+  signal[abortAlgos] ??= new SafeSet();
+  SetPrototypeAdd(signal[abortAlgos], algorithm);
+}
+
 return {
   AbortController,
   AbortSignal,
   AbortSignalPrototype,
   add,
+  addAbortSteps,
   createDependentAbortSignal,
+  followAbortSignals,
   newSignal,
   remove,
   signalAbort,

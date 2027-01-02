@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Chain, Inference, Need, Needs};
+use super::{Chain, Inference, Needs};
 use crate::policy::listing::{Listed, Unnamed, unnamed_of};
 use crate::policy::{AcceptedPackage, Capabilities, Unnameable, check_nameable, is_acceptable};
 use crate::resolver::{Capability, SourceTree};
@@ -31,8 +31,7 @@ pub struct PolicyDiff {
     /// entry can name, by name, then root.
     pub needs_acceptance: Vec<NeedsAcceptance>,
     /// Packages reached that need what no edit to the file accepts: a kind
-    /// no package can be accepted yet, a host module not on gro yet, or
-    /// anything of a copy no entry can name, by name, then root.
+    /// no package can be accepted yet, or anything of a copy no entry can name, by name, then root.
     pub cannot_accept: Vec<NeedsAcceptance>,
     /// What the file accepts that nothing gro runs needs, by name, with
     /// why.
@@ -74,7 +73,7 @@ pub fn diff(
             .capabilities
             .iter()
             .any(|capability| !accepted(capability));
-        if !unaccepted && package.needs.unbuilt.is_empty() {
+        if !unaccepted {
             continue;
         }
         let unnameable = match entry {
@@ -87,17 +86,12 @@ pub fn diff(
             if accepted(capability) {
                 continue;
             }
-            let need = Need::Grant(capability);
             let sorted = if is_acceptable(capability) && unnameable.is_none() {
                 &mut clearable
             } else {
                 &mut uncleared
             };
-            sorted.add(need, || chain_of(&package.needs, need));
-        }
-        for stem in &package.needs.unbuilt {
-            let need = Need::Unbuilt(stem);
-            uncleared.add(need, || chain_of(&package.needs, need));
+            sorted.add(capability, || chain_of(&package.needs, capability));
         }
         let name = entry.map_or_else(|| package.name.clone(), |entry| entry.name.clone());
         for (needs, sorted) in [
@@ -139,7 +133,7 @@ pub fn diff(
 }
 
 /// The chain that reached `need` in `needs`, empty where none did.
-fn chain_of(needs: &Needs, need: Need) -> Chain {
+fn chain_of(needs: &Needs, need: Capability) -> Chain {
     needs
         .chain(need)
         .cloned()

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use gro_runtime::policy::inference::diff::NeedsAcceptance;
 use gro_runtime::policy::inference::{
-    Chain, EntryKind, EntryRefusal, Holder, Hop, Inference, InferredEntry, Link, Need, Needs,
-    RefusalWhy, RunEntries, RunEntry,
+    Chain, EntryKind, EntryRefusal, Holder, Hop, Inference, InferredEntry, Link, Needs, RefusalWhy,
+    RunEntries, RunEntry,
 };
 use gro_runtime::policy::listing::{PackageCopy, Unacceptable};
 
@@ -351,18 +351,9 @@ fn chain(paths: &[&str]) -> Chain {
 }
 
 /// What `needs` holds, each with its chain.
-fn needs(needs: &[(Need, &[&str])]) -> Needs {
-    let mut capabilities = Capabilities::default();
-    let mut unbuilt = Vec::new();
-    for (need, _) in needs {
-        match need {
-            Need::Grant(capability) => capabilities.insert(*capability),
-            Need::Unbuilt(stem) => unbuilt.push(*stem),
-        }
-    }
+fn needs(needs: &[(Capability, &[&str])]) -> Needs {
     Needs {
-        capabilities,
-        unbuilt,
+        capabilities: needs.iter().map(|(need, _)| *need).collect(),
         chains: needs
             .iter()
             .map(|(need, paths)| (*need, chain(paths)))
@@ -462,21 +453,9 @@ fn a_diff_prints_each_state() {
             InferredEntry {
                 refused: vec![
                     refusal(
-                        Some("@fuzdev/gro/watch.ts"),
-                        false,
-                        RefusalWhy::Unbuilt,
-                        &[data, "/p/src/lib/watching.ts"],
-                    ),
-                    refusal(
                         Some("node:util"),
                         false,
                         RefusalWhy::NodeBuiltin,
-                        &[data, "/p/src/lib/watching.ts"],
-                    ),
-                    refusal(
-                        Some("@fuzdev/gro/clock.ts"),
-                        false,
-                        RefusalWhy::Unbuilt,
                         &[data, "/p/src/lib/watching.ts"],
                     ),
                     refusal(
@@ -546,7 +525,7 @@ fn a_diff_prints_each_state() {
                 ..inferred("src/lib/report.task.ts", EntryKind::ListedTask)
             },
         ],
-        project: needs(&[(Need::Grant(Capability::Fs), &[config])]),
+        project: needs(&[(Capability::Fs, &[config])]),
         packages: Vec::new(),
         gone_tasks: entries.gone_tasks.clone(),
     };
@@ -569,13 +548,11 @@ fn a_diff_prints_each_state() {
         last_by_import: true,
     };
     let mut files_needs = needs(&[(
-        Need::Grant(Capability::Stdout),
+        Capability::Stdout,
         &[config, "/p/node_modules/@scope/files/log.js"],
     )]);
     files_needs.capabilities.insert(Capability::Stderr);
-    files_needs
-        .chains
-        .push((Need::Grant(Capability::Stderr), lazy));
+    files_needs.chains.push((Capability::Stderr, lazy));
     let policy_diff = PolicyDiff {
         needs_acceptance: vec![
             NeedsAcceptance {
@@ -588,14 +565,8 @@ fn a_diff_prints_each_state() {
                 name: "fetcher".to_owned(),
                 root: PathBuf::from("/p/node_modules/fetcher"),
                 needs: needs(&[
-                    (
-                        Need::Grant(Capability::Fs),
-                        &[data, "/p/node_modules/fetcher/a.js"],
-                    ),
-                    (
-                        Need::Grant(Capability::Net),
-                        &[data, "/p/node_modules/fetcher/n.js"],
-                    ),
+                    (Capability::Fs, &[data, "/p/node_modules/fetcher/a.js"]),
+                    (Capability::Net, &[data, "/p/node_modules/fetcher/n.js"]),
                 ]),
                 unnameable: None,
             },
@@ -605,12 +576,9 @@ fn a_diff_prints_each_state() {
                 name: "@fuzdev/fuz_repos".to_owned(),
                 root: PathBuf::from("/p/node_modules/@fuzdev/fuz_repos"),
                 needs: needs(&[
+                    (Capability::Env, &[report, &format!("{repos}/env.js")]),
                     (
-                        Need::Grant(Capability::Env),
-                        &[report, &format!("{repos}/env.js")],
-                    ),
-                    (
-                        Need::Grant(Capability::Spawn),
+                        Capability::Spawn,
                         &[
                             report,
                             &format!("{repos}/index.js"),
@@ -621,25 +589,10 @@ fn a_diff_prints_each_state() {
                 unnameable: None,
             },
             NeedsAcceptance {
-                name: "fetcher".to_owned(),
-                root: PathBuf::from("/p/node_modules/fetcher"),
-                needs: needs(&[
-                    (
-                        Need::Unbuilt("@fuzdev/gro/watch"),
-                        &[data, "/p/node_modules/fetcher/b.js"],
-                    ),
-                    (
-                        Need::Unbuilt("@fuzdev/gro/clock"),
-                        &[data, "/p/node_modules/fetcher/c.js"],
-                    ),
-                ]),
-                unnameable: None,
-            },
-            NeedsAcceptance {
                 name: "inner".to_owned(),
                 root: PathBuf::from("/p/node_modules/a/node_modules/inner"),
                 needs: needs(&[(
-                    Need::Grant(Capability::Exit),
+                    Capability::Exit,
                     &[data, "/p/node_modules/a/node_modules/inner/i.js"],
                 )]),
                 unnameable: Some(Unnameable::NotAtName),
@@ -647,13 +600,7 @@ fn a_diff_prints_each_state() {
             NeedsAcceptance {
                 name: "e\u{1b}[2J".to_owned(),
                 root: PathBuf::from("/elsewhere/e"),
-                needs: needs(&[
-                    (Need::Grant(Capability::Args), &[data, "/elsewhere/e/i.js"]),
-                    (
-                        Need::Unbuilt("@fuzdev/gro/watch"),
-                        &[data, "/elsewhere/e/i.js"],
-                    ),
-                ]),
+                needs: needs(&[(Capability::Env, &[data, "/elsewhere/e/i.js"])]),
                 unnameable: Some(Unnameable::HoldsProject),
             },
         ],
@@ -683,15 +630,12 @@ needs what gro.policy.json can't accept:
     env: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/env.js
     spawn: src/lib/report.task.ts -> node_modules/@fuzdev/fuz_repos/dist/index.js -> \
          node_modules/@fuzdev/fuz_repos/dist/git.js
-  fetcher: watch, clock (watch and clock aren't on gro yet)
-    watch: src/routes/data.gen.ts -> node_modules/fetcher/b.js
-    clock: src/routes/data.gen.ts -> node_modules/fetcher/c.js
   inner at node_modules/a/node_modules/inner: exit (a copy no entry can accept)
     exit: src/routes/data.gen.ts -> node_modules/a/node_modules/inner/i.js
-  e\\u{1b}[2J at /elsewhere/e: args, watch (watch isn't on gro yet; no entry can name the package, \
+  e\\u{1b}[2J at /elsewhere/e: env (env can't be accepted for a package yet; no entry can name \
+         the package, \
          because its directory holds the project)
-    args: src/routes/data.gen.ts -> /elsewhere/e/i.js
-    watch: src/routes/data.gen.ts -> /elsewhere/e/i.js
+    env: src/routes/data.gen.ts -> /elsewhere/e/i.js
 accepted, needed by nothing gro runs:
   ok: exit
   old_pkg: stdout (not installed)
@@ -724,7 +668,6 @@ the project's own modules reach fs
 refused if its import() runs:
   src/routes/data.gen.ts
     -> import() src/lib/watching.ts
-      imports \"@fuzdev/gro/watch.ts\" and \"@fuzdev/gro/clock.ts\", host modules not on gro yet
       imports \"node:util\" by import(), a Node built-in
       imports \"node:url\", a Node built-in
   src/lib/report.task.ts (listed)
@@ -793,7 +736,7 @@ fn a_matching_diff_is_one_line() {
         gone_tasks: Vec::new(),
     };
     let fs = Inference {
-        project: needs(&[(Need::Grant(Capability::Fs), &["/p/src/routes/blog.gen.ts"])]),
+        project: needs(&[(Capability::Fs, &["/p/src/routes/blog.gen.ts"])]),
         ..Inference::default()
     };
     assert_eq!(
@@ -821,9 +764,9 @@ gro.policy.json matches what gro runs here, accepting what the packages reached 
     );
     let reach = Inference {
         project: needs(&[
-            (Need::Grant(Capability::Env), &["/p/gro.config.ts"]),
-            (Need::Grant(Capability::Fs), &["/p/gro.config.ts"]),
-            (Need::Grant(Capability::Spawn), &["/p/gro.config.ts"]),
+            (Capability::Env, &["/p/gro.config.ts"]),
+            (Capability::Fs, &["/p/gro.config.ts"]),
+            (Capability::Spawn, &["/p/gro.config.ts"]),
         ]),
         ..Inference::default()
     };
@@ -845,10 +788,9 @@ gro runs none of the project's own modules here, with no gro.config.ts, no genfi
 }
 
 /// A package no entry can name because the project root's `node_modules`
-/// couldn't be looked in says why short, and a lone host module not on gro
-/// yet is one.
+/// couldn't be looked in says why short, and a lone Node built-in is one.
 #[test]
-fn an_unread_name_and_a_lone_host_module_say_so_short() {
+fn an_unread_name_and_a_lone_node_builtin_say_so_short() {
     let root = PathBuf::from("/p");
     let entries = RunEntries {
         entries: vec![run_entry("gro.config.ts", EntryKind::Config)],
@@ -858,9 +800,9 @@ fn an_unread_name_and_a_lone_host_module_say_so_short() {
     let inference = Inference {
         entries: vec![InferredEntry {
             refused: vec![refusal(
-                Some("@fuzdev/gro/watch.ts"),
+                Some("node:path"),
                 true,
-                RefusalWhy::Unbuilt,
+                RefusalWhy::NodeBuiltin,
                 &[config],
             )],
             ..inferred("gro.config.ts", EntryKind::Config)
@@ -872,7 +814,7 @@ fn an_unread_name_and_a_lone_host_module_say_so_short() {
             name: "dep".to_owned(),
             root: PathBuf::from("/p/node_modules/a/node_modules/dep"),
             needs: needs(&[(
-                Need::Grant(Capability::Fs),
+                Capability::Fs,
                 &[config, "/p/node_modules/a/node_modules/dep/i.js"],
             )]),
             unnameable: Some(Unnameable::Unread(Box::new(
@@ -891,7 +833,7 @@ needs acceptance:
     fs: gro.config.ts -> node_modules/a/node_modules/dep/i.js
 fails on gro:
   gro.config.ts
-    imports \"@fuzdev/gro/watch.ts\", a host module not on gro yet
+    imports \"node:path\", a Node built-in
 "
     );
 }

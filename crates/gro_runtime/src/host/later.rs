@@ -267,6 +267,12 @@ pub struct Settler<T: Send + 'static> {
 }
 
 impl<T: Send + 'static> Settler<T> {
+    /// One with no promise, for a test of what holds it.
+    #[cfg(test)]
+    pub const fn of_nothing() -> Self {
+        Self { delivery: None }
+    }
+
     /// Settles the promise with `value`, made into JS by the member's
     /// `finish` on the isolate's thread, in a later turn.
     pub fn settle(mut self, value: T) {

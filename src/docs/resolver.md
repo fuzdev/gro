@@ -127,7 +127,7 @@ A [builtin module](glossary.md#builtin-module) is a host module gro implements, 
 
 - **The table is checked before any package lookup,** matching the specifier exactly.
   So a builtin module reads no `package.json`, and wins over an installed package or a self-reference of that name.
-- **The table also reserves specifiers it doesn't serve,** like a builtin module's `.js` spelling and a host module not built on gro yet.
+- **The table also reserves specifiers it doesn't serve,** like a builtin module's `.js` spelling.
   Each is refused, and never looked up as a package ([reserved specifiers](#reserved-specifiers)).
 - **A builtin module resolves to its URL,** the specifier in the `builtin:` scheme (`builtin:@fuzdev/gro/args.ts`).
   It has no file, root, or origin, and it imports nothing.
@@ -281,11 +281,8 @@ When a module of an installed or linked package is refused a builtin module's gr
 ### Reserved specifiers
 
 The builtin table refuses these, and never looks them up as packages.
-So none of them changes meaning when its builtin module is built.
 
 - **The `.js` spelling of a builtin module** (`@fuzdev/gro/args.js`). The message names the one to import.
-- **A host module not built on gro yet,** in either spelling, like `@fuzdev/gro/watch.ts`.
-  [Host modules](host_modules.md#the-modules) marks each one "not yet", and the message says so.
 - **`@fuzdev/gro/process.ts` and `@fuzdev/gro/process_error.ts`,** in either spelling. Gro has neither, since their members are modules of their own.
   The message names those modules: the process modules, or `env_error.ts` and `stdio_error.ts`.
 - **A respelling of any of these, or of a builtin module's specifier:** one whose subpath a package's `"exports"` would turn into the same path.
@@ -331,7 +328,7 @@ There, a host module's own file resolves as it does in [the library the binary c
 
 - It applies when a module of the project's names a host module's file in the checkout's `src/lib`
   by a relative, absolute, `file:`, or `#` specifier (`./fs.ts`, `#lib/fs.ts`).
-- The import gets that builtin module, or the refusal of one not on gro yet.
+- The import gets that builtin module.
 - The path's text decides it, and nothing is read for it.
 - Everything else resolves on disk as in any project: any other file, a package's module, and a path that ends in `/` or has a query or fragment.
 

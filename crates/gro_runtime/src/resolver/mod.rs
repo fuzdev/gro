@@ -105,9 +105,8 @@ mod tree;
 mod walk;
 
 pub use builtin::{
-    BUILTINS, Builtin, Capability, GRO_PACKAGE, HostModule, Reserved, SPLIT_MODULES, SplitModule,
-    UNBUILT_HOST_MODULES, find_builtin, find_host_module_file, find_reserved, gro_module_path,
-    host_modules,
+    BUILTINS, Builtin, Capability, GRO_PACKAGE, Reserved, SPLIT_MODULES, SplitModule, find_builtin,
+    find_host_module_file, find_reserved, gro_module_path,
 };
 pub(crate) use builtin::{builtin_rows, builtin_url};
 pub use embedded::{EMBEDDED_URL_PREFIX, EmbeddedModule};
@@ -350,7 +349,7 @@ pub(crate) fn resolve_from(
             // ahead of any lookup, reading nothing
             if let Some(resolved) = resolve_checkout_host_module(&path, &url, importer_root, roots)
             {
-                return resolved.map_err(error);
+                return Ok(resolved);
             }
             // as written too: an in-tree checkout linked into node_modules has none in its real path
             if written_into_node_modules(&path, &importer_root.dir) {
@@ -399,7 +398,7 @@ pub(crate) fn resolve_from(
             }
             let node_gro = NodeGroFix::of(roots);
             if let Some(reserved) = find_reserved(specifier) {
-                return Err(error(ResolveErrorKind::Reserved { reserved, node_gro }));
+                return Err(error(ResolveErrorKind::Reserved(reserved)));
             }
             // ahead of the package lookup too: Gro's package is gro's own
             if let Some(resolved) = resolve_gro_package(library, specifier, node_gro.clone()) {
@@ -464,7 +463,7 @@ pub(crate) fn resolve_from(
             if let Some(resolved) =
                 resolve_checkout_host_module(&path, &mapped.package.url, importer_root, roots)
             {
-                return resolved.map_err(error);
+                return Ok(resolved);
             }
             // the suggestions in the specifier's terms only where its text ends the path
             let hint = mapped.ends_in_match.then_some(specifier);
