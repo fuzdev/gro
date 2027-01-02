@@ -248,12 +248,15 @@ fn new_runtime(
     console: ConsoleOptions,
     run: Option<RunParts>,
 ) -> Result<JsRuntime, String> {
-    // a start from a snapshot reads no web script from disk
-    let web_scripts = match (snapshot, web_scripts) {
-        (Some(_), _) => None,
+    // a start from a snapshot reads no web script from disk. The table is of
+    // the scripts no snapshot holds, gro's own among them: a snapshot's own
+    // table, made with it, or the one this process makes, once
+    let (web_scripts, table) = match (snapshot, web_scripts) {
+        (Some(snapshot), _) => (None, snapshot.residual_lazy_js),
         (None, Some(web_scripts)) => {
             web_scripts.check_open()?;
-            Some(web_scripts)
+            let table = bootstrap::source_residual_scripts(web_scripts.own());
+            (Some(web_scripts), table)
         }
         (None, None) => return Err(NO_WEB_SCRIPTS.to_owned()),
     };
@@ -265,13 +268,7 @@ fn new_runtime(
     let instances = loader.instances();
     let cache = snapshot.map_or(&[][..], |snapshot| script_cache(snapshot.script_caches));
     loader.hand_script_cache(cache);
-    // the scripts no snapshot holds, gro's own among them: a snapshot's own
-    // table, made with it, or the one this process makes, once
-    let table = instances.residual(
-        snapshot.map_or_else(bootstrap::source_residual_scripts, |snapshot| {
-            snapshot.residual_lazy_js
-        }),
-    );
+    let table = instances.residual(table);
     let mut runtime = JsRuntime::try_new(deno_core::RuntimeOptions {
         module_loader: Some(loader),
         // the same list the snapshot was made from, in the same order, with

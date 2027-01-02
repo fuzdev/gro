@@ -273,10 +273,8 @@ jobs:
       # locations under `cargo/registry/src/` and `cargo/git/checkouts/`, which
       # a remap could rewrite, and in paths from `env!("CARGO_MANIFEST_DIR")`,
       # which it can't, under deno_webidl's registry source, from the
-      # snapshot builder code the shipped binary carries
-      # (`fgro make-snapshot`). They name the build layout, nothing of the
-      # builder; leaving that code out of the shipped binary would drop the
-      # second kind.
+      # crate's declaration of its script, which a start from the snapshot
+      # skips. They name the build layout, nothing of the builder.
       - name: Check for builder paths
         working-directory: ${{ env.BUILD_ROOT }}/gro
         run: |

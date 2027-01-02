@@ -2,7 +2,8 @@
 //! `crypto` with `getRandomValues`, `randomUUID`, and `subtle.digest` alone,
 //! and hides the host's internals from user code.
 //!
-//! Its JS (`js/bootstrap.js`) is embedded in the binary at compile time. The
+//! Its JS (`js/bootstrap.js`) is embedded at compile time in a binary that
+//! starts without a snapshot or makes one ([`OwnSources`]). The
 //! embedding (`ascii_str_include!`) asserts in a constant that the source is
 //! 7-bit ASCII, so a non-ASCII character fails the build rather than reaching
 //! V8, which reads extension sources as one-byte strings.
@@ -188,6 +189,27 @@ use crate::{Authority, ConsoleRouting};
 /// The bootstrap module's specifier.
 const BOOTSTRAP_SPECIFIER: &str = "ext:gro/bootstrap.js";
 
+/// gro's own JS that a start without a snapshot evaluates or loads, and the
+/// making of one does: the bootstrap's module and the class scripts.
+///
+/// It reaches the runtime only through a [`WebScripts`], which carries it
+/// beside `deno_web`'s, and which no start from a snapshot has: the snapshot
+/// holds what the module left and the residual table the class scripts'
+/// texts, so a binary that makes no [`WebScripts`] links neither of these.
+#[derive(Debug, Clone, Copy)]
+pub struct OwnSources {
+    /// The bootstrap's module ([`BOOTSTRAP_ESM`]).
+    esm: &'static [ExtensionFileSource],
+    /// The class scripts ([`CLASS_SCRIPTS`]).
+    class_scripts: &'static [(&'static str, FastStaticString)],
+}
+
+/// The one [`OwnSources`], which only `WebScripts::in_dir` names.
+pub const OWN_SOURCES: OwnSources = OwnSources {
+    esm: BOOTSTRAP_ESM,
+    class_scripts: &CLASS_SCRIPTS,
+};
+
 /// The bootstrap module, embedded: the extension's one module, which the
 /// snapshot evaluates.
 const BOOTSTRAP_ESM: &[ExtensionFileSource] = &[ExtensionFileSource::new(
@@ -273,15 +295,15 @@ pub fn backing_scripts() -> Vec<(&'static str, String)> {
 }
 
 /// The lazily loaded scripts of gro's own: each builtin's backing script
-/// ([`backing_scripts`]) and [`CLASS_SCRIPTS`], wrapped as `deno_core`
+/// ([`backing_scripts`]) and `own`'s class scripts, wrapped as `deno_core`
 /// compiles them, by specifier, sorted by it. No extension declares them, so
 /// no start registers one: `deno_core` finds a backing script, and
 /// `crate::web_script` a class script, in the table of residual lazy
 /// scripts.
-pub fn residual_scripts() -> Vec<(&'static str, String)> {
+pub fn residual_scripts(own: OwnSources) -> Vec<(&'static str, String)> {
     let mut scripts = backing_scripts();
     scripts.extend(
-        CLASS_SCRIPTS
+        own.class_scripts
             .iter()
             .map(|(name, code)| (*name, deno_core::wrap_lazy_ext_script(code.as_str()))),
     );
@@ -422,10 +444,10 @@ impl Instances {
 /// time the process starts such a runtime, and kept for the process's life,
 /// since the table is `'static`. A start from a snapshot never calls this:
 /// its table came with the snapshot.
-pub fn source_residual_scripts() -> &'static [(&'static str, &'static str)] {
+pub fn source_residual_scripts(own: OwnSources) -> &'static [(&'static str, &'static str)] {
     static SCRIPTS: OnceLock<Box<[(&'static str, &'static str)]>> = OnceLock::new();
     SCRIPTS.get_or_init(|| {
-        residual_scripts()
+        residual_scripts(own)
             .into_iter()
             .map(|(specifier, script)| (specifier, &*script.leak()))
             .collect()
@@ -718,8 +740,8 @@ deno_core::extension!(
     deps = [deno_webidl, deno_web],
     ops = [op_gro_refused],
     customizer = |extension: &mut Extension| {
-        // the macro's own `esm` list reads files from the build tree at runtime
-        extension.esm_files = Cow::Borrowed(BOOTSTRAP_ESM);
+        // its module's source comes from `declared_extensions`: the macro's
+        // own `esm` list reads files from the build tree at runtime
         extension.esm_entry_point = Some(BOOTSTRAP_SPECIFIER);
         extension.synthetic_esm_modules = Cow::Borrowed(BUILTIN_MODULES);
     },
@@ -797,15 +819,18 @@ fn kept<T: Copy>(declared: &[T], names: &[&str], name: impl Fn(&T) -> &'static s
 
 /// The extensions as their crates declare them, before [`extensions`] drops
 /// the modules user code could reach and the ops no script reads, with
-/// `deno_web`'s lazily loaded scripts read from `web_scripts`. A start from
-/// a snapshot, which reads none of them from disk, passes `None`, and its
-/// `deno_web` declares none: `deno_core` skips each such script at a start
-/// from a snapshot whatever its path.
+/// `deno_web`'s lazily loaded scripts and the bootstrap's module from
+/// `web_scripts`. A start from a snapshot, which reads none of them, passes
+/// `None`, and its `deno_web` and gro's own extension declare none:
+/// `deno_core` skips each such script at a start from a snapshot whatever its
+/// path, and every module the snapshot evaluated.
 pub fn declared_extensions(web_scripts: Option<WebScripts>) -> Vec<Extension> {
     let mut web =
         deno_web::deno_web::init(std::sync::Arc::new(deno_web::BlobStore::default()), None);
     web.lazy_loaded_js_files = Cow::Borrowed(web_scripts.map_or(&[], WebScripts::files));
-    vec![deno_webidl::deno_webidl::init(), web, gro::init()]
+    let mut own = gro::init();
+    own.esm_files = Cow::Borrowed(web_scripts.map_or(&[], |scripts| scripts.own().esm));
+    vec![deno_webidl::deno_webidl::init(), web, own]
 }
 
 /// Runs the bootstrap's per-run steps on a started runtime, from a snapshot
@@ -911,8 +936,8 @@ mod tests {
                 .unwrap();
             assert_eq!(*script, template::backing_script(&BUILTINS[at]));
         }
-        let table = source_residual_scripts();
-        let again = source_residual_scripts();
+        let table = source_residual_scripts(OWN_SOURCES);
+        let again = source_residual_scripts(OWN_SOURCES);
         assert!(std::ptr::eq(table, again));
         assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0));
         let mut backing = table.to_vec();

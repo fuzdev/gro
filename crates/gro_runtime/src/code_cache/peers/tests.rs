@@ -175,7 +175,7 @@ fn a_peer_s_import_lines_are_found_by_its_code() {
 }
 
 /// A blob whose shape is wrong doesn't decode; one whose entries changed
-/// decodes, its key no longer theirs, which only `make-embed` checks.
+/// decodes, its key no longer theirs, which no start checks.
 #[test]
 fn decode_checks_the_shape_and_is_keyed_the_key() {
     let peers = sources(&["abc", "de"]);

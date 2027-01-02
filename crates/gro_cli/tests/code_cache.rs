@@ -259,7 +259,7 @@ fn a_plain_build_hands_no_cache() {
 }
 
 /// The snapshot the binary under test embeds, and the script caches beside
-/// it, which `make-script-cache` wrote and the binary's own build embeds.
+/// it, which the build made and embeds.
 #[cfg(feature = "snapshot")]
 mod embedded {
     include!(concat!(env!("GRO_SNAPSHOT_DIR"), "/residual.rs"));

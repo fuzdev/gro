@@ -1,7 +1,5 @@
 //! The command line's shape: the argh types for `gro`'s flags and
-//! subcommands, `run`'s arguments, which argh routes but never parses, the
-//! internal `make-snapshot`, `make-embed`, and `make-script-cache` names
-//! argh never sees, every
+//! subcommands, `run`'s arguments, which argh routes but never parses, every
 //! other command line a command of gro's, which argh never sees either, and
 //! [`parse`], which reads them once into an [`Invocation`], refusing grant
 //! flags before one of gro's own words ([`BINARY_WORDS`]) but `run`.
@@ -15,29 +13,18 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use argh::{CommandInfo, EarlyExit, FromArgs, SubCommand};
-use gro_runtime::code_cache::scripts::ScriptEngine;
 use gro_runtime::confine::Jit;
 use gro_runtime::confine::plan::DirFlag;
 use gro_runtime::{BINARY_NAME, EnvPattern};
 
 use crate::error::CliError;
+#[cfg(not(feature = "snapshot"))]
+use crate::make::{self, Make};
 use crate::print::echo_argument;
 use run_flags::{
     GrantListError, check_dir_flag, check_env_flag_names, check_net_flag_hosts,
     check_run_env_flag_names, check_run_flag_names, check_run_write_flag,
 };
-
-/// The internal subcommand that writes the snapshot, handled before argh so
-/// it stays out of `--help`.
-pub const MAKE_SNAPSHOT: &str = "make-snapshot";
-
-/// The internal subcommand that writes the embed, handled before argh so it
-/// stays out of `--help`.
-pub const MAKE_EMBED: &str = "make-embed";
-
-/// The internal subcommand that writes an engine's script cache, handled
-/// before argh so it stays out of `--help`.
-pub const MAKE_SCRIPT_CACHE: &str = "make-script-cache";
 
 /// gro on its own JS runtime (experimental)
 #[derive(FromArgs)]
@@ -99,11 +86,12 @@ const RUN_DESCRIPTION: &str = "run an ES module (.js, .mjs, .ts, or .mts) from d
 const HELP_TRIGGERS: [&str; 2] = ["--help", "help"];
 
 /// The first arguments gro keeps for itself: its commands, its
-/// version and help, and the internal subcommands. Every other first
+/// version and help, and in a build with no snapshot the ones that make what
+/// a snapshot build embeds (`make`). Every other first
 /// argument, a flag, a path, or `--` among them, and none at all, is a
 /// command of gro's ([`Invocation::Verb`]), but grant flags before one of
 /// these words but `run`, which [`parse`] refuses.
-const BINARY_WORDS: [&str; 11] = [
+const BINARY_WORDS: &[&str] = &[
     RUN,
     "eval",
     POLICY,
@@ -112,9 +100,12 @@ const BINARY_WORDS: [&str; 11] = [
     "--version",
     HELP_TRIGGERS[0],
     HELP_TRIGGERS[1],
-    MAKE_SNAPSHOT,
-    MAKE_EMBED,
-    MAKE_SCRIPT_CACHE,
+    #[cfg(not(feature = "snapshot"))]
+    make::MAKE_SNAPSHOT,
+    #[cfg(not(feature = "snapshot"))]
+    make::MAKE_EMBED,
+    #[cfg(not(feature = "snapshot"))]
+    make::MAKE_SCRIPT_CACHE,
 ];
 
 /// The option that grants the env host module the names it lists.
@@ -783,16 +774,9 @@ pub enum Task {
     Version,
     /// `--help`, of `gro` or a subcommand: argh's text, for stdout.
     Help(String),
-    /// `make-snapshot <web-scripts> <dir>`: the vendored `deno_web`'s
-    /// directory, whose scripts the snapshot runs, and the directory to
-    /// write into.
-    MakeSnapshot(String, PathBuf),
-    /// `make-embed <src> <dir>`: the checkout's `src/` and the directory
-    /// to write into.
-    MakeEmbed(PathBuf, PathBuf),
-    /// `make-script-cache <engine> <dir>`: the engine whose script cache to
-    /// make, and the directory to write into.
-    MakeScriptCache(ScriptEngine, PathBuf),
+    /// One of the commands that make what a snapshot build embeds.
+    #[cfg(not(feature = "snapshot"))]
+    Make(Make),
     /// `policy`.
     Policy,
     /// `trust`.
@@ -801,39 +785,17 @@ pub enum Task {
     Untrust,
 }
 
-/// The `N` arguments an internal subcommand takes, `args` its name and
-/// them, `usage` naming them.
-///
-/// # Errors
-///
-/// Returns [`CliError::InternalUsage`] without exactly `N`, and
-/// [`CliError::InternalFlag`] for a flag, so `--help` can't become a
-/// directory's name.
-fn internal_args<const N: usize>(
-    args: &[&str],
-    name: &'static str,
-    usage: &'static str,
-) -> Result<[String; N], CliError> {
-    let paths: &[&str; N] = args
-        .get(1..)
-        .and_then(|paths| paths.try_into().ok())
-        .ok_or(CliError::InternalUsage(name, usage))?;
-    if paths.iter().any(|path| path.starts_with('-')) {
-        return Err(CliError::InternalFlag(name, usage));
-    }
-    Ok(paths.map(str::to_owned))
-}
-
 /// The refusal of `args` when they start with grant flags and the first
 /// argument after them is a word of [`BINARY_WORDS`] but `run`, naming the
-/// first flag and that word: gro's own commands, version, help, and
-/// internal subcommands take no grant flags. `run` takes them after its
+/// first flag and that word: none of gro's own words but `run` takes
+/// grant flags. `run` takes them after its
 /// word, which the verb's pre-pass says.
 fn grant_flag_before_binary_word(args: &[&str]) -> Option<CliError> {
     let flag = args.first().filter(|arg| is_grant_flag_like(arg))?;
     let word = args.iter().find(|arg| !is_grant_flag_like(arg))?;
     let word = BINARY_WORDS
-        .into_iter()
+        .iter()
+        .copied()
         .find(|binary_word| binary_word == word && *binary_word != RUN)?;
     Some(CliError::GrantFlagBeforeBinaryWord {
         flag: (*flag).to_owned(),
@@ -851,8 +813,9 @@ pub fn is_grant_flag_like(arg: &str) -> bool {
 /// [`BINARY_WORDS`] but `run` are refused, since none of those takes one; a
 /// first argument that isn't one of [`BINARY_WORDS`], or none, is a command
 /// of gro's, its arguments kept as written for its pre-pass, so grant flags
-/// before `run` are its to refuse; `make-snapshot`, `make-embed`, and
-/// `make-script-cache` by hand, so they stay out of `--help`; and everything else by argh, whose
+/// before `run` are its to refuse; in a build with no snapshot, the commands
+/// that make what a snapshot build embeds by hand (`make`), so they stay out
+/// of `--help`; and everything else by argh, whose
 /// early exits are mapped by hand, since its `from_env` exits `1` on a
 /// usage error. Of argh's text only its help is printed, made of the
 /// commands' own names and docs; a refusal is [`invalid_arguments`], made
@@ -876,29 +839,9 @@ pub fn parse(args: &[&str]) -> Result<Invocation, CliError> {
             args.iter().map(|&arg| arg.to_owned()).collect(),
         ));
     }
-    if args.first() == Some(&MAKE_SNAPSHOT) {
-        let [web_scripts, dir] = internal_args(args, MAKE_SNAPSHOT, "<web-scripts> <dir>")?;
-        return Ok(Invocation::Sized(Task::MakeSnapshot(
-            web_scripts,
-            PathBuf::from(dir),
-        )));
-    }
-    if args.first() == Some(&MAKE_EMBED) {
-        let [src, dir] = internal_args(args, MAKE_EMBED, "<src> <dir>")?;
-        return Ok(Invocation::Sized(Task::MakeEmbed(
-            PathBuf::from(src),
-            PathBuf::from(dir),
-        )));
-    }
-    if args.first() == Some(&MAKE_SCRIPT_CACHE) {
-        const USAGE: &str = "<run|eval|eval-jit> <dir>";
-        let [engine, dir] = internal_args(args, MAKE_SCRIPT_CACHE, USAGE)?;
-        let engine = ScriptEngine::from_name(&engine)
-            .ok_or(CliError::InternalUsage(MAKE_SCRIPT_CACHE, USAGE))?;
-        return Ok(Invocation::Sized(Task::MakeScriptCache(
-            engine,
-            PathBuf::from(dir),
-        )));
+    #[cfg(not(feature = "snapshot"))]
+    if let Some(make) = Make::parse(args)? {
+        return Ok(Invocation::Sized(Task::Make(make)));
     }
     match Args::from_args(&[BINARY_NAME], args) {
         Ok(Args {

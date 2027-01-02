@@ -50,8 +50,8 @@ against the extracted `.crate`.
 
 The patch makes a V8 startup snapshot a function of its inputs: the same
 sources make the same blob, byte for byte, in every process and checkout.
-`cargo xtask build --verify` checks it, remaking the snapshot with the built
-`fgro` and comparing. Each of the patch's other changes is a section below,
+`cargo xtask build --verify` checks it: the `fgro` that made the snapshot makes
+it again, and the two are compared. Each of the patch's other changes is a section below,
 after the snapshot's.
 
 Which uncaught error a run reports when several are pending changes only at

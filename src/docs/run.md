@@ -44,7 +44,6 @@ Any other option before the file is a usage error. That includes `--allow-all`, 
 - `policy`, which lists the [policy file](authority.md#listing-it)
 - `trust` and `untrust`, which set this machine's trust of the directories outside a project that its boxed runs read ([box](box.md#machine-trust))
 - `--version`, `--help`, and `help`
-- the internal `make-snapshot`, `make-embed`, and `make-script-cache`
 
 Every other command line runs a command of Gro's ([task](task.md#a-command-on-gro)), even one that starts with a flag, a path, or `--`, or has no arguments at all.
 The exception is a grant flag before one of gro's own words, which is refused ([the command line](#the-command-line)).

@@ -60,8 +60,8 @@
 //! its words of text length are zero.
 //!
 //! [`PeerCache::decode`] checks its shape, not its key, which no run
-//! hashes: `make-embed` checks the key of the cache a binary embeds, and
-//! `--verify` remakes the blob byte for byte, as for the embed's.
+//! hashes: `--verify` makes the blob again and looks for its bytes in the
+//! binary, as for the embed's.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -332,8 +332,8 @@ impl<'a> PeerCache<'a> {
         })
     }
 
-    /// Whether its caches are keyed by its entries, which `make-embed`
-    /// checks of the blob a binary embeds.
+    /// Whether its caches are keyed by its entries, which a start never
+    /// checks.
     #[must_use]
     pub fn is_keyed(&self) -> bool {
         self.caches.key() == blake3::hash(self.keyed).as_bytes()

@@ -4,13 +4,10 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use gro_runtime::code_cache::CodeCacheError;
-use gro_runtime::embed::EmbedError;
 use gro_runtime::engine::EngineError;
 use gro_runtime::policy::{POLICY_FILE, PolicyError};
 use gro_runtime::prices::PricesError;
 use gro_runtime::resolver::GRO_PACKAGE;
-use gro_runtime::snapshot::SnapshotError;
 use gro_runtime::verb::closure::CHECK_COMMAND;
 use gro_runtime::verb::table::TableError;
 use gro_runtime::{BINARY_NAME, RunError};
@@ -220,83 +217,11 @@ pub enum CliError {
          isn't supported yet"
     )]
     DriverPath(String),
-    /// An internal subcommand (`make-snapshot`, `make-embed`,
-    /// `make-script-cache`) without the arguments it takes: its name and
-    /// their usage.
-    #[error("usage: {} {} {}", BINARY_NAME, .0, .1)]
-    InternalUsage(&'static str, &'static str),
-    /// An internal subcommand with a flag, so `--help` can't become a
-    /// directory's name: its name and its arguments' usage.
-    #[error("usage: {} {} {} (it takes no flags)", BINARY_NAME, .0, .1)]
-    InternalFlag(&'static str, &'static str),
-    /// The directory an internal subcommand writes into couldn't be
-    /// created.
-    #[error("failed to create the directory {}: {source}", path.display())]
-    OutputDir {
-        /// The directory.
-        path: PathBuf,
-        /// The failure creating it.
-        source: std::io::Error,
-    },
-    /// The snapshot couldn't be made or written.
+    /// A command that makes what a snapshot build embeds failed, or was
+    /// given other arguments than it takes.
+    #[cfg(not(feature = "snapshot"))]
     #[error(transparent)]
-    Snapshot(#[from] SnapshotError),
-    /// The embed couldn't be made, or a blob didn't decode.
-    #[error(transparent)]
-    Embed(#[from] EmbedError),
-    /// The embed's file, or its code cache's, couldn't be written, or the
-    /// code cache's removed before the embed's write.
-    #[error("failed to write {}: {source}", path.display())]
-    EmbedWrite {
-        /// The file.
-        path: PathBuf,
-        /// The failure writing it.
-        source: std::io::Error,
-    },
-    /// The binary's own embed differs from the one `make-embed` made, so it
-    /// was built from other sources than the directory holds now.
-    #[error(
-        "this binary's embed differs from the one the sources make now, first at {path:?}: \
-         it was built from other sources"
-    )]
-    EmbedStale {
-        /// The first module's path, relative to `src/lib`, that differs, or
-        /// that one holds and the other doesn't, else the first path left
-        /// out of one and not the other, else `../package.json` when the
-        /// peers differ.
-        path: String,
-    },
-    /// A code cache couldn't be made, or its peer files read, or the
-    /// binary's own didn't decode.
-    #[error(transparent)]
-    CodeCache(#[from] CodeCacheError),
-    /// `make-embed` or `make-script-cache` in a binary that embeds no
-    /// snapshot found none in the directory it writes into, which the code
-    /// cache is made from.
-    #[error(
-        "failed to read the snapshot {}, which the code cache is made from: {source}",
-        path.display()
-    )]
-    CodeCacheSnapshot {
-        /// The snapshot's file.
-        path: PathBuf,
-        /// The failure reading it.
-        source: std::io::Error,
-    },
-    /// One of the binary's own code caches was made for other modules than
-    /// the ones it holds: the embed's key isn't the embed's, or the peers'
-    /// or an engine's script cache's isn't their entries'.
-    #[error("this binary's code cache was made for other modules than the ones it holds")]
-    CodeCacheUnkeyed,
-    /// One of the binary's own code caches differs from the one
-    /// `make-embed` or `make-script-cache` made, so it was made from
-    /// another embed, other peer files or scripts, or another snapshot, or
-    /// by another V8.
-    #[error(
-        "this binary's code cache differs from the one its snapshot and the sources make now: \
-         it was built from other sources"
-    )]
-    CodeCacheStale,
+    Make(#[from] crate::make::MakeError),
     /// The engine couldn't be set up.
     #[error(transparent)]
     Engine(#[from] EngineError),
@@ -544,8 +469,6 @@ impl CliError {
             | Self::TimeoutZero
             | Self::DriverWithExport
             | Self::DriverPath(_)
-            | Self::InternalUsage(..)
-            | Self::InternalFlag(..)
             | Self::NodeGroUnbuilt { .. }
             | Self::CheckoutUnbuilt { .. }
             | Self::RootHoldsHome { .. }
@@ -553,16 +476,9 @@ impl CliError {
             | Self::StrictUnboxed(_)
             | Self::NoNode { .. } => EXIT_USAGE,
             Self::Run(RunError::Entry(error)) if error.kind.is_refusal() => EXIT_USAGE,
-            Self::OutputDir { .. }
-            | Self::Snapshot(_)
-            | Self::Embed(_)
-            | Self::EmbedWrite { .. }
-            | Self::EmbedStale { .. }
-            | Self::CodeCache(_)
-            | Self::CodeCacheSnapshot { .. }
-            | Self::CodeCacheUnkeyed
-            | Self::CodeCacheStale
-            | Self::Engine(_)
+            #[cfg(not(feature = "snapshot"))]
+            Self::Make(error) => error.exit_code(),
+            Self::Engine(_)
             | Self::Cwd(_)
             | Self::SpawnReady(_)
             | Self::Table(_)
@@ -573,10 +489,15 @@ impl CliError {
         }
     }
 
-    /// Whether the message prints as it is, with no `error:` label: an
-    /// internal subcommand's usage line, which carries its own.
+    /// Whether the message prints as it is, with no `error:` label: the
+    /// usage line of a command that makes what a snapshot build embeds, which
+    /// carries its own.
     const fn is_unlabeled(&self) -> bool {
-        matches!(self, Self::InternalUsage(..) | Self::InternalFlag(..))
+        match self {
+            #[cfg(not(feature = "snapshot"))]
+            Self::Make(error) => error.is_usage(),
+            _ => false,
+        }
     }
 
     /// Prints the error to stderr, labeled `error:` unless

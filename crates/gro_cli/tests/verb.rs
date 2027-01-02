@@ -135,15 +135,24 @@ fn the_listing_and_v_are_answered_natively() {
         let (code, stdout, stderr) = run(fgro_in(&project.0, &["--v"]));
         assert_eq!(code, Some(1), "{stdout}{stderr}");
     }
-    // a name that's no builtin is named as one, not as a missing peer
+    // a name that's no builtin is named as one, not as a missing peer, and so
+    // is a command only a build with no snapshot has, given what it takes there
+    let made = unlinked.0.join("made");
+    let made = made.to_str().unwrap();
     for project in [&unlinked, &linked] {
-        let (code, stdout, stderr) = run(fgro_in(&project.0, &["nope"]));
-        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{stderr}");
-        assert!(
-            stderr.starts_with("error: no builtin `nope`; the builtins are build, "),
-            "{stderr}"
-        );
+        for args in [
+            &["nope"][..],
+            &["make-snapshot", ".", made],
+            &["make-embed", ".", made],
+            &["make-script-cache", "run", made],
+        ] {
+            let (code, stdout, stderr) = run(fgro_in(&project.0, args));
+            assert_eq!((code, stdout.as_str()), (Some(1), ""), "{stderr}");
+            let refusal = format!("error: no builtin `{}`; the builtins are build, ", args[0]);
+            assert!(stderr.starts_with(&refusal), "{stderr}");
+        }
     }
+    assert!(!Path::new(made).exists());
     // colored, each in the bytes Gro's CLI colors them with
     let colored = |args: &[&str]| {
         let mut command = fgro_in(&unlinked.0, args);

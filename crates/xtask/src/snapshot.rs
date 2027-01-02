@@ -72,14 +72,10 @@
 //! budgets (the executable's in a release build only, the snapshot's in
 //! both), that it reads no variable only a test's build does
 //! ([`no_test_ways`], shown at the end to find one in the tests' own `fgro`),
-//! that the snapshot `fgro`'s own `make-snapshot` reproduces the
-//! snapshot it embeds byte for byte ([`reproduce`]), that its own
-//! `make-embed` makes the embed it holds from the checkout's `src` now,
-//! module by module, and from its own snapshot the code caches it holds,
-//! the embed's keyed by that embed and the peers' by their entries, byte
-//! for byte, and its own `make-script-cache` each engine's script cache
-//! from its snapshot and the residual scripts it embeds, each in a process
-//! of its own ([`check_embed`]), clippy over the
+//! that the plain `fgro` that made what it embeds makes the same bytes again,
+//! each command in another process, from the checkout as it is now, and that
+//! the binary holds them: the snapshot, the residual scripts' texts, the
+//! embed, and each code cache ([`reproduce`]), clippy over the
 //! `snapshot` feature's code, alone and with `prices`, `gro_runtime`'s
 //! tests of its runtimes built with the build's profile, the one that
 //! starts them from the build's snapshot among them, `fgro`'s integration
@@ -163,7 +159,7 @@ pub const CODE_CACHE_FILE: &str = "code_cache.bin";
 /// which stage two embeds (`gro_runtime::code_cache::peers::PEER_CACHE_FILE`).
 pub const PEER_CACHE_FILE: &str = "peer_cache.bin";
 
-/// The engines `fgro make-script-cache` makes a script cache for, by the
+/// The engines the plain `fgro make-script-cache` makes a script cache for, by the
 /// names it takes, and the file each writes beside the snapshot's, which
 /// stage two embeds (`gro_runtime::code_cache::scripts::ScriptEngine`).
 pub const SCRIPT_CACHES: [(&str, &str); 3] = [
@@ -189,6 +185,10 @@ pub const EMBED_FILES: [&str; 6] = [
 pub struct SnapshotDir {
     /// `<target>/gro_snapshot/<profile>/`, as `GRO_SNAPSHOT_DIR` names it.
     pub dir: String,
+    /// The plain `fgro` that made its files, kept beside them: cargo puts
+    /// stage two's binary where it built this one, and that one has none of
+    /// the commands that make them.
+    pub maker: PathBuf,
     /// The `GRO_COMMIT` it goes with.
     pub commit: String,
     /// The `GRO_VERSION` it goes with.
@@ -306,18 +306,24 @@ pub fn build(
     } else {
         Path::new(&snapshot.dir).join("fgro")
     };
-    let _ = fs::remove_file(&linked);
-    fs::hard_link(&built, &linked).map_err(|error| {
+    link_binary(&built, &linked)?;
+    println!("\n[xtask] built {}", linked.display());
+    Ok(SnapshotBuild {
+        binary: linked,
+        snapshot,
+    })
+}
+
+/// Hard-links the binary cargo `built` to `linked`, in place of what's there,
+/// so a later build that replaces `built` leaves it alone.
+fn link_binary(built: &Path, linked: &Path) -> StepResult {
+    let _ = fs::remove_file(linked);
+    fs::hard_link(built, linked).map_err(|error| {
         XtaskError::Failed(format!(
             "failed to link {} to {}: {error}",
             built.display(),
             linked.display()
         ))
-    })?;
-    println!("\n[xtask] built {}", linked.display());
-    Ok(SnapshotBuild {
-        binary: linked,
-        snapshot,
     })
 }
 
@@ -351,33 +357,48 @@ pub fn make_snapshot_dir(
         // a run that fails partway leaves no stamp to pair its files with
         // the binary that made them before
         remove_stamp(&stamp)?;
-        // its stdout carries only deno_core's progress lines; its errors go to stderr
-        crate::cmd::run_program_to(
-            root,
-            &[],
-            &plain,
-            &crate::cmd::relative(root, &plain),
-            &["make-snapshot", &web_scripts_arg(root), &dir_arg],
-            Stdio::null(),
-        )?;
+        make_snapshot(root, &plain, &dir)?;
         fs::write(&stamp, &key).map_err(|error| XtaskError::io("write", &stamp, error))?;
     }
     // every build, outside the stamp: the embed follows `src/lib`, which
     // the plain binary doesn't
     make_embed(root, &plain, &dir)?;
+    let maker = dir.join(MAKER);
+    link_binary(&plain, &maker)?;
     // read last, so they name the tree this build compiles
     let version = package_version(root)?;
     let commit = commit(root);
     Ok(SnapshotDir {
         dir: dir_arg,
+        maker,
         commit,
         version,
     })
 }
 
-/// Runs `binary`'s `make-embed` on the checkout's `src` into `dir`, then
-/// its `make-script-cache` for each engine, each in a process of its own,
-/// set up with that engine's flags: a plain binary makes the code caches in
+/// The name of the plain `fgro` in the directory of the files it made.
+const MAKER: &str = "fgro_maker";
+
+/// Runs the plain `binary`'s `make-snapshot` into `dir`.
+fn make_snapshot(root: &Path, binary: &Path, dir: &Path) -> StepResult {
+    // its stdout carries only deno_core's progress lines; its errors go to stderr
+    crate::cmd::run_program_to(
+        root,
+        &[],
+        binary,
+        &crate::cmd::relative(root, binary),
+        &[
+            "make-snapshot",
+            &web_scripts_arg(root),
+            &dir.display().to_string(),
+        ],
+        Stdio::null(),
+    )
+}
+
+/// Runs the plain `binary`'s `make-embed` on the checkout's `src` into `dir`,
+/// then its `make-script-cache` for each engine, each in a process of its
+/// own, set up with that engine's flags: it makes the code caches in
 /// `dir` from the `snapshot.bin` there, its scripts the ones `residual.txt`
 /// there names.
 fn make_embed(root: &Path, binary: &Path, dir: &Path) -> StepResult {
@@ -414,7 +435,13 @@ fn web_scripts_arg(root: &Path) -> String {
 
 /// The files `make-snapshot` writes: the two stage two embeds, and the
 /// list of residual scripts a plain binary's `make-script-cache` reads.
-pub const SNAPSHOT_FILES: [&str; 3] = ["snapshot.bin", "residual.rs", "residual.txt"];
+pub const SNAPSHOT_FILES: [&str; 3] = [SNAPSHOT_FILE, RESIDUAL_TABLE_FILE, "residual.txt"];
+
+/// The snapshot (`gro_runtime::snapshot::SNAPSHOT_FILE`).
+const SNAPSHOT_FILE: &str = "snapshot.bin";
+
+/// The residual scripts' table, Rust source, one entry a line.
+const RESIDUAL_TABLE_FILE: &str = "residual.rs";
 
 /// Whether `make-snapshot`'s files exist in `dir` and the `stamp` its last
 /// run wrote holds `key`, the [`snapshot_key`] of the binary and scripts the
@@ -514,7 +541,8 @@ const INTEGRATION_TESTS: [(Measurement, &[&str]); 3] = [
 const RUNTIME_TESTS: &str = "runtime::tests::";
 
 /// Checks the snapshot `build`, the debug one or, when `release`, the
-/// release one: the size budgets, that it reproduces its snapshot, clippy
+/// release one: the size budgets, that what it embeds is made again the same
+/// and is what it holds ([`reproduce`]), clippy
 /// over the `snapshot` feature, the runtime's tests of its runtimes, the
 /// integration tests against the build, then the off-build-tree run. A
 /// `profiling` build has none of it: its binary keeps its symbols, past the
@@ -525,8 +553,7 @@ pub fn verify(root: &Path, release: bool, build: &SnapshotBuild) -> StepResult {
     let binary = &build.binary;
     check_budgets(root, release, binary)?;
     no_test_ways(root, binary)?;
-    reproduce(root, binary)?;
-    check_embed(root, binary)?;
+    reproduce(root, build)?;
     // the files `tests/wpt.rs` and `tests/net_helper/` run
     crate::wpt::ensure(root, None)?;
     // the stage-two environment, so these builds reuse its gro_cli
@@ -601,7 +628,7 @@ fn check_budgets(root: &Path, release: bool, binary: &Path) -> StepResult {
                 })
             })
     };
-    let snapshot_bytes = Some(size(&binary.with_file_name("snapshot.bin"))?);
+    let snapshot_bytes = Some(size(&binary.with_file_name(SNAPSHOT_FILE))?);
     let (budget, sizes) = if release {
         let sizes = gro_bench::budget::Sizes {
             bytes: Some(size(binary)?),
@@ -646,7 +673,7 @@ const TEST_WAYS: &[u8] = b"GRO_TEST";
 /// was built with a dependency's `testing` feature on, or without its snapshot's.
 fn no_test_ways(root: &Path, binary: &Path) -> StepResult {
     let name = crate::cmd::relative(root, binary);
-    if count(&read_binary(binary)?, TEST_WAYS) > 0 {
+    if count(&read_file(binary)?, TEST_WAYS) > 0 {
         return Err(XtaskError::Failed(format!(
             "{name} holds the name of a variable only a test's build reads, GRO_TEST*"
         )));
@@ -671,7 +698,7 @@ fn finds_a_test_way(root: &Path, release: bool, binary: &Path) -> StepResult {
         .unwrap_or(root)
         .join(profile.dir())
         .join("fgro");
-    if count(&read_binary(&tested)?, TEST_WAYS) > 0 {
+    if count(&read_file(&tested)?, TEST_WAYS) > 0 {
         return Ok(());
     }
     Err(XtaskError::Failed(format!(
@@ -682,8 +709,8 @@ fn finds_a_test_way(root: &Path, release: bool, binary: &Path) -> StepResult {
     )))
 }
 
-fn read_binary(binary: &Path) -> Result<Vec<u8>, XtaskError> {
-    fs::read(binary).map_err(|error| XtaskError::io("read", binary, error))
+fn read_file(path: &Path) -> Result<Vec<u8>, XtaskError> {
+    fs::read(path).map_err(|error| XtaskError::io("read", path, error))
 }
 
 /// How many times `bytes` hold `name`.
@@ -694,30 +721,34 @@ fn count(bytes: &[u8], name: &[u8]) -> usize {
         .count()
 }
 
-/// Runs `binary`'s `make-snapshot` into a fresh directory beside it and fails
-/// unless each file matches, byte for byte, the one beside `binary` that its
-/// build embedded (cargo rebuilds `gro_cli` when either changes). A second
-/// process making the same snapshot proves it a function of its sources: a
-/// difference is hash order or uninitialized memory reaching the blob.
-fn reproduce(root: &Path, binary: &Path) -> StepResult {
-    let embedded = binary.parent().unwrap_or(root);
+/// Has the plain `fgro` that made `build`'s files ([`SnapshotDir::maker`])
+/// make each again into a fresh directory beside them, every command in
+/// another process, and fails unless each is the one the build embedded, byte
+/// for byte, and the binary holds it ([`embedded_parts`]).
+///
+/// The files first: one that differs was made from other sources than the
+/// checkout holds now, or isn't a function of them, as when hash order or
+/// uninitialized memory reaches it. Then the binary, read as a file, so a
+/// build that embedded other bytes than the ones beside it fails too.
+///
+/// It doesn't ask the binary, which has no command that makes them. So it
+/// says nothing of what the binary's own code would make, nor of which of its
+/// statics holds which bytes. The integration tests do, on a build of the same
+/// features and the `testing` ones: they fail on a snapshot that doesn't go
+/// with the code, and on a code cache V8 rejects. The off-build-tree run
+/// starts the binary itself from its snapshot, and can't see a rejected cache,
+/// which only makes a start slower.
+fn reproduce(root: &Path, build: &SnapshotBuild) -> StepResult {
+    let binary = &build.binary;
+    let maker = &build.snapshot.maker;
+    let embedded = Path::new(&build.snapshot.dir);
     let fresh = embedded.join("reproduce");
-    let fresh_arg = fresh.display().to_string();
     let _ = fs::remove_dir_all(&fresh);
-    // its stdout carries only deno_core's progress lines; its errors go to stderr
-    crate::cmd::run_program_to(
-        root,
-        &[],
-        binary,
-        &crate::cmd::relative(root, binary),
-        &["make-snapshot", &web_scripts_arg(root), &fresh_arg],
-        Stdio::null(),
-    )?;
-    for file in SNAPSHOT_FILES {
-        let read =
-            |path: &Path| fs::read(path).map_err(|error| XtaskError::io("read", path, error));
+    make_snapshot(root, maker, &fresh)?;
+    make_embed(root, maker, &fresh)?;
+    for file in SNAPSHOT_FILES.iter().chain(&EMBED_FILES) {
         let (expected, made) = (embedded.join(file), fresh.join(file));
-        let (expected_bytes, made_bytes) = (read(&expected)?, read(&made)?);
+        let (expected_bytes, made_bytes) = (read_file(&expected)?, read_file(&made)?);
         if expected_bytes != made_bytes {
             let offset = expected_bytes
                 .iter()
@@ -725,57 +756,112 @@ fn reproduce(root: &Path, binary: &Path) -> StepResult {
                 .position(|(a, b)| a != b)
                 .unwrap_or_else(|| expected_bytes.len().min(made_bytes.len()));
             return Err(XtaskError::Failed(format!(
-                "the snapshot isn't reproducible: {} ({} bytes) differs from the embedded {} \
-                 ({} bytes), first at byte {offset}; the made files are kept in {}",
-                made.display(),
-                made_bytes.len(),
+                "{} ({} bytes), which the build embeds, isn't what a second run makes of the \
+                 sources now, {} ({} bytes): they differ first at byte {offset}; the made files \
+                 are kept",
                 expected.display(),
                 expected_bytes.len(),
-                fresh.display()
+                made.display(),
+                made_bytes.len(),
             )));
         }
     }
+    let name = crate::cmd::relative(root, binary);
+    let parts = embedded_parts(&fresh)?;
+    let missing = not_held(&read_file(binary)?, &parts);
+    if !missing.is_empty() {
+        return Err(XtaskError::Failed(format!(
+            "{name} doesn't hold what its build makes of the sources now: no run of its bytes is \
+             {}; the made files are kept in {}",
+            missing.join(", "),
+            fresh.display()
+        )));
+    }
     let _ = fs::remove_dir_all(&fresh);
     println!(
-        "[xtask] {} reproduces its embedded snapshot byte for byte",
-        crate::cmd::relative(root, binary)
+        "[xtask] {name} holds the snapshot, the residual scripts, the embed, and the code caches \
+         a second run makes of the sources, byte for byte"
     );
     Ok(())
 }
 
-/// Runs `binary`'s `make-embed` on the checkout's `src` into a fresh
-/// directory beside it: a binary that embeds a blob fails there unless its
-/// own decodes, module by module, to the one the sources make now, so a
-/// build that included a stale `embed.bin` fails here, and unless its own
-/// code caches are keyed by what they were made for and are, byte for
-/// byte, the ones a second process makes from the binary's snapshot, that
-/// blob, and the pinned peer files, so a cache that isn't a function of
-/// them fails here too. The made files must
-/// also be the ones beside `binary`, byte for byte, which the next build
-/// would embed.
-fn check_embed(root: &Path, binary: &Path) -> StepResult {
-    let embedded = binary.parent().unwrap_or(root);
-    let fresh = embedded.join("embed_check");
-    let _ = fs::remove_dir_all(&fresh);
-    make_embed(root, binary, &fresh)?;
-    let read = |path: &Path| fs::read(path).map_err(|error| XtaskError::io("read", path, error));
-    for file in EMBED_FILES {
-        let (expected, made) = (embedded.join(file), fresh.join(file));
-        if read(&expected)? != read(&made)? {
-            return Err(XtaskError::Failed(format!(
-                "{} differs from {}, which the sources make now; the made files are kept",
-                expected.display(),
-                made.display()
-            )));
+/// What a binary built from the files in `dir` holds, by a name to print: the
+/// snapshot, the embed, and the code caches, each file whole, and each
+/// residual script's text, from the table.
+fn embedded_parts(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, XtaskError> {
+    let mut parts = Vec::new();
+    for file in std::iter::once(SNAPSHOT_FILE).chain(EMBED_FILES) {
+        parts.push((file.to_owned(), read_file(&dir.join(file))?));
+    }
+    let table = dir.join(RESIDUAL_TABLE_FILE);
+    let text = fs::read_to_string(&table).map_err(|error| XtaskError::io("read", &table, error))?;
+    let texts = residual_texts(&text).filter(|texts| !texts.is_empty());
+    parts.extend(texts.ok_or_else(|| {
+        XtaskError::Failed(format!(
+            "{} isn't the table `make-snapshot` writes, one `(specifier, text)` a line",
+            table.display()
+        ))
+    })?);
+    Ok(parts)
+}
+
+/// The `(specifier, text)` of each line of `table`, a `residual.rs`, that
+/// holds an entry, or `None` for one that isn't two string literals.
+fn residual_texts(table: &str) -> Option<Vec<(String, Vec<u8>)>> {
+    table
+        .lines()
+        .filter_map(|line| line.strip_prefix("    ("))
+        .map(|entry| {
+            let (specifier, rest) = string_literal(entry)?;
+            let (text, rest) = string_literal(rest.strip_prefix(", ")?)?;
+            (rest == "),").then(|| (specifier, text.into_bytes()))
+        })
+        .collect()
+}
+
+/// The string the Rust literal at the start of `source` names, and what
+/// follows it, or `None` for no literal or an escape `{:?}` doesn't write.
+fn string_literal(source: &str) -> Option<(String, &str)> {
+    let mut text = String::new();
+    let mut chars = source.strip_prefix('"')?.chars();
+    loop {
+        match chars.next()? {
+            '"' => return Some((text, chars.as_str())),
+            '\\' => text.push(match chars.next()? {
+                'n' => '\n',
+                'r' => '\r',
+                't' => '\t',
+                '0' => '\0',
+                same @ ('\\' | '"' | '\'') => same,
+                'u' => {
+                    let (digits, rest) = chars.as_str().strip_prefix('{')?.split_once('}')?;
+                    chars = rest.chars();
+                    char::from_u32(u32::from_str_radix(digits, 16).ok()?)?
+                }
+                _ => return None,
+            }),
+            plain => text.push(plain),
         }
     }
-    let _ = fs::remove_dir_all(&fresh);
-    println!(
-        "[xtask] {} embeds the modules src/lib holds now, with the code cache its snapshot \
-         makes of them",
-        crate::cmd::relative(root, binary)
-    );
-    Ok(())
+}
+
+/// The names of `parts` whose bytes lie nowhere in `binary`, in one pass over
+/// it: only where a part's first two bytes lie is any compared. One too short
+/// to have two is named too.
+fn not_held<'a>(binary: &[u8], parts: &'a [(String, Vec<u8>)]) -> Vec<&'a str> {
+    let mut starts = vec![false; 1 << 16];
+    for (_, bytes) in parts {
+        if let &[first, second, ..] = &bytes[..] {
+            starts[usize::from(u16::from_le_bytes([first, second]))] = true;
+        }
+    }
+    let mut missing: Vec<&(String, Vec<u8>)> = parts.iter().collect();
+    for (at, pair) in binary.windows(2).enumerate() {
+        if starts[usize::from(u16::from_le_bytes([pair[0], pair[1]]))] {
+            missing.retain(|(_, bytes)| bytes.len() < 2 || !binary[at..].starts_with(bytes));
+        }
+    }
+    missing.into_iter().map(|(name, _)| name.as_str()).collect()
 }
 
 /// Runs the smoke fixture with `binary` twice, once seeing the build tree and
@@ -912,7 +998,53 @@ fn cargo_home() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
+
+    /// The parts a binary doesn't hold are named: one with a byte changed,
+    /// one it holds the start of at its end alone, and one too short to look
+    /// for, and not one it holds, wherever it lies.
+    #[test]
+    fn not_held_names_each_part_the_binary_lacks() {
+        let part = |name: &str, bytes: &[u8]| (name.to_owned(), bytes.to_vec());
+        let parts = [
+            part("start", b"abc"),
+            part("middle", b"bcab"),
+            part("end", b"xyz"),
+            part("changed", b"abX"),
+            part("cut", b"yz!"),
+            part("short", b"a"),
+        ];
+        assert_eq!(not_held(b"abcab..xyz", &parts), ["changed", "cut", "short"]);
+        assert_eq!(not_held(b"", &parts).len(), parts.len());
+    }
+
+    /// The table's texts are read back as they were: each escape Rust's
+    /// `{:?}` writes of an ASCII string, and a quoted comma and parenthesis.
+    #[test]
+    fn residual_texts_reads_the_table_s_literals_back() {
+        let ascii: String = (0u8..128).map(char::from).collect();
+        let sources = [("ext:a/a.js", ascii.as_str()), ("ext:b.js", "\", \"),\n\\")];
+        let mut table =
+            String::from("// a comment\npub static RESIDUAL_LAZY_JS: &[(&str, &str)] = &[\n");
+        for (specifier, text) in sources {
+            writeln!(table, "    ({specifier:?}, {text:?}),").unwrap();
+        }
+        table.push_str("];\n");
+        let read = residual_texts(&table).unwrap();
+        assert_eq!(
+            read,
+            sources.map(|(specifier, text)| (specifier.to_owned(), text.as_bytes().to_vec()))
+        );
+        for broken in [
+            "    (\"a\", \"\\q\"),",
+            "    (\"a\"),",
+            "    (\"a\", \"b\")",
+        ] {
+            assert_eq!(residual_texts(broken), None, "{broken}");
+        }
+    }
 
     /// The snapshot is current only when its files exist and its stamp
     /// holds the key of the plain binary and vendored scripts by content:

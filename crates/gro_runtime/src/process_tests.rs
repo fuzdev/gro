@@ -276,7 +276,12 @@ for (const locale of locales) {
         }
         "snapshot_merged" => {
             let engine = init_engine(Confinement::Unconfined, &EngineOptions::default()).unwrap();
-            let error = make_snapshot_of(engine, extensions_merging_a_refused_op).unwrap_err();
+            let error = make_snapshot_of(
+                engine,
+                bootstrap::OWN_SOURCES,
+                extensions_merging_a_refused_op,
+            )
+            .unwrap_err();
             assert!(
                 matches!(
                     error,
@@ -295,7 +300,11 @@ for (const locale of locales) {
             // `deno_core` panics on a failed evaluation while it makes a
             // snapshot, rather than returning the error
             let made = std::panic::catch_unwind(move || {
-                make_snapshot_of(engine, extensions_importing_a_builtin)
+                make_snapshot_of(
+                    engine,
+                    bootstrap::OWN_SOURCES,
+                    extensions_importing_a_builtin,
+                )
             });
             let failure = match made {
                 Ok(Ok(_)) => panic!("a snapshot was made of a runtime that imported a builtin"),

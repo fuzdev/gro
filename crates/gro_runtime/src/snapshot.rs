@@ -90,7 +90,7 @@ use deno_core::snapshot::{CreateSnapshotOptions, create_snapshot};
 use deno_core::{Extension, ExtensionFileSource, ExtensionFileSourceCode, JsRuntime};
 
 use crate::BINARY_NAME;
-use crate::bootstrap::{self, Ops};
+use crate::bootstrap::{self, Ops, OwnSources};
 use crate::code_cache::scripts::ScriptCaches;
 use crate::engine::Engine;
 
@@ -132,7 +132,9 @@ pub const DENO_WEB_SCRIPTS: [&str; 14] = [
 ///
 /// The directory is given when the build runs, never compiled in, so a
 /// binary names no path of the machine that built it, and builds of one
-/// commit from two checkouts are the same bytes: it's the vendored crate's
+/// commit from two checkouts are the same bytes. gro's own JS comes with it,
+/// from the binary, so one that never makes a `WebScripts` carries no copy of
+/// that beside its snapshot's. The directory is the vendored crate's
 /// own (`vendor/deno_web/`), holding [`DENO_WEB_SCRIPTS`]. Its path is
 /// text, since `deno_core` takes each script's path as a `str`. A
 /// directory that lacks one fails before it's read: the making of a
@@ -145,6 +147,9 @@ pub struct WebScripts {
     /// The scripts as `deno_core` declares them, each `ext:deno_web/` and
     /// its file name, read from its path in the directory.
     files: &'static [ExtensionFileSource],
+    /// gro's own JS, which goes where `deno_web`'s does: to a start without
+    /// a snapshot and the making of one, and to no other.
+    own: OwnSources,
 }
 
 impl WebScripts {
@@ -165,6 +170,7 @@ impl WebScripts {
         Self {
             dir,
             files: files.leak(),
+            own: bootstrap::OWN_SOURCES,
         }
     }
 
@@ -207,6 +213,11 @@ impl WebScripts {
     /// The scripts as `deno_web`'s extension declares them.
     pub(crate) const fn files(self) -> &'static [ExtensionFileSource] {
         self.files
+    }
+
+    /// gro's own JS.
+    pub(crate) const fn own(self) -> OwnSources {
+        self.own
     }
 }
 
@@ -484,16 +495,17 @@ pub(crate) fn check_refused_functions(
 /// at an address the snapshot can't tell from another op's, or isn't
 /// registered (`check_refused_functions`).
 pub fn make_snapshot(engine: Engine, web_scripts: WebScripts) -> Result<Snapshot, SnapshotError> {
-    make_snapshot_of(engine, || {
+    make_snapshot_of(engine, web_scripts.own(), || {
         bootstrap::extensions(Ops::Kept, Some(web_scripts))
     })
 }
 
-/// [`make_snapshot`], from the extensions `listed` returns, the same list
-/// at each call: the runtime's own, but in a test of what a snapshot isn't
+/// [`make_snapshot`], from `own`'s class scripts and the extensions `listed`
+/// returns, the same list at each call: the runtime's own, but in a test of what a snapshot isn't
 /// made from.
 pub(crate) fn make_snapshot_of(
     _engine: Engine,
+    own: OwnSources,
     listed: impl Fn() -> Vec<Extension>,
 ) -> Result<Snapshot, SnapshotError> {
     // a second copy of the same list, to read the sources the snapshot leaves out
@@ -540,7 +552,7 @@ pub(crate) fn make_snapshot_of(
         }
     }
     // no snapshot holds a lazily loaded script of gro's own
-    residual_lazy_js.extend(bootstrap::residual_scripts().into_iter().map(
+    residual_lazy_js.extend(bootstrap::residual_scripts(own).into_iter().map(
         |(specifier, script)| ResidualSource {
             specifier: specifier.to_owned(),
             code: script,

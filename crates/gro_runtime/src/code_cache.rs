@@ -10,7 +10,7 @@
 //! cache of their own per engine ([`scripts`]).
 //!
 //! [`make_code_cache`] makes it in a process of its own, as the snapshot is
-//! made: a runtime started from the startup snapshot the binary embeds,
+//! made: a runtime started from the startup snapshot the binary will embed,
 //! on the engine a run has (`gro run` and a command of Gro's start with
 //! [`EngineOptions`]' defaults), compiles each module eagerly, every
 //! function in it rather than only those V8 would compile on a first run,
@@ -24,9 +24,9 @@
 //! starts, on the run's engine, and is held to the embed it was made for by
 //! its key, the BLAKE3 of the embed's blob: V8 checks only a source's
 //! length, and a run checks only that the cache holds as many modules as
-//! the embed. `cargo xtask build --verify` checks the key, having the
-//! binary remake its cache; a plain `cargo xtask build` is consistent
-//! because one `make-embed` makes both blobs and writes them as a pair.
+//! the embed. They agree because one `make-embed` makes both blobs and
+//! writes them as a pair, which `cargo xtask build --verify` makes again and
+//! looks for in the binary, byte for byte.
 //! The bytes of eager compilation are a function of the sources, the
 //! snapshot, and V8, byte for byte, in every process and checkout.
 //!

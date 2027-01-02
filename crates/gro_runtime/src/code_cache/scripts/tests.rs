@@ -101,7 +101,7 @@ fn the_web_scripts_are_cached_and_gro_s_own_apart() {
 /// name without the prefix find none.
 #[test]
 fn a_backing_script_s_cache_is_found_by_its_template() {
-    let scripts = gro_scripts(ScriptEngine::Run, None);
+    let scripts = gro_scripts(ScriptEngine::Run, crate::test_support::web_scripts());
     let sources: Vec<(&str, &str)> = scripts
         .iter()
         .map(|template| (template.specifier.as_str(), template.code.as_str()))
@@ -137,7 +137,7 @@ fn a_backing_script_s_cache_is_found_by_its_template() {
 /// imports no builtin and has none of those classes, caches none.
 #[test]
 fn a_run_caches_each_of_gro_s_scripts_once() {
-    let mut templates = gro_scripts(ScriptEngine::Run, None);
+    let mut templates = gro_scripts(ScriptEngine::Run, crate::test_support::web_scripts());
     let classes = templates.split_off(templates.len() - bootstrap::CLASS_SCRIPTS.len());
     for (script, (specifier, _)) in classes.iter().zip(bootstrap::CLASS_SCRIPTS) {
         assert_eq!(script.specifier, specifier);
@@ -159,7 +159,10 @@ fn a_run_caches_each_of_gro_s_scripts_once() {
         .collect();
     assert_eq!(made, texts);
     for engine in [ScriptEngine::Eval, ScriptEngine::EvalJit] {
-        assert!(gro_scripts(engine, None).is_empty(), "{engine:?}");
+        assert!(
+            gro_scripts(engine, crate::test_support::web_scripts()).is_empty(),
+            "{engine:?}"
+        );
     }
 }
 
@@ -239,7 +242,7 @@ fn a_template_s_cache_runs_as_the_script_it_is_handed_to() {
                 bootstrap::BACKING_SPECIFIERS[1],
                 "ext:gro/builtin/@fuzdev/gro/fs.ts?holder=1",
             ];
-            let mut templates = gro_scripts(ScriptEngine::Run, None);
+            let mut templates = gro_scripts(ScriptEngine::Run, crate::test_support::web_scripts());
             templates.retain(|script| script.specifier == BACKING_PREFIX);
             let caches: Vec<Vec<u8>> = {
                 let mut runtime = JsRuntime::new(deno_core::RuntimeOptions::default());

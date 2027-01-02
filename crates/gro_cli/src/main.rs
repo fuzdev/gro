@@ -24,8 +24,8 @@
 //! - `gro --help` and `gro help` print gro's own help, its commands
 //!   and their descriptions
 //! - grant flags (`-A`, or any argument starting `--allow-`) before
-//!   `eval`, `policy`, `trust`, `untrust`, `--version`, `--help`, `help`,
-//!   or an internal subcommand are refused, exit 2, before anything reads
+//!   `eval`, `policy`, `trust`, `untrust`, `--version`, `--help`, or `help`
+//!   are refused, exit 2, before anything reads
 //!   the project, since none takes one (`cli::parse`); before `run`, as in
 //!   `gro -A run x.ts`, the command line is a command of Gro's, whose
 //!   pre-pass refuses them, exit 2, saying grant flags go after the
@@ -105,9 +105,9 @@
 //!   (`make-embed` reads those from `node_modules`: `npm ci` first), all
 //!   read from `GRO_SNAPSHOT_DIR`, the commit from
 //!   `GRO_COMMIT`, and the version from `GRO_VERSION`; `cargo xtask build`
-//!   makes it in two stages, the first running the internal
-//!   `fgro make-snapshot <web-scripts> <dir>`, `fgro make-embed <src> <dir>`, and
-//!   `fgro make-script-cache <engine> <dir>` for each engine.
+//!   makes it in two stages, the first running the commands of a build
+//!   without the feature that make all of it (`make`), which a build with it
+//!   doesn't have.
 //!   Without it, `gro` evaluates the runtime's sources at startup, reading
 //!   the web extensions' JS from the build tree, embeds no library but
 //!   makes its copy from the build tree's `src/` the first time a run needs
@@ -136,6 +136,8 @@ mod error;
 mod eval;
 mod harden;
 mod listing;
+#[cfg(not(feature = "snapshot"))]
+mod make;
 mod policy;
 mod print;
 mod run;
@@ -152,10 +154,8 @@ use gro_runtime::net_helper::{self, HELPER_ARG};
 use gro_runtime::{phases, prices};
 
 use crate::cli::{Invocation, Task};
-use crate::embed::make_embed;
 use crate::error::CliError;
 use crate::print::stdout_line;
-use crate::snapshot::{make_script_cache, make_snapshot};
 use crate::thread::run_on_sized_stack;
 
 /// The caller must change the arguments before re-running.
@@ -269,9 +269,8 @@ fn run(task: &Task) -> u8 {
     let result = match task {
         Task::Version => stdout_line(version::version_line()).map_err(CliError::Stdout),
         Task::Help(text) => stdout_line(text.trim_end()).map_err(CliError::Stdout),
-        Task::MakeSnapshot(web_scripts, dir) => make_snapshot(web_scripts, dir),
-        Task::MakeEmbed(src, dir) => make_embed(src, dir),
-        Task::MakeScriptCache(engine, dir) => make_script_cache(*engine, dir),
+        #[cfg(not(feature = "snapshot"))]
+        Task::Make(make) => make.run().map_err(CliError::from),
         Task::Policy => policy::list_policy(),
         Task::Trust => trust::trust_project_dirs(),
         Task::Untrust => trust::untrust_project_dirs(),
@@ -297,8 +296,9 @@ mod tests {
         }
     }
 
-    /// Every first argument but gro's own commands, version, help,
-    /// and internal subcommands is a command of gro's, and so is none, every
+    /// Every first argument but gro's own commands, version, and help, and
+    /// the commands of a build with no snapshot that make what one with it
+    /// embeds, is a command of gro's, and so is none, every
     /// argument kept as written; grant flags before one of those words but
     /// `run` are refused instead.
     #[test]
@@ -332,12 +332,20 @@ mod tests {
             &["--version"],
             &["--help"],
             &["help"],
+        ] {
+            assert!(
+                !matches!(cli::parse(args), Ok(Invocation::Verb(_))),
+                "{args:?}"
+            );
+        }
+        for args in [
             &["make-snapshot", "web", "dir"],
             &["make-embed", "src", "dir"],
             &["make-script-cache", "run", "dir"],
         ] {
-            assert!(
-                !matches!(cli::parse(args), Ok(Invocation::Verb(_))),
+            assert_eq!(
+                matches!(cli::parse(args), Ok(Invocation::Verb(_))),
+                cfg!(feature = "snapshot"),
                 "{args:?}"
             );
         }
@@ -357,12 +365,15 @@ mod tests {
             (&["--allow-read=.", "policy"], "--allow-read=…", "policy"),
             (&["-A", "help"], "-A", "help"),
             (&["-A", "--help"], "-A", "--help"),
+            #[cfg(not(feature = "snapshot"))]
             (
                 &["-A", "make-snapshot", "web", "dir"],
                 "-A",
                 "make-snapshot",
             ),
+            #[cfg(not(feature = "snapshot"))]
             (&["-A", "make-embed", "src", "dir"], "-A", "make-embed"),
+            #[cfg(not(feature = "snapshot"))]
             (
                 &["-A", "make-script-cache", "eval", "dir"],
                 "-A",
@@ -448,16 +459,8 @@ mod tests {
         assert_eq!(code(&["run", "--allow-env", "a.js"]), EXIT_USAGE);
         assert_eq!(code(&["run", "--allow-env=A=1", "a.js"]), EXIT_USAGE);
         assert_eq!(code(&["--version", "run", "a.js"]), EXIT_USAGE);
+        #[cfg(not(feature = "snapshot"))]
         assert_eq!(code(&["make-snapshot"]), EXIT_USAGE);
-        assert_eq!(code(&["make-snapshot", "web"]), EXIT_USAGE);
-        assert_eq!(code(&["make-snapshot", "web", "a", "b"]), EXIT_USAGE);
-        assert_eq!(code(&["make-snapshot", "web", "--help"]), EXIT_USAGE);
-        assert_eq!(code(&["make-snapshot", "-x", "dir"]), EXIT_USAGE);
-        assert_eq!(code(&["make-embed"]), EXIT_USAGE);
-        assert_eq!(code(&["make-embed", "src"]), EXIT_USAGE);
-        assert_eq!(code(&["make-embed", "src", "a", "b"]), EXIT_USAGE);
-        assert_eq!(code(&["make-embed", "src", "--help"]), EXIT_USAGE);
-        assert_eq!(code(&["make-embed", "-x", "dir"]), EXIT_USAGE);
         assert_eq!(code(&["eval"]), EXIT_USAGE);
         assert_eq!(code(&["eval", "a.js", "b.js"]), EXIT_USAGE);
         assert_eq!(code(&["eval", "a.js", "--driver", "d.js"]), EXIT_USAGE);
@@ -487,36 +490,6 @@ mod tests {
             let error = cli::parse(args).err().unwrap_or_else(|| panic!("{args:?}"));
             (error.to_string(), error.exit_code())
         };
-        assert_eq!(
-            message(&["make-snapshot"]),
-            (
-                format!("usage: {BINARY_NAME} make-snapshot <web-scripts> <dir>"),
-                EXIT_USAGE
-            )
-        );
-        assert_eq!(
-            message(&["make-snapshot", "-x", "dir"]),
-            (
-                format!(
-                    "usage: {BINARY_NAME} make-snapshot <web-scripts> <dir> (it takes no flags)"
-                ),
-                EXIT_USAGE
-            )
-        );
-        assert_eq!(
-            message(&["make-embed", "src"]),
-            (
-                format!("usage: {BINARY_NAME} make-embed <src> <dir>"),
-                EXIT_USAGE
-            )
-        );
-        assert_eq!(
-            message(&["make-embed", "src", "--help"]),
-            (
-                format!("usage: {BINARY_NAME} make-embed <src> <dir> (it takes no flags)"),
-                EXIT_USAGE
-            )
-        );
         // a driver path is refused before an export is, in either order
         for args in [
             &["eval", "a.js", "--driver", "d.js", "--export", "x"][..],

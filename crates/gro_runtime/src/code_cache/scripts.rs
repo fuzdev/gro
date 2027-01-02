@@ -33,7 +33,7 @@
 //! the flags of the engine it is for ([`ScriptEngine`]): V8 rejects a cache
 //! made under other flags, and a run (`gro run` and a command of Gro's),
 //! eval, and eval with `--jit` each set others. A runtime started from the
-//! startup snapshot the binary embeds compiles each script as a run does,
+//! startup snapshot the binary will embed compiles each script as a run does,
 //! lazily, so the cache holds the functions V8
 //! compiles before the first call and none it would compile later, and
 //! serializes it. A cache compiled eagerly would hold every function and
@@ -199,12 +199,9 @@ pub fn is_cached(specifier: &str) -> bool {
 /// The residual web scripts `<dir>/residual.txt` names that the build
 /// caches ([`is_cached`]), each read from its file on the build machine.
 ///
-/// `deno_web`'s are read in `web_scripts`: with none, `deno_web` declares
-/// no script, and each it lists is undeclared.
-///
-/// That's where a runtime with no snapshot reads the web extensions'
-/// sources, so it's what a binary that embeds no snapshot makes its script
-/// caches of (`crate::snapshot::RESIDUAL_LIST_FILE`).
+/// `deno_web`'s are read in `web_scripts`, where a runtime with no snapshot
+/// reads them too: a binary that embeds no snapshot makes the script caches
+/// of these (`crate::snapshot::RESIDUAL_LIST_FILE`).
 ///
 /// # Errors
 ///
@@ -212,12 +209,12 @@ pub fn is_cached(specifier: &str) -> bool {
 /// web extension declares.
 pub fn read_listed_scripts(
     dir: &Path,
-    web_scripts: Option<WebScripts>,
+    web_scripts: WebScripts,
 ) -> Result<Vec<ScriptSource>, CodeCacheError> {
     let path = dir.join(RESIDUAL_LIST_FILE);
     let list = std::fs::read_to_string(&path)
         .map_err(|source| CodeCacheError::ResidualList { path, source })?;
-    let extensions = bootstrap::extensions(Ops::Kept, web_scripts);
+    let extensions = bootstrap::extensions(Ops::Kept, Some(web_scripts));
     let mut scripts = Vec::new();
     for specifier in list.lines().filter(|specifier| is_cached(specifier)) {
         let file = extensions
@@ -245,18 +242,15 @@ pub fn read_listed_scripts(
 ///
 /// None for an engine that loads none of them
 /// ([`ScriptEngine::caches_gro_scripts`]), and otherwise each distinct text
-/// among the backing scripts of `table`, in its order, then the
-/// class scripts.
-///
-/// `table` is a snapshot's table of residual lazy scripts, a binary's own;
-/// with none, the table a runtime that starts without a snapshot makes,
-/// which holds the same texts.
+/// among the backing scripts, in their specifiers' order, then the class
+/// scripts, `web_scripts`'s, as the table of residual lazy scripts that a
+/// snapshot's maker writes holds each.
 #[must_use]
-pub fn gro_scripts(engine: ScriptEngine, table: Option<&[(&str, &str)]>) -> Vec<ScriptSource> {
+pub fn gro_scripts(engine: ScriptEngine, web_scripts: WebScripts) -> Vec<ScriptSource> {
     if !engine.caches_gro_scripts() {
         return Vec::new();
     }
-    let table = table.unwrap_or_else(|| bootstrap::source_residual_scripts());
+    let table = bootstrap::source_residual_scripts(web_scripts.own());
     let mut scripts: Vec<ScriptSource> = Vec::new();
     for (_, code) in table
         .iter()
@@ -308,8 +302,8 @@ impl<'a> ScriptCache<'a> {
         PeerCache::decode(blob).map(Self)
     }
 
-    /// Whether its caches are keyed by its entries, which
-    /// `make-script-cache` checks of the blob a binary embeds.
+    /// Whether its caches are keyed by its entries, which a start never
+    /// checks: `gro_cli`'s tests do, of the blobs its build embeds.
     #[must_use]
     pub fn is_keyed(&self) -> bool {
         self.0.is_keyed()
