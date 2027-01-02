@@ -601,7 +601,7 @@ For a command that may start a program, the box executes:
 - the system's programs
 - each pinned program's file (`node`'s among them)
 - each program's own temporary directory, where test suites run scripts they write
-- the project's `node_modules` and the linked packages, each on its real tree, for a native binary a tool may run, like esbuild's under Vite
+- the project's `node_modules` and the linked packages, each on its real tree, for a native binary a tool may run, like TypeScript's `tsc`
 - the directories `--allow-run-in=` names
 
 Two programs' boxes execute more:
