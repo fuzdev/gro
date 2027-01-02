@@ -655,7 +655,7 @@ gro's are its own ([net](#net-on-gro), [watch](#watch-on-gro)).
 The types are the runtime's, and the Node implementation runs the same ops, but Node can't enforce what the runtime does.
 Its checks are a [guardrail](glossary.md#guardrail) against mistakes, not a boundary, and each gap is documented here rather than the API weakened to match.
 
-Where a gap says what the runtime does, that's built for the modules on gro ([the table](#the-modules)), and the design for the rest.
+Where a gap says what the runtime does, that's built.
 
 - Any module can import the `node:` builtin a host module stands for, and the `process` global and the global `fetch` stay.
   So a narrowed handle of any module holds only the code that uses it.

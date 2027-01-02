@@ -330,7 +330,7 @@ TypeScript is stripped, not compiled, so only erasable syntax loads ([typescript
 - The box reads the whole project, so `.env*` files and any other secret kept in the tree are readable to every process in a run
   ([box](box.md#open)).
   With `--allow-net=`, the project's code can send them to the hosts the flag names, with no other flag.
-    So can a package accepted `net`, but only to those of the flag's hosts that its entry also names.
+  So can a package accepted `net`, but only to those of the flag's hosts that its entry also names.
 - The link check is a [boundary](glossary.md#boundary) for what a package obtains by importing a host module.
   The directories a package's `fs` reaches and the hosts its `net` reaches are each only a [guardrail](glossary.md#guardrail) until the intrinsics are frozen.
   Until then, a package granted nothing can patch a shared prototype and catch a handle the project passes through it.

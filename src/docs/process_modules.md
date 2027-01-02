@@ -35,7 +35,7 @@ Each module exports a binding of its own name:
 | `pid.ts`             | `pid`                   | an observation           | none         |
 | `runtime_version.ts` | `runtime_version`       | an observation           | none         |
 
-The grants are the design. [The modules](host_modules.md#the-modules) marks which of these are on gro.
+All of these are on gro ([the modules](host_modules.md#the-modules)).
 
 A module's use of the process shows in its imports, as for `fs` and `spawn`.
 One that writes progress imports `stdout`, and holds neither `stdin` nor the environment.
@@ -146,7 +146,7 @@ The type of `stdout` and `stderr` is `ProcessOutput`, declared in `stdout.ts`. `
 - `pid` is for display, and for naming what only this process writes, like a temporary or lock file.
   Nothing in the host modules takes a pid, so holding one reaches no process.
   In a run with a [process list of its own](box.md#the-runs-process-list), `pid` is the run's id there, a random one that names nothing outside the run.
-- `runtime_version` is an opaque string like `node/v24.14.0`.
+- `runtime_version` is an opaque string like `node/v26.15.0`.
   Use it for display, or to key a cache by the runtime that made it, and compare it for equality only.
 
 ## Errors
@@ -171,7 +171,7 @@ Both error modules are apart from the host modules, so matching an error grants 
 
 ## On gro
 
-The process modules [the table](host_modules.md#the-modules) marks built are builtin modules on gro, each exporting what its Node module does:
+The process modules are builtin modules on gro, each exporting what its Node module does:
 
 - `args.ts`: `args` is a frozen array of strings. Under `gro run` it's every argument after the file, as written.
   Under `gro <command>` it's the command line without its grant flags.
