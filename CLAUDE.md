@@ -126,9 +126,10 @@ library that `.cargo/config.toml` names and pins by SHA-256
 `cargo xtask fetch-v8` (or any xtask that builds) before plain cargo, which
 fails on the missing file. `cargo xtask fetch-wpt` does the same for the
 web-platform-tests that `gro_cli`'s `tests/wpt.rs` and `tests/net_helper/` run.
-`.cargo/config.toml` also links with `-z pack-relative-relocs` and
-`--icf=safe`; `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` in the environment
-replaces its flags and drops both.
+`.cargo/config.toml` also links with `-z pack-relative-relocs`,
+`--icf=safe`, and `-O2`, lld's own level; `RUSTFLAGS` or
+`CARGO_ENCODED_RUSTFLAGS` in the environment replaces its flags and drops
+them all.
 
 **Commands.** The toolchain is pinned in `rust-toolchain.toml`. Each
 command's steps are its module's doc under `crates/xtask/src/` (`main.rs`

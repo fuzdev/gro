@@ -161,6 +161,14 @@ opt-level = "s"
 [profile.release.package.rustls-webpki]
 opt-level = "s"
 
+# The glue between JS and Rust for size: it costs a start and an eval about 0.1%
+# more user instructions. V8, which runs the JS, is a prebuilt library, which no
+# level here reaches
+[profile.release.package.deno_core]
+opt-level = "s"
+[profile.release.package.serde_v8]
+opt-level = "s"
+
 # For profiling by hand (`perf record`, `perf report`, `perf annotate`):
 # `release` plus what a profiler needs, symbols and line tables. Line tables
 # rather than full debuginfo keep the link output small. Neither setting is
