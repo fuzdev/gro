@@ -2,4 +2,4 @@
 '@fuzdev/gro': minor
 ---
 
-break: the Node floor is 26.15
+**breaking** feat: the Node floor is 26.15

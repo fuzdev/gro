@@ -2,7 +2,7 @@
 '@fuzdev/gro': minor
 ---
 
-break: require `@sveltejs/package` 4, which writes modules, components, and assets to `dist/src/` and type declarations to `dist/types/`
+**breaking** feat: require `@sveltejs/package` 4, which writes modules, components, and assets to `dist/src/` and type declarations to `dist/types/`
 
 - the generated `exports` point there, with a component's types at `dist/types/*.d.svelte.ts`. A `.json` module is copied to both. Run `gro sync` after upgrading
 - rename a path into `dist` by hand, as `bin` and a package's task path have: `dist/foo.js` is `dist/src/foo.js`
