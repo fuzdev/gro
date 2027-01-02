@@ -327,7 +327,11 @@ const OUT_OF_REACH_BACKSTOP: &str = "the eval's heap stopped growing under the p
 /// room the cap needs, whether the near-heap-limit callback stops the run
 /// (a limit above what the heap at its cap takes) or the heap's pages run V8 out of memory
 /// first, when the out-of-memory backstop writes its prepared envelope, with
-/// no `access`, and exits 1 (a limit well under the heap's cap).
+/// no `access`, and exits 1 (a limit well under the heap's cap). Which of the two
+/// a low limit ends in is whose page fails first: an allocation of the run's own
+/// thread is retried through the callback, and a collection's isn't. So
+/// `heap_chain.js` reached the backstop in every run measured, where `heap_grow.js`
+/// is at times stopped as the array that holds the rest grows, on few or busy CPUs.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -355,7 +359,7 @@ fn the_memory_cap_fails_the_eval_as_memory() {
     run.assert_failed("memory", 1);
     assert_eq!(run.message(), OUT_OF_REACH_STOPPED);
     assert_eq!(run.envelope["access"], json!({"dynamic": []}));
-    let run = eval_under_data_limit(256 << 20, &["heap_grow.js"]);
+    let run = eval_under_data_limit(256 << 20, &["heap_chain.js"]);
     run.assert_failed("memory", 1);
     assert_eq!(run.message(), OUT_OF_REACH_BACKSTOP);
     assert_eq!(run.envelope["access"], Value::Null);
@@ -433,7 +437,10 @@ const BACKSTOP_RUNS: usize = 16;
 /// exit ends the process before the write lands. Stdout is a regular file,
 /// where an exit cuts a write in progress (one to a pipe is cut only before
 /// it starts), and the eval runs [`BACKSTOP_RUNS`] times, since how many
-/// threads run out together, and when, varies from run to run.
+/// threads run out together, and when, varies from run to run. On few or busy CPUs the
+/// near-heap-limit callback stops some of the runs first, whose envelope is
+/// the run's own, so what each ends in is counted. `heap_chain.js` reached
+/// the backstop but gives V8's workers too little to share to run out together.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
@@ -442,6 +449,8 @@ const BACKSTOP_RUNS: usize = 16;
 fn the_backstop_s_envelope_lands_when_threads_run_out_together() {
     let _turn = memory_heavy_turn();
     let scratch = Scratch::new("backstop_to_file", &[]);
+    let stopped = OUT_OF_REACH_STOPPED.replace("700 MiB", "256 MiB");
+    let mut backstops = 0;
     for run in 0..BACKSTOP_RUNS {
         let path = scratch.0.join(format!("{run}.json"));
         let output = support::spawn_to_file(
@@ -455,9 +464,14 @@ fn the_backstop_s_envelope_lands_when_threads_run_out_together() {
             stderr: String::from_utf8(output.stderr).unwrap(),
         });
         eval.assert_failed("memory", 1);
+        if eval.message() == stopped {
+            continue;
+        }
         assert_eq!(eval.message(), OUT_OF_REACH_BACKSTOP, "run {run}");
         assert_eq!(eval.envelope["access"], Value::Null, "run {run}");
+        backstops += 1;
     }
+    assert!(backstops > 0, "no run reached the backstop");
 }
 
 /// Linux's `O_NONBLOCK` on `x86_64` and `aarch64`, `libc` being no dependency of
