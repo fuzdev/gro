@@ -725,6 +725,8 @@ impl Future for ChildTask {
             if std::mem::take(&mut state.stop_asked) {
                 state.stop(None);
             }
+            // before the timeout and the exit are read, so an abort made while
+            // the thread was kept is counted first
             if state.abort.as_ref().is_some_and(|abort| abort.poll(cx)) {
                 state.stop(Some(Stop::Aborted));
             }

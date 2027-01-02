@@ -78,8 +78,7 @@ break without noticing, each with the file that owns it.
 - Every row's members are native, declared through `native_members!`
   (`host/native.rs`), and made by the one function a backing script calls,
   `host::namespace`: each checks the grant before anything else. A member that
-  settles later is `host/later.rs`'s. `net`'s members are in the table and its row
-  isn't, so no program can import them. What its root reaches is read from the
+  settles later is `host/later.rs`'s. What `net`'s root reaches is read from the
   run's grant (`host/net/client.rs`).
 - Gro declares no `deno_core` op but the refusal eval puts in place of the ops it
   refuses. A native function the bootstrap or a web script calls joins the table

@@ -563,6 +563,10 @@ pub struct LinkStream {
     stream: UnixStream,
     entry: Entry,
     /// The address connected to.
+    #[cfg_attr(
+        not(any(test, feature = "testing")),
+        expect(dead_code, reason = "only tests ask which address the helper chose")
+    )]
     pub address: SocketAddr,
 }
 

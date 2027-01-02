@@ -39,13 +39,6 @@ mod grant;
 pub mod handle;
 pub mod later;
 pub mod native;
-#[cfg_attr(
-    not(any(test, feature = "testing")),
-    expect(
-        dead_code,
-        reason = "the network past a run's own programs, by its helper, which no grant reaches yet"
-    )
-)]
 pub mod net;
 pub mod spawn;
 pub mod stdin;

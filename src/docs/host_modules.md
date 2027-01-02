@@ -315,7 +315,10 @@ The watch goes on for everything else, and nothing is thrown or printed.
 - Past the watch limit it's an `io_error` whose cause names `fs.inotify.max_user_watches`, since Linux's own text, "No space left on device", reads as a full disk.
 
 **A watcher ends** on `close()`, `await using`, leaving its `for await`, or `signal` aborting, which drop the events not yet read.
-A `signal` that aborts before `watch.dir` resolves rejects the call with its reason.
+A `signal` already aborted rejects the call with its reason.
+
+- On Node so does one that aborts before `watch.dir` resolves.
+- On gro the watch is in place once the call returns, so an abort after that ends the watcher, and the call still resolves to it.
 
 When the watched directory is removed, moved, or replaced by another directory or a symlink,
 the iteration delivers what was queued and then throws `FsError` `not_found`.

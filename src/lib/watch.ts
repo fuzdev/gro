@@ -23,8 +23,8 @@
  *   consecutive `rescan`s, with the first `error` among them.
  * - Debouncing is the caller's.
  *
- * This is the Node implementation, over chokidar. It misses or misreports some changes without an
- * error or a `rescan`:
+ * This is the Node implementation, over chokidar, and on gro the import is a builtin module with the
+ * same members. The Node one misses or misreports some changes without an error or a `rescan`:
  *
  * - One directory's events can arrive out of order when they happen close together: creating one
  *   file and then deleting another can report the `delete` first.
@@ -109,8 +109,9 @@ export interface WatchDirOptions {
 	 */
 	recursive?: boolean;
 	/**
-	 * Ends the watch when it aborts. Before `watch.dir` resolves, the call rejects
-	 * with its reason; after, the iteration ends.
+	 * Ends the watch when it aborts. One already aborted rejects the call with its reason, and on
+	 * Node so does one that aborts before `watch.dir` resolves. On gro a later abort only ends the
+	 * iteration.
 	 */
 	signal?: AbortSignal;
 	/**

@@ -1,8 +1,8 @@
 /**
  * The stdin host module: the running process's standard input, as an import rather than a global.
  *
- * This is the Node implementation. Here any module can still read `process.stdin`. The rest is in
- * `src/docs/process_modules.md`.
+ * This is the Node implementation, and on gro the import is a builtin module with the same members.
+ * Here any module can still read `process.stdin`. The rest is in `src/docs/process_modules.md`.
  *
  * @module
  */

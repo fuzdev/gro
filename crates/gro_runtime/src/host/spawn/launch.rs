@@ -64,9 +64,9 @@
 //!
 //! The result is a frozen null-prototype record, as the Node module's:
 //! `kind` and `code` for `exited`, `signal` and `signal_number` for
-//! `signaled`, or `code`, `signal`, and `signal_number` for `timed_out` and
-//! `aborted`, with the code `null` or the signal and its number; and for a captured
-//! call `stdout`, `stderr`, and `truncated`, `out`'s decoded as UTF-8 whole
+//! `signaled`, or all three for `timed_out` and `aborted`, with `null` for
+//! what the child didn't end by, the code or the signal and its number; and for a
+//! captured call `stdout`, `stderr`, and `truncated`, `out`'s decoded as UTF-8 whole
 //! with `U+FFFD` for what isn't, a byte order mark kept, and `out_bytes`'
 //! each a `Uint8Array` of its own buffer, from the isolate's allocator. A
 //! signal is named as Node names it, a real-time one as `SIGRTMIN+n`, and
