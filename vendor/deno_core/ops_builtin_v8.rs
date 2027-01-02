@@ -250,18 +250,14 @@ pub fn op_drain_pending_rejections<'s>(
     return v8::undefined(scope).into();
   }
   let len = pending.len();
-  let arr = v8::Array::new(scope, (len * 3) as i32);
-  let mut idx = 0u32;
+  // gro patch: the array made with its elements, since one set by index runs a setter of a program's on `Array.prototype`, which could hide a rejection
+  let mut elements: Vec<v8::Local<v8::Value>> = Vec::with_capacity(len * 3);
   while let Some((promise, reason, async_context)) = pending.pop_front() {
-    let p = v8::Local::new(scope, promise);
-    let r = v8::Local::new(scope, reason);
-    let c = v8::Local::new(scope, async_context);
-    arr.set_index(scope, idx, p.into());
-    arr.set_index(scope, idx + 1, r);
-    arr.set_index(scope, idx + 2, c);
-    idx += 3;
+    elements.push(v8::Local::new(scope, promise).into());
+    elements.push(v8::Local::new(scope, reason));
+    elements.push(v8::Local::new(scope, async_context));
   }
-  arr.into()
+  v8::Array::new_with_elements(scope, &elements).into()
 }
 
 pub struct EvalContextError<'s> {

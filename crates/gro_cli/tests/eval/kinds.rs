@@ -385,6 +385,24 @@ fn a_module_s_throw_is_module_threw_over_its_jobs_rejections() {
     );
 }
 
+/// The first rejection no one handled is the error however many came with it.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_first_of_very_many_rejections_is_the_error() {
+    let run = eval(&["reject_many.js", "--jit"]);
+    run.assert_failed("module_threw", 1);
+    assert_eq!(
+        run.message(),
+        format!(
+            "Uncaught (in promise) Error: e2\n    at {}/reject_many.js:4:49",
+            fixtures_frame_url()
+        )
+    );
+}
+
 /// A listener's throw fails the evaluation with the program's own error,
 /// reported once the dispatch has finished, the listeners after it run,
 /// and the code that dispatched has run.

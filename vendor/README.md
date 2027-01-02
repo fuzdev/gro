@@ -361,6 +361,36 @@ The sites:
 Reportable upstream: yes, as an unhandled rejection order that differs from
 Node's.
 
+### Very many rejections, reported and handled
+
+A turn's rejections were handed to JS as a call's arguments, three for each.
+Arguments are on the stack, so at about 40,000 rejections the call threw a
+`RangeError`, which was reported in place of the first rejection. And the
+pending rejections were a list, which each handler added to a rejected
+promise walked whole, so handling many in the turn they were made in took
+time by the square of their number.
+
+- `runtime/jsruntime.rs`, `dispatch_rejections`, and `01_core.js`,
+  `__handleRejections`: hand them over as one array, whose elements are its
+  own, so a read reaches no index accessor of a program's
+- `ops_builtin_v8.rs`, `op_drain_pending_rejections`, the other path that
+  hands them over: makes its array with its elements. It set each by index,
+  which runs a setter of a program's on `Array.prototype`, so one that
+  emptied the array hid a rejection and the run exited 0
+- `runtime/exception_state.rs`, `pending_promise_rejections`: a map by
+  promise, each entry with its place in the order the rejections came, which
+  `next_promise_rejection` counts. `track_promise_rejection` adds to it and
+  removes from it by promise, and `take_pending_promise_rejections` sorts
+  what it takes by place
+
+`gro_cli`'s `the_first_of_very_many_rejections_is_reported` and
+`very_many_rejections_handled_in_their_turn_are_no_failure`, and eval's
+`the_first_of_very_many_rejections_is_the_error`, hold it, and `gro_cli`'s
+`an_index_setter_hides_no_rejection` the array's elements.
+
+Reportable upstream: yes, as an error reported in place of the program's, and
+as quadratic time.
+
 ### A next tick before a drain's rejections, under a module's throw
 
 gro's bootstrap reports an event listener's throw from `deno_core`'s

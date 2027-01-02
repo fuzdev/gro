@@ -37,6 +37,38 @@ index 4dbcb4b..37c561f 100644
        this.next = null;
      }
      isEmpty() {
+diff --git a/01_core.js b/01_core.js
+index 0b132a6..3692c38 100755
+--- a/01_core.js
++++ b/01_core.js
+@@ -475,20 +475,21 @@
+ 
+   // Phase 2: Handle unhandled promise rejections.
+   // Called from Rust with a flat array: [promise, reason, context, promise, reason, context, ...]
+-  function __handleRejections() {
+-    for (let i = 0; i < arguments.length; i += 3) {
++  // gro patch: the array is the one argument, never spread into the call
++  function __handleRejections(rejections) {
++    for (let i = 0; i < rejections.length; i += 3) {
+       // Restore the async context that was active when the promise was
+       // rejected, so that AsyncLocalStorage.getStore() works correctly
+       // inside unhandledrejection handlers (matching Node.js behavior).
+       const prevContext = getAsyncContext();
+-      setAsyncContext(arguments[i + 2]);
++      setAsyncContext(rejections[i + 2]);
+       try {
+         const handled = unhandledPromiseRejectionHandler(
+-          arguments[i],
+-          arguments[i + 1],
++          rejections[i],
++          rejections[i + 1],
+         );
+         if (!handled) {
+-          const err = arguments[i + 1];
++          const err = rejections[i + 1];
+           op_dispatch_exception(err, true);
+         }
+       } finally {
 diff --git a/LICENSE b/LICENSE
 new file mode 100644
 index 0000000..262238f
@@ -466,10 +498,10 @@ index 73f76e0..9a953c6 100644
          .module_map_rc
          .build_synthetic_esm_module(
 diff --git a/ops_builtin_v8.rs b/ops_builtin_v8.rs
-index cfe5fcf..1b6fa9d 100644
+index cfe5fcf..0a74420 100644
 --- a/ops_builtin_v8.rs
 +++ b/ops_builtin_v8.rs
-@@ -244,7 +244,8 @@ pub fn op_drain_pending_rejections<'s>(
+@@ -244,23 +244,20 @@ pub fn op_drain_pending_rejections<'s>(
    scope: &mut v8::PinScope<'s, '_>,
  ) -> v8::Local<'s, v8::Value> {
    let exception_state = JsRealm::exception_state_from_scope(scope);
@@ -479,7 +511,29 @@ index cfe5fcf..1b6fa9d 100644
    if pending.is_empty() {
      return v8::undefined(scope).into();
    }
-@@ -1408,6 +1409,8 @@ pub fn op_set_wasm_streaming_callback(
+   let len = pending.len();
+-  let arr = v8::Array::new(scope, (len * 3) as i32);
+-  let mut idx = 0u32;
++  // gro patch: the array made with its elements, since one set by index runs a setter of a program's on `Array.prototype`, which could hide a rejection
++  let mut elements: Vec<v8::Local<v8::Value>> = Vec::with_capacity(len * 3);
+   while let Some((promise, reason, async_context)) = pending.pop_front() {
+-    let p = v8::Local::new(scope, promise);
+-    let r = v8::Local::new(scope, reason);
+-    let c = v8::Local::new(scope, async_context);
+-    arr.set_index(scope, idx, p.into());
+-    arr.set_index(scope, idx + 1, r);
+-    arr.set_index(scope, idx + 2, c);
+-    idx += 3;
++    elements.push(v8::Local::new(scope, promise).into());
++    elements.push(v8::Local::new(scope, reason));
++    elements.push(v8::Local::new(scope, async_context));
+   }
+-  arr.into()
++  v8::Array::new_with_elements(scope, &elements).into()
+ }
+ 
+ pub struct EvalContextError<'s> {
+@@ -1408,6 +1405,8 @@ pub fn op_set_wasm_streaming_callback(
  /// `op_set_wasm_streaming_callback`. This is installed once at isolate creation
  /// so that it survives v8 re-installing the `WebAssembly` object (and resetting
  /// the isolate-wide streaming callback) on every newly created context.
@@ -502,11 +556,35 @@ index b381266..e608ec0 100644
        // Short-circuit if the module is already cached and we know it won't error.
        return Some(promise);
 diff --git a/runtime/exception_state.rs b/runtime/exception_state.rs
-index 440ad83..8a0cd71 100644
+index 440ad83..7ad316d 100644
 --- a/runtime/exception_state.rs
 +++ b/runtime/exception_state.rs
-@@ -23,6 +23,8 @@ pub(crate) struct ExceptionState {
+@@ -2,6 +2,8 @@
+ 
+ use std::cell::Cell;
+ use std::cell::RefCell;
++// gro patch: the pending rejections are kept by promise
++use std::collections::HashMap;
+ use std::collections::VecDeque;
+ 
+ use crate::error::JsError;
+@@ -14,15 +16,19 @@ pub(crate) struct ExceptionState {
+   dispatched_exception: Cell<Option<v8::Global<v8::Value>>>,
+   dispatched_exception_is_promise: Cell<bool>,
+   #[allow(clippy::type_complexity, reason = "complex type is necessary here")]
++  // gro patch: kept by promise, each with its place in the order they came, so a handler added to one of many costs no walk of the rest
+   pub(crate) pending_promise_rejections: RefCell<
+-    VecDeque<(
++    HashMap<
+       v8::Global<v8::Promise>,
+-      v8::Global<v8::Value>,
+-      v8::Global<v8::Value>,
+-    )>,
++      (u64, v8::Global<v8::Value>, v8::Global<v8::Value>),
++    >,
    >,
++  // gro patch: the place the next pending rejection takes
++  next_promise_rejection: Cell<u64>,
    pub(crate) pending_handled_promise_rejections:
      RefCell<VecDeque<(v8::Global<v8::Promise>, v8::Global<v8::Value>)>>,
 +  // gro patch: what each module evaluation that rejected threw, so its unhandled rejection is reported ahead of those its jobs made in the same batch
@@ -514,7 +592,7 @@ index 440ad83..8a0cd71 100644
    pub(crate) js_build_custom_error_cb:
      RefCell<Option<v8::Global<v8::Function>>>,
    /// Map of registered error class name to its constructor (the JS
-@@ -48,6 +50,8 @@ impl ExceptionState {
+@@ -48,6 +54,8 @@ impl ExceptionState {
      self.js_handled_promise_rejection_cb.borrow_mut().take();
      self.js_format_exception_cb.borrow_mut().take();
      self.pending_promise_rejections.borrow_mut().clear();
@@ -523,7 +601,7 @@ index 440ad83..8a0cd71 100644
      self.dispatched_exception.set(None);
    }
  
-@@ -73,6 +77,10 @@ impl ExceptionState {
+@@ -73,6 +81,10 @@ impl ExceptionState {
      exception: v8::Global<v8::Value>,
      promise: bool,
    ) {
@@ -534,7 +612,7 @@ index 440ad83..8a0cd71 100644
      self.dispatched_exception.set(Some(exception));
      self.dispatched_exception_is_promise.set(promise);
    }
-@@ -116,6 +124,40 @@ impl ExceptionState {
+@@ -116,6 +128,47 @@ impl ExceptionState {
      .map(|global| v8::Local::new(scope, global))
    }
  
@@ -548,8 +626,15 @@ index 440ad83..8a0cd71 100644
 +    v8::Global<v8::Value>,
 +    v8::Global<v8::Value>,
 +  )> {
-+    let rejections =
-+      std::mem::take(&mut *self.pending_promise_rejections.borrow_mut());
++    let mut rejections: Vec<_> =
++      std::mem::take(&mut *self.pending_promise_rejections.borrow_mut())
++        .into_iter()
++        .collect();
++    rejections.sort_unstable_by_key(|(_, (place, _, _))| *place);
++    let rejections: VecDeque<_> = rejections
++      .into_iter()
++      .map(|(promise, (_, reason, context))| (promise, reason, context))
++      .collect();
 +    let mut reasons = self.module_evaluation_rejections.borrow_mut();
 +    if reasons.is_empty() {
 +      return rejections;
@@ -575,6 +660,36 @@ index 440ad83..8a0cd71 100644
    /// Tracks this promise rejection until we have a chance to give it to the unhandled promise rejection handler.
    /// This performs the role of `HostPromiseRejectionTracker` from https://262.ecma-international.org/14.0/#sec-host-promise-rejection-tracker.
    ///
+@@ -144,11 +197,13 @@ impl ExceptionState {
+         let error_global = v8::Global::new(scope, error);
+         let async_context = scope.get_continuation_preserved_embedder_data();
+         let async_context_global = v8::Global::new(scope, async_context);
+-        self.pending_promise_rejections.borrow_mut().push_back((
++        // gro patch: kept by promise, at the next place in the order
++        let place = self.next_promise_rejection.get();
++        self.next_promise_rejection.set(place + 1);
++        self.pending_promise_rejections.borrow_mut().insert(
+           promise_global,
+-          error_global,
+-          async_context_global,
+-        ));
++          (place, error_global, async_context_global),
++        );
+       }
+       PromiseHandlerAddedAfterReject => {
+         // The code has until the event loop yields to attach a handler and avoid an unhandled rejection
+@@ -156,9 +211,8 @@ impl ExceptionState {
+         // in this list and remove it. If it doesn't exist, that means it was already "handled as unhandled"
+         // and we need to fire a rejectionhandled event.
+         let mut rejections = self.pending_promise_rejections.borrow_mut();
+-        let previous_len = rejections.len();
+-        rejections.retain(|(key, _, _)| key != &promise_global);
+-        if rejections.len() == previous_len {
++        // gro patch: found by promise, without a walk of the others
++        if rejections.remove(&promise_global).is_none() {
+           // Don't hold the lock while we go back into v8
+           drop(rejections);
+           // The unhandled rejection was already delivered, so this means we need to deliver a
 diff --git a/runtime/jsrealm.rs b/runtime/jsrealm.rs
 index 442f402..282c67a 100644
 --- a/runtime/jsrealm.rs
@@ -610,7 +725,7 @@ index 442f402..282c67a 100644
      {
        let ctx = v8::Local::new(scope, self.context());
 diff --git a/runtime/jsruntime.rs b/runtime/jsruntime.rs
-index 2ed3861..a51de22 100644
+index 2ed3861..857cd6d 100644
 --- a/runtime/jsruntime.rs
 +++ b/runtime/jsruntime.rs
 @@ -102,7 +102,6 @@ use crate::extension_set;
@@ -1114,7 +1229,18 @@ index 2ed3861..a51de22 100644
  
      let mut args: SmallVec<[v8::Local<v8::Value>; 16]> =
        SmallVec::with_capacity(rejections.len() * 3);
-@@ -3725,6 +3603,16 @@ impl JsRuntime {
+@@ -3688,7 +3566,9 @@ impl JsRuntime {
+     let handle_rejections_fn =
+       v8::Local::new(tc_scope, handle_rejections_cb.as_ref().unwrap());
+     let undefined: v8::Local<v8::Value> = v8::undefined(tc_scope).into();
+-    handle_rejections_fn.call(tc_scope, undefined, args.as_slice());
++    // gro patch: handed over as one array, since a call's arguments are on the stack, which many rejections overflow
++    let rejections = v8::Array::new_with_elements(tc_scope, &args);
++    handle_rejections_fn.call(tc_scope, undefined, &[rejections.into()]);
+ 
+     if let Some(exception) = tc_scope.exception() {
+       return exception_to_err_result(tc_scope, exception, false, true);
+@@ -3725,6 +3605,16 @@ impl JsRuntime {
        }
      }
  

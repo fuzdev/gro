@@ -254,6 +254,46 @@ fn a_rejection_before_a_module_s_throw_is_reported() {
     );
 }
 
+/// The first rejection no one handled is the report however many came with
+/// it, as on Node, the handled ones before it passed over.
+#[test]
+fn the_first_of_very_many_rejections_is_reported() {
+    let run = run("reject_many.js");
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error: Uncaught (in promise) Error: e2\n    at {}/reject_many.js:4:49\n",
+            fixtures_frame_url()
+        )
+    );
+}
+
+/// A setter the program defines on `Array.prototype` neither hides a rejection
+/// no one handled nor changes the report of it.
+#[test]
+fn an_index_setter_hides_no_rejection() {
+    let run = run("reject_index_setter.js");
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        format!(
+            "error: Uncaught (in promise) Error: mine\n    at {}/reject_index_setter.js:12:16\n",
+            fixtures_frame_url()
+        )
+    );
+}
+
+/// Very many rejections handled in the turn they were made in are no failure,
+/// and a handler costs no walk of the others, which would run past the
+/// harness's deadline.
+#[test]
+fn very_many_rejections_handled_in_their_turn_are_no_failure() {
+    let run = run("reject_many_handled.js");
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    assert_eq!(run.stdout, "300000 299999\n300000 299999\n");
+}
+
 /// A `queueMicrotask` callback's throw in the evaluation's drain is the
 /// report over the module's throw, an uncaught error as on Node.
 #[test]

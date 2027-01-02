@@ -2,6 +2,8 @@
 
 use std::cell::Cell;
 use std::cell::RefCell;
+// gro patch: the pending rejections are kept by promise
+use std::collections::HashMap;
 use std::collections::VecDeque;
 
 use crate::error::JsError;
@@ -14,13 +16,15 @@ pub(crate) struct ExceptionState {
   dispatched_exception: Cell<Option<v8::Global<v8::Value>>>,
   dispatched_exception_is_promise: Cell<bool>,
   #[allow(clippy::type_complexity, reason = "complex type is necessary here")]
+  // gro patch: kept by promise, each with its place in the order they came, so a handler added to one of many costs no walk of the rest
   pub(crate) pending_promise_rejections: RefCell<
-    VecDeque<(
+    HashMap<
       v8::Global<v8::Promise>,
-      v8::Global<v8::Value>,
-      v8::Global<v8::Value>,
-    )>,
+      (u64, v8::Global<v8::Value>, v8::Global<v8::Value>),
+    >,
   >,
+  // gro patch: the place the next pending rejection takes
+  next_promise_rejection: Cell<u64>,
   pub(crate) pending_handled_promise_rejections:
     RefCell<VecDeque<(v8::Global<v8::Promise>, v8::Global<v8::Value>)>>,
   // gro patch: what each module evaluation that rejected threw, so its unhandled rejection is reported ahead of those its jobs made in the same batch
@@ -134,8 +138,15 @@ impl ExceptionState {
     v8::Global<v8::Value>,
     v8::Global<v8::Value>,
   )> {
-    let rejections =
-      std::mem::take(&mut *self.pending_promise_rejections.borrow_mut());
+    let mut rejections: Vec<_> =
+      std::mem::take(&mut *self.pending_promise_rejections.borrow_mut())
+        .into_iter()
+        .collect();
+    rejections.sort_unstable_by_key(|(_, (place, _, _))| *place);
+    let rejections: VecDeque<_> = rejections
+      .into_iter()
+      .map(|(promise, (_, reason, context))| (promise, reason, context))
+      .collect();
     let mut reasons = self.module_evaluation_rejections.borrow_mut();
     if reasons.is_empty() {
       return rejections;
@@ -186,11 +197,13 @@ impl ExceptionState {
         let error_global = v8::Global::new(scope, error);
         let async_context = scope.get_continuation_preserved_embedder_data();
         let async_context_global = v8::Global::new(scope, async_context);
-        self.pending_promise_rejections.borrow_mut().push_back((
+        // gro patch: kept by promise, at the next place in the order
+        let place = self.next_promise_rejection.get();
+        self.next_promise_rejection.set(place + 1);
+        self.pending_promise_rejections.borrow_mut().insert(
           promise_global,
-          error_global,
-          async_context_global,
-        ));
+          (place, error_global, async_context_global),
+        );
       }
       PromiseHandlerAddedAfterReject => {
         // The code has until the event loop yields to attach a handler and avoid an unhandled rejection
@@ -198,9 +211,8 @@ impl ExceptionState {
         // in this list and remove it. If it doesn't exist, that means it was already "handled as unhandled"
         // and we need to fire a rejectionhandled event.
         let mut rejections = self.pending_promise_rejections.borrow_mut();
-        let previous_len = rejections.len();
-        rejections.retain(|(key, _, _)| key != &promise_global);
-        if rejections.len() == previous_len {
+        // gro patch: found by promise, without a walk of the others
+        if rejections.remove(&promise_global).is_none() {
           // Don't hold the lock while we go back into v8
           drop(rejections);
           // The unhandled rejection was already delivered, so this means we need to deliver a

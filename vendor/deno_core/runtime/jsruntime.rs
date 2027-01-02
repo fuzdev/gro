@@ -3566,7 +3566,9 @@ impl JsRuntime {
     let handle_rejections_fn =
       v8::Local::new(tc_scope, handle_rejections_cb.as_ref().unwrap());
     let undefined: v8::Local<v8::Value> = v8::undefined(tc_scope).into();
-    handle_rejections_fn.call(tc_scope, undefined, args.as_slice());
+    // gro patch: handed over as one array, since a call's arguments are on the stack, which many rejections overflow
+    let rejections = v8::Array::new_with_elements(tc_scope, &args);
+    handle_rejections_fn.call(tc_scope, undefined, &[rejections.into()]);
 
     if let Some(exception) = tc_scope.exception() {
       return exception_to_err_result(tc_scope, exception, false, true);
