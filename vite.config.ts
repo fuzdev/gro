@@ -1,4 +1,4 @@
-import type {} from 'vitest/config'; // types the `test` key below
+import { configDefaults } from 'vitest/config'; // also types the `test` key below
 import { defineConfig } from 'vite';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
@@ -33,6 +33,8 @@ export default defineConfig({
 	],
 	optimizeDeps: { exclude: ['@fuzdev/blake3-wasm'] },
 	test: {
+		// the Rust `target/` can hold a whole copy of this checkout (`cargo xtask faults` makes one)
+		exclude: [...configDefaults.exclude, 'target/**'],
 		// the host's `FORCE_COLOR` would color the output the tests read
 		env: { FORCE_COLOR: '0' },
 		// quiets every logger the tests make
