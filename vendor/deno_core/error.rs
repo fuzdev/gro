@@ -448,22 +448,13 @@ pub fn to_v8_error<'s, 'i>(
 }
 
 /// Effectively throw an uncatchable error. This will terminate runtime
-/// execution before any more JS code can run, except in the REPL where it
-/// should just output the error to the console.
+/// execution before any more JS code can run.
 pub fn dispatch_exception<'s, 'i>(
   scope: &mut v8::PinScope<'s, 'i>,
   exception: v8::Local<'s, v8::Value>,
   promise: bool,
 ) {
-  let state = JsRuntime::state_from(scope);
-  if let Some(true) = state.with_inspector(|inspector| {
-    inspector.exception_thrown(scope, exception, false);
-    inspector.is_dispatching_message()
-  }) {
-    // This indicates that the fn is being called from a REPL. Skip termination.
-    return;
-  }
-
+  // gro patch: no inspector to hand the exception to
   JsRealm::exception_state_from_scope(scope)
     .set_dispatched_exception(v8::Global::new(scope, exception), promise);
   scope.terminate_execution();

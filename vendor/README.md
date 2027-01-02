@@ -558,6 +558,32 @@ The ops the handler's function would call stay registered, called by nothing.
 Reportable upstream: yes, as an event loop that spins on a source that never
 settles.
 
+### No inspector
+
+`deno_core` carries an inspector, V8's debugger protocol served to DevTools.
+gro never turned it on, and its options are read as a runtime runs, so
+its code and the protocol's in V8 were linked into the binary for nothing.
+
+- `lib.rs`: no `mod inspector` and none of its `pub use`s
+- `runtime/jsruntime.rs`: no `inspector`, `is_main`, `worker_id`, or
+  `wait_for_inspector_disconnect_callback` option, no
+  `PollEventLoopOptions::wait_for_inspector`, and none of the runtime's state,
+  methods, or turns of the event loop for them, the idle mark for V8's
+  profiler included, which only a session starts
+- `error.rs`, `dispatch_exception`: always terminates, where a session
+  evaluating an expression had the exception instead
+
+`inspector.rs` stays as published, compiled by nothing, so the patch reapplies
+over an upstream change to it. So do the crate's tests of it
+(`runtime/tests/misc.rs`), which no longer compile and which gro never builds.
+An upgrade whose kept code uses the inspector fails to compile.
+
+A debugger in gro would drop this part of the patch. It would then need what
+`deno_core` leaves to its embedder: a server of the protocol's WebSocket, a
+grant to listen, and the flag that sets the `inspector` option.
+
+Reportable upstream: yes, as a feature to build without the inspector.
+
 ## deno_web
 
 - upstream: `deno_web` 0.292.0, the `.crate` published on crates.io, SHA-256
