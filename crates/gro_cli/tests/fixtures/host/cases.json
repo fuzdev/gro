@@ -1596,6 +1596,39 @@
 		"differs": []
 	},
 	{
+		"name": "spawn_signal",
+		"module": "spawn",
+		"args": ["signal", "{cwd}"],
+		"flags": ["--allow-run=emit"],
+		"env": {
+			"PATH": "{cwd}/spawn/bin/:/usr/bin:/bin"
+		},
+		"differs": [
+			{
+				"at": "/inherits/prototype",
+				"fgro": {
+					"rejected": {
+						"class": "TypeError",
+						"message": "`signal` is an `AbortSignal`",
+						"cause": "undefined"
+					}
+				},
+				"why": "a signal is told by what the host's class made, where the Node module takes what inherits from the prototype and fails to read it"
+			},
+			{
+				"at": "/inherits/signal",
+				"fgro": {
+					"rejected": {
+						"class": "TypeError",
+						"message": "`signal` is an `AbortSignal`",
+						"cause": "undefined"
+					}
+				},
+				"why": "a signal is told by what the host's class made, where the Node module takes what inherits from one"
+			}
+		]
+	},
+	{
 		"name": "spawn_start",
 		"module": "spawn",
 		"args": ["start", "{cwd}"],

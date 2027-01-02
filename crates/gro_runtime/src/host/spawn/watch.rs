@@ -28,7 +28,7 @@
 //! result `truncated`; a stream's capture grows by doubling from
 //! [`MIN_CAPTURE_BYTES`], never past `max_bytes`, and a growth that can't
 //! be allocated is a `RangeError` once the child has ended, killed as for
-//! the cap; `timeout_ms` stops it with `SIGTERM`, then `SIGKILL` once
+//! the cap; `timeout_ms` or an abort stops it with `SIGTERM`, then `SIGKILL` once
 //! [`STOP_GRACE`] has passed; once the child has exited, a pipe something
 //! it left behind still holds is waited on for [`EXIT_DRAIN`], then its
 //! group killed, the pipes dropped, and the result `truncated`. A group's
@@ -62,6 +62,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::unix::pipe;
 use tokio::time::Sleep;
 
+use crate::host::abort::Abort;
 use crate::host::later::Settler;
 use crate::run::ChildFailure;
 
@@ -386,6 +387,8 @@ pub enum Capture {
 pub enum Stop {
     /// `timeout_ms` passed.
     TimedOut,
+    /// Its `signal` aborted.
+    Aborted,
 }
 
 /// How a call's child ended, for its `finish` to make its result of.
@@ -496,6 +499,8 @@ pub struct Watch {
     ended: Option<Result<Ended, String>>,
     /// Why the call stopped it.
     stop: Option<Stop>,
+    /// What tells of its signal's abort, when it's given one.
+    abort: Option<Arc<Abort>>,
     /// The timeout, while it's pending.
     timeout: Option<Pin<Box<Sleep>>>,
     /// The grace before a stopped child's `SIGKILL`, while it's pending.
@@ -531,6 +536,8 @@ pub struct Started {
     pub feed: Option<(pipe::Sender, Vec<u8>)>,
     /// The timeout, when one is given.
     pub timeout: Option<Duration>,
+    /// What tells of its signal's abort, when one is given.
+    pub abort: Option<Arc<Abort>>,
 }
 
 impl Watch {
@@ -544,6 +551,7 @@ impl Watch {
             pipes,
             feed,
             timeout,
+            abort,
         } = started;
         let stream = |pipe| Stream {
             pipe: Some(pipe),
@@ -566,6 +574,7 @@ impl Watch {
             }),
             ended: None,
             stop: None,
+            abort,
             timeout: timeout.map(|after| Box::pin(tokio::time::sleep(after))),
             grace: None,
             drain: None,
@@ -747,6 +756,11 @@ impl Future for Watch {
         // something can start a timer or end a stream, so the steps run
         // again until none does
         loop {
+            // before the timeout and the exit are read, so an abort made while
+            // the thread was kept is counted first
+            if this.abort.as_ref().is_some_and(|abort| abort.poll(cx)) {
+                this.stop(Stop::Aborted);
+            }
             this.poll_feed(cx);
             this.poll_streams(cx);
             let exited = this.poll_exit(cx);

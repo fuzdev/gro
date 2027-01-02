@@ -858,13 +858,14 @@ the signal another gives a host module, or keep it from ending anything.
 - `03_abort_signal.js`, `followAbortSignals`, added:
   `createDependentAbortSignal` past its conversion of the list, which calls it
 - `03_abort_signal.js`, `addAbortSteps`, added: what `[add]` does, as a function
-- `03_abort_signal.js`, its exports: both, which fetch's requests and bodies and
-  `watch.dir` follow a signal by (`gro_runtime`'s `js/fetch_classes.js`)
+- `03_abort_signal.js`, its exports: both, which fetch's requests and bodies,
+  `watch.dir`, and a `spawn` call follow a signal by (`gro_runtime`'s `js/fetch_classes.js`)
 
 An abort itself still runs `AbortSignal.prototype`'s own steps, as the
 program's call it is. So does making a follower run what a program put as
-`AbortSignal`'s parent class. A package that patches either can still take or
-stop another's signal: this is a guardrail. `gro_cli`'s
+`AbortSignal`'s parent class. A package that patches either, or puts a
+setter on `Array.prototype`, which an abort's own list is pushed through, can
+still take or stop another's signal: this is a guardrail. `gro_cli`'s
 `every_builtin_is_the_same_in_a_patched_realm_and_uses_none_of_it`
 (`tests/host/patched.rs`) holds it.
 

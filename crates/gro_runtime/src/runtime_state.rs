@@ -30,6 +30,7 @@ use deno_web::BlobStoreTrait;
 use crate::bootstrap::terminal::StylesOn;
 use crate::bootstrap::{Determinism, Instances};
 use crate::host::HostData;
+use crate::host::abort::SignalState;
 use crate::host::blake3::Blake3State;
 use crate::host::body::BodiesState;
 use crate::host::error_class::ErrorClasses;
@@ -84,6 +85,8 @@ pub struct RunState {
     pub fs: FsState,
     /// The net module's handles and the fetches under way.
     pub net: NetState,
+    /// What follows the signals a watch or a `spawn` call was given.
+    pub signals: SignalState,
     /// The stdin module's reader.
     pub stdin: StdinState,
     /// The watch module's watchers.
@@ -158,6 +161,7 @@ impl RunState {
             fetched: FetchedState::default(),
             fs: FsState::default(),
             net: NetState::default(),
+            signals: SignalState::default(),
             stdin: StdinState::default(),
             watch: WatchState::default(),
             tsv: TsvState::default(),

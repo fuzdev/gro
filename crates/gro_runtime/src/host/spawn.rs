@@ -120,10 +120,6 @@ use exec_roots::{ExecRoot, ResolveFault};
 use pins::{Fault, Pin};
 use watch::Children;
 
-/// The spawn namespace's specifier, which holds the run's root as its
-/// `spawn`.
-const MODULE: &str = "@fuzdev/gro/spawn.ts";
-
 /// What a method called on anything but a handle of its kind throws.
 const NOT_A_HANDLE: &str =
     "spawn's methods are called on a spawn handle of their kind, not another object";
@@ -547,6 +543,8 @@ enum Inner {
     /// The `FsError` a name didn't resolve beneath its handle with, of the
     /// family the member declares.
     Fs(Box<FsFault>, DeclaredFamily),
+    /// A signal's reason, any value.
+    Reason(v8::Global<v8::Value>),
 }
 
 /// Why a call failed, before it's thrown.
@@ -676,6 +674,7 @@ fn throw(state: &RunState, scope: &v8::PinScope<'_, '_>, errors: DeclaredFamily,
         let inner = match inner {
             Inner::Text(why) => string(scope, &why).map(|why| v8::Exception::error(scope, why)),
             Inner::Fs(fault, errors) => fault.error(state, scope, errors),
+            Inner::Reason(reason) => Some(v8::Local::new(scope, reason)),
         };
         // the cause's own `cause`, as an `Error`'s options would define it:
         // not enumerable

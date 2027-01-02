@@ -66,11 +66,11 @@ const temp = await namespace_of('@fuzdev/gro/fs.ts').fs.temp_dir('exercised-');
 
 /**
  * The directory the exercised `watch.dir` watches, removed once the realm is restored, which ends
- * each watch a call started, and the signal two of them are given.
+ * each watch a call started, and the signal two of them and the `spawn` calls are given.
  */
 await written.mkdir('watched', { recursive: true });
 const watched_dir = written.dir('watched');
-const { signal: watch_signal } = new AbortController();
+const { signal: unaborted } = new AbortController();
 
 /**
  * A watch made before the realm is armed, past the walk's reach as a call's result is: its methods
@@ -348,7 +348,7 @@ const EXERCISES = new Map([
 	['@fuzdev/gro/net.ts net.narrow(arguments 1).narrow', [[{ hosts: ['localhost:3000'] }]]],
 	// the program the run grants, with options, so a hostile one in their place is read; its
 	// handle's launches each start `tool`, which exits at once, given arguments and options, so a
-	// hostile one in either place is read; `start` given arguments, its streams inherited
+	// hostile one in either place is read; `start` given arguments, and a signal, its streams inherited
 	[
 		'@fuzdev/gro/spawn.ts spawn.program',
 		[['tool', { __proto__: null, pass_env: [], env: { __proto__: null, A: 'a' } }]]
@@ -359,30 +359,80 @@ const EXERCISES = new Map([
 	['@fuzdev/gro/spawn.ts spawn.narrow', [[['tool', 'hostile']]]],
 	[
 		'@fuzdev/gro/spawn.ts spawn.program(arguments 1).run',
-		[[['a'], { __proto__: null, timeout_ms: 10000 }]]
+		[[['a'], { __proto__: null, timeout_ms: 10000, signal: unaborted }]]
 	],
 	[
 		'@fuzdev/gro/spawn.ts spawn.program(arguments 1).out',
-		[[['a'], { __proto__: null, timeout_ms: 10000, max_bytes: 100, stdin: new Uint8Array(1) }]]
+		[
+			[
+				['a'],
+				{
+					__proto__: null,
+					timeout_ms: 10000,
+					signal: unaborted,
+					max_bytes: 100,
+					stdin: new Uint8Array(1)
+				}
+			]
+		]
 	],
 	[
 		'@fuzdev/gro/spawn.ts spawn.program(arguments 1).out_bytes',
-		[[['a'], { __proto__: null, timeout_ms: 10000, max_bytes: 100, stdin: new Uint8Array(1) }]]
+		[
+			[
+				['a'],
+				{
+					__proto__: null,
+					timeout_ms: 10000,
+					signal: unaborted,
+					max_bytes: 100,
+					stdin: new Uint8Array(1)
+				}
+			]
+		]
 	],
-	['@fuzdev/gro/spawn.ts spawn.program(arguments 1).start', [[[]]]],
+	[
+		'@fuzdev/gro/spawn.ts spawn.program(arguments 1).start',
+		[[[]], [[], { __proto__: null, signal: unaborted }]]
+	],
 	[
 		'@fuzdev/gro/spawn.ts spawn.find(arguments 1).run',
-		[[['a'], { __proto__: null, timeout_ms: 10000 }]]
+		[[['a'], { __proto__: null, timeout_ms: 10000, signal: unaborted }]]
 	],
 	[
 		'@fuzdev/gro/spawn.ts spawn.find(arguments 1).out',
-		[[['a'], { __proto__: null, timeout_ms: 10000, max_bytes: 100, stdin: new Uint8Array(1) }]]
+		[
+			[
+				['a'],
+				{
+					__proto__: null,
+					timeout_ms: 10000,
+					signal: unaborted,
+					max_bytes: 100,
+					stdin: new Uint8Array(1)
+				}
+			]
+		]
 	],
 	[
 		'@fuzdev/gro/spawn.ts spawn.find(arguments 1).out_bytes',
-		[[['a'], { __proto__: null, timeout_ms: 10000, max_bytes: 100, stdin: new Uint8Array(1) }]]
+		[
+			[
+				['a'],
+				{
+					__proto__: null,
+					timeout_ms: 10000,
+					signal: unaborted,
+					max_bytes: 100,
+					stdin: new Uint8Array(1)
+				}
+			]
+		]
 	],
-	['@fuzdev/gro/spawn.ts spawn.find(arguments 1).start', [[[]]]],
+	[
+		'@fuzdev/gro/spawn.ts spawn.find(arguments 1).start',
+		[[[]], [[], { __proto__: null, signal: unaborted }]]
+	],
 	['@fuzdev/gro/spawn.ts spawn.narrow(arguments 1).program', [['tool']]],
 	['@fuzdev/gro/spawn.ts spawn.narrow(arguments 1).find', [['tool']]],
 	['@fuzdev/gro/spawn.ts spawn.narrow(arguments 1).narrow', [[['tool']]]],
@@ -410,8 +460,8 @@ const EXERCISES = new Map([
 	[
 		'@fuzdev/gro/watch.ts watch.dir',
 		[
-			[watched_dir, { __proto__: null, signal: watch_signal }],
-			[watched_dir, { __proto__: null, recursive: true, max_pending: 2, signal: watch_signal }]
+			[watched_dir, { __proto__: null, signal: unaborted }],
+			[watched_dir, { __proto__: null, recursive: true, max_pending: 2, signal: unaborted }]
 		]
 	],
 	['@fuzdev/gro/watch.ts watcher.Symbol(Symbol.asyncIterator)', []],

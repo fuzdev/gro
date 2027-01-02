@@ -1,7 +1,8 @@
 //! `gro run` in the run's kernel box, end to end: what a script and the
 //! programs it's granted reach from inside it (a secret in the home
 //! directory, `.git`, a new top-level entry, a program's own directories and
-//! another program's temporary one, git's home files), what cargo, rustup,
+//! another program's temporary one, git's home files), a call's signal
+//! stopping a program in its box, what cargo, rustup,
 //! and git are passed with no flag, a config of cargo's that can't be read,
 //! and a repository's links above the project, where `fs.temp_dir`
 //! makes its directories, an entry with no project's `package.json` at or
@@ -464,6 +465,60 @@ try {
         "a\n"
     );
     assert!(!scratch.0.join("project/elsewhere/b").exists());
+}
+
+/// A call's signal stops a program in its box: one that's running, by its
+/// group or alone, and one the call's own turn aborts once its launch is made,
+/// with none left running; and one aborted already starts nothing.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "fgro run runs in its box only from a snapshot build"
+)]
+fn a_signal_stops_a_program_in_its_box() {
+    let scratch = project(
+        "run_boxed_signal",
+        &[
+            ("project/out/.keep", ""),
+            (
+                "project/main.mjs",
+                "import {spawn} from '@fuzdev/gro/spawn.ts';
+const sh = spawn.program('sh');
+const show = ({kind, signal}) => `${kind} ${signal}`;
+const controller = new AbortController();
+const {signal} = controller;
+const out = sh.out(['-c', 'echo started; exec sleep 30'], {signal});
+const run = sh.run(['-c', 'exec sleep 30'], {signal});
+const child = await sh.start(['-c', 'echo up; exec sleep 30'], {stdio: ['ignore', 'pipe', 'ignore'], signal});
+for await (const _ of child.stdout) break;
+controller.abort('enough');
+console.log(show(await out), show(await run), show(await child.closed));
+const early = new AbortController();
+const starting = sh.start(['-c', 'exec sleep 30'], {stdio: 'ignore', signal: early.signal});
+early.abort();
+console.log(show(await (await starting).closed));
+await sh.out(['-c', ': > out/ran'], {signal}).catch((error) => console.log(error.kind, error.cause.cause));
+",
+            ),
+        ],
+    );
+    let (code, stdout, stderr) = run(in_scratch(
+        &scratch,
+        &scratch.0.join("project"),
+        &[
+            "run",
+            "--allow-run=sh",
+            "--allow-run-write=sh:out",
+            "main.mjs",
+        ],
+    ));
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert_eq!(
+        stdout,
+        "aborted SIGTERM aborted SIGTERM aborted SIGTERM\naborted SIGTERM\nlaunch_failed enough\n",
+        "{stderr}"
+    );
+    assert!(!scratch.0.join("project/out/ran").exists());
 }
 
 /// `fs.temp_dir` makes its directories in the run's private directory,

@@ -7,8 +7,9 @@
 //! The pieces are `deno_core`'s public API, so nothing here is an op, async
 //! or not, nothing is in the snapshot, and no external reference is added.
 //! A pending settlement is an entry in the run's table ([`LaterState`], in
-//! the run's state): its resolver, a `v8::Global<v8::PromiseResolver>`, and,
-//! for work that's a task, what aborts it, under a number. The table counts
+//! the run's state): its resolver, a `v8::Global<v8::PromiseResolver>`, for
+//! work that's a task, what aborts it, and for work a program's signal ends, what
+//! follows the signal (`abort.rs`), under a number. The table counts
 //! each in the runtime's `ExternalOpsTracker`, which keeps the event loop
 //! from ending while the entry is pending, unless it's told not to
 //! ([`LaterState::set_held`]). The work holds a [`Settler`],
@@ -90,6 +91,7 @@ use std::collections::HashMap;
 use deno_core::{ExternalOpsTracker, V8CrossThreadTaskSpawner};
 use tokio::task::AbortHandle;
 
+use super::abort::Following;
 use super::throw_error;
 use crate::runtime_state::{RunState, state_of};
 
@@ -151,6 +153,8 @@ struct Pending {
     resolver: v8::Global<v8::PromiseResolver>,
     /// What aborts its work, for work that's a task.
     task: Option<AbortHandle>,
+    /// What follows the signal that ends its work, dropped with the entry.
+    following: Option<Following>,
     /// Whether it keeps the event loop from ending, and so is counted.
     is_held: bool,
 }
@@ -176,6 +180,7 @@ impl LaterState {
         let pending = Pending {
             resolver,
             task: None,
+            following: None,
             is_held: true,
         };
         self.pending.borrow_mut().insert(id, pending);
@@ -420,6 +425,14 @@ where
         pending.task = task;
     }
     Some(deferred)
+}
+
+/// Keeps `following` while settlement `id` is pending, so a signal its call was
+/// given ends its work until then and holds nothing of it after.
+pub fn keep_following(state: &RunState, id: LaterId, following: Option<Following>) {
+    if let Some(pending) = state.later.pending.borrow_mut().get_mut(&id) {
+        pending.following = following;
+    }
 }
 
 /// Ends settlement `id` before its work does: rejects its promise with

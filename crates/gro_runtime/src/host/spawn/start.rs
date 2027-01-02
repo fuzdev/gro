@@ -202,11 +202,12 @@ pub fn start<'s>(
         let program = launch::read_program(scope, receiver)?;
         let argv = launch::read_argv(scope, args)?;
         let options = launch::read_call_options(state, scope, Reads::Started, options)?;
+        let heeded = launch::heed_signal(state, scope, run, &program, options.signal)?;
         let launched =
             launch::launch_child(run, &program, &argv, options.cwd.as_ref(), options.stdio)?;
-        Ok(launched.map(|launched| (launched, options.stdio, options.timeout)))
+        Ok(launched.map(|launched| (launched, options.stdio, options.timeout, heeded)))
     })();
-    let (launched, stdio, timeout) = match launched {
+    let (launched, stdio, timeout, (abort, following)) = match launched {
         Ok(Some(launched)) => launched,
         Ok(None) => return later::defer_ending(state, scope),
         Err(failure) => {
@@ -221,6 +222,7 @@ pub fn start<'s>(
         stdin: launched.stdin,
         outputs: [launched.stdout, launched.stderr],
         timeout,
+        abort,
     }));
     // the task holds `closed`'s settler from now, so the child is watched
     // whatever making its handles meets
@@ -231,6 +233,7 @@ pub fn start<'s>(
         child.abandon();
         return None;
     };
+    later::keep_following(state, closed.id(), following);
     let made = make_child(state, scope, &child, pid, closed.promise(), stdio);
     let Some((id, made)) = made else {
         child.abandon();

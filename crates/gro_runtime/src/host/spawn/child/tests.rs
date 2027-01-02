@@ -84,6 +84,7 @@ fn with_child(test: impl FnOnce(&mut JsRuntime, &tokio::runtime::Runtime, &Arc<C
         stdin: None,
         outputs: [Some(reader), None],
         timeout: None,
+        abort: None,
     }));
     test(&mut runtime, &event_loop, &child);
     // the last handle gone, its `Held` kills the child's group

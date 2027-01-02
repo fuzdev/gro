@@ -28462,6 +28462,768 @@
 			}
 		}
 	},
+	"spawn_signal": {
+		"code": 0,
+		"output": {
+			"run": {
+				"fulfilled": {
+					"fields": {
+						"kind": "aborted",
+						"code": null,
+						"signal": "SIGTERM",
+						"signal_number": 15
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"out": {
+				"fulfilled": {
+					"fields": {
+						"kind": "aborted",
+						"code": null,
+						"signal": "SIGTERM",
+						"signal_number": 15,
+						"stdout": "0123456789",
+						"stderr": "",
+						"truncated": false
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number",
+						"stdout",
+						"stderr",
+						"truncated"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"out_bytes": {
+				"fulfilled": {
+					"fields": {
+						"kind": "aborted",
+						"code": null,
+						"signal": "SIGTERM",
+						"signal_number": 15,
+						"stdout": {
+							"bytes": [
+								48,
+								49,
+								50,
+								51,
+								52,
+								53,
+								54,
+								55,
+								56,
+								57
+							],
+							"class": "Uint8Array",
+							"own_buffer": true
+						},
+						"stderr": {
+							"bytes": [],
+							"class": "Uint8Array",
+							"own_buffer": true
+						},
+						"truncated": false
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number",
+						"stdout",
+						"stderr",
+						"truncated"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"start": {
+				"fields": {
+					"kind": "aborted",
+					"code": null,
+					"signal": "SIGTERM",
+					"signal_number": 15
+				},
+				"keys": [
+					"kind",
+					"code",
+					"signal",
+					"signal_number"
+				],
+				"frozen": true,
+				"null_prototype": true
+			},
+			"exits": {
+				"fulfilled": {
+					"fields": {
+						"kind": "aborted",
+						"code": 7,
+						"signal": null,
+						"signal_number": null,
+						"stdout": "",
+						"stderr": "",
+						"truncated": false
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number",
+						"stdout",
+						"stderr",
+						"truncated"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"stubborn": {
+				"fulfilled": {
+					"fields": {
+						"kind": "aborted",
+						"code": null,
+						"signal": "SIGKILL",
+						"signal_number": 9
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"timeout_first": {
+				"fulfilled": {
+					"fields": {
+						"kind": "timed_out",
+						"code": null,
+						"signal": "SIGKILL",
+						"signal_number": 9
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"cap_first": {
+				"fulfilled": {
+					"fields": {
+						"kind": "signaled",
+						"signal": "SIGKILL",
+						"signal_number": 9,
+						"stdout": "012",
+						"stderr": "",
+						"truncated": true
+					},
+					"keys": [
+						"kind",
+						"signal",
+						"signal_number",
+						"stdout",
+						"stderr",
+						"truncated"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"fed": {
+				"fulfilled": {
+					"fields": {
+						"kind": "aborted",
+						"code": null,
+						"signal": "SIGTERM",
+						"signal_number": 15,
+						"stdout": "",
+						"stderr": "",
+						"truncated": false
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number",
+						"stdout",
+						"stderr",
+						"truncated"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"timeout_signal": {
+				"fulfilled": {
+					"fields": {
+						"kind": "aborted",
+						"code": null,
+						"signal": "SIGTERM",
+						"signal_number": 15
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"any_signal": {
+				"fulfilled": {
+					"fields": {
+						"kind": "aborted",
+						"code": null,
+						"signal": "SIGTERM",
+						"signal_number": 15
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"unaborted": {
+				"fulfilled": {
+					"fields": {
+						"kind": "exited",
+						"code": 3
+					},
+					"keys": [
+						"kind",
+						"code"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"shared": {
+				"over": [
+					{
+						"fields": {
+							"kind": "exited",
+							"code": 0
+						},
+						"keys": [
+							"kind",
+							"code"
+						],
+						"frozen": true,
+						"null_prototype": true
+					},
+					{
+						"fields": {
+							"kind": "exited",
+							"code": 0
+						},
+						"keys": [
+							"kind",
+							"code"
+						],
+						"frozen": true,
+						"null_prototype": true
+					},
+					{
+						"fields": {
+							"kind": "exited",
+							"code": 0
+						},
+						"keys": [
+							"kind",
+							"code"
+						],
+						"frozen": true,
+						"null_prototype": true
+					},
+					{
+						"fields": {
+							"kind": "exited",
+							"code": 0
+						},
+						"keys": [
+							"kind",
+							"code"
+						],
+						"frozen": true,
+						"null_prototype": true
+					},
+					{
+						"fields": {
+							"kind": "exited",
+							"code": 0
+						},
+						"keys": [
+							"kind",
+							"code"
+						],
+						"frozen": true,
+						"null_prototype": true
+					}
+				],
+				"stopped": [
+					{
+						"fields": {
+							"kind": "aborted",
+							"code": null,
+							"signal": "SIGTERM",
+							"signal_number": 15
+						},
+						"keys": [
+							"kind",
+							"code",
+							"signal",
+							"signal_number"
+						],
+						"frozen": true,
+						"null_prototype": true
+					},
+					{
+						"fields": {
+							"kind": "aborted",
+							"code": null,
+							"signal": "SIGTERM",
+							"signal_number": 15,
+							"stdout": "",
+							"stderr": "",
+							"truncated": false
+						},
+						"keys": [
+							"kind",
+							"code",
+							"signal",
+							"signal_number",
+							"stdout",
+							"stderr",
+							"truncated"
+						],
+						"frozen": true,
+						"null_prototype": true
+					},
+					{
+						"fields": {
+							"kind": "aborted",
+							"code": null,
+							"signal": "SIGTERM",
+							"signal_number": 15,
+							"stdout": {
+								"bytes": [],
+								"class": "Uint8Array",
+								"own_buffer": true
+							},
+							"stderr": {
+								"bytes": [],
+								"class": "Uint8Array",
+								"own_buffer": true
+							},
+							"truncated": false
+						},
+						"keys": [
+							"kind",
+							"code",
+							"signal",
+							"signal_number",
+							"stdout",
+							"stderr",
+							"truncated"
+						],
+						"frozen": true,
+						"null_prototype": true
+					},
+					{
+						"fields": {
+							"kind": "aborted",
+							"code": null,
+							"signal": "SIGTERM",
+							"signal_number": 15
+						},
+						"keys": [
+							"kind",
+							"code",
+							"signal",
+							"signal_number"
+						],
+						"frozen": true,
+						"null_prototype": true
+					}
+				],
+				"after": {
+					"rejected": {
+						"class": "SpawnError",
+						"message": "launch_failed: emit",
+						"kind": "launch_failed",
+						"program": "emit",
+						"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+					}
+				}
+			},
+			"in_the_call_s_turn": {
+				"start": {
+					"fields": {
+						"kind": "aborted",
+						"code": null,
+						"signal": "SIGTERM",
+						"signal_number": 15
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number"
+					],
+					"frozen": true,
+					"null_prototype": true
+				},
+				"run": {
+					"fulfilled": {
+						"fields": {
+							"kind": "aborted",
+							"code": null,
+							"signal": "SIGTERM",
+							"signal_number": 15
+						},
+						"keys": [
+							"kind",
+							"code",
+							"signal",
+							"signal_number"
+						],
+						"frozen": true,
+						"null_prototype": true
+					}
+				}
+			},
+			"kill_first": {
+				"sent": true,
+				"closed": {
+					"fields": {
+						"kind": "aborted",
+						"code": null,
+						"signal": "SIGKILL",
+						"signal_number": 9
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"end_unseen": {
+				"fulfilled": {
+					"fields": {
+						"kind": "aborted",
+						"code": 3,
+						"signal": null,
+						"signal_number": null
+					},
+					"keys": [
+						"kind",
+						"code",
+						"signal",
+						"signal_number"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"after_the_end": {
+				"closed": {
+					"fields": {
+						"kind": "exited",
+						"code": 3
+					},
+					"keys": [
+						"kind",
+						"code"
+					],
+					"frozen": true,
+					"null_prototype": true
+				},
+				"again": {
+					"fields": {
+						"kind": "exited",
+						"code": 3
+					},
+					"keys": [
+						"kind",
+						"code"
+					],
+					"frozen": true,
+					"null_prototype": true
+				},
+				"kill": false
+			},
+			"aborted": {
+				"by_method": {
+					"run": {
+						"rejected": {
+							"class": "SpawnError",
+							"message": "launch_failed: emit",
+							"kind": "launch_failed",
+							"program": "emit",
+							"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+						},
+						"is_the_reason": true,
+						"has_a_cause": true
+					},
+					"out": {
+						"rejected": {
+							"class": "SpawnError",
+							"message": "launch_failed: emit",
+							"kind": "launch_failed",
+							"program": "emit",
+							"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+						},
+						"is_the_reason": true,
+						"has_a_cause": true
+					},
+					"out_bytes": {
+						"rejected": {
+							"class": "SpawnError",
+							"message": "launch_failed: emit",
+							"kind": "launch_failed",
+							"program": "emit",
+							"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+						},
+						"is_the_reason": true,
+						"has_a_cause": true
+					},
+					"start": {
+						"rejected": {
+							"class": "SpawnError",
+							"message": "launch_failed: emit",
+							"kind": "launch_failed",
+							"program": "emit",
+							"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+						},
+						"is_the_reason": true,
+						"has_a_cause": true
+					}
+				},
+				"reasons": [
+					{
+						"rejected": {
+							"class": "SpawnError",
+							"message": "launch_failed: emit",
+							"kind": "launch_failed",
+							"program": "emit",
+							"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+						},
+						"is_the_reason": true,
+						"has_a_cause": true
+					},
+					{
+						"rejected": {
+							"class": "SpawnError",
+							"message": "launch_failed: emit",
+							"kind": "launch_failed",
+							"program": "emit",
+							"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+						},
+						"is_the_reason": true,
+						"has_a_cause": true
+					},
+					{
+						"rejected": {
+							"class": "SpawnError",
+							"message": "launch_failed: emit",
+							"kind": "launch_failed",
+							"program": "emit",
+							"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+						},
+						"is_the_reason": true,
+						"has_a_cause": true
+					},
+					{
+						"rejected": {
+							"class": "SpawnError",
+							"message": "launch_failed: emit",
+							"kind": "launch_failed",
+							"program": "emit",
+							"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+						},
+						"is_the_reason": true,
+						"has_a_cause": true
+					},
+					{
+						"rejected": {
+							"class": "SpawnError",
+							"message": "launch_failed: emit",
+							"kind": "launch_failed",
+							"program": "emit",
+							"cause": "the signal aborted before emit at {project}/spawn/bin/emit started"
+						},
+						"is_the_reason": true,
+						"has_a_cause": true
+					}
+				]
+			},
+			"invalid": [
+				{
+					"rejected": {
+						"class": "TypeError",
+						"message": "`signal` is an `AbortSignal`",
+						"cause": "undefined"
+					}
+				},
+				{
+					"rejected": {
+						"class": "TypeError",
+						"message": "`signal` is an `AbortSignal`",
+						"cause": "undefined"
+					}
+				},
+				{
+					"rejected": {
+						"class": "TypeError",
+						"message": "`signal` is an `AbortSignal`",
+						"cause": "undefined"
+					}
+				},
+				{
+					"rejected": {
+						"class": "TypeError",
+						"message": "`signal` is an `AbortSignal`",
+						"cause": "undefined"
+					}
+				},
+				{
+					"rejected": {
+						"class": "TypeError",
+						"message": "`signal` is an `AbortSignal`",
+						"cause": "undefined"
+					}
+				},
+				{
+					"rejected": {
+						"class": "TypeError",
+						"message": "`signal` is an `AbortSignal`",
+						"cause": "undefined"
+					}
+				}
+			],
+			"given_undefined": {
+				"fulfilled": {
+					"fields": {
+						"kind": "exited",
+						"code": 0,
+						"stdout": "",
+						"stderr": "",
+						"truncated": false
+					},
+					"keys": [
+						"kind",
+						"code",
+						"stdout",
+						"stderr",
+						"truncated"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"inherited_option": {
+				"fulfilled": {
+					"fields": {
+						"kind": "exited",
+						"code": 0,
+						"stdout": "",
+						"stderr": "",
+						"truncated": false
+					},
+					"keys": [
+						"kind",
+						"code",
+						"stdout",
+						"stderr",
+						"truncated"
+					],
+					"frozen": true,
+					"null_prototype": true
+				}
+			},
+			"order": [
+				{
+					"rejected": {
+						"class": "TypeError",
+						"message": "`timeout_ms` is a positive safe integer of at most 2147483647",
+						"cause": "undefined"
+					}
+				},
+				{
+					"rejected": {
+						"class": "TypeError",
+						"message": "`signal` is an `AbortSignal`",
+						"cause": "undefined"
+					}
+				},
+				{
+					"rejected": {
+						"class": "TypeError",
+						"message": "`max_bytes` is a non-negative safe integer",
+						"cause": "undefined"
+					}
+				}
+			],
+			"inherits": {
+				"prototype": {
+					"rejected": {
+						"class": "TypeError",
+						"message": "Value of \"this\" must be of type AbortSignal",
+						"cause": "undefined"
+					}
+				},
+				"signal": {
+					"fulfilled": {
+						"fields": {
+							"kind": "exited",
+							"code": 0,
+							"stdout": "",
+							"stderr": "",
+							"truncated": false
+						},
+						"keys": [
+							"kind",
+							"code",
+							"stdout",
+							"stderr",
+							"truncated"
+						],
+						"frozen": true,
+						"null_prototype": true
+					}
+				}
+			}
+		}
+	},
 	"spawn_start": {
 		"code": 0,
 		"output": {

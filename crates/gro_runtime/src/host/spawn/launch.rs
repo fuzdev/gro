@@ -5,13 +5,15 @@
 //! A call is checked as the Node module checks it, in the same order and
 //! with the same messages: the receiver, the arguments (an array, each
 //! element its own data and text), the options (an object, each field its
-//! own data: `cwd`, an fs directory handle, `timeout_ms`, and, for a
+//! own data: `cwd`, an fs directory handle, `timeout_ms`, `signal`, and, for a
 //! captured call, `max_bytes` and `stdin`), each a `TypeError` for what
-//! isn't one, and for a `stdin` that's a view of a detached buffer.
-//! `signal` isn't built: given, it's a plain `Error`.
+//! isn't one, and for a `stdin` that's a view of a detached buffer. Then a
+//! signal that has aborted fails the call, `launch_failed`, its reason beneath.
 //!
 //! Then the launch, on the isolate's thread, before the call returns its
-//! promise, so a launch that fails rejects it, `launch_failed`:
+//! promise, so a launch that fails rejects it, `launch_failed`, and no code of
+//! the program's runs meanwhile, so none aborts the signal until the child is
+//! watched, and stopped ([`abort`]):
 //!
 //! - The pin is checked ([`Pin::check_launch`](super::pins::Pin::check_launch)):
 //!   a native binary's descriptor still the file pinned, its change time
@@ -62,8 +64,8 @@
 //!
 //! The result is a frozen null-prototype record, as the Node module's:
 //! `kind` and `code` for `exited`, `signal` and `signal_number` for
-//! `signaled`, or `code`, `signal`, and `signal_number` for `timed_out`,
-//! with the code `null` or the signal and its number; and for a captured
+//! `signaled`, or `code`, `signal`, and `signal_number` for `timed_out` and
+//! `aborted`, with the code `null` or the signal and its number; and for a captured
 //! call `stdout`, `stderr`, and `truncated`, `out`'s decoded as UTF-8 whole
 //! with `U+FFFD` for what isn't, a byte order mark kept, and `out_bytes`'
 //! each a `Uint8Array` of its own buffer, from the isolate's allocator. A
@@ -88,12 +90,12 @@ use tokio::net::unix::pipe;
 use super::pins::{Pin, PinKind};
 use super::watch::{Capture, Guard, Held, Outcome, Started, Stop, Watch};
 use super::{
-    Failure, Inner, MODULE, NOT_AN_FS_HANDLE, SpawnErrorKind, SpawnRun, array, checked_text,
-    element, own_option, read_handle, run_state, throw,
+    Failure, Inner, NOT_AN_FS_HANDLE, SpawnErrorKind, SpawnRun, array, checked_text, element,
+    own_option, read_handle, run_state, throw,
 };
-use crate::BINARY_NAME;
 use crate::confine::program::{ProgramBox, ProgramBoxError, REDIRECTED, Redirect};
 use crate::error_chain::with_causes;
+use crate::host::abort::{self, Abort, Ends, Following, Heeded};
 use crate::host::copied::{UNALLOCATED_BUFFER, bytes_of, text_of, word_of};
 use crate::host::error_class::DeclaredFamily;
 use crate::host::fs::{HandleDirFault, open_handle_dir};
@@ -154,12 +156,14 @@ pub enum Reads {
 
 /// A call's options, each read once.
 #[derive(Debug)]
-pub struct CallOptions {
+pub struct CallOptions<'s> {
     /// `cwd`'s directory, opened, or its path and why it couldn't be, which
     /// fails the launch; `None` for the project's.
     pub cwd: Option<Result<OwnedFd, (String, String)>>,
     /// `timeout_ms`.
     pub timeout: Option<Duration>,
+    /// What follows `signal`.
+    pub signal: Option<v8::Local<'s, v8::Value>>,
     /// `max_bytes`.
     max_bytes: usize,
     /// `stdin`.
@@ -205,12 +209,18 @@ pub fn call<'s>(
             Reads::Captured
         };
         let options = read_call_options(state, scope, reads, options)?;
-        launch(run, &program, &argv, options, capture)
+        let (abort, following) = heed_signal(state, scope, run, &program, options.signal)?;
+        let started = launch(run, &program, &argv, options, capture, abort)?;
+        Ok(started.map(|started| (started, following)))
     })();
     match started {
-        Ok(Some(started)) => later::defer_task(state, scope, finish, move |settler| {
-            Watch::new(started, settler)
-        }),
+        Ok(Some((started, following))) => {
+            let deferred = later::defer_task(state, scope, finish, move |settler| {
+                Watch::new(started, settler)
+            })?;
+            later::keep_following(state, deferred.id(), following);
+            Some(deferred)
+        }
         Ok(None) => later::defer_ending(state, scope),
         Err(failure) => {
             throw(state, scope, errors, failure);
@@ -292,15 +302,16 @@ fn safe_integer(value: v8::Local<'_, v8::Value>) -> Option<f64> {
 /// A call's `options`, read and checked once, in the Node module's order:
 /// `cwd`, `timeout_ms`, `signal`, then, as `reads` says, for a captured
 /// call `max_bytes` and `stdin`, and for `start` `stdio`.
-pub(super) fn read_call_options(
+pub(super) fn read_call_options<'s>(
     state: &RunState,
-    scope: &v8::PinScope<'_, '_>,
+    scope: &v8::PinScope<'s, '_>,
     reads: Reads,
-    options: v8::Local<'_, v8::Value>,
-) -> Result<CallOptions, Failure> {
+    options: v8::Local<'s, v8::Value>,
+) -> Result<CallOptions<'s>, Failure> {
     let mut read = CallOptions {
         cwd: None,
         timeout: None,
+        signal: None,
         max_bytes: DEFAULT_MAX_BYTES,
         stdin: StdinOption::Ignore,
         stdio: [Stream::Inherit; 3],
@@ -343,10 +354,8 @@ pub(super) fn read_call_options(
         let millis = millis as u64;
         read.timeout = Some(Duration::from_millis(millis));
     }
-    if given("signal")?.is_some() {
-        return Err(Failure::Plain(format!(
-            "the `signal` option of {MODULE} isn't built on {BINARY_NAME} yet"
-        )));
+    if let Some(signal) = given("signal")? {
+        read.signal = Some(abort::follow(state, scope, signal).ok_or(Failure::Thrown)?);
     }
     match reads {
         Reads::Run => return Ok(read),
@@ -392,6 +401,43 @@ pub(super) fn read_call_options(
         };
     }
     Ok(read)
+}
+
+/// Has `signal`, a call's follower, stop the child `program` is about to start:
+/// what tells the child's task, and what's kept until the call is over, both `None`
+/// for no signal.
+///
+/// # Errors
+///
+/// Returns `launch_failed` for a signal that has aborted, its reason beneath.
+pub(super) fn heed_signal<'s>(
+    state: &RunState,
+    scope: &v8::PinScope<'s, '_>,
+    run: &SpawnRun,
+    program: &Program,
+    signal: Option<v8::Local<'s, v8::Value>>,
+) -> Result<(Option<Arc<Abort>>, Option<Following>), Failure> {
+    let Some(follower) = signal else {
+        return Ok((None, None));
+    };
+    let abort = Arc::new(Abort::default());
+    let ends = Ends::Child(Arc::clone(&abort));
+    match abort::heed(state, scope, follower, ends).ok_or(Failure::Thrown)? {
+        Heeded::Following(following) => Ok((Some(abort), Some(following))),
+        Heeded::Aborted(reason) => {
+            let pins = run.pins.borrow();
+            let path = pins.get(program.pin).map_or("", |pin| pin.real.as_str());
+            Err(Failure::Spawn {
+                kind: SpawnErrorKind::LaunchFailed,
+                program: program.name.clone(),
+                cause: format!(
+                    "the signal aborted before {} at {path} started",
+                    program.name
+                ),
+                inner: Some(Inner::Reason(v8::Global::new(scope, reason))),
+            })
+        }
+    }
 }
 
 /// A `stdio` option, read once: one value for all three streams, or the
@@ -731,8 +777,9 @@ fn launch(
     run: &SpawnRun,
     program: &Program,
     argv: &[String],
-    options: CallOptions,
+    options: CallOptions<'_>,
     capture: Capture,
+    abort: Option<Arc<Abort>>,
 ) -> Result<Option<Started>, Failure> {
     let stdio = match capture {
         Capture::None => [Stream::Inherit; 3],
@@ -761,6 +808,7 @@ fn launch(
         pipes: launched.stdout.zip(launched.stderr),
         feed: launched.stdin.zip(feed_data),
         timeout: options.timeout,
+        abort,
     }))
 }
 
@@ -1020,8 +1068,12 @@ pub(super) fn finish<'s>(
         None => (v8::null(scope).into(), v8::null(scope).into()),
     };
     match stop {
-        Some(Stop::TimedOut) => {
-            entries.push(("kind", string(scope, "timed_out")?.into()));
+        Some(stop) => {
+            let kind = match stop {
+                Stop::TimedOut => "timed_out",
+                Stop::Aborted => "aborted",
+            };
+            entries.push(("kind", string(scope, kind)?.into()));
             entries.push(("code", code));
             entries.push(("signal", signal));
             entries.push(("signal_number", signal_number));

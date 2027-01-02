@@ -15,7 +15,7 @@
 //! fetches has a use for that: it's a table of its own, [`FETCHED_FUNCTIONS`],
 //! which `crate::host::fetched` hands to the fetch classes' script, as
 //! `crate::host::net::client` does [`FETCH_FUNCTIONS`] and
-//! `crate::host::fs::watch` does [`SIGNAL_FUNCTIONS`].
+//! `crate::host::abort` does [`SIGNAL_FUNCTIONS`].
 //!
 //! [`FUNCTIONS`] is the object's table: each function's name, its callback, and
 //! what eval's runtime gets under the name, the function or
@@ -124,9 +124,9 @@ bootstrap_functions! {
 
 bootstrap_functions! {
     /// Every function the fetch classes' script is handed with a run's first
-    /// watch given a signal, in the order its `open_signal` takes them.
+    /// signal given a watch or a `spawn` call, in the order its `open_signal` takes them.
     SIGNAL_FUNCTIONS:
-    Refused end_signaled = crate::host::fs::watch::end_signaled;
+    Refused end_signaled = crate::host::abort::end_signaled;
 }
 
 impl BootstrapFunction {

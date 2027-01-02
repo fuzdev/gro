@@ -14,7 +14,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::OnceLock;
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -1602,6 +1602,19 @@ impl Lifeline {
         let taken = self.lines.recv_timeout(DEADLINE);
         assert!(taken.is_ok(), "{what} never started");
         self.own = None;
+    }
+
+    /// Waits, bounded, until a program has taken it, `what`, then says whether
+    /// any process still holds it.
+    pub fn is_held(&mut self, what: &str) -> bool {
+        self.await_held(what);
+        loop {
+            match self.lines.try_recv() {
+                Ok(_) => {}
+                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Disconnected) => return false,
+            }
+        }
     }
 
     /// Waits, bounded, until a program has taken it, then until every

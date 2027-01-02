@@ -1,7 +1,8 @@
 //! A spawned child's life past its call, with real processes, each wait
 //! bounded: what the run kills when it ends, by `exit`, an uncaught throw,
 //! or a signal, what a call kills at the drain bound, past its cap, and
-//! after a timeout's grace, the pin's checks at launch, the working
+//! after a timeout's grace, what a call's `signal` stops, keeps, and holds,
+//! the pin's checks at launch, the working
 //! directory a call names, a real `git`, `stdin` data in a view of a
 //! detached buffer refused before a launch, a herd of children up to the
 //! signal handler's cap, and the descriptors a finished started child lets
@@ -1714,4 +1715,163 @@ console.log(JSON.stringify({ closed, length, bounded: Date.now() - resumed < 500
     assert_eq!(printed["closed"], serde_json::json!("exited"));
     assert_eq!(printed["length"], serde_json::json!(3_000_000));
     assert_eq!(printed["bounded"], serde_json::json!(true));
+}
+
+/// A call's signal stops the child as `timeout_ms` does: a group member that
+/// ignores the `SIGTERM` is killed after the grace, though its leader exited
+/// and the call's result came, and a child in the run's group is stopped
+/// alone, what it started living on.
+#[test]
+fn an_abort_stops_a_child_s_group_or_the_child_alone() {
+    let fixtures = temp_fixtures(
+        "spawn_abort_group",
+        &[
+            ("out/.keep", ""),
+            (
+                "main.js",
+                &format!(
+                    "{GOES_ON}import {{ spawn }} from '@fuzdev/gro/spawn.ts';
+const sh = spawn.program('sh');
+const held = async (file) => {{
+\twhile (!(await fs.project.exists(file))) await new Promise((resolve) => setTimeout(resolve, 5));
+}};
+const controller = new AbortController();
+const {{ signal }} = controller;
+const member = \"trap '' TERM; exec 3> out/member.life; echo >&3; : > out/member.held; exec sleep 30\";
+const grouped = sh.out(['-c', 'trap \"exit 0\" TERM; sh -c \"$0\" > /dev/null 2>&1 < /dev/null & sleep 30 & wait', member], {{ signal }});
+const left = 'exec 3> out/left.life; echo >&3; : > out/left.held; while test ! -e out/let_go; do sleep 0.05; done';
+const alone = sh.run(['-c', 'sh -c \"$0\" > /dev/null 2>&1 < /dev/null & exec sleep 30', left], {{ signal }});
+await held('out/member.held');
+await held('out/left.held');
+controller.abort();
+const results = [await grouped, await alone];
+await goes_on(results.map((result) => [result.kind, result.code, result.signal]));
+"
+                ),
+            ),
+        ],
+    );
+    let mut member = Lifeline::new(&fixtures, "out/member.life");
+    let mut left = Lifeline::new(&fixtures, "out/left.life");
+    let (run, printed) = GoingOn::start(&fixtures, &["--allow-run=sh", "--allow-run-write=sh:out"]);
+    assert_eq!(
+        printed,
+        serde_json::json!([["aborted", 0, null], ["aborted", null, "SIGTERM"]])
+    );
+    member.await_gone("the group's member past the grace");
+    // past the grace, what the child alone started still runs, until it's let go
+    assert!(left.is_held("what the child in the run's group started"));
+    std::fs::write(fixtures.0.join("out/let_go"), "").unwrap();
+    left.await_gone("what the child in the run's group started");
+    run.end();
+}
+
+/// A signal lets go of each call that's over: after a collection none of
+/// their followers is left on it, while what follows it for a child still
+/// running is, so its abort stops that child. And no signal keeps a run
+/// going: one nothing will abort, nor an `AbortSignal.timeout`.
+#[test]
+fn a_signal_holds_no_call_that_s_over_and_no_run() {
+    let fixtures = temp_fixtures(
+        "spawn_abort_held",
+        &[(
+            "main.js",
+            "import { spawn } from '@fuzdev/gro/spawn.ts';
+const sh = spawn.program('sh');
+const controller = new AbortController();
+const { signal } = controller;
+// the signal's own set of what follows it
+const followers = () => {
+\tconst key = Object.getOwnPropertySymbols(signal).find((key) => key.description === '[[dependentSignals]]');
+\treturn signal[key]?.size ?? 0;
+};
+const running = sh.run(['-c', 'exec sleep 30'], { signal });
+const child = await sh.start(['-c', 'exec sleep 30'], { stdio: 'ignore', signal });
+for (let i = 0; i < 20; i++) {
+\tawait sh.out(['-c', ':'], { signal });
+\tawait (await sh.start(['-c', ':'], { stdio: 'ignore', signal })).closed;
+\tawait sh.out(['-c', ':'], { signal, max_bytes: -1 }).catch(() => {});
+}
+const before = followers();
+const until = Date.now() + 20000;
+while (followers() > 2 && Date.now() < until) {
+\tnew ArrayBuffer(50_000_000);
+\tawait new Promise((resolve) => setTimeout(resolve, 0));
+}
+const after = followers();
+controller.abort();
+console.log(JSON.stringify([before > 2, after, (await running).kind, (await child.closed).kind]));
+await sh.run(['-c', ':'], { signal: AbortSignal.timeout(600000) });
+await sh.run(['-c', ':'], { signal: new AbortController().signal });
+console.log('over');
+",
+        )],
+    );
+    let mut command = fgro_command(&["run", "--allow-run=sh", "main.js"]);
+    command.current_dir(&fixtures.0);
+    // a run a signal kept open would outlast this call's own bound
+    let output = spawn(command, b"");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[true,2,\"aborted\",\"aborted\"]\nover\n"
+    );
+}
+
+/// A `SIGTERM` to the run in the grace of an abort: the handler kills the
+/// stopped child's group, which ignored its own, and the run ends by the
+/// signal.
+#[test]
+fn a_signal_in_an_abort_s_grace_leaves_no_child() {
+    let fixtures = temp_fixtures(
+        "spawn_abort_signaled",
+        &[
+            ("out/.keep", ""),
+            (
+                "main.js",
+                "import { fs } from '@fuzdev/gro/fs.ts';
+import { spawn } from '@fuzdev/gro/spawn.ts';
+const controller = new AbortController();
+const child = await spawn.program('sh').start(
+\t['-c', 'trap \"\" TERM; exec 3> out/child.life; echo >&3; : > out/child.held; exec sleep 30'],
+\t{ stdio: 'ignore', signal: controller.signal }
+);
+while (!(await fs.project.exists('out/child.held'))) await new Promise((resolve) => setTimeout(resolve, 5));
+controller.abort();
+// a later turn, the abort's `SIGTERM` sent by then
+setTimeout(() => console.log('aborted'), 50);
+console.log(await child.closed);
+",
+            ),
+        ],
+    );
+    let mut child = Lifeline::new(&fixtures, "out/child.life");
+    let mut command = std::process::Command::new("env");
+    command.arg("--default-signal=INT,TERM,HUP");
+    let mut command = support::wrapped_fgro_command(
+        command,
+        &[
+            "run",
+            "--allow-run=sh",
+            "--allow-run-write=sh:out",
+            "main.js",
+        ],
+    );
+    command
+        .current_dir(&fixtures.0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut run = KillOnDrop(command.spawn().unwrap());
+    let stdout = support::lines(run.stdout.take().unwrap());
+    assert_eq!(stdout.recv_timeout(support::DEADLINE).unwrap(), "aborted\n");
+    let status = std::process::Command::new("kill")
+        .args(["-TERM", &run.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let status = support::wait_bounded("TERM", &mut run);
+    assert_eq!(status.signal(), Some(SIGTERM), "{status}");
+    child.await_gone("the child in its abort's grace");
+    assert!(stdout.recv().is_err(), "`closed` settled first");
 }

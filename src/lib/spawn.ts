@@ -194,7 +194,6 @@ export interface SpawnCallOptions {
 	/**
 	 * Stops the child when it aborts, as `timeout_ms` does, its result of kind `aborted`.
 	 * A signal that had aborted before the call starts nothing: the call throws `SpawnError`.
-	 * Not built on gro yet, where a call given one rejects.
 	 */
 	signal?: AbortSignal;
 }

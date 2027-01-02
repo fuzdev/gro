@@ -574,6 +574,167 @@ export default async (ns, [scenario, cwd], _print, /** @type {any} */ load) => {
 				}
 			};
 		}
+		case 'signal': {
+			const emit = spawn.program('emit');
+			/** A signal that aborts in `ms`, past a child's start. */
+			const aborts_in = (/** @type {number} */ ms) => {
+				const controller = new AbortController();
+				setTimeout(() => controller.abort(), ms);
+				return controller.signal;
+			};
+			/** What the cause's cause of a rejection is, by identity where the case made it. */
+			const reason_of = async (/** @type {AbortSignal} */ signal, /** @type {string} */ method) => {
+				try {
+					return { fulfilled: show_result(await emit[method](['exit', '0'], { signal })) };
+				} catch (/** @type {any} */ error) {
+					return {
+						rejected: show_error(error),
+						is_the_reason: Object.is(error?.cause?.cause, signal.reason),
+						has_a_cause: Object.hasOwn(error?.cause ?? {}, 'cause')
+					};
+				}
+			};
+			const options_of = (/** @type {unknown} */ options) =>
+				called(() => emit.out(['exit', '0'], /** @type {any} */ (options)));
+			const aborted = AbortSignal.abort('told to');
+
+			// one signal for many calls: each that's over leaves it, and its abort stops the rest
+			const shared = new AbortController();
+			const over = [];
+			for (let i = 0; i < 5; i++)
+				over.push(await emit.run(['exit', '0'], { signal: shared.signal }));
+			const sharing = Promise.all([
+				...['run', 'out', 'out_bytes'].map((method) =>
+					emit[method](['sleep', '60'], { signal: shared.signal })
+				),
+				emit
+					.start(['sleep', '60'], { stdio: 'ignore', signal: shared.signal })
+					.then((/** @type {any} */ child) => child.closed)
+			]);
+			// what follows a listener that stops the event is stopped too
+			shared.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+			setTimeout(() => shared.abort(), 100);
+
+			const start = (/** @type {Array<string>} */ args, /** @type {any} */ options) =>
+				/** @type {Promise<any>} */ (emit.start(args, { stdio: 'ignore', ...options }));
+			// aborted in the call's own turn, before its promise settles
+			const early = new AbortController();
+			const starting = start(['sleep', '60'], { signal: early.signal });
+			early.abort();
+			const early_run = new AbortController();
+			const running = called(() => emit.run(['sleep', '60'], { signal: early_run.signal }));
+			early_run.abort();
+			/** Keeps this thread for long enough that a child ending meanwhile has ended, unseen. */
+			const block = () => {
+				const until = Date.now() + 1500;
+				while (Date.now() < until);
+			};
+			// a kill first, then an abort before its end is seen
+			const killed = new AbortController();
+			const killed_child = await start(['sleep', '60'], { signal: killed.signal });
+			const kill_sent = killed_child.kill('SIGKILL');
+			block();
+			killed.abort();
+			// an abort once the child ended on its own and its timeout passed, neither seen
+			const unseen = new AbortController();
+			const unseen_run = called(() =>
+				emit.run(['exit', '3'], { signal: unseen.signal, timeout_ms: 200 })
+			);
+			block();
+			unseen.abort();
+			const unseen_result = await unseen_run;
+			// over before its signal aborts
+			const late = new AbortController();
+			const late_child = await start(['exit', '3'], { signal: late.signal });
+			const late_closed = show_result(await late_child.closed);
+			late.abort();
+			return {
+				run: await called(() => emit.run(['sleep', '60'], { signal: aborts_in(100) })),
+				out: await called(() => emit.out(['hold'], { signal: aborts_in(1500) })),
+				out_bytes: await called(() => emit.out_bytes(['hold'], { signal: aborts_in(1500) })),
+				start: show_result(await (await start(['sleep', '60'], { signal: aborts_in(100) })).closed),
+				// it exits on the `SIGTERM`, so the result has its code and no signal
+				exits: await called(() => emit.out(['trap'], { signal: aborts_in(1500) })),
+				// its `SIGTERM` ignored, it's ended by the grace's `SIGKILL`, whatever comes in between
+				stubborn: await called(() =>
+					emit.run(['stubborn'], { signal: aborts_in(1500), timeout_ms: 2500 })
+				),
+				timeout_first: await called(() =>
+					emit.run(['stubborn'], { signal: aborts_in(2500), timeout_ms: 1500 })
+				),
+				cap_first: await called(() =>
+					emit.out(['hold'], { signal: aborts_in(5000), max_bytes: 3 })
+				),
+				fed: await called(() =>
+					emit.out(['sleep', '60'], {
+						signal: aborts_in(100),
+						stdin: new Uint8Array(200000)
+					})
+				),
+				timeout_signal: await called(() =>
+					emit.run(['sleep', '60'], { signal: AbortSignal.timeout(100) })
+				),
+				any_signal: await called(() =>
+					emit.run(['sleep', '60'], {
+						signal: AbortSignal.any([new AbortController().signal, aborts_in(100)])
+					})
+				),
+				unaborted: await called(() =>
+					emit.run(['exit', '3'], { signal: new AbortController().signal })
+				),
+				shared: {
+					over: over.map(show_result),
+					stopped: (await sharing).map(show_result),
+					after: await called(() => emit.run(['exit', '0'], { signal: shared.signal }))
+				},
+				in_the_call_s_turn: {
+					start: show_result(await (await starting).closed),
+					run: await running
+				},
+				kill_first: { sent: kill_sent, closed: show_result(await killed_child.closed) },
+				end_unseen: unseen_result,
+				after_the_end: {
+					closed: late_closed,
+					again: show_result(await late_child.closed),
+					kill: late_child.kill()
+				},
+				aborted: {
+					by_method: Object.fromEntries(
+						await Promise.all(
+							['run', 'out', 'out_bytes', 'start'].map(async (method) => [
+								method,
+								await reason_of(aborted, method)
+							])
+						)
+					),
+					reasons: await Promise.all(
+						[new RangeError('over'), null, 0, { a: 1 }, undefined].map((reason) =>
+							reason_of(AbortSignal.abort(reason), 'out')
+						)
+					)
+				},
+				invalid: await Promise.all(
+					[null, {}, 1, 'abort', new EventTarget(), new AbortController()].map((signal) =>
+						options_of({ signal })
+					)
+				),
+				given_undefined: await options_of({ signal: undefined }),
+				inherited_option: await options_of({ __proto__: { signal: 1 } }),
+				// read after `timeout_ms` and before the rest, and asked whether it aborted after all
+				order: await Promise.all(
+					[
+						{ timeout_ms: 0, signal: 1 },
+						{ signal: 1, max_bytes: -1, stdin: 1 },
+						{ signal: aborted, max_bytes: -1 }
+					].map(options_of)
+				),
+				// objects that only inherit, from the prototype and from a signal
+				inherits: {
+					prototype: await options_of({ signal: Object.create(AbortSignal.prototype) }),
+					signal: await options_of({ signal: Object.create(new AbortController().signal) })
+				}
+			};
+		}
 		case 'start': {
 			const emit = spawn.program('emit');
 			/** Every chunk of `stream` read, as text, and whether each was a plain `Uint8Array` of

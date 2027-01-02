@@ -31,12 +31,11 @@ use std::sync::Arc;
 use gro_sys::inotify::{Change, Inotify};
 
 use super::{Access, Failure, FsErrorKind, Op, finish, own_value, sys};
-use crate::bootstrap::functions::SIGNAL_FUNCTIONS;
+use crate::host::abort::{self, Ends, Heeded};
 use crate::host::error_class::DeclaredFamily;
-use crate::host::fetched;
 use crate::host::handle::{self, FS_READ_DIR, NativeTable, WATCH_ITERATOR, WATCHER};
 use crate::host::later::{self, Deferred, LaterId};
-use crate::host::{name, native, own_data, string, throw_type_error};
+use crate::host::{name, native, string, throw_type_error};
 use crate::runtime_state::{RunState, state_of};
 use queue::{Answer, Queue, Unwatched, WatchEvent};
 use tree::{Ended, Tree};
@@ -63,7 +62,7 @@ const NOT_A_WATCHER: &str = "a watcher's methods are called on it, not another o
 const READ_ONCE: &str = "a watcher is read once";
 
 /// The number of a watch, which no other of its run has.
-type WatchNumber = u32;
+pub type WatchNumber = u32;
 
 /// The run's watchers, touched only on the isolate's thread.
 #[derive(Default)]
@@ -74,8 +73,6 @@ pub struct WatchState {
     running: RefCell<HashMap<WatchNumber, Running>>,
     /// What each watcher the program holds is.
     watchers: OnceCell<Rc<NativeTable<Held>>>,
-    /// The fetch classes' script's functions for a signal, once one was given.
-    signals: OnceCell<Signals>,
 }
 
 /// A watch that hasn't ended.
@@ -83,8 +80,6 @@ struct Running {
     queue: Arc<Queue>,
     /// Its task's settlement.
     task: LaterId,
-    /// What follows its signal, which the signal itself holds weakly.
-    _signal: Option<v8::Global<v8::Value>>,
 }
 
 /// A watcher the program holds.
@@ -95,26 +90,17 @@ struct Held {
     iterated: bool,
 }
 
-/// The fetch classes' script's functions for a signal.
-struct Signals {
-    /// A follower of a signal, `undefined` for anything else.
-    follow: v8::Global<v8::Function>,
-    /// A follower's reason when it aborted, else its watch ended when it does.
-    heed: v8::Global<v8::Function>,
-}
-
 impl WatchState {
     fn watchers(&self) -> &Rc<NativeTable<Held>> {
         self.watchers.get_or_init(Rc::default)
     }
 
-    /// Drops what each watcher is ([`NativeTable::clear`]), and what follows each
-    /// signal. A watch's task goes with the event loop's runtime.
+    /// Drops what each watcher is ([`NativeTable::clear`]). A watch's task goes
+    /// with the event loop's runtime.
     pub fn clear(&self) {
         if let Some(watchers) = self.watchers.get() {
             watchers.clear();
         }
-        self.running.borrow_mut().clear();
     }
 }
 
@@ -187,9 +173,20 @@ fn start<'s>(
     } = read_options(scope, options)?;
     let watch = state.watch.next.get();
     state.watch.next.set(watch.wrapping_add(1));
-    let signal = signal
-        .map(|signal| heed_signal(state, scope, watch, signal))
-        .transpose()?;
+    let following = match signal {
+        None => None,
+        Some(signal) => {
+            let follower = abort::follow(state, scope, signal).ok_or(Failure::Thrown)?;
+            let ends = Ends::Watch(watch);
+            match abort::heed(state, scope, follower, ends).ok_or(Failure::Thrown)? {
+                Heeded::Following(following) => Some(following),
+                Heeded::Aborted(reason) => {
+                    scope.throw_exception(reason);
+                    return Err(Failure::Thrown);
+                }
+            }
+        }
+    };
     let end = op.resolve(String::new(), Access::Read)?;
     op.check(Access::Read, &[&end], false)?;
     let (root, beneath, _) = op.call(&end)?;
@@ -230,10 +227,10 @@ fn start<'s>(
     .ok_or(Failure::Thrown)?;
     // ending the watch rejects it, and no program holds it
     task.promise().mark_as_handled();
+    later::keep_following(state, task.id(), following);
     let running = Running {
         queue,
         task: task.id(),
-        _signal: signal,
     };
     state.watch.running.borrow_mut().insert(watch, running);
     Ok(watcher.into())
@@ -287,68 +284,11 @@ fn read_options<'s>(
     })
 }
 
-/// What follows `signal`, which ends `watch` when it aborts: a follower, so no
-/// listener of the program's own stops it. Its reason is thrown when it has.
-fn heed_signal<'s>(
-    state: &RunState,
-    scope: &v8::PinScope<'s, '_>,
-    watch: WatchNumber,
-    signal: v8::Local<'s, v8::Value>,
-) -> Result<v8::Global<v8::Value>, Failure> {
-    let signals = signals(state, scope).ok_or(Failure::Thrown)?;
-    let call = |function: &v8::Global<v8::Function>, arguments: &[_]| {
-        let undefined = v8::undefined(scope).into();
-        v8::Local::new(scope, function)
-            .call(scope, undefined, arguments)
-            .ok_or(Failure::Thrown)
-    };
-    let follower = call(&signals.follow, &[signal])?;
-    if follower.is_undefined() {
-        return Err(Failure::Type("`signal` is an `AbortSignal`".to_owned()));
-    }
-    let number = v8::Integer::new_from_unsigned(scope, watch).into();
-    let reason = call(&signals.heed, &[follower, number])?;
-    if !reason.is_undefined() {
-        scope.throw_exception(reason);
-        return Err(Failure::Thrown);
-    }
-    Ok(v8::Global::new(scope, follower))
-}
-
-/// The script's functions for a signal, the script loaded at the run's first.
-fn signals<'a>(state: &'a RunState, scope: &v8::PinScope<'_, '_>) -> Option<&'a Signals> {
-    let held = &state.watch.signals;
-    if held.get().is_none() {
-        let opened = fetched::open(state, scope, "open_signal", SIGNAL_FUNCTIONS)?;
-        let opened = v8::Local::<v8::Object>::try_from(opened).ok()?;
-        let function = |key: &str| {
-            let function = own_data(scope, opened, name(scope, key)?).ok()??;
-            let function = v8::Local::<v8::Function>::try_from(function).ok()?;
-            Some(v8::Global::new(scope, function))
-        };
-        let _ = held.set(Signals {
-            follow: function("0")?,
-            heed: function("1")?,
-        });
-    }
-    held.get()
-}
-
-/// `end_signaled(watch)`: the signal of `watch` aborted.
-pub fn end_signaled<'s>(
-    scope: &v8::PinScope<'s, '_>,
-    [watch]: [v8::Local<'s, v8::Value>; 1],
-) -> Option<v8::Local<'s, v8::Value>> {
-    let watch = v8::Local::<v8::Uint32>::try_from(watch).ok()?.value();
-    end(state_of(scope)?.run.as_ref()?, scope, watch);
-    None
-}
-
 /// Ends `watch`, unless it ended on its own: what it held unread is dropped, and
 /// its task is, as the event loop's runtime next runs.
-fn end(state: &RunState, scope: &v8::PinScope<'_, '_>, watch: WatchNumber) {
+pub fn end(state: &RunState, scope: &v8::PinScope<'_, '_>, watch: WatchNumber) {
     let running = state.watch.running.borrow_mut().remove(&watch);
-    if let Some(Running { queue, task, .. }) = running {
+    if let Some(Running { queue, task }) = running {
         queue.end(None);
         later::end(state, scope, task, v8::undefined(scope).into());
     }

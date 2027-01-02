@@ -31,8 +31,9 @@
 //!   behind it keeps its data and is read on once the reader catches up,
 //!   for [`EXIT_DRAIN`] past each time it's resumed. `closed` never
 //!   rejects.
-//! - **The stops.** `timeout_ms` stops the child, `SIGTERM` then
-//!   `SIGKILL` after [`STOP_GRACE`], `closed` then of kind `timed_out`; a
+//! - **The stops.** `timeout_ms` or the call's signal stops the child,
+//!   `SIGTERM` then `SIGKILL` after [`STOP_GRACE`], `closed` then of kind
+//!   `timed_out` or `aborted`, whichever came first; a
 //!   disposal stops it so, recording no reason, and settles once `closed`
 //!   has; `kill` sends its signal once, to the child or the group it leads,
 //!   while it hasn't exited.
@@ -69,6 +70,7 @@ use tokio::net::unix::pipe;
 use tokio::time::Sleep;
 
 use super::watch::{EXIT_DRAIN, Held, READ_CHUNK, STOP_GRACE, Stop, fired};
+use crate::host::abort::Abort;
 use crate::host::later::Settler;
 
 /// The bytes a started child's output buffers ahead of its reader before
@@ -174,6 +176,8 @@ pub struct StartedChild {
     pub outputs: [Option<pipe::Receiver>; 2],
     /// The timeout, when one is given.
     pub timeout: Option<Duration>,
+    /// What tells of its signal's abort, when one is given.
+    pub abort: Option<Arc<Abort>>,
 }
 
 /// A started child's state.
@@ -191,6 +195,8 @@ struct ChildState {
     stop: Option<Stop>,
     /// Whether a disposal asked for it to be stopped.
     stop_asked: bool,
+    /// What tells of its signal's abort, when it's given one.
+    abort: Option<Arc<Abort>>,
     /// Whether `closed` has settled.
     closed: bool,
     /// The disposals waiting for `closed`.
@@ -395,6 +401,7 @@ impl Child {
             stdin,
             outputs: [stdout, stderr],
             timeout,
+            abort,
         } = started;
         Self {
             state: Mutex::new(ChildState {
@@ -403,6 +410,7 @@ impl Child {
                 ended: None,
                 stop: None,
                 stop_asked: false,
+                abort,
                 closed: false,
                 disposals: Vec::new(),
                 outputs: [stdout.map(Output::new), stderr.map(Output::new)],
@@ -716,6 +724,9 @@ impl Future for ChildTask {
         loop {
             if std::mem::take(&mut state.stop_asked) {
                 state.stop(None);
+            }
+            if state.abort.as_ref().is_some_and(|abort| abort.poll(cx)) {
+                state.stop(Some(Stop::Aborted));
             }
             if let Some(input) = &mut state.stdin {
                 input.poll(cx);

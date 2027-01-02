@@ -3713,17 +3713,18 @@
 	};
 
 	/**
-	 * Takes what a watch's signal calls, and returns what the host calls: a
-	 * follower of a signal, `undefined` for anything else, and what has a watch
-	 * ended when its follower aborts. It's called once, before the run's first
-	 * watch given a signal (`host/fs/watch.rs`).
-	 * @param {(watch: number) => void} end
+	 * Takes what the signal of a watch or a `spawn` call calls, and returns what
+	 * the host calls: a follower of a signal, `undefined` for anything else, and
+	 * what has the follower of a number call it when it aborts, or returns its
+	 * reason when it has. It's called once, before the first such signal
+	 * (`host/abort.rs`).
+	 * @param {(number: number) => void} end
 	 */
 	const open_signal = (end) => [
 		(/** @type {any} */ signal) => (is_signal(signal) ? follow(signal) : undefined),
-		(/** @type {any} */ signal, /** @type {number} */ watch) => {
+		(/** @type {any} */ signal, /** @type {number} */ number) => {
 			const reason = ReflectApply(signal_reason, signal, []);
-			if (reason === undefined) addAbortSteps(signal, () => end(watch));
+			if (reason === undefined) addAbortSteps(signal, () => end(number));
 			return reason;
 		}
 	];

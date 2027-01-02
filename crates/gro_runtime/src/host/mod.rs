@@ -26,6 +26,7 @@
 //! builtin in an eval, so a refusal here is the second check, for a path to
 //! a member past the loader.
 
+pub mod abort;
 pub mod blake3;
 pub mod body;
 pub mod copied;

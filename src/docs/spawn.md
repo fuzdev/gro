@@ -28,7 +28,7 @@ for await (const chunk of check.stdout!) await stdout.write(chunk);
 const result = await check.closed;
 ```
 
-> **status**: built on both runtimes, but for a call's `signal` option on gro.
+> **status**: built on both runtimes.
 > [On gro](#on-gro), [case by case](#case-by-case), and [designed](#designed) are about the runtime, and [the Node implementation's gaps](#the-node-implementations-gaps) about Node.
 > The other sections describe the Node implementation, which gro matches except where the sections about gro say otherwise.
 
@@ -344,6 +344,12 @@ A call never rejects for a stop.
 
 A `signal` already aborted when the call is made starts nothing and throws `launch_failed`, its reason on its cause's `cause`.
 A result would claim a child ran.
+One that aborts later stops the child, even before `start` resolves, which it still does.
+
+The first of `timeout_ms` and `signal` to stop the child names the result's kind. A stop after a `kill` names it too, unless the host had seen the child end.
+An abort once the host has seen the end changes nothing. One that comes between the end and that, as while the program's own code keeps the thread, still names the kind, beside the code or signal the child ended by.
+
+One signal can serve many calls. It keeps no run going, and neither does the timer of an `AbortSignal.timeout`. A running child does.
 
 ### The drain bound
 
@@ -465,8 +471,6 @@ The module's TSDoc has each op's contract.
 
 On gro, `@fuzdev/gro/spawn.ts` is a builtin module with the Node module's members, each of the same `length`, its handles frozen.
 `@fuzdev/gro/spawn_error.ts` is a grant-free one, `SpawnError` and `is_spawn_error` the runtime's own ([error classes](host_modules.md#error-classes-on-gro)).
-
-Every member is built. A call's `signal` option isn't: given one, the call rejects with a plain `Error` ([designed](#designed)).
 
 How it's built is in the module docs of `crates/gro_runtime/src/host/spawn.rs` and its children, `spawn/env.rs`, `spawn/pins.rs`, `spawn/exec_roots.rs`, `spawn/launch.rs`, `spawn/watch.rs`, `spawn/start.rs`, and `spawn/child.rs`.
 
@@ -776,7 +780,7 @@ Past them a launch is `launch_failed`, where Node has no cap.
 
 Such a child is `signaled`, with its own number, named by the signal's place after `SIGRTMIN` (`SIGRTMIN+1`).
 The two the C library keeps below it are `SIG32` and `SIG33`.
-Node reports it as `exited` with code 0, or a stopped one as `timed_out` with code 0 and no signal.
+Node reports it as `exited` with code 0, or a stopped one as `timed_out` or `aborted` with code 0 and no signal.
 
 ### A started child
 
@@ -790,13 +794,15 @@ Each stream is as `stdio` says, and a child inheriting none leads a group of its
 - **A pending `next()`, `stdin.write`, or `stdin.close`** keeps the event loop running until it settles, as Node's ref'd streams do.
 - **`kill`** sends its signal by name once to the child or its group, and returns `false` once it has exited.
 - **A disposal** stops it, `SIGTERM` then `SIGKILL` after the grace, and settles once `closed` has.
+- **An abort's or a disposal's `SIGTERM`** is sent once the program's running code yields to the event loop, where Node sends it at once. `kill` sends at once on both.
 
-The kill when the run ends, the signal handler's guards, the drain bound, and `timeout_ms` cover a started child as they do `run`'s.
+The kill when the run ends, the signal handler's guards, the drain bound, `timeout_ms`, and `signal` cover a started child as they do `run`'s.
 
 ### Arguments and handles
 
 A name, an argument, and an option are read as the values they are, converting nothing.
 An option given through a getter or a proxy is a `TypeError`, and an array element given through one reads as none, where the Node module runs it.
+A `signal` that only inherits from an `AbortSignal` is a `TypeError` too, where the Node module takes it and can miss its abort.
 
 A handle's prototype is the host's record of its methods, enumerable, with no `constructor`, where Node's is a class's.
 
@@ -804,6 +810,5 @@ A handle's prototype is the host's record of its methods, enumerable, with no `c
 
 - Fail a captured child with `stdin: 'ignore'` on `/dev/tty`. The built child stays in the terminal's session and stops on `SIGTTIN`,
   so it needs a new session or a refused read.
-- Take a call's `signal` option, which rejects today.
 - Reset a child's signal dispositions and mask at launch, as Node does.
 - Record a program's pin, a real path that differs per machine, in a local file that isn't committed, the policy file naming only the program.
