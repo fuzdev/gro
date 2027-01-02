@@ -1,5 +1,7 @@
 //! The stdout and stderr host modules, and the one path every write to
-//! either stream takes, the console's included ([`write_all`]).
+//! either stream takes, the console's included ([`write_all`]), but for eval's
+//! out-of-memory envelope, which takes the same wait without std's lock
+//! ([`write_all_to`]).
 //!
 //! A write is inline and synchronous: the bytes reach the kernel before
 //! the call returns, through the same path the console writes by, so the
@@ -134,9 +136,14 @@ pub fn write_all(stream: Stream, bytes: &[u8]) -> io::Result<()> {
     }
 }
 
-/// Writes `bytes` whole to `fd` ([`write_whole`]), by `write(2)` and
-/// sleeping for each pause.
-fn write_all_to(fd: BorrowedFd<'_>, bytes: &[u8]) -> io::Result<()> {
+/// Writes `bytes` whole to `fd`, as [`write_all`] does to a stream, taking no
+/// lock and allocating nothing: [`write_whole`] by `write(2)`, sleeping for
+/// each pause.
+///
+/// # Errors
+///
+/// Those of [`write_all`].
+pub fn write_all_to(fd: BorrowedFd<'_>, bytes: &[u8]) -> io::Result<()> {
     write_whole(
         |bytes| gro_sys::write_unbuffered(fd, bytes),
         std::thread::sleep,

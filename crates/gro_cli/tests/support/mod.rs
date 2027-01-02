@@ -9,7 +9,7 @@
 
 use std::fmt::Write as _;
 use std::fs::{File, FileTimes};
-use std::io::{BufRead as _, BufReader, Read, Write as _};
+use std::io::{BufRead as _, BufReader, ErrorKind, Read, Write};
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -827,7 +827,7 @@ pub fn wait_bounded(what: &str, child: &mut Child) -> ExitStatus {
 /// it, has reached, in KiB, as Linux reports it (`VmHWM`), or 0 when none
 /// can be read: a process that runs its work in a fork of itself is as
 /// large as that is, and a program it starts is another's.
-fn peak_rss_kib(pid: u32) -> u64 {
+pub fn peak_rss_kib(pid: u32) -> u64 {
     let field = |status: &str, field: &str| {
         let line = status.lines().find_map(|line| line.strip_prefix(field))?;
         Some(line.split_whitespace().next()?.to_owned())
@@ -853,6 +853,31 @@ fn peak_rss_kib(pid: u32) -> u64 {
         );
     }
     peak
+}
+
+/// The CPU time, in clock ticks, the process `pid` has spent, its threads'
+/// together, from `/proc`.
+pub fn cpu_ticks(pid: u32) -> u64 {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    // the fields after the command's name, which can hold spaces: the
+    // state, then `utime` and `stime` as the 12th and 13th
+    let fields: Vec<&str> = stat[stat.rfind(')').unwrap() + 1..]
+        .split_whitespace()
+        .collect();
+    fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
+}
+
+/// Writes to `stream`, which is non-blocking, until it takes no more, returning
+/// how many bytes, each a `.`, it took.
+pub fn fill(mut stream: impl Write) -> usize {
+    let mut filled = 0;
+    loop {
+        match stream.write(&[b'.'; 4096]) {
+            Ok(written) => filled += written,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => return filled,
+            Err(error) => panic!("{error}"),
+        }
+    }
 }
 
 /// A child killed and reaped when dropped, so a test that fails while it
@@ -1170,7 +1195,7 @@ pub fn require_modes_bind(test: &str) {
     let listed = std::fs::read_dir(&shut).map(drop);
     set_mode(&shut, 0o755);
     match listed {
-        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => {}
         Err(error) => panic!(
             "{test}: listing {} with mode 0o000 failed otherwise than refused: {error}",
             shut.display()

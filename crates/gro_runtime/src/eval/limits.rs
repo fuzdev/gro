@@ -61,7 +61,7 @@
 //! [`Stopped`] once per batch.
 
 use std::fs::File;
-use std::io::Write as _;
+use std::os::fd::AsFd as _;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, OnceLock};
@@ -74,6 +74,7 @@ use gro_v8::ArrayBufferRecord;
 use super::EvalOptions;
 use crate::BINARY_NAME;
 use crate::confine::Jit;
+use crate::host::stdio;
 
 /// The heap's cap, in bytes: 512 MiB.
 ///
@@ -472,8 +473,12 @@ const fn backstop_stop(is_heap_oom: bool, exhausted: Option<Stop>, reach: HeapRe
 /// (`gro_sys::exit_now`). V8 may call it on any thread, so it takes no lock,
 /// and it allocates nothing, since memory may be what ran out. Only the
 /// first call writes and exits ([`BACKSTOP_TAKEN`]); a later one, on
-/// another thread, sleeps until that exit ends the process. A write that
-/// blocks (a full pipe nobody reads) holds the process until it's read.
+/// another thread, sleeps until that exit ends the process. A full pipe nobody
+/// reads holds the process until it's read or its reader goes, past the
+/// eval's timeout too, whether the write blocks or something else made the
+/// pipe non-blocking, where the write sleeps and tries again
+/// ([`stdio::write_all_to`]), by calls on eval's allowlist. `SIGINT`,
+/// `SIGTERM`, and `SIGHUP` still end it.
 extern "C" fn oom_backstop(_location: *const std::ffi::c_char, details: &v8::OomDetails) {
     if BACKSTOP_TAKEN.swap(true, Ordering::SeqCst) {
         // the taker writes and exits, ending this thread with the process;
@@ -492,10 +497,8 @@ extern "C" fn oom_backstop(_location: *const std::ffi::c_char, details: &v8::Oom
             Stop::HeapOutOfReach => &backstop.envelopes.heap_out_of_reach,
             Stop::Memory | Stop::Timeout => &backstop.envelopes.memory,
         };
-        let mut out: &File = &backstop.out;
         // nothing is left to report a failed write to
-        let _ = out.write_all(envelope.as_bytes());
-        let _ = out.flush();
+        let _ = stdio::write_all_to(backstop.out.as_fd(), envelope.as_bytes());
     }
     // no teardown: V8's workers are live and V8 is in its out-of-memory path
     gro_sys::exit_now(1);

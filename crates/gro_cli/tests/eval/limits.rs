@@ -2,12 +2,16 @@
 //! memory, the inherited stack limit, and the timeout.
 
 use std::fs::File;
-use std::process::Command;
+use std::io::{PipeReader, Read as _};
+use std::os::fd::AsRawFd as _;
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::process::ExitStatusExt as _;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::support::{self, Scratch};
+use crate::support::{self, KillOnDrop, Scratch};
 use crate::{
     Eval, Output, eval, eval_long, eval_with, fixtures, long_timeout, memory_heavy_turn, parse,
     spawn, wrapped_command,
@@ -453,6 +457,123 @@ fn the_backstop_s_envelope_lands_when_threads_run_out_together() {
         eval.assert_failed("memory", 1);
         assert_eq!(eval.message(), OUT_OF_REACH_BACKSTOP, "run {run}");
         assert_eq!(eval.envelope["access"], Value::Null, "run {run}");
+    }
+}
+
+/// Linux's `O_NONBLOCK` on `x86_64` and `aarch64`, `libc` being no dependency of
+/// the tests.
+const O_NONBLOCK: i32 = 0o4000;
+
+/// The bytes a pipe holds room for at a time: a write larger than this is taken
+/// in part when there's room for only some of it, and a smaller one whole or not
+/// at all.
+const PIPE_PAGE: usize = 4096;
+
+/// The data limit the cases of a full stdout run `memory_then_heap.js` under,
+/// `gro eval`'s own cap: its array buffers leave the heap's pages to fail long
+/// before the heap nears its cap, so the out-of-memory backstop writes the
+/// envelope, where `heap_grow.js` under a low limit is at times stopped by the
+/// near-heap-limit callback instead, on a loaded machine.
+const BACKSTOP_LIMIT: u64 = 2 << 30;
+
+/// Resident memory `memory_then_heap.js` passes only as its heap grows, well
+/// under what it has when it runs out.
+const BACKSTOP_GROWN_KIB: u64 = 192 << 10;
+
+/// An eval of `module` that ran out of memory and waits in the out-of-memory
+/// backstop, its stdout a non-blocking pipe with `room` bytes left, and the
+/// pipe's other end, with how many bytes were in it before the eval's.
+fn held_backstop(module: &str, room: usize) -> (KillOnDrop, PipeReader, usize) {
+    let (mut reader, writer) = std::io::pipe().unwrap();
+    // opened again, so only the eval's end is non-blocking
+    let writer = File::options()
+        .write(true)
+        .custom_flags(O_NONBLOCK)
+        .open(format!("/proc/self/fd/{}", writer.as_raw_fd()))
+        .unwrap();
+    let filled = support::fill(&writer);
+    reader.read_exact(&mut vec![0; room]).unwrap();
+    let mut command = under_data_limit(BACKSTOP_LIMIT, &[module]);
+    command
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(Stdio::null());
+    let mut child = KillOnDrop(command.spawn().unwrap());
+    // its heap has grown, and it has stopped computing
+    let started = Instant::now();
+    loop {
+        let before = support::cpu_ticks(child.id());
+        std::thread::sleep(Duration::from_millis(300));
+        // one that gave up on the write has ended
+        assert!(child.try_wait().unwrap().is_none(), "the eval didn't wait");
+        let spent = support::cpu_ticks(child.id()) - before;
+        if support::peak_rss_kib(child.id()) > BACKSTOP_GROWN_KIB && spent < 9 {
+            break;
+        }
+        assert!(
+            started.elapsed() < support::DEADLINE,
+            "the eval never waited"
+        );
+    }
+    (child, reader, filled - room)
+}
+
+/// The out-of-memory backstop's envelope reaches a slow reader whole through a
+/// stdout something else made non-blocking, full before the eval writes: one
+/// the pipe has no room for at all, and one larger than the room it has, which
+/// takes the first page alone. It waits asleep, a reader that goes ends it with
+/// its own exit code, and a signal ends it where nobody reads.
+#[test]
+#[cfg_attr(
+    not(feature = "snapshot"),
+    ignore = "a confined eval needs a snapshot build"
+)]
+fn the_backstop_s_envelope_waits_for_a_full_nonblocking_stdout() {
+    let _turn = memory_heavy_turn();
+    // the envelope names the module as it was asked for, in JSON two bytes for
+    // each of these
+    let deep = vec!["\"".repeat(200); 12].join("/");
+    let source = std::fs::read_to_string(fixtures().join("memory_then_heap.js")).unwrap();
+    let scratch = Scratch::new(
+        "backstop_full_stdout",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            (&format!("{deep}/memory_then_heap.js"), &source),
+        ],
+    );
+    let long = scratch.path(&format!("{deep}/memory_then_heap.js"));
+    for (module, room) in [("memory_then_heap.js", 0), (long.as_str(), PIPE_PAGE)] {
+        let unhindered = spawn(under_data_limit(BACKSTOP_LIMIT, &[module]), None);
+        assert_eq!(unhindered.code, 1);
+        assert!(unhindered.stdout.len() > room);
+        let (mut child, mut reader, before) = held_backstop(module, room);
+        let mut read = Vec::new();
+        reader.read_to_end(&mut read).unwrap();
+        let status = support::wait_bounded("the eval", &mut child);
+        let envelope = String::from_utf8(read.split_off(before)).unwrap();
+        assert_eq!(envelope, unhindered.stdout);
+        assert_eq!(status.code(), Some(1));
+        let eval = parse(Output {
+            code: 1,
+            stdout: envelope,
+            stderr: String::new(),
+        });
+        eval.assert_failed("memory", 1);
+        assert_eq!(eval.message(), MEMORY_BACKSTOP);
+    }
+    let (mut child, reader, _) = held_backstop("memory_then_heap.js", 0);
+    drop(reader);
+    let status = support::wait_bounded("the eval", &mut child);
+    assert_eq!(status.code(), Some(1));
+    for (signal, number) in support::ENDING_SIGNALS {
+        let (mut child, _reader, _) = held_backstop("memory_then_heap.js", 0);
+        let sent = Command::new("kill")
+            .args([format!("-{signal}"), child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success(), "{signal}");
+        let status = support::wait_bounded("the eval", &mut child);
+        assert_eq!(status.signal(), Some(number), "{signal}");
     }
 }
 

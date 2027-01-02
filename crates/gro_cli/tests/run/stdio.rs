@@ -3,7 +3,7 @@
 //! rejects with when the stream can't take it, which no differential case
 //! can hold, since a case's stdout is its JSON and its stderr empty.
 
-use std::io::{ErrorKind, Read as _, Write as _};
+use std::io::Read as _;
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -11,8 +11,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use crate::support::{
-    DEADLINE, FGRO, KillOnDrop, Scratch, drain, fgro_command, lines, spawn, wait_bounded,
-    wrapped_fgro_command,
+    DEADLINE, FGRO, KillOnDrop, Scratch, cpu_ticks, drain, fgro_command, fill, lines, spawn,
+    wait_bounded, wrapped_fgro_command,
 };
 use crate::{REFUSALS_FAIL, run_in, run_with, temp_fixtures};
 
@@ -241,18 +241,6 @@ fn is_terminal_is_each_stream_s() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "[false,true]\n");
 }
 
-/// The CPU time, in clock ticks, the process `pid` has spent, its threads'
-/// together, from `/proc`.
-fn cpu_ticks(pid: u32) -> u64 {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
-    // the fields after the command's name, which can hold spaces: the
-    // state, then `utime` and `stime` as the 12th and 13th
-    let fields: Vec<&str> = stat[stat.rfind(')').unwrap() + 1..]
-        .split_whitespace()
-        .collect();
-    fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
-}
-
 /// A stdout something else made non-blocking, a socket here, gets every
 /// byte of a write larger than it holds, and the run waits for its reader
 /// asleep, not spinning: a second of a full socket costs the run a sliver
@@ -309,14 +297,7 @@ fn gro_s_own_lines_wait_for_a_full_nonblocking_stream() {
     for (args, on_stderr) in [(&["run", "main.js"][..], true), (&["--version"], false)] {
         let (mut reader, writer) = UnixStream::pair().unwrap();
         writer.set_nonblocking(true).unwrap();
-        let mut filled = 0;
-        loop {
-            match (&writer).write(&[b'.'; 4096]) {
-                Ok(written) => filled += written,
-                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
-                Err(error) => panic!("{error}"),
-            }
-        }
+        let filled = fill(&writer);
         let mut command = fgro_command(args);
         command.current_dir(&fixtures.0).stdin(Stdio::null());
         if on_stderr {
