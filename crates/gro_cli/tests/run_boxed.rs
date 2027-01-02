@@ -2809,7 +2809,8 @@ const REACHES: &str = "import { args } from '@fuzdev/gro/args.ts';
 import { exit } from '@fuzdev/gro/exit.ts';
 import {serve, got} from './serve.mjs';
 const port = args[0];
-const {child, port: own} = await serve('127.0.0.1', 0, 0);
+// in the box every port is free, and one the kernel picked could be `port`, which is served later
+const {child, port: own} = await serve('127.0.0.1', args[1] === 'serve' ? port - 1 : 0, 0);
 const {net} = child;
 const inner = `http://127.0.0.1:${own}`;
 const ways = async () => {
