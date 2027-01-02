@@ -384,7 +384,7 @@ The host prints no grant diff inside a run's output.
 
 ### What holds today, asset by asset
 
-This is what the release holds for each asset above, on Linux with Landlock's sixth ABI and, for `gro run`, a snapshot build.
+This is what the release holds for each asset above, on Linux with Landlock's sixth ABI and a build with its startup snapshot.
 
 - **Under a command**, a cell says what its code reaches (Gro's own, and the project's config, genfiles, and listed tasks with the packages they import), and what its tools reach.
 - **Under `gro run`**, a cell says what the script and its packages reach, then what the box leaves to a program the run starts.

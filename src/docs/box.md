@@ -190,7 +190,7 @@ What it leaves:
   A program that shares that group can lower the priority of what else is in it, like a pipeline's other commands. It can't signal it.
 - **The run and its programs see each other's processes.** The list is no wall between them. Their own boxes are ([a box for each tool](#a-box-for-each-tool)).
 
-Such a run is three processes where another is one:
+Such a run is three processes where another is one, beside the [network helper](#network) of a run granted a host:
 
 - the one you started, which waits outside the list, passes on the signals it's sent, and ends as the run ends, by the same code or the same signal
 - the list's first process, which reaps what the programs leave
@@ -210,7 +210,7 @@ What changes for a run with a list:
   - The run's temporary directory isn't kept for it. A later boxed run that makes its own beside it removes it.
 - **A pid from outside names nothing in it.** `kill` and `pidfd_open` answer `ESRCH`, and `/proc/<pid>` isn't there.
   So a tool that checks the pid in a lock file reads a holder outside the run as gone.
-- **From outside, `ps` shows three `gro` processes for the run.**
+- **From outside, `ps` shows three `gro` processes for the run**, and its network helper as `gro net-helper` where it's granted a host.
   A `SIGKILL` of the one you started ends the run and everything in it, but a `SIGSTOP` of it alone stops nothing else.
 - **`time` can count less.** What the caller of the process you started reads of its time and memory counts the run's and that of each program that ended before it,
   not of one killed as the run ended.
@@ -771,6 +771,7 @@ A denylist classifies every call number. It refuses by family:
 
 - **Sockets:** unix sockets but a stream or sequenced-packet pair connected to itself, which a child's pipes use, and every socket family but IPv4 and IPv6.
   IPv4's and IPv6's TCP and UDP reach only the namespace, and in the host's network are refused too.
+  Any other type or protocol of theirs, like a raw socket, is refused.
   So listing the network interfaces, which the C library asks netlink for, fails with `EPERM` (Node's `os.networkInterfaces()` throws).
 - **What a socket tells of its network:** two kinds of call, since a socket answers for the network it was made in.
   A unix socket the launcher put on stdin, like Node's `spawn` makes, would tell a program in the box the machine's own.
@@ -1045,7 +1046,8 @@ An entry in no project has its own directory as its root, of which the box reads
 Its entry is resolved first on the main thread and its pins made beneath the root.
 Then an entry in no project's import graph is read, on a thread joined before the box.
 
-Two things refuse it, exit 2:
+What refuses a command's box refuses it too, exit 2, like a directory on stdin or a linked directory this machine doesn't trust ([exit codes](#exit-codes)).
+So do these:
 
 - **A root that is or holds the home directory**, found by a `package.json` or a `node_modules` at or above the entry, before anything changes.
 - **A box that can't go up**, with the kernel below the floor or a build with no snapshot. Under `GRO_FALLBACK=all` it runs in no box after a `note:` line saying so.
@@ -1098,7 +1100,7 @@ It reads nothing else of that directory but what a flag names.
    - **The policy file's packages.** It finds each package the file accepts in the project's `node_modules`.
      It refuses, exit 2, an entry whose package is the project itself or a link to a directory holding it, or two entries naming one package.
 4. **Then the first change**: it closes every descriptor it inherited above stderr, and from here nothing falls back. Then it:
-   - enters its namespaces, the network's and the process list's for a run that may start a program or is granted `/proc`, from where the run is another process than the one you started
+   - enters its namespaces, the network's and the process list's for a run that may start a program or reads `/proc` as [namespaces](#namespaces) says, from where the run is another process than the one you started
    - drops its capabilities but the one that makes the run's mounts
    - marks itself not dumpable
    - lowers the `core` limit, and raises its open-files soft limit, as Node does
@@ -1119,7 +1121,8 @@ It reads nothing else of that directory but what a flag names.
     2. It makes [the run's mounts](#the-runs-mounts) from them, drops the last capability, and opens a terminal on stdin, stdout, or stderr again on those mounts.
     3. It refuses, exit 1, a process holding a socket above stderr, an `io_uring`, or a file above stderr open for writing.
        Such a file would stay writable past the walls, since Landlock checks a file only when it's opened.
-       A correct run holds none of them but a socket, its end of the pair it asks the [network helper](#network) by.
+       A correct run holds none of them but its ends of up to two socket pairs: the one it asks the [network helper](#network) by,
+       and, where it has a process list of its own and was started in a terminal, the one it asks [for the terminal back](#giving-the-terminal-back) by.
     4. It installs Landlock and the denylist.
     5. It prints the `note:` line when a run that may start a program got no namespaces, or no process list of its own.
     6. It starts V8 on a thread of its own.

@@ -120,6 +120,7 @@ They matter, but they aren't why Gro exists.
 
 - **Prompts.** Deno asks on a terminal, unless `--no-prompt`.
   - Built: `gro` has no prompt, and no hint suggests `-A`.
+    Two refusals name it, where the machine gives the run no process list of its own ([box](box.md#whats-refused-with-no-process-list)).
     Some hints point at the Node gro, which confines nothing: those of the refusals of a Node built-in, a CommonJS package, and one without `"exports"`, and of the strict mode's refusal of a fallback.
   - Designed: gro never asks, and has no dynamic decision authority. The source proposes, the diff is accepted in review, and the pending run says so.
 - **Denials.** Deno throws an error the code can catch.

@@ -88,7 +88,7 @@ A [host module](#host-modules) the runtime implements itself, named by a bare sp
 - It resolves ahead of package lookup, to its `builtin:` URL, which imports nothing when written as is.
 - **Needing a grant:** its importer must be [granted](#grant) it, checked when the graph links.
   A package's modules can't reach a granted one through a project module they import by name.
-- **Needing none:** `cwd`, `pid`, `runtime_version`, `blake3`, `tsv`, and the error modules. Any module of a run imports them, a package's included.
+- **Needing none:** `cwd`, `pid`, `runtime_version`, `blake3`, `watch`, `tsv`, and the error modules. Any module of a run imports them, a package's included.
 - `gro eval` imports none of either.
 
 Not a builtin task, which Gro's CLI runs by name.

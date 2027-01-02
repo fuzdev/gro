@@ -257,8 +257,8 @@ Each part of the design below says what's built and what's designed:
   [discussions](https://github.com/fuzdev/gro/discussions).
   A measured need could bring it: chatty calls, callbacks into JS, or a library tied to its process.
   It would be a grant of its own, never part of `-A`, shown in the policy diff as leaving the runtime's checks, with the box still around the process.
-- **A toolchain, grown by need.** Run and eval are built, and tasks come next ([below](#gros-workflow-on-the-runtime)).
-  Then come serving (TCP, TLS, WebSocket), so fuz_app's TS backends run on gro, a test runner, bundled dev and build, and types emitted by gro.
+- **A toolchain, grown by need.** Run, eval, Gro's check commands, and the tasks the policy file lists are built ([below](#gros-workflow-on-the-runtime)).
+  Next come serving (TCP, TLS, WebSocket), so fuz_app's TS backends run on gro, a test runner, bundled dev and build, and types emitted by gro.
   tsv is linked in as crates (built): its type strip, and, as the `tsv` builtin module, its formatters, import parse, and ignore stacks ([host modules](host_modules.md#tsv)).
   Nothing lands before a consumer needs it.
 - **Embeddable** (designed). `gro_runtime` is a library other Rust binaries embed,

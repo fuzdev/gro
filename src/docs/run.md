@@ -123,7 +123,7 @@ In a run in no box, one of those variables names a file the process writes outsi
 - **JSON modules:** a `.json` file imported `with {type: 'json'}` ([import attributes](#import-attributes)).
 - **The [builtin modules](glossary.md#builtin-module)**, `@fuzdev/gro/<name>.ts`, which gro resolves ahead of package lookup.
   - Every run grants the project's own modules `args`, `exit`, `stdin`, `stdout`, `stderr`, and `fs`. Only a flag grants `env`, `net`, and `spawn`.
-  - `cwd`, `pid`, `runtime_version`, `blake3`, `tsv`, and the error modules need no grant.
+  - `cwd`, `pid`, `runtime_version`, `blake3`, `watch`, `tsv`, and the error modules need no grant.
   - A package's import of one that needs a grant is refused when the graph links, unless the run is under `-A` or the [policy file](authority.md#the-policy-file) accepts it.
     The policy file can accept only `args`, `exit`, `stdin`, `stdout`, `stderr`, `fs`, and `net`.
 - **Gro's library:** any other specifier of `@fuzdev/gro` loads from the binary's own copy, never from a package, or is refused naming why
@@ -518,7 +518,7 @@ Each child inherits the raised limit. A raise the kernel refuses leaves the limi
   unless the project's [policy file](authority.md#the-policy-file) accepts it for that package or the run is under `-A` ([resolver](resolver.md#builtin-modules)).
   A package's module importing the project's own modules by name is refused too, so it can't reach the grant through one.
 - **Granted to the project's own modules only by a flag:** `env` by `--allow-env=`, `net` by `--allow-net=`, and `spawn` by `--allow-run=` and `--allow-run-in=`. Under `-A` every module has all three.
-- **Needing no grant, so a package's modules import them as the project's do:** `cwd`, `pid`, `runtime_version`, `blake3`, `tsv`,
+- **Needing no grant, so a package's modules import them as the project's do:** `cwd`, `pid`, `runtime_version`, `blake3`, `watch`, `tsv`,
   and the error modules, `@fuzdev/gro/env_error.ts`, `@fuzdev/gro/fs_error.ts`, `@fuzdev/gro/spawn_error.ts`, `@fuzdev/gro/stdio_error.ts`, and `@fuzdev/gro/net_error.ts`,
   each a class and its guard, made by the runtime ([error classes](host_modules.md#error-classes-on-gro)).
 - **A call past the grant fails the run, caught or not.** Each of these is `not_granted`:
@@ -990,7 +990,7 @@ Exit 2 is one of:
   - a flag before `run`'s file other than `--help`, `--`, and [the grant flags](#the-grant-flags), one that takes a list given bare, one given what it can't take, or one without the flag it needs
   - a directory a flag names that is missing, is no directory, or can't be looked at
   - no file, no module or an extra argument to `eval`, a non-UTF-8 argument, the script's included, or `--version` with a subcommand
-  - a grant flag before `eval`, `policy`, `trust`, `untrust`, `--version`, `--help`, `help`, or an internal subcommand
+  - a grant flag before `eval`, `policy`, `trust`, `untrust`, `--version`, `--help`, or `help`
   - an argument to `policy`, `trust`, or `untrust`
 - **an entry that doesn't resolve:** missing, the wrong extension, a `.js` file not under `"type": "module"`
 
