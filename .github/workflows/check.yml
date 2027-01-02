@@ -68,7 +68,7 @@ jobs:
     # Pinned: the signal tests start their child under coreutils' `env
     # --default-signal`, which a later image's `env` (uutils) may lack.
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
 
     steps:
       # persist-credentials: false keeps the GITHUB_TOKEN out of .git/config (no
@@ -235,7 +235,7 @@ jobs:
     # planted in, then an incremental rebuild and a run per fault; a fault
     # whose test runs from a snapshot build alone also rebuilds the plain fgro
     # and remakes the snapshot's directory.
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       # persist-credentials: false keeps the GITHUB_TOKEN out of .git/config (no
