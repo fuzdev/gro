@@ -147,8 +147,10 @@ fn a_priced_build_turns_off_what_it_names() {
         ))["intl"],
         "Pacific/Chatham"
     );
-    // the timeout: a millisecond stops the work, unless no watchdog keeps it
-    let output = fgro(&["eval", "--timeout", "1", "busy.js"], None);
+    // the timeout: a millisecond stops a loop that never ends, however late
+    // the watchdog's thread wakes, and with no watchdog work that outlasts the
+    // millisecond ends
+    let output = fgro(&["eval", "--timeout", "1", "loop.js"], None);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains("\"timeout\""),

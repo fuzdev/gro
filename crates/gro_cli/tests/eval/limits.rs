@@ -851,13 +851,30 @@ fn the_timeout_stops_a_getter_read_after_the_stop() {
 /// A getter that ends stops at the timeout as one that never does: each read
 /// of `getter_spin.js`'s `message` spins far past the timeout, then returns,
 /// and the eval fails as `timeout` with no read having ended, the one the
-/// stop cut and every one after it alike.
+/// stop cut and every one after it alike. The module must throw before the
+/// timeout fires, so the same module with reads that end at once runs first,
+/// with no such hurry: what of the binary the throw and the read run is in
+/// memory by then, where the disk can hold a read of it for longer than the
+/// timeout.
 #[test]
 #[cfg_attr(
     not(feature = "snapshot"),
     ignore = "a confined eval needs a snapshot build"
 )]
 fn the_timeout_stops_every_getter_read_that_outlasts_it() {
+    let spin = std::fs::read_to_string(fixtures().join("getter_spin.js")).unwrap();
+    let ends = spin.replace("1e9", "1");
+    assert_ne!(ends, spin);
+    let scratch = Scratch::new(
+        "getter_ends",
+        &[
+            ("package.json", r#"{"name": "p", "type": "module"}"#),
+            ("getter_ends.js", &ends),
+        ],
+    );
+    let run = eval_long(&[&scratch.path("getter_ends.js")]);
+    run.assert_failed("module_threw", 1);
+    assert!(run.stderr.contains("read 1 ended\n"), "{}", run.stderr);
     let timeout = Duration::from_secs(2);
     let started = Instant::now();
     let run = eval(&[
