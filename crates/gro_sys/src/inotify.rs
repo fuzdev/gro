@@ -187,6 +187,36 @@ impl Inotify {
             .await?;
         Ok(parse(buffer.get(..length).unwrap_or_default()))
     }
+
+    /// The events told by now and not read, none of them waited for.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read's error.
+    #[expect(
+        unsafe_code,
+        reason = "std can't ask how much there is to read, and a libc call is `unsafe`"
+    )]
+    pub fn waiting(&self) -> io::Result<Vec<Event>> {
+        let fd = self.0.as_fd();
+        let mut length: libc::c_int = 0;
+        // SAFETY: `FIONREAD` writes one `c_int`, and `length` is one
+        if unsafe { libc::ioctl(fd.as_raw_fd(), libc::FIONREAD, &raw mut length) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // whole events, which is what a read gives
+        let mut buffer = vec![0; usize::try_from(length).unwrap_or(0)];
+        if buffer.is_empty() {
+            return Ok(Vec::new());
+        }
+        loop {
+            match crate::read_unbuffered(fd, &mut buffer) {
+                Ok(length) => return Ok(parse(buffer.get(..length).unwrap_or_default())),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
 }
 
 /// The events in `bytes`, whole ones, as the kernel writes them.

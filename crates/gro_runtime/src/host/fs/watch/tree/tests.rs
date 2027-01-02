@@ -3,6 +3,8 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::process_tests::run_test_in_child;
@@ -94,6 +96,16 @@ fn lines(events: Vec<WatchEvent>) -> Vec<String> {
     events.into_iter().map(line).collect()
 }
 
+/// What `tree` tells of the kernel's events told by now, those a scan read first.
+fn take_all(tree: &mut Tree, inotify: &Inotify) -> Vec<WatchEvent> {
+    let mut events = Vec::new();
+    tree.untaken.extend(inotify.waiting().unwrap());
+    while let Some(event) = tree.untaken.pop_front() {
+        tree.take(inotify, event, &mut events).unwrap();
+    }
+    events
+}
+
 /// What a recursive tree on `w` tells of `act`, all of it done before any of its
 /// events is taken, as it is while a program holds the event loop.
 fn told_of(name: &str, before: impl FnOnce(&Path), act: impl FnOnce(&Path)) -> Vec<String> {
@@ -103,17 +115,7 @@ fn told_of(name: &str, before: impl FnOnce(&Path), act: impl FnOnce(&Path)) -> V
         let mut tree = open(root, handle, "w");
         let inotify = tree.begin(&mut Vec::new()).unwrap();
         act(root);
-        let mut buffer = vec![0; READ_BYTES];
-        let runtime = tokio::runtime::Handle::current();
-        let read = std::thread::scope(|scope| {
-            let read = scope.spawn(|| runtime.block_on(inotify.read(&mut buffer)));
-            read.join().unwrap().unwrap()
-        });
-        let mut events = Vec::new();
-        for event in read {
-            tree.take(&inotify, event, &mut events).unwrap();
-        }
-        told = lines(events);
+        told = lines(take_all(&mut tree, &inotify));
     });
     told
 }
@@ -149,6 +151,9 @@ fn exchanged_entries_are_both_there() {
             }
             lines(events)
         };
+        // as past a watch's first event
+        let root_watch = tree.root;
+        tree.dirs.get_mut(&root_watch).unwrap().arrived = Arrived::Nothing;
         let both = [
             "Removed a",
             "Removed b",
@@ -244,6 +249,192 @@ fn a_directory_that_can_t_be_looked_at_again_isn_t_watched() {
             panic!("{began:?}");
         };
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    });
+}
+
+/// A directory moved out as a scan walks to it, which the kernel tells from one
+/// gone before, isn't there to watch, and is no `rescan`: the directory that held it
+/// tells it left.
+#[test]
+fn a_directory_moved_out_as_it_s_opened_is_no_rescan() {
+    with_root("watch_moved_out", |root, handle| {
+        fs::create_dir_all(root.join("w/a")).unwrap();
+        fs::create_dir(root.join("out")).unwrap();
+        let mut tree = open(root, handle, "w");
+        let inotify = tree.begin(&mut Vec::new()).unwrap();
+        // what the kernel says of one, had here without a race
+        let at = Path::new("..");
+        let escape = beneath::open(tree.dir.as_fd(), at, OpenAs::Directory, Links::Refused);
+        assert!(is_elsewhere(&escape.unwrap_err()));
+        let (inside, outside) = (root.join("w/a"), root.join("out/a"));
+        let is_done = AtomicBool::new(false);
+        let (mut events, mut escapes) = (Vec::new(), 0);
+        let started = Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !is_done.load(Ordering::Relaxed) {
+                    fs::rename(&inside, &outside).unwrap();
+                    fs::rename(&outside, &inside).unwrap();
+                }
+            });
+            // where the two threads share a CPU no open may meet a move
+            while escapes < 100 && started.elapsed() < Duration::from_secs(5) {
+                let opened = beneath::open(
+                    tree.dir.as_fd(),
+                    Path::new("a"),
+                    OpenAs::Directory,
+                    Links::Refused,
+                );
+                escapes += usize::from(opened.is_err_and(|error| sys::is_escape(&error)));
+                tree.scan(&inotify, vec!["a".to_owned()], false, &mut events);
+            }
+            is_done.store(true, Ordering::Relaxed);
+        });
+        assert_eq!(lines(events), Vec::<String>::new());
+    });
+}
+
+/// Opens the directory at `path`.
+fn opened(path: &Path) -> OwnedFd {
+    fs::File::open(path).unwrap().into()
+}
+
+/// A directory moved back to where it's watched once a scan opened it at another
+/// path isn't one mounted at two: no `rescan` says it isn't watched, and the events
+/// of its moves, still to come, leave it watched where it is.
+#[test]
+fn a_directory_moved_back_as_it_s_scanned_isn_t_mounted_twice() {
+    with_root("watch_moved_back", |root, handle| {
+        let at = |path: &str| root.join(path);
+        fs::create_dir_all(at("w/a/x/c")).unwrap();
+        fs::create_dir(at("w/b")).unwrap();
+        let mut tree = open(root, handle, "w");
+        let inotify = tree.begin(&mut Vec::new()).unwrap();
+        fs::rename(at("w/a/x"), at("w/b/x")).unwrap();
+        let dir = opened(&at("w/b/x"));
+        fs::rename(at("w/b/x"), at("w/a/x")).unwrap();
+        let mut events = Vec::new();
+        let dirs = tree.scan_opened(&inotify, "b/x", &dir, true, &mut events);
+        assert!(dirs.unwrap().is_empty());
+        assert_eq!(lines(events), Vec::<String>::new());
+        let told = [
+            // the first event of `a`'s watch, so it's looked for and found back
+            "Removed a/x",
+            "Added a/x",
+            "Added b/x",
+            "Removed b/x",
+            // and its move back is told
+            "Removed a/x",
+            "Added a/x",
+            "Added a/x/c",
+        ];
+        assert_eq!(lines(take_all(&mut tree, &inotify)), told);
+        assert!(tree.watches.contains_key("a/x/c"));
+        assert!(!tree.watches.contains_key("b/x"));
+    });
+}
+
+/// What was made in a directory once it left isn't told of by the scan that had
+/// opened it before, whether it or one holding it left, whether or not it came back,
+/// and the directory isn't left watched.
+#[test]
+fn a_directory_moved_out_as_it_s_scanned_isn_t_listed() {
+    for (left, comes_back) in [("a/d", false), ("a", false), ("a/d", true), ("a", true)] {
+        with_root("watch_left_open", |root, handle| {
+            let at = |path: &str| root.join(path);
+            fs::create_dir_all(at("w/a/d")).unwrap();
+            fs::create_dir(at("out")).unwrap();
+            let mut tree = open(root, handle, "w");
+            let inotify = tree.begin(&mut Vec::new()).unwrap();
+            tree.release(&inotify, "a/d");
+            let dir = opened(&at("w/a/d"));
+            let inside = at("w").join(left);
+            fs::rename(&inside, at("out/o")).unwrap();
+            let made = if left == "a" {
+                "out/o/d/secret"
+            } else {
+                "out/o/secret"
+            };
+            fs::write(at(made), "").unwrap();
+            if comes_back {
+                fs::rename(at("out/o"), &inside).unwrap();
+            }
+            let mut events = Vec::new();
+            let dirs = tree.scan_opened(&inotify, "a/d", &dir, true, &mut events);
+            assert!(dirs.unwrap().is_empty());
+            assert_eq!(lines(events), Vec::<String>::new(), "{left}");
+            assert!(!tree.watches.contains_key("a/d"), "{left}");
+            let told = lines(take_all(&mut tree, &inotify));
+            assert!(told.contains(&format!("Removed {left}")), "{told:?}");
+            // by the scan of it there, once it's back
+            let secret = "Added a/d/secret".to_owned();
+            assert_eq!(told.contains(&secret), comes_back, "{told:?}");
+            assert_eq!(tree.watches.contains_key("a/d"), comes_back);
+        });
+    }
+}
+
+/// A listing is told of when what left is another entry: one beside it whose name
+/// its own begins with, one in it, and one of its name elsewhere. So it is when the
+/// event to come is of its own making, which tells nothing more.
+#[test]
+fn a_directory_another_left_is_listed() {
+    with_root("watch_another_left", |root, handle| {
+        let at = |path: &str| root.join("w").join(path);
+        for path in ["a/d", "dd"] {
+            fs::create_dir_all(at(path)).unwrap();
+        }
+        let mut tree = open(root, handle, "w");
+        let inotify = tree.begin(&mut Vec::new()).unwrap();
+        fs::create_dir_all(at("a/dd/held")).unwrap();
+        fs::create_dir(at("a/dd/gone")).unwrap();
+        for path in ["a/dd/gone", "a/d", "dd"] {
+            fs::remove_dir(at(path)).unwrap();
+        }
+        let mut events = Vec::new();
+        let dirs = tree.scan_opened(&inotify, "a/dd", &opened(&at("a/dd")), true, &mut events);
+        assert_eq!(dirs.unwrap(), ["a/dd/held"]);
+        assert_eq!(lines(events), ["Added a/dd/held"]);
+    });
+}
+
+/// An exchange's other half can come before the watch of a directory in it, so the
+/// first entry told to have left one is looked for, and what's in its place told.
+#[test]
+fn an_exchange_half_told_leaves_what_came() {
+    with_root("watch_half_told", |root, handle| {
+        fs::write(root.join("w/a"), "").unwrap();
+        let mut tree = open(root, handle, "w");
+        let inotify = tree.begin(&mut Vec::new()).unwrap();
+        for told in [&["Removed a", "Added a"][..], &["Removed a"]] {
+            let event = Event::Entry {
+                watch: tree.root,
+                change: Change::Removed,
+                moved: true,
+                name: "a".into(),
+                is_directory: false,
+            };
+            let mut events = Vec::new();
+            tree.take(&inotify, event, &mut events).unwrap();
+            assert_eq!(lines(events), told);
+        }
+    });
+}
+
+/// The kernel's events a scan reads are held to as many as the kernel holds, and
+/// past that are an overflow, which says that what it found may have left.
+#[test]
+fn events_held_past_the_limit_are_an_overflow() {
+    with_root("watch_untaken", |root, handle| {
+        let mut tree = open(root, handle, "w");
+        let inotify = tree.begin(&mut Vec::new()).unwrap();
+        let event = Event::Ended(0);
+        tree.untaken = vec![event.clone(); MAX_UNTAKEN].into();
+        assert!(!tree.may_have_left(&inotify, "a").unwrap());
+        assert_eq!(tree.untaken.len(), MAX_UNTAKEN);
+        tree.untaken.push_back(event);
+        assert!(tree.may_have_left(&inotify, "a").unwrap());
+        assert_eq!(tree.untaken, [Event::Overflow]);
     });
 }
 

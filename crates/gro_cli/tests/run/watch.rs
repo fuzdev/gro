@@ -817,7 +817,7 @@ export const first = async (dir, act) => {
 
 /// Keeps a model of `w` from events alone, each `rescan` read again through the
 /// handle, answering each file `.mark_<n>` it's told of with a line, and prints
-/// the model at `.stop`, with every event that couldn't be.
+/// the model at `.stop`, with every event that couldn't be and every `rescan`.
 ///
 /// Told to hold, it has the event loop wait for a file `go_<n>` beside `w` before
 /// each burst of events, so each is read once the whole burst is made.
@@ -843,6 +843,7 @@ await read('');
 console.log('ready');
 const impossible = [];
 const outside = [];
+const rescans = [];
 const holds = args[1] === 'holds';
 let burst = 0;
 const hold = () => {
@@ -855,6 +856,7 @@ for await (const event of watcher) {
 \tif (path.includes('.outside_')) outside.push(shown(event));
 \tif (path === '.stop') break;
 \tif (kind === 'rescan') {
+\t\trescans.push(shown(event));
 \t\tawait read(path);
 \t\t// what it found may be told of still
 \t\tconsole.log('rescan');
@@ -866,6 +868,9 @@ for await (const event of watcher) {
 \t\tmodel.delete(path);
 \t\tdrop_beneath(path);
 \t} else {
+\t\t// a read can find what's gone before its directory is watched, whose `add` comes
+\t\t// with one for each entry there
+\t\tif (kind === 'add' && rescans.length) drop_beneath(path);
 \t\tmodel.set(path, is_directory);
 \t}
 \tif (kind === 'add' && path.startsWith('.mark_')) {
@@ -873,7 +878,7 @@ for await (const event of watcher) {
 \t\thold();
 \t}
 }
-console.log(JSON.stringify({ model: Object.fromEntries(model), impossible, outside }));
+console.log(JSON.stringify({ model: Object.fromEntries(model), impossible, outside, rescans }));
 ";
 
 /// A generator of its own (xorshift), so a seed's changes are the same on every
@@ -1042,7 +1047,8 @@ fn leave_outside(dir: &Path) {
 /// each burst of them raced, or read once it's whole, and the next begun only once
 /// the program told of the last one's mark, so the walk goes at its pace. No event
 /// is one that couldn't be, but after a `rescan`, whose reading sees what's told
-/// of after it, and none names what was made while its directory was outside.
+/// of after it, and none names what was made while its directory was outside. Only
+/// what overflows `max_pending` is a `rescan`.
 #[test]
 fn a_model_kept_from_events_is_the_tree() {
     let raced = (1..=6).map(|seed| (seed, 4096, false));
@@ -1122,7 +1128,17 @@ fn a_model_kept_from_events_is_the_tree() {
         if !rescanned {
             assert_eq!(printed["impossible"], serde_json::json!([]), "seed {seed}");
         }
-        assert_eq!(rescanned, max_pending == 3, "seed {seed}");
+        // the one cause here, which is of it all and leaves nothing unwatched
+        let rescans = printed["rescans"].as_array().unwrap();
+        assert_eq!(
+            !rescans.is_empty(),
+            max_pending == 3,
+            "seed {seed}: {rescans:?}"
+        );
+        assert!(
+            rescans.iter().all(|rescan| rescan == "rescan "),
+            "seed {seed}: {rescans:?}"
+        );
         assert_eq!(watching.ends().code(), Some(0), "seed {seed}");
         for burst in 0..=25 {
             fs::remove_file(go(burst)).unwrap();

@@ -91,9 +91,11 @@
 //!
 //! - `EXDEV`: the path leaves the descriptor's tree, by being absolute, by a
 //!   `..` above it, or by a symlink whose target is absolute or climbs above
-//!   it, even one that lands back inside (`../root/file`). Nothing else these
-//!   calls make returns it raw: a rename the kernel refuses between two
-//!   directories ([`Last::rename_to`]) fails with
+//!   it, even one that lands back inside (`../root/file`), or by what it walked
+//!   to being moved or unmounted from the tree before the call returned, which
+//!   says nothing of the path. Nothing else these calls make returns it raw: a
+//!   rename the kernel refuses between two directories ([`Last::rename_to`])
+//!   fails with
 //!   [`io::ErrorKind::CrossesDevices`] and no OS code. A raw `EXDEV`'s kind
 //!   is [`io::ErrorKind::CrossesDevices`] too, so [`is_escape`] is the test
 //!   for an escape, never the kind. Whether a path leaving its descriptor

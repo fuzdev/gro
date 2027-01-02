@@ -1,7 +1,7 @@
 //! The directories a watch covers, each with the kernel's watch on it, and what
 //! the kernel's events tell of them.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::io;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd};
@@ -18,6 +18,14 @@ use super::queue::{Queue, WatchEvent};
 
 /// What one read takes of the kernel's queue.
 const READ_BYTES: usize = 64 * 1024;
+
+/// How many of the kernel's events are held not yet taken, as many as its own queue
+/// holds by default (`fs.inotify.max_queued_events`).
+const MAX_UNTAKEN: usize = 16_384;
+
+/// How many times a directory is opened again when something on its path left as it
+/// was walked.
+const LEFT_RETRIES: usize = 8;
 
 /// What a failure says past the user's limits, where the OS's own text reads as a
 /// full disk, or as the process's limit of open files.
@@ -78,10 +86,20 @@ struct Watched {
     /// what tells an entry found by a listing from one made since, and a file
     /// replaced from one made.
     known: HashMap<Box<str>, bool>,
-    /// The entry last moved in, none once another was moved, made, or removed since.
-    /// Both moves of an exchange are told while its directories are locked, so
-    /// nothing comes between them in either.
-    arrived: Option<Box<str>>,
+    arrived: Arrived,
+}
+
+/// The entry last moved into a directory, which an exchange tells of before it tells
+/// that the other left. Both are told while its directories are locked, so nothing
+/// comes between them in either.
+#[derive(Debug)]
+enum Arrived {
+    /// Nothing of its entries is told yet. Its watch can have come between an
+    /// exchange's two moves, so one that left first may have another in its place.
+    Untold,
+    Entry(Box<str>),
+    /// Another was moved, made, or removed since.
+    Nothing,
 }
 
 /// The directories watched.
@@ -102,6 +120,8 @@ pub struct Tree {
     /// Each of `dirs`' watches by its path, in order, so those beneath one are
     /// found.
     watches: BTreeMap<String, WatchId>,
+    /// The kernel's events read and not yet taken, in order.
+    untaken: VecDeque<Event>,
 }
 
 impl Tree {
@@ -138,6 +158,7 @@ impl Tree {
             holders: Vec::new(),
             dirs: HashMap::new(),
             watches: BTreeMap::new(),
+            untaken: VecDeque::new(),
         })
     }
 
@@ -158,6 +179,7 @@ impl Tree {
         let inotify = self.queue().map_err(Ended::Failed)?;
         self.dirs.clear();
         self.watches.clear();
+        self.untaken.clear();
         self.holders = self
             .links
             .iter()
@@ -203,6 +225,73 @@ impl Tree {
             .is_ok_and(|there| is_same(there.as_fd(), dir))
     }
 
+    /// Whether the directory that was at `path`, beneath the watched one, may have
+    /// left since it was opened there, by the kernel's events not yet taken, those
+    /// waiting now among them.
+    ///
+    /// Each directory on the way to it was watched before it was opened, so a move
+    /// that took it away before this was called is told by one of them. One the
+    /// kernel is still making isn't told yet.
+    fn may_have_left(&mut self, inotify: &Inotify, path: &str) -> io::Result<bool> {
+        if !self.untaken.contains(&Event::Overflow) {
+            self.untaken.extend(inotify.waiting()?);
+            if self.untaken.len() > MAX_UNTAKEN {
+                // as the kernel's own queue drops what's past its length
+                self.untaken.clear();
+                self.untaken.push_back(Event::Overflow);
+            }
+        }
+        let is_held = path
+            .match_indices('/')
+            .all(|(at, _)| self.watches.contains_key(&path[..at]));
+        Ok(!is_held
+            || self
+                .untaken
+                .iter()
+                .any(|event| self.takes_away(event, path)))
+    }
+
+    /// Whether `event` is of what was at `path`, beneath the watched directory,
+    /// leaving it, or another being put there, or can't be told from one.
+    fn takes_away(&self, event: &Event, path: &str) -> bool {
+        match event {
+            Event::Overflow => true,
+            Event::Entry {
+                watch,
+                change,
+                moved,
+                name,
+                ..
+            } => {
+                let leads_there = |held: &Watched| {
+                    let beneath = if held.path.is_empty() {
+                        Some(path)
+                    } else {
+                        path.strip_prefix(&*held.path)
+                            .and_then(|rest| rest.strip_prefix('/'))
+                    };
+                    beneath.is_some_and(|rest| {
+                        rest.as_bytes()
+                            .strip_prefix(name.as_bytes())
+                            .is_some_and(|rest| matches!(rest, [] | [b'/', ..]))
+                    })
+                };
+                (*change == Change::Removed || *moved)
+                    && (self.is_holder(*watch, name)
+                        || self.dirs.get(watch).is_some_and(leads_there))
+            }
+            Event::Ended(_) | Event::Unmounted(_) | Event::SelfGone(_) => false,
+        }
+    }
+
+    /// Whether the entry `name` of `watch`'s directory is the watched one, or one
+    /// holding it.
+    fn is_holder(&self, watch: WatchId, name: &OsStr) -> bool {
+        self.holders.iter().any(|&(holder, at)| {
+            holder == watch && self.links.get(at).is_some_and(|link| name == &*link.name)
+        })
+    }
+
     /// Watches the directories at `paths`, then those beneath them, telling
     /// `events` of each entry found when `is_new` says the program knows of none,
     /// and of each directory it can't watch.
@@ -227,16 +316,9 @@ impl Tree {
     /// [`Tree::scan`] of the one directory at `path`: the directories in it to go
     /// on to.
     ///
-    /// It's watched before it's listed, so what's made in it meanwhile is found
-    /// one way or the other.
-    ///
-    /// A live watch never takes another path. The kernel's queue is in order, so a
-    /// watch added here is let go by the event of its directory leaving before any
-    /// event of what's made in it outside is taken. One the scan finds at another
-    /// path than its own was moved since, by events not yet taken, and may have been
-    /// outside the handle on the way: under the new path, what was made in it there
-    /// would be told as if it were inside. So it's ended with those beneath it, its
-    /// queued events naming no watch held, and the directory gets a new one.
+    /// One that left as its path was walked is opened again: a directory moved is
+    /// gone, which the directory holding it tells, and a filesystem unmounted, which
+    /// nothing may tell, leaves another directory there to watch.
     fn scan_one(
         &mut self,
         inotify: &Inotify,
@@ -245,7 +327,43 @@ impl Tree {
         events: &mut Vec<WatchEvent>,
     ) -> io::Result<Vec<String>> {
         let at = Path::new(if path.is_empty() { "." } else { path });
-        let dir = beneath::open(self.dir.as_fd(), at, OpenAs::Directory, Links::Refused)?;
+        let open = || beneath::open(self.dir.as_fd(), at, OpenAs::Directory, Links::Refused);
+        let mut dir = open();
+        for _ in 0..LEFT_RETRIES {
+            if !dir.as_ref().is_err_and(sys::is_escape) {
+                break;
+            }
+            dir = open();
+        }
+        let dir = dir?;
+        self.scan_opened(inotify, path, &dir, is_new, events)
+    }
+
+    /// [`Tree::scan_one`] of `dir`, opened at `path`, which may have moved since.
+    ///
+    /// It's watched before it's listed, so what's made in it meanwhile is found
+    /// one way or the other.
+    ///
+    /// A live watch never takes another path. The kernel's queue is in order, so a
+    /// watch added here is let go by the event of its directory leaving before any
+    /// event of what's made in it outside is taken, but for what's made between the
+    /// move and the kernel's telling of it. One the scan finds at another
+    /// path than its own was moved since, by events not yet taken, and may have been
+    /// outside the handle on the way: under the new path, what was made in it there
+    /// would be told as if it were inside. So it's ended with those beneath it, its
+    /// queued events naming no watch held, and the directory gets a new one.
+    ///
+    /// What a listing finds is told only of a directory still there, since one that
+    /// left holds what was made in it outside. One that left is as one gone before:
+    /// the events of its leaving, and of its coming back, tell of it.
+    fn scan_opened(
+        &mut self,
+        inotify: &Inotify,
+        path: &str,
+        dir: &OwnedFd,
+        is_new: bool,
+        events: &mut Vec<WatchEvent>,
+    ) -> io::Result<Vec<String>> {
         let mut watch = add(inotify, dir.as_fd())?;
         if watch == self.root && !path.is_empty() {
             // the watched directory mounted beneath itself, whose one watch names
@@ -260,7 +378,12 @@ impl Tree {
         let before = self.dirs.get(&watch).map(|held| held.path.clone());
         if let Some(before) = before.filter(|before| before != path) {
             if self.is_at(&before, dir.as_fd()) {
-                return Err(io::Error::other(MOUNTED_TWICE));
+                // or it was moved back there since it was opened here
+                return if self.may_have_left(inotify, path)? {
+                    Ok(Vec::new())
+                } else {
+                    Err(io::Error::other(MOUNTED_TWICE))
+                };
             }
             self.release(inotify, &before);
             watch = add(inotify, dir.as_fd())?;
@@ -269,6 +392,7 @@ impl Tree {
             return Ok(Vec::new());
         }
         let mut dirs = Vec::new();
+        let mut found = Vec::new();
         let mut known = HashMap::new();
         let mut has_unnamed = false;
         let mut unnamed_dir = None;
@@ -300,7 +424,7 @@ impl Tree {
                 dirs.push(path.clone());
             }
             if is_new {
-                events.push(WatchEvent::Change {
+                found.push(WatchEvent::Change {
                     change: Change::Added,
                     path,
                     is_directory,
@@ -308,9 +432,18 @@ impl Tree {
             }
         }
         if let Some(name) = unnamed_dir {
-            events.push(unnamed(path.to_owned(), &name));
+            found.push(unnamed(path.to_owned(), &name));
         } else if has_unnamed {
-            events.push(WatchEvent::missed(path.to_owned()));
+            found.push(WatchEvent::missed(path.to_owned()));
+        }
+        // one with nothing to tell of is left to the events to come
+        if !found.is_empty() {
+            let has_left = self.may_have_left(inotify, path);
+            if !matches!(has_left, Ok(false)) {
+                self.release(inotify, path);
+                return has_left.map(|_| Vec::new());
+            }
+            events.append(&mut found);
         }
         if let Some(watched) = self.dirs.get_mut(&watch) {
             watched.known = known;
@@ -331,7 +464,7 @@ impl Tree {
         let watched = Watched {
             path: path.to_owned(),
             known: HashMap::new(),
-            arrived: None,
+            arrived: Arrived::Untold,
         };
         self.dirs.insert(watch, watched);
         self.watches.insert(path.to_owned(), watch);
@@ -406,11 +539,7 @@ impl Tree {
                 name,
                 is_directory,
             } => {
-                let has_left = (change == Change::Removed || moved)
-                    && self.holders.iter().any(|&(holder, at)| {
-                        holder == watch && self.links.get(at).is_some_and(|link| name == *link.name)
-                    });
-                if has_left {
+                if (change == Change::Removed || moved) && self.is_holder(watch, &name) {
                     return Err(Ended::Gone);
                 }
                 let Some(watched) = self.dirs.get_mut(&watch) else {
@@ -444,7 +573,12 @@ impl Tree {
                         }
                     }
                     Change::Removed => {
-                        let has_arrived = watched.arrived.take().as_deref() == Some(&*name);
+                        let arrived = std::mem::replace(&mut watched.arrived, Arrived::Nothing);
+                        let has_arrived = match arrived {
+                            Arrived::Untold => true,
+                            Arrived::Entry(entry) => *entry == *name,
+                            Arrived::Nothing => false,
+                        };
                         if let Some(was_directory) = watched.known.remove(name.as_str()) {
                             let holder = watched.path.clone();
                             self.release(inotify, &path);
@@ -466,7 +600,11 @@ impl Tree {
                         }
                     }
                     Change::Added => {
-                        watched.arrived = moved.then(|| name.as_str().into());
+                        watched.arrived = if moved {
+                            Arrived::Entry(name.as_str().into())
+                        } else {
+                            Arrived::Nothing
+                        };
                         match watched.known.insert(name.into_boxed_str(), is_directory) {
                             // a listing found it before its event came
                             Some(was_directory) if was_directory == is_directory && !moved => {
@@ -536,7 +674,11 @@ impl Tree {
         queue: &Queue,
     ) -> Result<(), Ended> {
         loop {
-            for event in inotify.read(buffer).await.map_err(Ended::Failed)? {
+            // those held as it begins, since a scan reads more of them
+            for _ in 0..self.untaken.len() {
+                let Some(event) = self.untaken.pop_front() else {
+                    break;
+                };
                 if event == Event::Overflow {
                     return Ok(());
                 }
@@ -549,6 +691,10 @@ impl Tree {
             }
             // a stream of events leaves the program its turns
             tokio::task::yield_now().await;
+            if self.untaken.is_empty() {
+                let read = inotify.read(buffer).await.map_err(Ended::Failed)?;
+                self.untaken.extend(read);
+            }
         }
     }
 }
@@ -563,12 +709,16 @@ fn add(inotify: &Inotify, dir: BorrowedFd<'_>) -> io::Result<WatchId> {
         })
 }
 
-/// Whether `error` is of a directory that isn't at the path it was opened by.
+/// Whether `error` is of a directory that isn't at the path it was opened by: gone,
+/// replaced, or moved or unmounted from beneath as its path was walked, which the
+/// kernel calls an escape, and which nothing else here is, no path holding a `..`
+/// and every symlink refused.
 fn is_elsewhere(error: &io::Error) -> bool {
-    matches!(
-        error.raw_os_error(),
-        Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP)
-    )
+    sys::is_escape(error)
+        || matches!(
+            error.raw_os_error(),
+            Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP)
+        )
 }
 
 /// Whether `a` and `b` are open on one directory.

@@ -167,6 +167,33 @@ fn a_watch_is_the_descriptor_s_directory() {
     });
 }
 
+/// What's told by now is read whole, more than one read of a small buffer gives, and
+/// nothing is waited for.
+#[test]
+fn what_s_waiting_is_read_whole() {
+    let dir = Dir::new("waiting");
+    on_runtime(async {
+        let inotify = Inotify::new().unwrap();
+        inotify.add(open(&dir.0).as_fd()).unwrap();
+        assert_eq!(inotify.waiting().unwrap(), []);
+        let names: Vec<OsString> = (0..500).map(|at| format!("made_{at}").into()).collect();
+        for name in &names {
+            fs::create_dir(dir.0.join(name)).unwrap();
+        }
+        let told: Vec<OsString> = inotify
+            .waiting()
+            .unwrap()
+            .into_iter()
+            .map(|event| match event {
+                Event::Entry { name, .. } => name,
+                event => panic!("{event:?}"),
+            })
+            .collect();
+        assert_eq!(told, names);
+        assert_eq!(inotify.waiting().unwrap(), []);
+    });
+}
+
 /// A file's descriptor is no directory's to watch.
 #[test]
 fn only_a_directory_is_watched() {

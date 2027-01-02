@@ -294,6 +294,8 @@ An event is `{kind: 'add' | 'update' | 'delete', path, is_directory}` or `{kind:
   On gro they do, and so do a directory's consecutive `rescan`s, with the first `error` among them.
 - A directory created or moved in is an `add`, then an `add` for each entry found once its own watch is in place.
   So an entry created and removed before then is never seen, and one created as the watch lands may be reported twice.
+- Reading the tree, as the watch starts or after a `rescan`, can find an entry whose directory's `add` is still to come, and one gone by then brings no `delete`.
+  So a program that keeps a copy of the tree drops what it holds beneath a directory at each `add` of it: what's there follows.
 - A directory removed or moved out is a `delete`, and its entries may or may not have their own.
 
 ### Reading and ending
@@ -333,7 +335,8 @@ The builtin module is over inotify: each watcher is an inotify instance of its o
 
 **It needs no grant, since the handle it's passed is one.** So any package may import it, with no entry in the policy file, and it watches only what a handle it was given reads.
 
-- That's a boundary for the run's JS, which learns no name or change outside its handles through `watch`.
+- That's a boundary for the run's JS, which learns no name or change outside its handles through `watch`,
+  but for one made in a directory as it's moved out, in the moment between the move and the kernel's telling of it.
   Each directory is opened beneath the handle's root with every symlink refused, and watched through that descriptor, so a symlink swapped in is never watched through.
 - It's none for a native program the run starts, which can [call inotify itself](authority.md#what-holds-today-asset-by-asset).
 
