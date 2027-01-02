@@ -1739,7 +1739,7 @@ const controller = new AbortController();
 const {{ signal }} = controller;
 const member = \"trap '' TERM; exec 3> out/member.life; echo >&3; : > out/member.held; exec sleep 30\";
 const grouped = sh.out(['-c', 'trap \"exit 0\" TERM; sh -c \"$0\" > /dev/null 2>&1 < /dev/null & sleep 30 & wait', member], {{ signal }});
-const left = 'exec 3> out/left.life; echo >&3; : > out/left.held; while test ! -e out/let_go; do sleep 0.05; done';
+const left = 'exec 3> out/left.life; echo >&3; : > out/left.held; while test -e out/left.held && test ! -e out/let_go; do sleep 0.05; done';
 const alone = sh.run(['-c', 'sh -c \"$0\" > /dev/null 2>&1 < /dev/null & exec sleep 30', left], {{ signal }});
 await held('out/member.held');
 await held('out/left.held');
