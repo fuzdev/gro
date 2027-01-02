@@ -276,9 +276,9 @@ fn dots_that_stay_inside_resolve() {
 /// While another thread moves a directory on the path out of the tree and
 /// back, no open returns a descriptor on anything but the entry inside: an
 /// open fails (`ENOENT` while the directory is out, `EXDEV` when the walk
-/// is caught climbing out, `EAGAIN` once the retries run out) or opens the
-/// inside entry. The path descends far below the moved directory and climbs
-/// back past it, so a move lands mid-walk often.
+/// is caught climbing out at every try, `EAGAIN` once the retries run out)
+/// or opens the inside entry. The path descends far below the moved
+/// directory and climbs back past it, so a move lands mid-walk often.
 #[test]
 fn a_rename_racing_the_opens_never_opens_outside() {
     const DEPTH: usize = 24;
@@ -340,6 +340,98 @@ fn a_rename_racing_the_opens_never_opens_outside() {
     assert!(unexpected.is_none(), "{unexpected:?}");
     assert_eq!(outside, 0, "an open reached outside the tree");
     assert!(opened > 0 && moves > 0);
+}
+
+/// Runs `check` over and over for a second, or until it answers, while another
+/// thread runs `change` over and over: what it answered.
+///
+/// Where the two share a CPU `check` may never meet a `change` half way, so a
+/// test takes no answer as its pass, never as proof that they met. The retry
+/// itself is held without a race by `beneath`'s unit test of it.
+fn while_changing<T>(change: impl Fn() + Sync, mut check: impl FnMut() -> Option<T>) -> Option<T> {
+    let is_done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_done.load(Ordering::Relaxed) {
+                change();
+            }
+        });
+        let started = Instant::now();
+        let mut answer = None;
+        while answer.is_none() && started.elapsed() < Duration::from_secs(1) {
+            answer = check();
+        }
+        is_done.store(true, Ordering::Relaxed);
+        answer
+    })
+}
+
+/// A directory moved out of the tree and back as a path through it is walked is
+/// there or missing, never a path that leaves the tree, whatever the call and
+/// however it treats symlinks.
+#[test]
+fn a_directory_moved_out_as_it_s_walked_is_no_escape() {
+    let scratch = Scratch::new("moved_out");
+    fs::create_dir_all(scratch.root("a/b")).unwrap();
+    fs::write(scratch.root("a/b/f"), "inside").unwrap();
+    let root = scratch.root_fd();
+    let root = root.as_fd();
+    let (inside, out) = (scratch.root("a"), scratch.outside("a"));
+    let open = |path, how, links| beneath::open(root, p(path), how, links).map(drop);
+    let calls: [(&str, &dyn Fn() -> io::Result<()>); 8] = [
+        ("read", &|| open("a/b/f", OpenAs::Read, Links::Beneath)),
+        ("write", &|| open("a/b/f", write_as(0o644), Links::Beneath)),
+        ("directory", &|| {
+            open("a/b", OpenAs::Directory, Links::Refused)
+        }),
+        ("in root", &|| open("a/b/f", OpenAs::Path, Links::InRoot)),
+        ("not final", &|| {
+            open("a/b/f", OpenAs::Path, Links::NotFinal)
+        }),
+        ("stat", &|| {
+            beneath::stat(root, p("a/b/f"), FinalLink::Follow).map(drop)
+        }),
+        ("list", &|| beneath::read_dir(root, p("a/b")).map(drop)),
+        ("last", &|| Last::open(root, p("a/b/f")).map(drop)),
+    ];
+    let failed = while_changing(
+        || {
+            fs::rename(&inside, &out).unwrap();
+            fs::rename(&out, &inside).unwrap();
+        },
+        || {
+            calls.iter().find_map(|(name, call)| {
+                let error = call().err()?;
+                (error.raw_os_error() != Some(libc::ENOENT)).then_some((*name, error))
+            })
+        },
+    );
+    assert!(failed.is_none(), "{failed:?}");
+}
+
+/// A symlink out of the tree swapped with one inside it as a path is opened gets
+/// the open nothing outside: it opens what's inside, or fails as leaving.
+#[test]
+fn a_symlink_swapped_between_tries_never_opens_outside() {
+    let scratch = Scratch::new("swapped");
+    fs::create_dir(scratch.root("in")).unwrap();
+    fs::write(scratch.root("in/f"), "inside").unwrap();
+    let root = scratch.root_fd();
+    let link = scratch.root("link");
+    symlink("in", &link).unwrap();
+    let wrong = while_changing(
+        || {
+            for target in [p("../outside"), p("in"), &scratch.outside(""), p("in")] {
+                symlink(target, scratch.root("next")).unwrap();
+                fs::rename(scratch.root("next"), &link).unwrap();
+            }
+        },
+        || match beneath::open(root.as_fd(), p("link/f"), OpenAs::Read, Links::Beneath) {
+            Ok(fd) => Some(read_all(fd)).filter(|text| text != "inside"),
+            Err(error) => (error.raw_os_error() != Some(libc::EXDEV)).then(|| error.to_string()),
+        },
+    );
+    assert_eq!(wrong, None);
 }
 
 // --- each call

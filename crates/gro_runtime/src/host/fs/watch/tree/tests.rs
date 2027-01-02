@@ -268,7 +268,7 @@ fn a_directory_moved_out_as_it_s_opened_is_no_rescan() {
         assert!(is_elsewhere(&escape.unwrap_err()));
         let (inside, outside) = (root.join("w/a"), root.join("out/a"));
         let is_done = AtomicBool::new(false);
-        let (mut events, mut escapes) = (Vec::new(), 0);
+        let mut events = Vec::new();
         let started = Instant::now();
         std::thread::scope(|scope| {
             scope.spawn(|| {
@@ -278,14 +278,7 @@ fn a_directory_moved_out_as_it_s_opened_is_no_rescan() {
                 }
             });
             // where the two threads share a CPU no open may meet a move
-            while escapes < 100 && started.elapsed() < Duration::from_secs(5) {
-                let opened = beneath::open(
-                    tree.dir.as_fd(),
-                    Path::new("a"),
-                    OpenAs::Directory,
-                    Links::Refused,
-                );
-                escapes += usize::from(opened.is_err_and(|error| sys::is_escape(&error)));
+            while events.is_empty() && started.elapsed() < Duration::from_secs(1) {
                 tree.scan(&inotify, vec!["a".to_owned()], false, &mut events);
             }
             is_done.store(true, Ordering::Relaxed);

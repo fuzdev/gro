@@ -23,10 +23,6 @@ const READ_BYTES: usize = 64 * 1024;
 /// holds by default (`fs.inotify.max_queued_events`).
 const MAX_UNTAKEN: usize = 16_384;
 
-/// How many times a directory is opened again when something on its path left as it
-/// was walked.
-const LEFT_RETRIES: usize = 8;
-
 /// What a failure says past the user's limits, where the OS's own text reads as a
 /// full disk, or as the process's limit of open files.
 const NO_WATCH_LEFT: &str =
@@ -316,9 +312,10 @@ impl Tree {
     /// [`Tree::scan`] of the one directory at `path`: the directories in it to go
     /// on to.
     ///
-    /// One that left as its path was walked is opened again: a directory moved is
-    /// gone, which the directory holding it tells, and a filesystem unmounted, which
-    /// nothing may tell, leaves another directory there to watch.
+    /// One that left as its path was walked is looked for again by the open itself
+    /// ([`beneath`]): a directory moved is gone, which the directory holding it
+    /// tells, and a filesystem unmounted, which nothing may tell, leaves another
+    /// directory there to watch.
     fn scan_one(
         &mut self,
         inotify: &Inotify,
@@ -327,15 +324,7 @@ impl Tree {
         events: &mut Vec<WatchEvent>,
     ) -> io::Result<Vec<String>> {
         let at = Path::new(if path.is_empty() { "." } else { path });
-        let open = || beneath::open(self.dir.as_fd(), at, OpenAs::Directory, Links::Refused);
-        let mut dir = open();
-        for _ in 0..LEFT_RETRIES {
-            if !dir.as_ref().is_err_and(sys::is_escape) {
-                break;
-            }
-            dir = open();
-        }
-        let dir = dir?;
+        let dir = beneath::open(self.dir.as_fd(), at, OpenAs::Directory, Links::Refused)?;
         self.scan_opened(inotify, path, &dir, is_new, events)
     }
 

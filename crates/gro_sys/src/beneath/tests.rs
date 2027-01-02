@@ -162,11 +162,48 @@ fn an_eagain_is_retried_a_bounded_number_of_times() {
     let mut calls = 0;
     let result: io::Result<()> = super::openat2::retry_races(|| {
         calls += 1;
-        error(libc::EXDEV)
+        error(libc::ELOOP)
     });
     assert_eq!(
         (result.unwrap_err().raw_os_error(), calls),
-        (Some(libc::EXDEV), 1)
+        (Some(libc::ELOOP), 1)
+    );
+}
+
+/// An `EXDEV` is retried `ESCAPE_RETRIES` times and then returned as it is, so
+/// a path that leaves its tree still fails as leaving it, and what a retry
+/// answers before then, an open or another failure, is the answer. An `EAGAIN`
+/// between them counts for none, nor they for it.
+#[test]
+fn an_exdev_is_retried_a_bounded_number_of_times() {
+    use super::{ESCAPE_RETRIES, RACE_RETRIES};
+
+    // what comes of calls that fail with each of `codes` in turn, then open
+    let run = |codes: &[i32]| {
+        let mut calls = 0;
+        let result = super::openat2::retry_races(|| {
+            let code = codes.get(calls).copied();
+            calls += 1;
+            code.map_or(Ok(()), |code| Err(io::Error::from_raw_os_error(code)))
+        });
+        (result.err().and_then(|error| error.raw_os_error()), calls)
+    };
+    let (escapes, races) = (ESCAPE_RETRIES as usize, RACE_RETRIES as usize);
+    let left = vec![libc::EXDEV; escapes];
+    assert_eq!(
+        run(&[left.as_slice(), &[libc::EXDEV]].concat()),
+        (Some(libc::EXDEV), escapes + 1)
+    );
+    assert_eq!(run(&left), (None, escapes + 1));
+    assert_eq!(run(&[libc::EXDEV, libc::ENOENT]), (Some(libc::ENOENT), 2));
+    let raced = vec![libc::EAGAIN; races];
+    assert_eq!(
+        run(&[left.as_slice(), &raced].concat()),
+        (None, escapes + races + 1)
+    );
+    assert_eq!(
+        run(&[raced.as_slice(), &left, &[libc::EAGAIN]].concat()),
+        (Some(libc::EAGAIN), escapes + races + 1)
     );
 }
 

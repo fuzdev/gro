@@ -7,11 +7,10 @@ use std::io;
 use std::os::fd::{AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::RACE_RETRIES;
+use super::{ESCAPE_RETRIES, RACE_RETRIES};
 
-/// `openat2(dir, path, flags | O_CLOEXEC, mode, resolve)`, retrying an
-/// interrupted call, and an `EAGAIN` [`RACE_RETRIES`] times; an `ENOSYS`
-/// becomes an error saying what's missing.
+/// `openat2(dir, path, flags | O_CLOEXEC, mode, resolve)`, made again as
+/// [`retry_races`] says; an `ENOSYS` becomes an error saying what's missing.
 #[expect(
     unsafe_code,
     reason = "std has no `openat2`, and a raw system call and adopting a descriptor are `unsafe`"
@@ -57,16 +56,25 @@ pub(super) fn openat2(
     .map_err(|error| to_openat2_error(error, check_openat2))
 }
 
-/// Makes `call` again while it fails with `EINTR`, and at most
-/// [`RACE_RETRIES`] times more while it fails with `EAGAIN`, then returns
+/// Makes `call` again while it fails with `EINTR`, at most [`RACE_RETRIES`]
+/// times more while it fails with `EAGAIN`, and at most [`ESCAPE_RETRIES`]
+/// times more while it fails with `EXDEV`, each counted apart, then returns
 /// what it last returned.
+///
+/// The kernel's own `EXDEV` comes before the call makes, empties, or opens
+/// anything, so making it again repeats nothing. A filesystem served by another
+/// process (FUSE) can answer one after it did, and the next call then answers
+/// for what that left: an `EEXIST`, an open, or the same refusal.
 pub(super) fn retry_races<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    let mut races = 0;
+    let (mut races, mut escapes) = (0, 0);
     loop {
         match call() {
             Err(error) if error.raw_os_error() == Some(libc::EINTR) => {}
             Err(error) if error.raw_os_error() == Some(libc::EAGAIN) && races < RACE_RETRIES => {
                 races += 1;
+            }
+            Err(error) if error.raw_os_error() == Some(libc::EXDEV) && escapes < ESCAPE_RETRIES => {
+                escapes += 1;
             }
             result => return result,
         }

@@ -91,11 +91,11 @@
 //!
 //! - `EXDEV`: the path leaves the descriptor's tree, by being absolute, by a
 //!   `..` above it, or by a symlink whose target is absolute or climbs above
-//!   it, even one that lands back inside (`../root/file`), or by what it walked
-//!   to being moved or unmounted from the tree before the call returned, which
-//!   says nothing of the path. Nothing else these calls make returns it raw: a
-//!   rename the kernel refuses between two directories ([`Last::rename_to`])
-//!   fails with
+//!   it, even one that lands back inside (`../root/file`). The kernel says it
+//!   too of a path whose walk met a move or an unmount that took what it
+//!   reached out of the tree, which is why it's returned only once every retry
+//!   says it. Nothing else these calls make returns it raw: a rename the
+//!   kernel refuses between two directories ([`Last::rename_to`]) fails with
 //!   [`io::ErrorKind::CrossesDevices`] and no OS code. A raw `EXDEV`'s kind
 //!   is [`io::ErrorKind::CrossesDevices`] too, so [`is_escape`] is the test
 //!   for an escape, never the kind. Whether a path leaving its descriptor
@@ -128,6 +128,15 @@
 //! beneath, or when another process's lease on the file would make the open
 //! wait, is retried, at most [`RACE_RETRIES`] times, then returned.
 //!
+//! An `EXDEV` from `openat2` is retried too, at most [`ESCAPE_RETRIES`] times,
+//! since the kernel doesn't say which it met, a path that leaves the tree or
+//! something on it leaving as it was walked. A path that leaves fails each time.
+//! What left is gone when the path is walked again, or is back, and the call
+//! answers so. Each try is the whole call with the same flags, decided by the
+//! kernel alone, so what's swapped in between two tries gets no more than a
+//! first try would give it. One that meets a move at every try is returned as
+//! leaving, a refusal and never an open.
+//!
 //! Each call is synchronous. Its arguments are borrowed for the call only
 //! and descriptors are `Send` and `Sync`, so a caller can make it on any
 //! thread.
@@ -151,6 +160,12 @@ use openat2::openat2;
 /// The most times [`open`] retries an `openat2` that failed with `EAGAIN`,
 /// a rename or a mount racing a `..` of the walk, before returning it.
 pub const RACE_RETRIES: u32 = 32;
+
+/// The most times [`open`] retries an `openat2` that failed with `EXDEV`,
+/// which a move or an unmount racing the walk can make, before returning it.
+///
+/// A path that does leave the descriptor's tree costs every one of them.
+pub const ESCAPE_RETRIES: u32 = 8;
 
 /// The bytes [`read_dir`] asks `getdents64` for at a time.
 const DIR_BUFFER: usize = 32 * 1024;
